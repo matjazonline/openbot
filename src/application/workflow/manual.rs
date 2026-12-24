@@ -18,6 +18,8 @@ use serde_json::Value;
 const MAX_STALE_RETRIES: usize = 3;
 
 pub struct StartRun {
+    pub selection: Option<super::google_selection::GoogleSelection>,
+    pub expected_binding_revision: Option<crate::domain::workflow::BindingRevision>,
     pub company_id: CompanyId,
     pub actor: WorkflowActor,
     pub binding_id: WorkflowBindingId,
@@ -67,7 +69,8 @@ pub async fn start(
                 input: command.input.clone(),
                 rerun_of: command.rerun_of,
                 delivery_policy: DeliveryPolicy::Deliver,
-                expected_binding_revision: None,
+                expected_binding_revision: command.expected_binding_revision,
+                selection: command.selection.clone(),
                 admission_claim: None,
             })
             .await?;

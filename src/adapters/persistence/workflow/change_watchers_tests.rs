@@ -462,6 +462,7 @@ async fn change_watch_worker_http_baseline_no_change_diff_skipped_removed_and_lr
     let item1_digest = canonical_json_digest(&json!({"$.title": "Alpha", "$.status": "open"}), &[]);
     let skip_run = match admission(&p)
         .admit(AdmitWorkflowRequest {
+            selection: None,
             company_id: fixture.target.company,
             actor: fixture.target.actor,
             association: RelatedAssociation::Channel(RelatedChannelId::new(desk)),

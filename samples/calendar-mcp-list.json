@@ -1,0 +1,159 @@
+{
+  "title": "calendar-mcp-list",
+  "source": {
+    "format_version": 1,
+    "workflow_id": "10000000-0000-4000-8000-000000000004",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "arguments": {
+          "type": "object",
+          "properties": {
+            "startTime": {
+              "type": "string"
+            },
+            "endTime": {
+              "type": "string"
+            },
+            "timeZone": {
+              "type": "string"
+            },
+            "pageSize": {
+              "const": 10
+            },
+            "pageToken": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "startTime",
+            "endTime",
+            "timeZone",
+            "pageSize"
+          ],
+          "additionalProperties": false
+        },
+        "cursor_history": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "arguments"
+      ],
+      "additionalProperties": false
+    },
+    "parameter_schema": true,
+    "output_schema": true,
+    "resources": [
+      {
+        "slot": "calendar",
+        "kind": "mcp"
+      }
+    ],
+    "entry": "list",
+    "steps": {
+      "list": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "calendar"
+          },
+          "tool": {
+            "literal": "list_events"
+          },
+          "arguments": {
+            "ref": "/input/arguments"
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      }
+    },
+    "limits": {
+      "max_steps": 10,
+      "max_context_bytes": 65536
+    }
+  },
+  "sample": {
+    "input": {
+      "arguments": {
+        "startTime": "2027-01-12T10:00:00",
+        "endTime": "2027-01-12T10:30:00",
+        "timeZone": "Europe/Berlin",
+        "pageSize": 10
+      }
+    },
+    "params": {},
+    "agents": [],
+    "scripts": [
+      {
+        "workflow_id": "10000000-0000-4000-8000-000000000004",
+        "step": "list",
+        "responses": [
+          {
+            "output": {
+              "isError": false,
+              "content": [],
+              "structuredContent": {
+                "events": [
+                  {
+                    "id": "event-1",
+                    "status": "confirmed",
+                    "availability": "AVAILABILITY_BUSY",
+                    "start": {
+                      "dateTime": "2027-01-12T09:00:00Z",
+                      "timeZone": "Europe/Berlin"
+                    },
+                    "end": {
+                      "dateTime": "2027-01-12T09:30:00Z",
+                      "timeZone": "Europe/Berlin"
+                    }
+                  }
+                ],
+                "nextPageToken": "continue-page"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "reviewed_tools": {
+    "list_events": {
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "startTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "pageSize": {
+            "const": 10
+          },
+          "pageToken": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "startTime",
+          "endTime",
+          "timeZone",
+          "pageSize"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object"
+      }
+    }
+  }
+}

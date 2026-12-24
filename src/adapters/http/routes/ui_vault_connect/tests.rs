@@ -27,8 +27,11 @@ impl FromRef<TestState> for Arc<SessionAuthority> {
     }
 }
 fn app(f: &Fixture) -> Router {
+    app_with_gateway(f, f.gateway())
+}
+fn app_with_gateway(f: &Fixture, gateway: Arc<dyn IntegrationGateway>) -> Router {
     let state = TestState {
-        gateway: f.gateway(),
+        gateway,
         sessions: f.sessions.clone(),
     };
     let mut config = AppConfig::for_test();
@@ -68,6 +71,15 @@ fn request(
     }
     b.body(Body::from(body.to_owned())).unwrap()
 }
+fn accept_screening(form: &str) -> String {
+    let digest = crate::application::integrations::screening::disclosure_digest();
+    if form.is_empty() {
+        format!("screening_acceptance={digest}")
+    } else {
+        format!("{form}&screening_acceptance={digest}")
+    }
+}
+
 #[tokio::test]
 async fn integration_connect_browser_start_callback_status_and_replay_are_sanitized() {
     let f = Box::pin(Fixture::new()).await;
@@ -76,9 +88,9 @@ async fn integration_connect_browser_start_callback_status_and_replay_are_saniti
         .clone()
         .oneshot(request(
             "POST",
-            "/ui/profile/vault/apps/gmail/connect",
+            "/ui/profile/vault/apps/gmail_mcp-reply_draft/connect",
             Some(&f.cookie),
-            "",
+            &accept_screening(""),
             Some("http://localhost:3000"),
         ))
         .await
@@ -143,7 +155,7 @@ async fn integration_connect_browser_start_callback_status_and_replay_are_saniti
 async fn integration_connect_browser_auth_csrf_form_limits_and_switched_session_deny() {
     let f = Box::pin(Fixture::new()).await;
     let app = app(&f);
-    let path = "/ui/profile/vault/apps/gmail/connect";
+    let path = "/ui/profile/vault/apps/gmail_mcp-reply_draft/connect";
     let denied = app
         .clone()
         .oneshot(request(
@@ -275,3 +287,5 @@ async fn integration_connect_browser_unauthenticated_callback_does_not_forward_s
 
 mod admission;
 mod navigation;
+
+mod gmail_mcp;

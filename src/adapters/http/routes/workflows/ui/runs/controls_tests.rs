@@ -181,10 +181,14 @@ async fn an_uncertain_action_is_annotated_from_the_pane_and_its_step_shows_the_a
     );
     assert_eq!(field_value(&shown, "target"), "remote");
 
-    let body = step(ui(), Path((action.run, action.execution)), query())
-        .await
-        .unwrap()
-        .0;
+    let body = step(
+        ui(),
+        Path((action.run, action.execution)),
+        step_query(action.company),
+    )
+    .await
+    .unwrap()
+    .0;
     assert!(body.contains("Diagnostics: worker attempts"), "{body}");
     assert!(body.contains("<td>failed</td>"), "{body}");
 
@@ -421,9 +425,7 @@ async fn an_accepted_action_shows_its_receipt_and_cancel_names_it() {
     let body = step(
         ui(),
         Path((action.run, action.execution)),
-        Query(CompanyQuery {
-            company_id: action.company,
-        }),
+        step_query(action.company),
     )
     .await
     .unwrap()

@@ -16,6 +16,8 @@ impl Schedules {
 
     fn start(&self, key: &str) -> StartRun {
         StartRun {
+            selection: None,
+            expected_binding_revision: None,
             history_session: None,
             company_id: self.fixture.target.company,
             actor: self.fixture.target.actor,

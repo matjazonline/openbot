@@ -58,11 +58,12 @@ impl Flow {
             .begin_connect(
                 &self.owner,
                 BeginConnect {
-                    app: AppId::parse("gmail").unwrap(),
-                    config: AuthConfigId::parse("google-personal").unwrap(),
+                    screening_acceptance: None,
+                    app: AppId::parse("github").unwrap(),
+                    config: AuthConfigId::parse("github-oauth").unwrap(),
                     requested_capabilities: RequestedCapabilities::try_from(vec![
-                        Capability::parse("gmail.read").unwrap(),
-                        Capability::parse("gmail.send").unwrap(),
+                        Capability::parse("github.repo.read").unwrap(),
+                        Capability::parse("github.issues.write").unwrap(),
                     ])
                     .unwrap(),
                     return_target: SafeReturnTarget::parse("/ui/profile/vault".into()).unwrap(),
@@ -84,7 +85,7 @@ impl Flow {
             .1
             .into_owned();
         ConnectCallback {
-            provider: ProviderId::parse("google").unwrap(),
+            provider: ProviderId::parse("github").unwrap(),
             state,
             code: Some(SecretString::from("reconnect-code-sentinel")),
             error: None,
@@ -143,9 +144,9 @@ async fn google_connection_lifecycle_stale_invalid_grant_after_crash_cannot_inva
     let f = Box::pin(RenewalSetup::new(Utc::now() - ChronoDuration::seconds(1))).await;
     let consent = TokenServer::new().await;
     *consent.state.reply.lock().unwrap() = Reply::Json(
-        json!({"access_token":"reconnected-access","refresh_token":"reconnected-refresh","expires_in":3600,"token_type":"Bearer","scope":"openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send"}),
+        json!({"access_token":"reconnected-access","refresh_token":"reconnected-refresh","expires_in":3600,"token_type":"Bearer","scope":"read:user repo"}),
     );
-    let flow = Flow::new(&f, google_registry(&consent)).await;
+    let flow = Flow::new(&f, reusable_registry(&consent)).await;
     let start = flow.begin(&f.account).await;
     let (i, c) = prepared(&f.setup).await;
     let old = i.clone();

@@ -51,6 +51,7 @@ pub(super) async fn create(
             trigger: command.trigger().trigger_id(),
             correlation: command.causality().correlation_id().as_uuid(),
             input: command.input(),
+            google_selection: super::google_selection::command_pin(command)?,
             deadline: RunDeadline::AdmissionWindow,
             parent: None,
             rerun_of: command.rerun_of(),
@@ -148,6 +149,7 @@ pub(super) struct RunRow<'a> {
     pub trigger: TriggerId,
     pub correlation: Uuid,
     pub input: &'a Value,
+    pub google_selection: Option<Value>,
     pub deadline: RunDeadline,
     pub parent: Option<ParentLink>,
     pub rerun_of: Option<RunId>,
@@ -219,11 +221,11 @@ pub(super) async fn insert_run(db: &mut PgConnection, row: &RunRow<'_>) -> AppRe
          channel_id, thread_id, actor_id, trigger_id, correlation_id, bundle_digest, input, params, resources, \
          max_steps, max_context_bytes, deadline, parent_run_id, parent_execution_id, rerun_of_run_id, \
          delivery_policy, knowledge_ceiling, content_level, content_exact, escalation, principal_id, native_mcp_call_id, \
-         goal_unit_id, is_learning_pass, learning_external_input) \
+         goal_unit_id, is_learning_pass, learning_external_input, google_selection) \
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17, \
          COALESCE($18, CURRENT_TIMESTAMP + make_interval(secs => $19)), $20, $21, $22, $23, $24::smallint, $25::smallint, $26, $27, $28, $29, $30, $31, \
          COALESCE((SELECT parent.learning_external_input FROM workflow_runs AS parent \
-                     WHERE parent.company_id = $1 AND parent.id = $20), false))",
+                     WHERE parent.company_id = $1 AND parent.id = $20), false), $32)",
     ).bind(row.company.as_uuid()).bind(row.run.as_uuid())
         .bind(row.binding.id().as_uuid()).bind(revision(row.binding.revision().get())?)
         .bind(definition.workflow_id.as_uuid()).bind(definition.version_id.as_uuid()).bind(association.channel_id).bind(association.thread_id)
@@ -244,6 +246,7 @@ pub(super) async fn insert_run(db: &mut PgConnection, row: &RunRow<'_>) -> AppRe
         .bind(row.native_mcp_call.map(crate::domain::local_agents::NativeMcpCallId::as_uuid))
         .bind(row.goal.map(crate::entities::department::DepartmentId::as_uuid))
         .bind(is_learning_pass)
+        .bind(&row.google_selection)
         .execute(db).await?;
     Ok(())
 }

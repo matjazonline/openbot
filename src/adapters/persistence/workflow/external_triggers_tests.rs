@@ -618,6 +618,7 @@ async fn trigger_admission_spine_admits_replays_enforces_atomic_burst_concurrenc
     .unwrap();
     let direct_replay = admission(&p)
         .admit(AdmitWorkflowRequest {
+            selection: None,
             history_session: None,
             company_id: f.target.company,
             actor: f.target.actor,
@@ -827,6 +828,7 @@ async fn trigger_admission_spine_admits_replays_enforces_atomic_burst_concurrenc
     // 6. Direct admission rejects Thread/Principal associations for Webhook source with NotFound.
     let bad_assoc = admission(&p)
         .admit(AdmitWorkflowRequest {
+            selection: None,
             history_session: None,
             company_id: f.target.company,
             actor: f.target.actor,

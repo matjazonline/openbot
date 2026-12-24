@@ -28,6 +28,7 @@ fn workflow_publication_duplicate_contracts_identify_the_dependency() {
     assert_diagnostic(
         &source("tool.call"),
         DependencySnapshots {
+            google_tools: vec![],
             tools: vec![tool.clone(), tool],
             ..Default::default()
         },

@@ -43,6 +43,8 @@ pub struct HttpMcpClient {
     permit_wait: Duration,
     #[cfg(test)]
     registration_probe: Option<Arc<registration_test_support::RegistrationProbe>>,
+    #[cfg(test)]
+    scripted_http: Option<std::collections::HashMap<McpEndpoint, url::Url>>,
 }
 impl HttpMcpClient {
     pub fn new(policy: EndpointPolicy) -> Self {
@@ -55,6 +57,34 @@ impl HttpMcpClient {
             permit_wait: Duration::from_secs(5),
             #[cfg(test)]
             registration_probe: None,
+            #[cfg(test)]
+            scripted_http: None,
+        }
+    }
+    /// The public endpoint stays intact through the application and MCP protocol layers.
+    /// Only the HTTP socket destination is mapped to the owned fixture in tests.
+    #[cfg(test)]
+    pub(crate) fn for_scripted_http(endpoint: &str, target: &str) -> Self {
+        Self::for_scripted_endpoints([(endpoint, target)])
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_scripted_endpoints<'a>(
+        endpoints: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Self {
+        let routes = endpoints
+            .into_iter()
+            .map(|(endpoint, target)| {
+                let endpoint = McpEndpoint::try_from(endpoint.to_owned()).unwrap();
+                let target = url::Url::parse(target).unwrap();
+                assert_eq!(target.scheme(), "http");
+                assert_eq!(target.host_str(), Some("127.0.0.1"));
+                (endpoint, target)
+            })
+            .collect();
+        Self {
+            scripted_http: Some(routes),
+            ..Self::new(EndpointPolicy::default())
         }
     }
 }
@@ -117,6 +147,15 @@ struct Session {
     cleanup: http::Cleanup,
 }
 impl Session {
+    fn screen<T: serde::Serialize>(&self, value: &T) -> AppResult<()> {
+        if crate::application::integrations::manifests::is_google_mcp(&self.cleanup.endpoint) {
+            let value = serde_json::to_value(value).map_err(|_| screening_blocked())?;
+            crate::application::integrations::screening::inspect(&value)
+                .map_err(|_| screening_blocked())?;
+        }
+        Ok(())
+    }
+
     fn reject_secret(&self, value: &Value) -> AppResult<()> {
         if self
             .token
@@ -127,6 +166,18 @@ impl Session {
         }
         Ok(())
     }
+    fn service_result<T>(
+        &self,
+        result: Result<T, rmcp::service::ServiceError>,
+        message: &'static str,
+    ) -> AppResult<T> {
+        // The serialized session owns this verdict. A remote JSON-RPC error cannot set it.
+        if self.cleanup.screening_denied() {
+            return Err(screening_blocked());
+        }
+        result.map_err(|error| errors::service(error, message))
+    }
+
     async fn list(&self) -> AppResult<Vec<McpDiscoveredTool>> {
         let mut tools = Vec::new();
         let mut cursors = std::collections::HashSet::new();
@@ -141,8 +192,9 @@ impl Session {
                     params.cursor = Some(cursor);
                     params
                 }))
-                .await
-                .map_err(|error| errors::service(error, "MCP discovery failed"))?;
+                .await;
+            let page = self.service_result(page, "MCP discovery failed")?;
+            self.screen(&page)?;
             for tool in page.tools {
                 let name = McpToolName::try_from(tool.name.into_owned())
                     .map_err(|_| failed("Invalid MCP tool name"))?;
@@ -157,9 +209,15 @@ impl Session {
                         .output_schema
                         .map(|schema| Value::Object((*schema).clone())),
                 };
-                crate::services::tool_schema::compile(&tool.input_schema)?;
-                if let Some(schema) = &tool.output_schema {
-                    crate::services::tool_schema::compile(schema)?;
+                // Google workflow preparation compares the offered schemas to the
+                // frozen review. Discovery validates them before they can be saved.
+                if !crate::application::integrations::manifests::is_google_mcp(
+                    &self.cleanup.endpoint,
+                ) {
+                    crate::services::tool_schema::compile(&tool.input_schema)?;
+                    if let Some(schema) = &tool.output_schema {
+                        crate::services::tool_schema::compile(schema)?;
+                    }
                 }
                 let encoded =
                     serde_json::to_string(&tool).map_err(|_| failed("Invalid MCP discovery"))?;
@@ -203,6 +261,7 @@ impl McpSession for Session {
         if arguments.to_string().len() > MAX_MCP_SCHEMA_BYTES {
             return Err(failed("MCP arguments exceed 64 KiB"));
         }
+        self.screen(&arguments)?;
         let args = arguments
             .as_object()
             .cloned()
@@ -257,9 +316,10 @@ impl McpSession for Session {
                 .map_err(|_| failed("MCP session unavailable"))?
                 .take();
         }
-        let result = response
-            .map_err(|_| failed("MCP effect indeterminate; do not retry"))?
-            .map_err(|error| errors::service(error, "MCP effect indeterminate; do not retry"))?;
+        let result = self.service_result(
+            response.map_err(|_| failed("MCP effect indeterminate; do not retry"))?,
+            "MCP effect indeterminate; do not retry",
+        )?;
         let rmcp::model::ServerResult::CallToolResult(result) = result else {
             return Err(failed("MCP effect indeterminate; do not retry"));
         };
@@ -299,6 +359,7 @@ impl Session {
     /// an absent `isError` is false, and an echoed bearer token is redacted rather than
     /// failing the call, so the observed result can still become the durable receipt.
     fn parse_result(&self, result: rmcp::model::CallToolResult) -> AppResult<McpCallResult> {
+        self.screen(&result)?;
         let invalid = || failed("Invalid MCP result");
         let mut content = result
             .content
@@ -319,6 +380,10 @@ impl Session {
             is_error: result.is_error.unwrap_or(false),
         })
     }
+}
+
+fn screening_blocked() -> AppError {
+    AppError::Forbidden(crate::application::integrations::screening::REASON.into())
 }
 
 fn contains_secret(value: &Value, secret: &str) -> bool {

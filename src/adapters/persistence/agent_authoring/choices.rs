@@ -32,6 +32,13 @@ pub(super) async fn resolve(
             && binding.alias == assignment.alias
             && AgentToolChoice::from_source(&binding.source)? == assignment.choice
         {
+            if let AgentBindingSource::Mcp { connection, .. } = &binding.source
+                && super::super::mcp::google_setup::on(db, company, *connection)
+                    .await?
+                    .is_some()
+            {
+                return Err(unavailable("Reviewed MCP operation"));
+            }
             result.push(binding.clone());
             continue;
         }
@@ -77,7 +84,7 @@ async fn current_source(
             reviewed_version,
             remote_name,
         } => {
-            let available: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM company_mcp_connections AS connection JOIN workflow_mcp_operations AS operation ON operation.company_id=connection.company_id AND operation.connection_id=connection.id JOIN company_mcp_tool_grants AS grant_row ON grant_row.company_id=operation.company_id AND grant_row.connection_id=operation.connection_id AND grant_row.tool_name=$5 AND grant_row.revoked_at IS NULL WHERE connection.company_id=$1 AND connection.id=$2 AND connection.enabled AND connection.deleted_at IS NULL AND operation.name=$3 AND operation.version=$4 AND operation.revoked_at IS NULL AND operation.snapshot->'contract'->>'name'=$5 AND agent_reaches($1,$6,connection.unit_id))")
+            let available: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM company_mcp_connections AS connection JOIN workflow_mcp_operations AS operation ON operation.company_id=connection.company_id AND operation.connection_id=connection.id JOIN company_mcp_tool_grants AS grant_row ON grant_row.company_id=operation.company_id AND grant_row.connection_id=operation.connection_id AND grant_row.tool_name=$5 AND grant_row.revoked_at IS NULL WHERE connection.company_id=$1 AND connection.id=$2 AND connection.enabled AND connection.deleted_at IS NULL AND connection.google_app_id IS NULL AND operation.name=$3 AND operation.version=$4 AND operation.revoked_at IS NULL AND operation.snapshot->'contract'->>'name'=$5 AND agent_reaches($1,$6,connection.unit_id))")
                 .bind(company).bind(connection).bind(operation.as_str()).bind(reviewed_version).bind(remote_name.as_str()).bind(agent).fetch_one(&mut *db).await?;
             if !available {
                 return Err(unavailable("Reviewed MCP operation"));

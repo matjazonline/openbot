@@ -19,6 +19,7 @@ use std::collections::{BTreeMap, HashMap};
 
 mod controls;
 mod events;
+mod gmail;
 mod history;
 
 use controls::*;
@@ -30,11 +31,18 @@ const RERUN_ROUTE: &str = "/ui/workflow-runs/{run_id}/rerun";
 const RECONCILE_ROUTE: &str = "/ui/workflow-runs/{run_id}/reconcile";
 /// Every write this workspace registers; the CSRF test routes these same patterns.
 #[cfg(test)]
-const WRITE_ROUTES: [&str; 4] = [CANCEL_ROUTE, RETRY_ROUTE, RERUN_ROUTE, RECONCILE_ROUTE];
+const WRITE_ROUTES: [&str; 5] = [
+    CANCEL_ROUTE,
+    RETRY_ROUTE,
+    RERUN_ROUTE,
+    RECONCILE_ROUTE,
+    gmail::ROUTE,
+];
 
 pub(super) fn router() -> Router<AppState> {
     Router::new()
         .route("/ui/workflow-runs", get(workspace))
+        .route(gmail::ROUTE, get(gmail::page).post(gmail::submit))
         .route("/ui/workflow-runs/list", get(list))
         .route("/ui/workflow-runs/events", get(events::stream))
         .route("/ui/workflow-runs/{run_id}", get(pane))
@@ -289,12 +297,12 @@ impl Ui {
     /// What a pane renders from, for a run the caller may see.
     async fn pane_parts(&self, company: Uuid, run: Uuid) -> AppResult<PaneParts> {
         let view = self.visible_run(company, run).await?;
-        let graph_html = match self
+        let bundle = self
             .engine
             .run_views()
             .run_bundle(super::company(company), RunId::new(run))
-            .await?
-        {
+            .await?;
+        let graph_html = match bundle {
             Some(bundle) => pages::workflow_graph_view(
                 &workflow_graph(bundle.compiled().graph().definition()),
                 &marks(&view),
@@ -671,6 +679,24 @@ async fn workspace(ui: Ui, Query(query): Query<WorkspaceQuery>) -> AppResult<Htm
         titles: &page.titles,
         options: &options,
     });
+    let google_start = if let Some(binding) = scope.binding {
+        let actor = ui.actor()?;
+        let company = super::company(company_id);
+        ui.engine
+            .google_binding_evidence(company, actor, binding)
+            .await?
+            .map(|evidence| {
+                let label = pages::google_workflow_start_label(&evidence.operations);
+                format!(
+                    r#"<p><a class="link" href="{}">{label}</a></p>"#,
+                    pages::escape_html_attr(&gmail::initial_url(company_id, binding.as_uuid())),
+                )
+            })
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let list_html = format!("{google_start}{list_html}");
     let pane_html = match query.run_id {
         Some(run) => ui.run_pane_html(company_id, run, None).await?,
         None => pages::run_empty_pane("Choose a run to see what it did."),
@@ -929,14 +955,21 @@ pub(super) fn selected(mut response: Response) -> Response {
 }
 
 /// The step read already applied a fresh viewer check to its run-selected summary.
+#[derive(Debug, Deserialize)]
+struct StepQuery {
+    company_id: Uuid,
+    gmail_after: Option<Uuid>,
+    calendar_after: Option<Uuid>,
+}
+
 /// GET /ui/workflow-runs/{run}/steps/{execution} — one step's body, when its row opens.
 async fn step(
     ui: Ui,
     Path((run, execution)): Path<(Uuid, Uuid)>,
-    Query(query): Query<CompanyQuery>,
+    Query(query): Query<StepQuery>,
 ) -> AppResult<Html<String>> {
     let company = ui.company(query.company_id).await?.id;
-    ui.visible_run(company, run).await?;
+    let authorized = ui.visible_run(company, run).await?;
     let company_id = super::company(company);
     let step = ui
         .engine
@@ -951,6 +984,43 @@ async fn step(
         )
         .await?
         .ok_or_else(|| AppError::NotFound("Workflow step not found".into()))?;
+    let selection = match step.gmail.as_ref() {
+        Some(
+            result @ (crate::application::workflow::gmail::StepResult::Search { .. }
+            | crate::application::workflow::gmail::StepResult::Thread(_)),
+        ) => Some(
+            gmail::choose_target(
+                &ui,
+                company_id,
+                &authorized.detail.summary,
+                execution,
+                result,
+                query.gmail_after,
+            )
+            .await?,
+        ),
+        _ => None,
+    };
+    if query.gmail_after.is_some() {
+        return Ok(Html(selection.unwrap_or_default()));
+    }
+    let calendar = match step.calendar.as_ref() {
+        Some(result) => Some(
+            gmail::calendar_choices(
+                &ui,
+                company_id,
+                &authorized.detail.summary,
+                execution,
+                result,
+                query.calendar_after,
+            )
+            .await?,
+        ),
+        None => None,
+    };
+    if query.calendar_after.is_some() {
+        return Ok(Html(calendar.unwrap_or_default()));
+    }
     let calls = ui.call_access(company, &step.channel_calls, None).await?;
     let mut body = pages::run_step_body(&pages::StepBodyView {
         company_id: company,
@@ -958,6 +1028,12 @@ async fn step(
         step: &step,
         calls: &calls,
     });
+    if let Some(selection) = selection {
+        body.push_str(&selection);
+    }
+    if let Some(calendar) = calendar {
+        body.push_str(&calendar);
+    }
     if step.agent.is_some() || step.payload_restricted {
         body.push_str(&pages::agent_history_loader(pages::HistoryAnchor {
             company,
@@ -985,8 +1061,10 @@ pub(crate) async fn page_for_tests(
         Some(execution) => Ok(step(
             ui,
             Path((run, execution)),
-            Query(CompanyQuery {
+            Query(StepQuery {
                 company_id: company,
+                gmail_after: None,
+                calendar_after: None,
             }),
         )
         .await?
@@ -1032,3 +1110,173 @@ pub(crate) async fn rerun_for_tests(
 #[cfg(test)]
 #[path = "runs_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+pub(crate) async fn submit_gmail_selection_for_tests(
+    persistence: &crate::adapters::persistence::PostgresPersistence,
+    engine: &Engine,
+    user: Uuid,
+    company: Uuid,
+    binding: Uuid,
+    command: serde_json::Value,
+) -> Response {
+    let ui = tests::ui_over(persistence, engine, user);
+    let uri = format!("{}?company_id={company}&binding_id={binding}", gmail::ROUTE)
+        .parse()
+        .unwrap();
+    let target = Query::try_from_uri(&uri).unwrap();
+    let body = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("command", &command.to_string())
+        .append_pair("accept", "on")
+        .finish();
+    gmail::submit(ui, target, body.into()).await.into_response()
+}
+
+#[cfg(test)]
+pub(crate) fn fixture_browser_routes(
+    persistence: Arc<crate::adapters::persistence::PostgresPersistence>,
+    engine: Engine,
+) -> Router {
+    use axum::{body::Bytes, extract::State};
+    type FixtureState = (
+        Arc<crate::adapters::persistence::PostgresPersistence>,
+        Engine,
+    );
+    Router::new()
+        .route(
+            "/ui/workflow-runs",
+            get(
+                |State((persistence, engine)): State<FixtureState>,
+                 user: AuthenticatedUser,
+                 query| async move {
+                    workspace(tests::ui_over(&persistence, &engine, user.id), query).await
+                },
+            ),
+        )
+        .route(
+            "/ui/workflow-runs/{run_id}",
+            get(
+                |State((persistence, engine)): State<FixtureState>,
+                 user: AuthenticatedUser,
+                 path,
+                 query| async move {
+                    pane(tests::ui_over(&persistence, &engine, user.id), path, query).await
+                },
+            ),
+        )
+        .route(
+            "/ui/workflow-runs/{run_id}/steps/{execution_id}",
+            get(
+                |State((persistence, engine)): State<FixtureState>,
+                 user: AuthenticatedUser,
+                 path,
+                 query| async move {
+                    step(tests::ui_over(&persistence, &engine, user.id), path, query).await
+                },
+            ),
+        )
+        .route(
+            gmail::ROUTE,
+            get(
+                |State((persistence, engine)): State<FixtureState>,
+                 user: AuthenticatedUser,
+                 query| async move {
+                    gmail::page(tests::ui_over(&persistence, &engine, user.id), query).await
+                },
+            )
+            .post(
+                |State((persistence, engine)): State<FixtureState>,
+                 user: AuthenticatedUser,
+                 query,
+                 body: Bytes| async move {
+                    gmail::submit(tests::ui_over(&persistence, &engine, user.id), query, body).await
+                },
+            ),
+        )
+        .route(
+            RERUN_ROUTE,
+            post(
+                |State((persistence, engine)): State<FixtureState>,
+                 user: AuthenticatedUser,
+                 path,
+                 query,
+                 body: Bytes| async move {
+                    controls::rerun(
+                        tests::ui_over(&persistence, &engine, user.id),
+                        path,
+                        query,
+                        body,
+                    )
+                    .await
+                },
+            ),
+        )
+        .route(
+            "/ui/workflows/new",
+            post(
+                |State((persistence, engine)): State<FixtureState>,
+                 user: AuthenticatedUser,
+                 query,
+                 body: Bytes| async move {
+                    super::authoring::create_for_fixture(
+                        tests::ui_over(&persistence, &engine, user.id),
+                        query,
+                        body,
+                    )
+                    .await
+                },
+            ),
+        )
+        .route(
+            "/ui/workflows/{workflow_id}/save",
+            post(
+                |State((persistence, engine)): State<FixtureState>,
+                 user: AuthenticatedUser,
+                 path,
+                 query,
+                 body: Bytes| async move {
+                    super::authoring::save_for_fixture(
+                        tests::ui_over(&persistence, &engine, user.id),
+                        path,
+                        query,
+                        body,
+                    )
+                    .await
+                },
+            ),
+        )
+        .route(
+            "/ui/workflows/{workflow_id}/sample",
+            post(
+                |State((persistence, engine)): State<FixtureState>,
+                 user: AuthenticatedUser,
+                 path,
+                 query,
+                 body: Bytes| async move {
+                    super::authoring::sample_for_fixture(
+                        tests::ui_over(&persistence, &engine, user.id),
+                        path,
+                        query,
+                        body,
+                    )
+                    .await
+                },
+            ),
+        )
+        .with_state((persistence, engine.clone()))
+        .merge(
+            Router::new()
+                .route(
+                    "/ui/workflow-decisions/{decision_id}",
+                    get(super::super::decisions::page),
+                )
+                .route(
+                    "/ui/workflow-decisions/{decision_id}/submit",
+                    post(super::super::decisions::ui_submit),
+                )
+                .with_state(engine),
+        )
+        .layer(axum::middleware::map_response(
+            super::super::private_workflow_response,
+        ))
+}

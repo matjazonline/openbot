@@ -724,8 +724,16 @@ pub(in crate::adapters::persistence) async fn extract_published_procedure_audit_
     .bind(version_id)
     .fetch_all(&mut *db)
     .await?;
-    let mcp_rows: Vec<(String, Option<Uuid>, String)> = sqlx::query_as(
-        "SELECT slot_name, connection_id, tool_name \
+    type McpSelectionRow = (
+        String,
+        Option<Uuid>,
+        String,
+        Option<
+            sqlx::types::Json<crate::application::workflow::lifecycle::GoogleMcpSelectionEvidence>,
+        >,
+    );
+    let mcp_rows: Vec<McpSelectionRow> = sqlx::query_as(
+        "SELECT slot_name, connection_id, tool_name, google_evidence \
          FROM workflow_version_mcp_selections \
          WHERE company_id = $1 AND version_id = $2 \
          ORDER BY position",
@@ -746,7 +754,7 @@ pub(in crate::adapters::persistence) async fn extract_published_procedure_audit_
             });
         }
     }
-    for (slot, connection_id, tool_name) in mcp_rows {
+    for (slot, connection_id, tool_name, evidence) in mcp_rows {
         if let (Some(connection_id), Ok(slot), Ok(tool_name)) = (
             connection_id,
             ResourceName::parse(slot),
@@ -756,6 +764,7 @@ pub(in crate::adapters::persistence) async fn extract_published_procedure_audit_
                 slot,
                 connection_id,
                 tool_name,
+                google_evidence: evidence.map(|json| json.0),
             });
         }
     }

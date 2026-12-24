@@ -140,6 +140,23 @@ pub(super) fn render_mcp_connections_section(
     } else {
         out.push_str(r##"<div class="grid grid-cols-1 gap-3 md:grid-cols-2">"##);
         for mcp in mcp_connections {
+            let google = crate::application::integrations::manifests::reserved_google_mcp(
+                mcp.endpoint.as_str(),
+            );
+            let (configure_url, configure_label) = if google {
+                (
+                    format!(
+                        "/ui/companies/{company_id}/connection-credentials/mcp/{}",
+                        mcp.id
+                    ),
+                    "Google MCP setup",
+                )
+            } else {
+                (
+                    format!("/ui/companies/{company_id}/mcp-connections/{}", mcp.id),
+                    "Review &amp; configure",
+                )
+            };
             let status_badge = if mcp.enabled {
                 r##"<span class="badge badge-success badge-sm">Enabled</span>"##
             } else {
@@ -155,14 +172,14 @@ pub(super) fn render_mcp_connections_section(
     </div>
     <div class="flex items-center gap-2">
       {status_badge}
-      <a class="link text-xs" href="/ui/companies/{company_id}/mcp-connections/{id}">Review &amp; configure</a>
+      <a class="link text-xs" href="{configure_url}">{configure_label}</a>
     </div>
   </div>"##,
                 id = mcp.id,
                 slug = escape_html_text(mcp.slug.as_str()),
                 endpoint = escape_html_text(mcp.endpoint.as_str()),
             );
-            if !mcp.discovered_tools.is_empty() {
+            if !google && !mcp.discovered_tools.is_empty() {
                 let granted: BTreeSet<&str> = mcp.tool_grants.iter().map(|g| g.as_str()).collect();
                 let _ = write!(
                     out,

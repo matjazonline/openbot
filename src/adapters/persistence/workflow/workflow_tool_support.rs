@@ -309,6 +309,7 @@ impl ToolSetup {
         let company = self.fixture.target.company;
         WorkflowService::new(p.clone(), p.clone(), p.clone(), p.clone(), Preflight)
             .admit(AdmitWorkflowRequest {
+                selection: None,
                 history_session: None,
                 company_id: company,
                 actor: self.fixture.target.actor,

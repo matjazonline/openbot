@@ -132,6 +132,7 @@ async fn admit_run(
         .unwrap();
     let result = WorkflowService::new(p.clone(), p.clone(), p.clone(), p.clone(), Preflight)
         .admit(AdmitWorkflowRequest {
+            selection: None,
             history_session: None,
             company_id: company,
             actor: owner,

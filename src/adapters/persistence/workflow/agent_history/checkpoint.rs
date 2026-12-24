@@ -33,14 +33,19 @@ fn reference(prepared: &Value) -> AppResult<Option<AgentExchangeId>> {
 async fn record_on(
     db: &mut PgConnection,
     scope: ActionScope,
-    actual_mode: AgentUseMode,
+    eligibility: CheckpointEligibility,
     prepared: &Value,
 ) -> AppResult<Option<Record>> {
     if prepared["version"] != crate::application::workflow::agent::PREPARED_AGENT_VERSION {
         return Err(invalid());
     }
     let reference = reference(prepared)?;
-    if actual_mode == AgentUseMode::ModelOnly {
+    if eligibility.screened {
+        crate::application::workflow::agent::screen_saved_google_preparation(prepared)?;
+    } else if !prepared["google_screening"].is_null() {
+        return Err(invalid());
+    }
+    if eligibility.mode == AgentUseMode::ModelOnly || eligibility.screened {
         let valid_skills = prepared
             .get("skills")
             .and_then(|v| {
@@ -90,7 +95,7 @@ async fn record_on(
         || row.agent_id != selection.agent.as_uuid()
         || row.revision_id != selection.revision.as_uuid()
         || row.manifest_id != selection.manifest.as_uuid()
-        || selection.mode != actual_mode
+        || selection.mode != eligibility.mode
         || !row.input_matches
         || row.output_contract["schema"] != prepared["output_schema"]
         || row.frozen_preparation.as_ref() != Some(prepared)
@@ -110,14 +115,22 @@ struct StepSource {
 
 /// Generic native checkpoint fixtures may be non-model work. The immutable program, rather
 /// than a caller's prepared label, decides whether this is an eligible production agent.
-async fn eligible_on(db: &mut PgConnection, scope: ActionScope) -> AppResult<AgentUseMode> {
+struct CheckpointEligibility {
+    mode: AgentUseMode,
+    screened: bool,
+}
+
+async fn eligible_on(
+    db: &mut PgConnection,
+    scope: ActionScope,
+) -> AppResult<CheckpointEligibility> {
     let source=sqlx::query_as::<_,StepSource>(
         "SELECT stored.bundle,execution.step_id FROM workflow_runs AS run \
          JOIN workflow_bundles AS stored ON stored.company_id=run.company_id AND stored.digest=run.bundle_digest \
          JOIN workflow_executions AS execution ON execution.company_id=run.company_id AND execution.run_id=run.id \
          WHERE run.company_id=$1 AND run.id=$2 AND execution.id=$3 AND octet_length(stored.bundle)<=$4",
     ).bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(scope.execution.as_uuid())
-        .bind(MAX_BUNDLE_BYTES as i32).fetch_optional(db).await?.ok_or_else(missing)?;
+        .bind(MAX_BUNDLE_BYTES as i32).fetch_optional(&mut *db).await?.ok_or_else(missing)?;
     let bundle = restore_bundle(
         &source.bundle,
         &crate::adapters::workflow_source::WorkflowSourceDecoder,
@@ -130,10 +143,14 @@ async fn eligible_on(db: &mut PgConnection, scope: ActionScope) -> AppResult<Age
         .steps
         .get(&step)
         .ok_or_else(invalid)?;
-    Ok(if kind.step_type.as_str() == "agent.run" {
+    let mode = if kind.step_type.as_str() == "agent.run" {
         AgentUseMode::Tools
     } else {
         AgentUseMode::ModelOnly
+    };
+    Ok(CheckpointEligibility {
+        mode,
+        screened: super::super::gmail_runtime::needs_screened_agent_on(db, scope, &bundle).await?,
     })
 }
 
@@ -141,12 +158,23 @@ pub(in crate::adapters::persistence::workflow) async fn check_prepared_on(
     db: &mut PgConnection,
     scope: ActionScope,
     actual_mode: AgentUseMode,
+    bundle: &crate::application::workflow::publication::PublishedBundle,
     prepared: &Value,
 ) -> AppResult<()> {
     if prepared["version"] != crate::application::workflow::agent::PREPARED_AGENT_VERSION {
         return Err(invalid());
     }
-    record_on(db, scope, actual_mode, prepared).await?;
+    let screened = super::super::gmail_runtime::needs_screened_agent_on(db, scope, bundle).await?;
+    record_on(
+        db,
+        scope,
+        CheckpointEligibility {
+            mode: actual_mode,
+            screened,
+        },
+        prepared,
+    )
+    .await?;
     Ok(())
 }
 

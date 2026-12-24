@@ -49,15 +49,25 @@ async fn vault_authoring_picker_is_owner_scoped_and_only_exposes_approved_metada
     assert_eq!(status, StatusCode::OK);
     assert!(consent.contains("&lt;private label&gt;") && consent.contains("hx-sync=\"this:drop\""));
     assert!(!consent.contains("sentinel-never-in-browser"));
-    if let Some(directory) = std::env::var_os("VAULT_AUTHORING_BROWSER_FIXTURES") {
-        let directory = std::path::PathBuf::from(directory);
-        std::fs::create_dir_all(&directory).unwrap();
+    let directory =
+        std::env::var_os("VAULT_AUTHORING_BROWSER_FIXTURES").map(std::path::PathBuf::from);
+    if let Some(directory) = &directory {
+        std::fs::create_dir_all(directory).unwrap();
         let (_, source) = html(&f, &source, &f.cookie).await;
         std::fs::write(directory.join("source.html"), source).unwrap();
         std::fs::write(directory.join("consent.html"), &consent).unwrap();
+        crate::adapters::http::routes::ui_integrations::tests::google_tests::emit_google_fixtures(
+            directory,
+        )
+        .await;
         std::fs::write(
             directory.join("app.js"),
             crate::adapters::http::pages::application_javascript(),
+        )
+        .unwrap();
+        std::fs::write(
+            directory.join("theme-init.js"),
+            crate::adapters::http::pages::theme_init_javascript(),
         )
         .unwrap();
     }
@@ -65,18 +75,37 @@ async fn vault_authoring_picker_is_owner_scoped_and_only_exposes_approved_metada
     assert_eq!(status, StatusCode::OK);
     assert!(!denied.contains("private label"));
     assert!(!denied.contains(&f.account.id.as_uuid().to_string()));
-    let response = f
-        .app
-        .clone()
-        .oneshot(f.request(
-            "POST",
-            &f.path(),
-            format!("account_revision={}%3A1", f.account.id.as_uuid()),
-            Some("http://localhost:3000"),
-        ))
-        .await
+    let mut request = f.request(
+        "POST",
+        &f.path(),
+        format!("account_revision={}%3A1", f.account.id.as_uuid()),
+        Some("http://localhost:3000"),
+    );
+    request
+        .headers_mut()
+        .insert("HX-Request", "true".parse().unwrap());
+    let response = f.app.clone().oneshot(request).await.unwrap();
+    let account_path = format!("/ui/profile/vault/{}", f.account.id.as_uuid());
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["HX-Redirect"], account_path);
+    assert!(!response.headers().contains_key("Location"));
+    let (status, account) = html(&f, &account_path, &f.cookie).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(account.contains("Owner consent recorded") && account.contains("Unbind connection"));
+    assert!(!account.contains("id=\"vault-binding-consent\""));
+    if let Some(directory) = &directory {
+        let headers: std::collections::BTreeMap<_, _> = ["location", "hx-redirect"]
+            .into_iter()
+            .filter_map(|name| Some((name, response.headers().get(name)?.to_str().unwrap())))
+            .collect();
+        let reply = serde_json::json!({"status": response.status().as_u16(), "headers": headers, "target": account_path});
+        std::fs::write(
+            directory.join("generic-confirmation.json"),
+            reply.to_string(),
+        )
         .unwrap();
-    assert!(response.status().is_redirection());
+        std::fs::write(directory.join("generic-owner-account.html"), account).unwrap();
+    }
     let (status, configured) = html(&f, &source, &other.cookie).await;
     assert_eq!(status, StatusCode::OK);
     assert!(

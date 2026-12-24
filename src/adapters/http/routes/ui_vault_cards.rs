@@ -9,8 +9,8 @@ use std::sync::Arc;
 use crate::application::ports::connect_card_sessions::{ConnectCardSession, ConnectCardSessions};
 use axum::{
     Form, Router,
-    extract::{DefaultBodyLimit, FromRequestParts, Path, Query},
-    http::{HeaderValue, StatusCode, header, request::Parts},
+    extract::{DefaultBodyLimit, FromRef, FromRequestParts, Path, Query},
+    http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts},
     response::{Html, IntoResponse, Response},
     routing::{get, post},
 };
@@ -28,6 +28,7 @@ use crate::{
                 VaultConnectConsentPage, VaultRequestSecretPage, vault_connect_consent_page,
                 vault_request_secret_page,
             },
+            session::SessionAuthority,
         },
         integrations::owner::verified_owner,
     },
@@ -36,8 +37,11 @@ use crate::{
         integrations::{
             IntegrationGateway, StaticAccountInput, VerifiedOwner,
             catalog::mcp_directory::validate_https_public_origin,
+            manifests::{is_google_mcp, is_google_mcp_app, reserved_google_mcp},
         },
-        use_cases::integration_binding::{BindingProposal, IntegrationBindings},
+        use_cases::integration_binding::{
+            BindingProposal, GoogleCardConfirmation, GoogleConsent, IntegrationBindings,
+        },
         workflow::{
             WorkflowActor,
             waits::{
@@ -79,7 +83,11 @@ pub(super) const WRITE_ROUTES: &[&str] = &[
     "/ui/profile/vault/request-secret",
 ];
 
-pub(super) fn router() -> Router<AppState> {
+pub(super) fn router<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    VaultCardServices: FromRef<S>,
+{
     Router::new()
         .route("/ui/profile/vault/connect", get(connect_consent_page))
         .route(
@@ -97,30 +105,53 @@ pub(super) fn router() -> Router<AppState> {
         .layer(DefaultBodyLimit::max(64 * 1024))
 }
 
-struct VaultCardsWorkspace {
-    connect_sessions: Arc<dyn ConnectCardSessions>,
-    company_use_cases: Arc<CompanyUseCases>,
-    integrations: Arc<dyn IntegrationGateway>,
-    integration_bindings: Arc<dyn IntegrationBindings>,
-    workflow: Arc<WorkflowServices>,
-    user: AuthenticatedUser,
+#[derive(Clone)]
+pub(super) struct VaultCardServices {
+    pub(super) sessions: Arc<SessionAuthority>,
+    pub(super) app_domain: String,
+    pub(super) connect_sessions: Arc<dyn ConnectCardSessions>,
+    pub(super) company_use_cases: Arc<CompanyUseCases>,
+    pub(super) integrations: Arc<dyn IntegrationGateway>,
+    pub(super) integration_bindings: Arc<dyn IntegrationBindings>,
+    pub(super) workflow: Arc<WorkflowServices>,
 }
 
-impl FromRequestParts<AppState> for VaultCardsWorkspace {
-    type Rejection = AuthError;
-
-    async fn from_request_parts(
-        parts: &mut Parts,
-        state: &AppState,
-    ) -> Result<Self, Self::Rejection> {
-        let user = AuthenticatedUser::from_request_parts(parts, state).await?;
-        Ok(Self {
+impl FromRef<AppState> for VaultCardServices {
+    fn from_ref(state: &AppState) -> Self {
+        Self {
+            sessions: state.sessions.clone(),
+            app_domain: state.config.app_domain_name.clone(),
             connect_sessions: state.connect_card_sessions.clone(),
             company_use_cases: state.company_use_cases.clone(),
             integrations: state.integrations.clone(),
             integration_bindings: state.integration_bindings.clone(),
             workflow: state.workflow.clone(),
-            user,
+        }
+    }
+}
+
+struct VaultCardsWorkspace {
+    services: VaultCardServices,
+    user: AuthenticatedUser,
+}
+
+impl std::ops::Deref for VaultCardsWorkspace {
+    type Target = VaultCardServices;
+    fn deref(&self) -> &Self::Target {
+        &self.services
+    }
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for VaultCardsWorkspace
+where
+    VaultCardServices: FromRef<S>,
+{
+    type Rejection = AuthError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        Ok(Self {
+            services: VaultCardServices::from_ref(state),
+            user: AuthenticatedUser::from_request_parts(parts, state).await?,
         })
     }
 }
@@ -216,7 +247,8 @@ async fn render_connect_consent(
     let app_id = AppId::parse(&query.app)?;
     let pinned = validate_https_public_origin(&query.destination)
         .map_err(|_| AppError::BadRequest("Destination must be a public HTTPS origin".into()))?;
-    let pinned_origin = pinned.as_str().trim_end_matches('/');
+    let google = is_google_mcp_app(&app_id);
+    let pinned_origin = connect_destination(&app_id, &query.destination, &pinned)?;
     let owner = verified_owner(&workspace.user);
     let clean_correlation = query
         .correlation
@@ -244,6 +276,9 @@ async fn render_connect_consent(
     } else {
         None
     };
+    if google && (card_binding.is_none() || query.proposal_id.is_none()) {
+        return Err(IntegrationError::Denied.into());
+    }
     let settled_notice = card_binding
         .as_ref()
         .and_then(|binding| settled_card_notice(&binding.wait_state));
@@ -270,6 +305,15 @@ async fn render_connect_consent(
         None => None,
     };
 
+    if google
+        && settled_notice.is_none()
+        && !verified_proposal
+            .as_ref()
+            .is_some_and(|p| p.google_consent == Some(GoogleConsent::Activate))
+    {
+        return Err(IntegrationError::Denied.into());
+    }
+
     // What the page shows is what the connect will request, from the app itself, never from
     // the link that opened it (finding 02 #4).
     let selected = workspace
@@ -278,32 +322,46 @@ async fn render_connect_consent(
         .await?
         .into_iter()
         .find(|c| c.id == app_id);
-    let connectable = selected.is_some();
+    let oauth_connectable = selected.is_some() && !google;
     let requested_scopes = selected
         .map(|app| app.requested_scopes.join(" "))
         .unwrap_or_default();
-    let choices = workspace
-        .integrations
-        .account_choices(&owner, &app_id, PageRequest::new(None, 50)?)
-        .await?;
-    let ready_accounts: Vec<_> = choices
-        .accounts
-        .into_iter()
-        .filter(|a| a.status == AccountStatus::Ready)
-        .collect();
-
+    let ready_accounts = if google {
+        if settled_notice.is_some() {
+            Vec::new()
+        } else {
+            pinned_card_account(&*workspace.integrations, &owner, verified_proposal.as_ref())
+                .await?
+                .into_iter()
+                .collect()
+        }
+    } else {
+        workspace
+            .integrations
+            .account_choices(&owner, &app_id, PageRequest::new(None, 50)?)
+            .await?
+            .accounts
+            .into_iter()
+            .filter(|account| account.status == AccountStatus::Ready)
+            .collect()
+    };
     let (display_company, display_app, display_destination) = match &verified_proposal {
         Some(proposal) => (
             proposal.company_name.as_str(),
             proposal.app.as_str(),
-            proposal.destination.as_str().trim_end_matches('/'),
+            if google {
+                proposal.destination.as_str()
+            } else {
+                proposal.destination.as_str().trim_end_matches('/')
+            },
         ),
         None => (company.name.as_str(), app_id.as_str(), pinned_origin),
     };
 
     // Preserve ConnectAppCard resume context across OAuth redirects using a user-bound
     // query-free SafeReturnTarget (`/ui/profile/vault/connect-sessions/{id}`).
-    let return_target = if connectable {
+    let mut card_session = None;
+    let return_target = if oauth_connectable || (google && !ready_accounts.is_empty()) {
         let session_id = match existing_session {
             Some(id) => id,
             None => {
@@ -323,18 +381,21 @@ async fn render_connect_consent(
                     .await?
             }
         };
+        card_session = Some(session_id);
         format!("/ui/profile/vault/connect-sessions/{session_id}")
     } else {
         "/ui/profile/vault".to_string()
     };
 
     let html = vault_connect_consent_page(&VaultConnectConsentPage {
+        card_session,
+        google_proposal: verified_proposal.as_ref().filter(|_| google),
         company_id: company.id,
         company_name: display_company,
         app_slug: display_app,
         destination: display_destination,
         scopes: &requested_scopes,
-        oauth_connectable: connectable,
+        oauth_connectable,
         ready_accounts: &ready_accounts,
         proposal_id: query.proposal_id,
         run_id: query.run_id,
@@ -346,9 +407,35 @@ async fn render_connect_consent(
     Ok(no_store_html(StatusCode::OK, html))
 }
 
+async fn pinned_card_account(
+    gateway: &dyn IntegrationGateway,
+    owner: &VerifiedOwner,
+    proposal: Option<&BindingProposal>,
+) -> AppResult<Option<crate::domain::integrations::ConnectedAccount>> {
+    let Some((proposal, id)) =
+        proposal.and_then(|proposal| proposal.eligible_account.map(|id| (proposal, id)))
+    else {
+        return Ok(None);
+    };
+    let account = match gateway.get_account(owner, id).await {
+        Ok(account) => account,
+        Err(IntegrationError::NotFound) => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let eligible = gateway
+        .binding_apps()
+        .await?
+        .into_iter()
+        .any(|app| app.id == proposal.app && app.accepts(&account));
+    Ok(eligible.then_some(account))
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ConfirmConnectForm {
+    screening_acceptance: Option<crate::domain::integrations::AppPolicyDigest>,
+    #[serde(default, deserialize_with = "super::deserialize_empty_string_as_none")]
+    card_session: Option<Uuid>,
     company_id: Uuid,
     app: String,
     destination: String,
@@ -363,6 +450,7 @@ struct ConfirmConnectForm {
 
 async fn confirm_connect_and_resume(
     workspace: VaultCardsWorkspace,
+    headers: HeaderMap,
     Form(form): Form<ConfirmConnectForm>,
 ) -> AppResult<Response> {
     let (_, access) = load_readable_company(
@@ -377,7 +465,7 @@ async fn confirm_connect_and_resume(
     let app_id = AppId::parse(&form.app)?;
     let pinned = validate_https_public_origin(&form.destination)
         .map_err(|_| AppError::BadRequest("Destination must be a public HTTPS origin".into()))?;
-    let pinned_origin = pinned.as_str().trim_end_matches('/');
+    let pinned_origin = connect_destination(&app_id, &form.destination, &pinned)?;
     let (account_raw, revision_raw) = form
         .account_revision
         .split_once(':')
@@ -389,6 +477,44 @@ async fn confirm_connect_and_resume(
             .parse::<i64>()
             .map_err(|_| IntegrationError::Invalid)?,
     )?;
+
+    if is_google_mcp_app(&app_id) {
+        let owner = super::ui_vault_connect::browser(&workspace.sessions, &headers).await?;
+        let command = GoogleCardConfirmation {
+            owner,
+            company: company.id,
+            app: app_id,
+            destination: pinned,
+            account: account_id,
+            authorization: revision,
+            screening_acceptance: form.screening_acceptance,
+            run: form.run_id.ok_or(IntegrationError::Denied)?,
+            correlation: form
+                .correlation
+                .filter(|key| !key.is_empty() && key.len() <= 256)
+                .ok_or(IntegrationError::Denied)?,
+            proposal: form.proposal_id.ok_or(IntegrationError::Denied)?,
+            card_session: form.card_session.ok_or(IntegrationError::Denied)?,
+        };
+        let committed = workspace
+            .integration_bindings
+            .confirm_google_card(
+                command,
+                workspace.workflow.decision_notices(),
+                &workspace.app_domain,
+            )
+            .await?;
+        if committed {
+            workspace.workflow.wake_workers();
+        }
+        return Ok(no_store_html(
+            StatusCode::OK,
+            crate::adapters::http::pages::base_layout(
+                "Workflow resumed",
+                r#"<main class="mx-auto max-w-3xl p-6"><h1 class="text-2xl">Workflow resumed</h1><p role="status">Owner access confirmed and the parked workflow resumed.</p><a class="link" href="/ui/profile/vault">Return to private vault</a></main>"#,
+            ),
+        ));
+    }
 
     let owner = verified_owner(&workspace.user);
     let clean_correlation = form
@@ -425,6 +551,8 @@ async fn confirm_connect_and_resume(
         .and_then(|binding| settled_card_notice(&binding.wait_state))
     {
         let html = vault_connect_consent_page(&VaultConnectConsentPage {
+            card_session: None,
+            google_proposal: None,
             company_id: company.id,
             company_name: &company.name,
             app_slug: app_id.as_str(),
@@ -517,6 +645,8 @@ async fn confirm_connect_and_resume(
     let return_target = "/ui/profile/vault";
 
     let html = vault_connect_consent_page(&VaultConnectConsentPage {
+        card_session: None,
+        google_proposal: None,
         company_id: company.id,
         company_name: &company.name,
         app_slug: app_id.as_str(),
@@ -584,7 +714,7 @@ async fn request_secret_page(
     let app_id = AppId::parse(app)?;
     let pinned = validate_https_public_origin(&query.destination)
         .map_err(|_| AppError::BadRequest("Destination must be a public HTTPS origin".into()))?;
-    let pinned_origin = pinned.as_str().trim_end_matches('/');
+    let pinned_origin = connect_destination(&app_id, &query.destination, &pinned)?;
     let owner = verified_owner(&workspace.user);
     let key = if query.key.trim().is_empty() {
         "api-credential".to_string()
@@ -705,7 +835,7 @@ async fn submit_request_secret(
         .map_err(|_| AppError::BadRequest("Destination must be a public HTTPS origin".into()))?;
     let key = AccountKey::parse(&form.key)?;
     let label = form.label.trim().to_string();
-    let dest_origin = pinned.as_str().trim_end_matches('/').to_string();
+    let dest_origin = connect_destination(&app_id, &form.destination, &pinned)?.to_string();
 
     let owner = verified_owner(&workspace.user);
     let clean_correlation = form
@@ -846,6 +976,53 @@ async fn submit_request_secret(
     Ok(no_store_html(StatusCode::OK, html))
 }
 
+#[cfg(test)]
+pub(super) async fn submit_card_fixture(
+    services: VaultCardServices,
+    user: AuthenticatedUser,
+    headers: HeaderMap,
+    command: GoogleCardConfirmation,
+) -> AppResult<Response> {
+    let workspace = VaultCardsWorkspace { services, user };
+    confirm_connect_and_resume(
+        workspace,
+        headers,
+        Form(ConfirmConnectForm {
+            screening_acceptance: command.screening_acceptance,
+            card_session: Some(command.card_session),
+            company_id: command.company,
+            app: command.app.as_str().to_owned(),
+            destination: command.destination.as_str().to_owned(),
+            account_revision: format!(
+                "{}:{}",
+                command.account.as_uuid(),
+                command.authorization.get()
+            ),
+            proposal_id: Some(command.proposal),
+            run_id: Some(command.run),
+            correlation: Some(command.correlation),
+        }),
+    )
+    .await
+}
+
+fn connect_destination<'a>(
+    app: &AppId,
+    raw: &str,
+    pinned: &'a crate::domain::integrations::authority::ApprovedDestination,
+) -> AppResult<&'a str> {
+    if is_google_mcp_app(app) {
+        if is_google_mcp(raw) && pinned.as_str() == raw {
+            return Ok(pinned.as_str());
+        }
+        return Err(IntegrationError::Denied.into());
+    }
+    if reserved_google_mcp(raw) {
+        return Err(IntegrationError::Denied.into());
+    }
+    Ok(pinned.as_str().trim_end_matches('/'))
+}
+
 async fn verify_proposal_binding(
     bindings: &dyn IntegrationBindings,
     owner: &VerifiedOwner,
@@ -855,7 +1032,11 @@ async fn verify_proposal_binding(
     expected_origin: &str,
 ) -> AppResult<BindingProposal> {
     let proposal = bindings.proposal(owner, proposal_id).await?;
-    let proposal_origin = proposal.destination.as_str().trim_end_matches('/');
+    let proposal_origin = if proposal.google_consent.is_some() {
+        proposal.destination.as_str()
+    } else {
+        proposal.destination.as_str().trim_end_matches('/')
+    };
     if proposal.company != expected_company
         || &proposal.app != expected_app
         || proposal_origin != expected_origin

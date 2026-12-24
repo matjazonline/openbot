@@ -23,7 +23,7 @@ async fn integration_connect_admission_exhaustion_precedes_attempt_and_provider_
     for (method, path, origin) in [
         (
             "POST",
-            "/ui/profile/vault/apps/g%6dail/connect",
+            "/ui/profile/vault/apps/g%6dail_mcp-reply_draft/connect",
             Some("http://localhost:3000"),
         ),
         ("GET", "/auth/integrations/%67oogle/callback", None),
@@ -67,7 +67,7 @@ async fn integration_connect_admission_concurrent_callbacks_hold_the_real_active
     for (method, path, origin) in [
         (
             "POST",
-            "/ui/profile/vault/apps/g%6dail/connect",
+            "/ui/profile/vault/apps/g%6dail_mcp-reply_draft/connect",
             Some("http://localhost:3000"),
         ),
         ("HEAD", "/auth/integrations/%67oogle/callback", None),
@@ -88,9 +88,9 @@ async fn integration_connect_admission_concurrent_callbacks_hold_the_real_active
     let response = router
         .oneshot(request(
             "POST",
-            "/ui/profile/vault/apps/gmail/connect",
+            "/ui/profile/vault/apps/gmail_mcp-reply_draft/connect",
             Some(&f.cookie),
-            "",
+            &accept_screening(""),
             Some("http://localhost:3000"),
         ))
         .await

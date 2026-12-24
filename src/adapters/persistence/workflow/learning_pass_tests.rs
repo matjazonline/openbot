@@ -512,6 +512,7 @@ impl PassFixture {
             .services()
             .service()
             .admit(AdmitWorkflowRequest {
+                selection: None,
                 company_id: self.company,
                 actor: self.actor(actor),
                 association: RelatedAssociation::Channel(RelatedChannelId::new(desk)),

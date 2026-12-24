@@ -7,14 +7,17 @@ use crate::application::workflow::actions::*;
 use crate::{
     adapters::{
         integrations::owner::{client_namespace, company_binding},
-        persistence::{integration_bindings::binding, integrations::PostgresVault},
+        persistence::{
+            integration_bindings::{binding, mcp_binding},
+            integrations::PostgresVault,
+        },
     },
     application::{
         agent::ToolCallOrigin,
         integrations::{execution::CredentialDispatchGate, *},
         use_cases::integration_binding::BindingKind,
     },
-    domain::integrations::{self as integration, authority::*},
+    domain::integrations::{self as integration, UseGrantId, authority::*},
     entities::mcp::{CompanyMcpConnection, McpAuth},
 };
 use chrono::{DateTime, Utc};
@@ -33,7 +36,11 @@ pub(in crate::adapters::persistence) async fn http_snapshot(
         db,
         ConnectionIdentity {
             company: connection.company.as_uuid(),
-            id: connection.id,
+            binding: binding(
+                connection.company.as_uuid(),
+                connection.id,
+                BindingKind::Http,
+            ),
             kind: BindingKind::Http,
             reference,
             revision: connection.revision,
@@ -48,6 +55,73 @@ pub(in crate::adapters::persistence) async fn mcp_snapshot(
     db: &mut PgConnection,
     connection: &CompanyMcpConnection,
 ) -> AppResult<Option<AuthorizationSnapshot>> {
+    if crate::application::integrations::manifests::reserved_google_mcp(
+        connection.endpoint.as_str(),
+    ) {
+        let setup = crate::adapters::persistence::mcp::google_setup::on(
+            db,
+            connection.company_id,
+            connection.id,
+        )
+        .await?
+        .ok_or_else(missing)?;
+        if !connection.enabled
+            || setup.phase
+                != crate::application::use_cases::integration_binding::GoogleSetupPhase::Active
+        {
+            return Err(missing());
+        }
+        let current = mcp_configuration_snapshot(db, connection)
+            .await?
+            .ok_or_else(missing)?;
+        use crate::application::use_cases::integration_binding::ReviewedGoogleTool;
+        let reviewed: Option<sqlx::types::Json<Vec<ReviewedGoogleTool>>> = sqlx::query_scalar(
+            "SELECT proposal.google_reviewed_tools FROM integration_binding_proposals AS proposal
+             WHERE proposal.id=$1 AND proposal.company_id=$2 AND proposal.connection_id=$3
+               AND proposal.google_consent='activate' AND proposal.consumed AND proposal.connection_revision+1=$4
+               AND proposal.confirmed_account_id=$5 AND proposal.google_authorization=$6 AND proposal.app_policy=$7
+               AND proposal.google_screening_digest=$8 AND proposal.google_unit_id=$9",
+        ).bind(setup.proposal).bind(connection.company_id).bind(connection.id).bind(connection.revision)
+            .bind(current.account.as_uuid()).bind(current.account_authorization.get()).bind(current.app_policy.as_str())
+            .bind(crate::application::integrations::screening::disclosure_digest())
+            .bind(connection.unit_id).fetch_optional(&mut *db).await?;
+        let reviewed = reviewed.ok_or_else(missing)?;
+        if reviewed.0
+            != crate::adapters::persistence::mcp::google_setup::review_summary_on(
+                db, connection, &setup.app,
+            )
+            .await?
+            || setup.app != current.app
+            || !PostgresVault::google_account_current_on(db, &current).await?
+        {
+            return Err(missing());
+        }
+        let owner = grant_owner_user(db, current.grant).await?;
+        let member: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM department_members AS member
+             JOIN principals AS principal ON principal.company_id=member.company_id AND principal.user_id=member.root_user_id
+             WHERE member.company_id=$1 AND member.root_user_id=$2 AND principal.kind='person')",
+        ).bind(connection.company_id).bind(owner).fetch_one(&mut *db).await?;
+        if !member {
+            return Err(missing());
+        }
+        return Ok(Some(current));
+    }
+    mcp_configuration_snapshot(db, connection).await
+}
+
+pub(super) async fn grant_owner_user(db: &mut PgConnection, grant: UseGrantId) -> AppResult<Uuid> {
+    let grant = PostgresVault::grant_metadata_on(db, grant).await?;
+    if grant.owner.namespace != client_namespace() {
+        return Err(missing());
+    }
+    Uuid::parse_str(grant.owner.subject.as_str()).map_err(|_| missing())
+}
+
+pub(in crate::adapters::persistence) async fn mcp_configuration_snapshot(
+    db: &mut PgConnection,
+    connection: &CompanyMcpConnection,
+) -> AppResult<Option<AuthorizationSnapshot>> {
     let McpAuth::Integration(reference) = &connection.auth else {
         return Ok(None);
     };
@@ -55,7 +129,7 @@ pub(in crate::adapters::persistence) async fn mcp_snapshot(
         db,
         ConnectionIdentity {
             company: connection.company_id,
-            id: connection.id,
+            binding: mcp_binding(connection),
             kind: BindingKind::Mcp,
             reference,
             revision: connection.revision,
@@ -66,9 +140,44 @@ pub(in crate::adapters::persistence) async fn mcp_snapshot(
     .await
     .map(Some)
 }
+impl PostgresPersistence {
+    pub(crate) async fn invalidate_google_catalog(
+        &self,
+        request: &ActionDispatchRequest,
+        expected: &AuthorizationSnapshot,
+    ) -> AppResult<()> {
+        if !crate::application::integrations::manifests::is_google_mcp(
+            expected.destination.as_str(),
+        ) {
+            return Err(missing());
+        }
+        let company = request.scope().company;
+        let mut tx = self.pool().begin().await?;
+        lease::lock_lease_company_on(&mut tx, company).await?;
+        let connection: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM company_mcp_connections
+             WHERE company_id=$1 AND revision=$2 AND integration_grant_id=$3 AND integration_grant_revision=$4
+               AND integration_account_id=$5 AND integration_authorization=$6 AND endpoint_url=$7
+               AND google_app_id=$8 AND google_setup_phase='active' AND deleted_at IS NULL FOR UPDATE",
+        ).bind(company.as_uuid()).bind(expected.connection_revision.get()).bind(expected.grant.as_uuid())
+            .bind(expected.grant_revision.get()).bind(expected.account.as_uuid()).bind(expected.account_authorization.get())
+            .bind(expected.destination.as_str()).bind(expected.app.as_str()).fetch_optional(&mut *tx).await?;
+        if let Some(connection) = connection {
+            crate::adapters::persistence::mcp::google_setup::reset_on(
+                &mut tx,
+                company.as_uuid(),
+                connection,
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
 struct ConnectionIdentity<'a> {
     company: Uuid,
-    id: Uuid,
+    binding: integration::HostBinding,
     kind: BindingKind,
     reference: &'a IntegrationReference,
     revision: i64,
@@ -86,7 +195,7 @@ async fn snapshot(
         || grant.account != c.reference.account
         || grant.account_authorization != c.reference.authorization
         || grant.revision != c.reference.grant_revision
-        || grant.binding != binding(c.company, c.id, c.kind)
+        || grant.binding != c.binding
         || grant.host_scope != company_binding(c.company)
         || grant.destination != destination
         || grant.purpose != c.kind.purpose()
@@ -160,9 +269,10 @@ struct HostDispatchAuthority {
 }
 impl HostDispatchAuthority {
     async fn current(&self, tx: &mut Transaction<'_, Postgres>) -> AppResult<FrozenAction> {
-        let prefix = action_authority::prelock_live_on(
+        let prefix = action_authority::prelock_dispatch_with_owner_on(
             tx,
-            self.request.scope(),
+            &self.request,
+            None,
             Some(WorkflowActor::authenticated(self.owner)?),
         )
         .await?;
@@ -182,6 +292,11 @@ impl HostDispatchAuthority {
             return Err(missing());
         }
         let facts = http::runtime::facts(tx, self.request.scope()).await?;
+        let proof =
+            super::gmail_runtime::prove_on(tx, &facts.bundle, authorized.action.request()).await?;
+        if proof != authorized.action.request().context.gmail {
+            return Err(missing());
+        }
         let step: String = sqlx::query_scalar(
             "SELECT step_id FROM workflow_executions WHERE company_id=$1 AND run_id=$2 AND id=$3",
         )
@@ -359,6 +474,7 @@ impl PostgresPersistence {
         let wire_args = wire_arguments_on(&mut tx, &action, kind).await?;
         let target = operation_target(&action, kind, &wire_args)?;
         let invocation = AuthorizedInvocation {
+            calendar: action.request().context.calendar.clone(),
             authorization,
             operation: integration::OperationId::parse(action.operation_key().as_str())?,
             target,

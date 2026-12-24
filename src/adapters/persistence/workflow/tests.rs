@@ -21,6 +21,8 @@ mod change_watchers_tests;
 mod child_publication_tests;
 #[path = "company_templates_tests.rs"]
 mod company_templates_tests;
+#[path = "counted_integration_credentials.rs"]
+mod counted_integration_credentials;
 #[path = "external_triggers_e2e_tests.rs"]
 mod external_triggers_e2e_tests;
 #[path = "external_triggers_tests.rs"]

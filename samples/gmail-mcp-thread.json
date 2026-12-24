@@ -1,0 +1,127 @@
+{
+  "title": "gmail-mcp-thread",
+  "source": {
+    "format_version": 1,
+    "workflow_id": "10000000-0000-4000-8000-000000000002",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "thread_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "thread_id"
+      ],
+      "additionalProperties": false
+    },
+    "parameter_schema": {
+      "type": "object"
+    },
+    "output_schema": true,
+    "resources": [
+      {
+        "slot": "mail",
+        "kind": "mcp"
+      }
+    ],
+    "entry": "thread",
+    "steps": {
+      "thread": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "mail"
+          },
+          "tool": {
+            "literal": "get_thread"
+          },
+          "arguments": {
+            "object": {
+              "threadId": {
+                "ref": "/input/thread_id"
+              },
+              "messageFormat": {
+                "literal": "MINIMAL"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      }
+    },
+    "limits": {
+      "max_steps": 10,
+      "max_context_bytes": 65536
+    }
+  },
+  "sample": {
+    "input": {
+      "thread_id": "T"
+    },
+    "params": {},
+    "scripts": [
+      {
+        "workflow_id": "10000000-0000-4000-8000-000000000002",
+        "step": "thread",
+        "responses": [
+          {
+            "output": {
+              "content": [],
+              "isError": false,
+              "structuredContent": {
+                "id": "T",
+                "messages": [
+                  {
+                    "id": "A",
+                    "sender": "ada@example.test",
+                    "subject": "Earlier",
+                    "date": "2026-12-01"
+                  },
+                  {
+                    "id": "B",
+                    "sender": "ben@example.test",
+                    "subject": "Selected",
+                    "date": "2026-12-02"
+                  },
+                  {
+                    "id": "C",
+                    "sender": "cam@example.test",
+                    "subject": "Later",
+                    "date": "2026-12-03"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "agents": []
+  },
+  "reviewed_tools": {
+    "get_thread": {
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "threadId": {
+            "type": "string"
+          },
+          "messageFormat": {
+            "const": "MINIMAL"
+          }
+        },
+        "required": [
+          "threadId",
+          "messageFormat"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object"
+      }
+    }
+  }
+}

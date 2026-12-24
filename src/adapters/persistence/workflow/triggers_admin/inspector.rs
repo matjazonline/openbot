@@ -121,7 +121,7 @@ pub(super) async fn list_read_only_operations(
          FROM company_mcp_connections AS conn \
          JOIN workflow_mcp_operations AS op \
            ON op.company_id = conn.company_id AND op.connection_id = conn.id \
-         WHERE conn.company_id = $1 AND conn.deleted_at IS NULL AND conn.enabled = true \
+         WHERE conn.company_id = $1 AND conn.deleted_at IS NULL AND conn.enabled = true AND conn.google_app_id IS NULL \
            AND conn.unit_id IS NOT NULL \
            AND op.revoked_at IS NULL \
            AND op.approval_required = false \

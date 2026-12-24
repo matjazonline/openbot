@@ -50,6 +50,8 @@ check_conformance_inventory() (
 check_browser_fixtures() (
   set -e
   local fixture
+  # The Gmail Rust fixture starts the authenticated server and invokes this browser script.
+  test -s scripts/tests/gmail-batch3-browser.mjs
   local fixtures=(
     dump_html_injection_browser_fixtures dump_knowledge_browser_fixtures
     dump_memory_settings_browser_fixtures dump_autonomous_agent_authoring_browser_fixtures
@@ -59,6 +61,7 @@ check_browser_fixtures() (
     department_workspace_export_browser_fixtures
     department_workspace_export_browser_fixtures_live
     dump_learning_browser_fixtures dump_learning_publish_browser_fixtures
+    browser_gmail_batch3_reply_and_history_after_clearance_loss
   )
   cargo test --locked --offline --lib -- --ignored --list "${fixtures[@]}" > "$CHECK_WORK/browser-fixtures-list"
   for fixture in "${fixtures[@]}"; do

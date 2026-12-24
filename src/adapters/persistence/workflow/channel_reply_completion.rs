@@ -476,6 +476,8 @@ fn final_action(
         arguments: json!({"source_message":root.message_id,"content":content}),
         idempotency: None,
         context: ActionPolicyContext {
+            calendar: None,
+            gmail: None,
             integration: None,
             actor: root.actor_id,
             capability_ceiling: vec![TypeName::parse("message.reply").map_err(|_| invalid())?],

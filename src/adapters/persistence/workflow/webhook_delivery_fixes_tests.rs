@@ -312,6 +312,7 @@ async fn the_company_ceiling_counts_only_external_trigger_runs() {
 
     let manual = admission(&h.p)
         .admit(AdmitWorkflowRequest {
+            selection: None,
             history_session: None,
             company_id: h.company(),
             actor: h.fixture.target.actor,

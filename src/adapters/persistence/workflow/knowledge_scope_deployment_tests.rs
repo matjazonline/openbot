@@ -202,6 +202,7 @@ async fn admit(d: &Deployment, binding: BindingTarget, actor: WorkflowActor) -> 
         .services()
         .service()
         .admit(AdmitWorkflowRequest {
+            selection: None,
             history_session: None,
             company_id: company,
             actor,

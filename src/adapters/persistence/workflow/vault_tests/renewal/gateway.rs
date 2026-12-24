@@ -58,11 +58,11 @@ async fn vault_authoring_expired_google_publication_and_sealed_sample_never_refr
 }
 
 #[tokio::test]
-async fn integration_gateway_gmail_path_policy_rejects_before_refresh_or_business_entry() {
-    let setup = Box::pin(setup("https://gmail.googleapis.com", Entrance::Http)).await;
+async fn integration_gateway_oauth_http_path_policy_rejects_before_refresh_or_business_entry() {
+    let setup = Box::pin(setup("https://api.github.com", Entrance::Http)).await;
     let server = TokenServer::new().await;
     let mut registry = CodeOwnedRegistry::default();
-    registry.register(server.google_entry()).unwrap();
+    registry.register(server.reusable_http_entry()).unwrap();
     let vault = PostgresVault::with_registry(setup.fixture.persistence.clone(), Arc::new(registry));
     let account = managed(
         &vault,
@@ -71,7 +71,7 @@ async fn integration_gateway_gmail_path_policy_rejects_before_refresh_or_busines
         Utc::now() - ChronoDuration::seconds(1),
     )
     .await;
-    attach_app(&setup, &vault, &account, AppId::parse("gmail").unwrap()).await;
+    attach_app(&setup, &vault, &account, AppId::parse("github").unwrap()).await;
     let transport = ScriptedTransport::new("never-read", "bearer", Delivery::Accepted);
     let actions = super::super::execution::runtime(&setup, &vault, transport.clone());
     assert!(
@@ -101,8 +101,10 @@ async fn vault_workflow_http_google_refresh_waits_for_approval_then_keeps_native
     ))
     .await;
     let server = TokenServer::new().await;
-    let vault =
-        PostgresVault::with_registry(setup.fixture.persistence.clone(), google_registry(&server));
+    let vault = PostgresVault::with_registry(
+        setup.fixture.persistence.clone(),
+        reusable_registry(&server),
+    );
     let expires = Utc::now() + ChronoDuration::seconds(5);
     let account = managed(
         &vault,
@@ -111,7 +113,7 @@ async fn vault_workflow_http_google_refresh_waits_for_approval_then_keeps_native
         expires,
     )
     .await;
-    attach_app(&setup, &vault, &account, AppId::parse("gmail").unwrap()).await;
+    attach_app(&setup, &vault, &account, AppId::parse("github").unwrap()).await;
     let transport = ScriptedTransport::new("renewed-access-sentinel", "bearer", Delivery::Accepted);
     let p = &setup.fixture.persistence;
     let notices = crate::adapters::persistence::workflow::tests::approval_test_support::notices(p);

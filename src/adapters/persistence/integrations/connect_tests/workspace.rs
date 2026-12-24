@@ -62,6 +62,7 @@ async fn integration_connect_workspace_identity_needs_neither_email_nor_refresh_
         .begin_connect(
             &f.owner,
             BeginConnect {
+                screening_acceptance: None,
                 app: AppId::parse("workspace-a").unwrap(),
                 config: AuthConfigId::parse("workspace-a").unwrap(),
                 requested_capabilities: RequestedCapabilities::try_from(vec![

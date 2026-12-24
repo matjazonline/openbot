@@ -85,6 +85,8 @@ async fn autonomous_agent_authoring_workflow_registration_revocation_refuses_adm
             actor,
             binding,
             json_bindings::StartDetails {
+                selection: None,
+                expected_binding_revision: None,
                 association: None,
                 input: json!({"text":"Registration authority probe"}),
                 key: Uuid::new_v4().to_string(),

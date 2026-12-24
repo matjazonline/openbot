@@ -418,6 +418,33 @@ fn warn_if_run_list_is_slow(
     );
 }
 
+async fn run_rerun_mode(
+    persistence: &PostgresPersistence,
+    company: CompanyId,
+    run: &RunSummary,
+    original: RunRerun,
+) -> AppResult<RunRerun> {
+    if original == RunRerun::Blocked {
+        return Ok(original);
+    }
+    let Some(binding) = persistence.binding_summary(company, run.binding).await? else {
+        return Ok(original);
+    };
+    if binding.version == run.version {
+        return Ok(original);
+    }
+    let selected = admission_source::version_google_rerun_on(
+        &mut *persistence.pool().acquire().await?,
+        company,
+        binding.version,
+    )
+    .await?;
+    match selected {
+        RunRerun::Standard => Ok(original),
+        _ => Ok(selected),
+    }
+}
+
 #[async_trait]
 impl WorkflowReads for PostgresPersistence {
     async fn list_definitions(
@@ -520,6 +547,62 @@ impl WorkflowReads for PostgresPersistence {
         .bind(company.as_uuid())
         .bind(page.after)
         .bind(page.size + 1)
+        .fetch_all(self.pool())
+        .await?
+        .into_iter()
+        .map(binding_summary)
+        .collect::<AppResult<Vec<_>>>()?;
+        Ok(paged(rows, page.size))
+    }
+
+    async fn list_google_binding_candidates(
+        &self,
+        company: CompanyId,
+        association: RelatedAssociation,
+        tool: &TypeName,
+        calendar_authorization: Option<
+            &crate::domain::integrations::authority::AuthorizationSnapshot,
+        >,
+        page: PageRequest,
+    ) -> AppResult<Page<BindingSummary>> {
+        let address = association_columns(association);
+        let calendar_authorization = calendar_authorization
+            .map(serde_json::to_value)
+            .transpose()
+            .map_err(|_| invalid())?;
+        let rows = sqlx::query_as::<_, BindingRow>(&format!(
+            "SELECT {BINDING_COLUMNS} {BINDING_FROM}
+             WHERE binding.company_id=$1 AND binding.active
+               AND binding.channel_id IS NOT DISTINCT FROM $2
+               AND binding.principal_id IS NOT DISTINCT FROM $3
+               AND binding.thread_id IS NOT DISTINCT FROM $4
+               AND ($5::uuid IS NULL OR binding.id>$5)
+               AND NOT EXISTS (
+                   SELECT 1 FROM native_mcp_brokers AS broker
+                   WHERE broker.company_id=binding.company_id AND broker.workflow_binding_id=binding.id
+               )
+               AND EXISTS (
+                   SELECT 1 FROM workflow_version_mcp_selections AS selection
+                   WHERE selection.company_id=revision.company_id AND selection.version_id=revision.version_id
+                     AND selection.tool_name=$6 AND selection.google_evidence IS NOT NULL
+                     AND ($8::jsonb IS NULL OR selection.google_evidence->'authorization'=$8)
+               )
+               AND ($8::jsonb IS NOT NULL OR NOT EXISTS (
+                   SELECT 1 FROM workflow_version_mcp_selections AS calendar
+                   WHERE calendar.company_id=revision.company_id AND calendar.version_id=revision.version_id
+                     AND calendar.google_evidence#>>'{{authorization,destination}}'=$9
+               ))
+             ORDER BY binding.id LIMIT $7"
+        ))
+        .bind(company.as_uuid())
+        .bind(address.channel_id)
+        .bind(address.principal_id)
+        .bind(address.thread_id)
+        .bind(page.after)
+        .bind(tool.as_str())
+        .bind(page.size + 1)
+        .bind(calendar_authorization)
+        .bind(crate::application::integrations::manifests::CALENDAR_MCP_ENDPOINT)
         .fetch_all(self.pool())
         .await?
         .into_iter()
@@ -727,7 +810,16 @@ impl WorkflowReads for PostgresPersistence {
         .await?;
         let (waits, waits_truncated) = bounded(waits);
         let (actions, actions_truncated) = self.actions(company, run).await?;
+        let original = admission_source::version_google_rerun_on(
+            &mut *self.pool().acquire().await?,
+            company,
+            summary.version,
+        )
+        .await?;
+        let rerun = run_rerun_mode(self, company, &summary, original).await?;
         Ok(Some(RunDetail {
+            google_write: original == RunRerun::Blocked,
+            rerun,
             summary,
             executions: executions
                 .into_iter()

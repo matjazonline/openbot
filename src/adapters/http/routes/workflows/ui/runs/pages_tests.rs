@@ -39,12 +39,16 @@ fn reconciliation_is_offered_as_an_annotation_and_a_step_shows_usage_and_receipt
         "{html}"
     );
     assert!(html.contains("waiting on reconciliation"));
-    assert!(html.contains("To recover, cancel it and rerun."));
+    assert!(html.contains(
+        "This records the outcome as unknown. The run does not resume from it. To recover, cancel it and rerun."
+    ));
     assert!(html.contains(r#"name="expected_revision" value="7""#));
     assert!(html.contains("Cancel run") && html.contains("press it again"));
 
     let hostile = format!("<{}>alert(1)</script>", "script");
     let step_view = StepView {
+        calendar: None,
+        gmail: None,
         agent: Some(
             crate::application::workflow::run_views::SelectedAgentSummary {
                 via_role: None,
@@ -163,6 +167,8 @@ fn sample_view(
         channel_calls: Default::default(),
         called_by: None,
         detail: RunDetail {
+            google_write: false,
+            rerun: crate::application::workflow::reads::RunRerun::Standard,
             summary: RunSummary {
                 role_holders: Vec::new(),
                 role_holders_truncated: false,

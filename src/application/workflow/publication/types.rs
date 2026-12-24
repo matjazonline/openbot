@@ -202,6 +202,8 @@ impl ToolSnapshot {
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DependencySnapshots {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) google_tools: Vec<super::super::gmail::PublishedTool>,
     pub agents: Vec<AgentReference>,
     pub tools: Vec<ToolSnapshot>,
 }

@@ -470,6 +470,7 @@ async fn binding_run_as_view_refuses_blind_run_as_at_save_allows_after_grant_and
     // Runtime admission with blind run_as is refused.
     let admit = WorkflowService::new(p.clone(), p.clone(), p.clone(), p.clone(), Preflight)
         .admit(AdmitWorkflowRequest {
+            selection: None,
             history_session: None,
             company_id: company,
             actor,

@@ -247,6 +247,13 @@ async fn vault_management_real_session_origin_body_limit_and_owner_override_reje
 
 async fn deny_foreign(f: &Fixture, id: AccountId) {
     let foreign = AuthenticatedUser { id: Uuid::new_v4() };
+    f.gateway
+        .create_static_account(
+            &verified_owner(&foreign),
+            f.form("foreign-fixture-secret", None).input().unwrap(),
+        )
+        .await
+        .unwrap();
     assert!(matches!(
         detail(
             State(f.gateway.clone()),

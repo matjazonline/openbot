@@ -1,9 +1,10 @@
-use super::renewal::ExecutionCredentials;
 use super::*;
+use super::{manifests::CALENDAR_MCP_ENDPOINT, renewal::ExecutionCredentials};
 use crate::application::services::mcp_client::{
-    McpPreparation, McpPreparationFailure as Failure, McpPreparationResult, McpRequestAuthority,
+    CalendarDriftReporter, McpPreparation, McpPreparationFailure as Failure, McpPreparationResult,
+    McpRequestAuthority,
 };
-use crate::domain::integrations::{CredentialGeneration, IntegrationError};
+use crate::domain::integrations::{CredentialGeneration, IntegrationError, IntegrationResult};
 use async_trait::async_trait;
 use std::sync::Arc;
 
@@ -21,24 +22,41 @@ struct Authority {
     generation: CredentialGeneration,
 }
 
-pub(super) fn business(
+pub(super) async fn check_business_authority(
+    credentials: &dyn ExecutionCredentials,
+    invocation: &AuthorizedInvocation,
+    context: &ExecutionContext,
+    generation: CredentialGeneration,
+) -> IntegrationResult<()> {
+    credentials
+        .check_generation(invocation, context, generation)
+        .await?;
+    if context.cancellation.is_cancelled() || invocation.deadline <= chrono::Utc::now() {
+        return Err(IntegrationError::Denied);
+    }
+    Ok(())
+}
+
+pub(crate) fn business(
     credentials: Arc<dyn ExecutionCredentials>,
     i: &AuthorizedInvocation,
     c: &ExecutionContext,
     generation: CredentialGeneration,
 ) -> McpPreparation {
-    McpPreparation::new(
-        i.deadline,
-        c.cancellation.clone(),
-        Arc::new(Authority {
-            credentials,
-            subject: Subject::Business(Box::new(BusinessSubject {
-                invocation: i.clone(),
-                context: c.clone(),
-            })),
-            generation,
-        }),
-    )
+    let authority = Arc::new(Authority {
+        credentials,
+        subject: Subject::Business(Box::new(BusinessSubject {
+            invocation: i.clone(),
+            context: c.clone(),
+        })),
+        generation,
+    });
+    let preparation = McpPreparation::new(i.deadline, c.cancellation.clone(), authority.clone());
+    if i.authorization.destination.as_str() == CALENDAR_MCP_ENDPOINT {
+        preparation.with_calendar_drift(authority)
+    } else {
+        preparation
+    }
 }
 pub(super) fn configuration(
     credentials: Arc<dyn ExecutionCredentials>,
@@ -56,13 +74,30 @@ pub(super) fn configuration(
     )
 }
 #[async_trait]
+impl CalendarDriftReporter for Authority {
+    async fn record_drift(&self) -> McpPreparationResult<()> {
+        let Subject::Business(subject) = &self.subject else {
+            return Err(Failure::Denied);
+        };
+        self.credentials
+            .calendar_owner_drift(&subject.invocation, &subject.context, self.generation)
+            .await
+            .map_err(|_| Failure::Denied)
+    }
+}
+
+#[async_trait]
 impl McpRequestAuthority for Authority {
     async fn check(&self) -> McpPreparationResult<()> {
         let result = match &self.subject {
             Subject::Business(subject) => {
-                self.credentials
-                    .check_generation(&subject.invocation, &subject.context, self.generation)
-                    .await
+                check_business_authority(
+                    self.credentials.as_ref(),
+                    &subject.invocation,
+                    &subject.context,
+                    self.generation,
+                )
+                .await
             }
             Subject::Configuration(c) => {
                 self.credentials

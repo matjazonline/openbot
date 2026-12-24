@@ -42,9 +42,9 @@ fn grant(account: &ConnectedAccount) -> UseGrant {
         binding: HostBinding::parse("company/connection").unwrap(),
         host_scope: HostBinding::parse("company").unwrap(),
         purpose: InvocationKind::DeterministicHttp,
-        app: AppId::parse("gmail").unwrap(),
+        app: AppId::parse("github").unwrap(),
         app_policy: AppPolicyDigest::parse("0".repeat(64)).unwrap(),
-        destination: ApprovedDestination::parse("https://gmail.googleapis.com/").unwrap(),
+        destination: ApprovedDestination::parse("https://api.github.com/").unwrap(),
         account_authorization: account.authorization_revision,
         revision: GrantRevision::INITIAL,
         enabled: true,
@@ -183,23 +183,25 @@ fn vault_contract_static_credential_bound_is_aggregate_and_inclusive() {
     );
 }
 fn google_payload() -> serde_json::Value {
-    json!({"subject":"google-subject", "mailbox":"mailbox@gmail.com", "client":"client-identity", "scopes":["mail.read"], "refresh_token":"sentinel-refresh", "access_token":"sentinel-access",
+    json!({"subject":"google-subject", "mailbox":"mailbox@gmail.com", "client":"client-identity", "scopes":["openid", "email", "https://www.googleapis.com/auth/gmail.messages.readonly", "https://www.googleapis.com/auth/gmail.drafts.create"], "refresh_token":"sentinel-refresh", "access_token":"sentinel-access",
         "expires_at":"2030-01-01T00:00:00Z", "generation":1, "refresh_retry_at":null})
 }
 #[test]
 fn integration_contract_managed_google_is_typed_and_shared_between_apps() {
-    let adapter = crate::adapters::integrations::oauth_engine::OAuthCredentialAdapter::new(
-        crate::application::integrations::manifests::builtin_manifest("gmail")
-            .unwrap()
-            .oauth
-            .unwrap(),
-        ExternalSubject::parse("client-identity").unwrap(),
+    let adapter = Arc::new(
+        crate::adapters::integrations::oauth_engine::OAuthCredentialAdapter::new(
+            crate::application::integrations::manifests::builtin_manifest("gmail_mcp")
+                .unwrap()
+                .oauth
+                .unwrap(),
+            ExternalSubject::parse("client-identity").unwrap(),
+        ),
     );
     let raw = SecretString::from(google_payload().to_string());
     let identity = adapter.validate(&raw).unwrap().unwrap();
     assert_eq!(identity.subject.as_str(), "google-subject");
     let mut registry = CodeOwnedRegistry::default();
-    for app in ["gmail", "calendar-fixture"] {
+    for app in ["google-typed-a", "google-typed-b"] {
         registry
             .register(Registration {
                 authorization: None,
@@ -225,15 +227,7 @@ fn integration_contract_managed_google_is_typed_and_shared_between_apps() {
                     destinations: vec![],
                     capabilities: vec![],
                 },
-                adapter: Arc::new(
-                    crate::adapters::integrations::oauth_engine::OAuthCredentialAdapter::new(
-                        crate::application::integrations::manifests::builtin_manifest("gmail")
-                            .unwrap()
-                            .oauth
-                            .unwrap(),
-                        ExternalSubject::parse("client-identity").unwrap(),
-                    ),
-                ),
+                adapter: adapter.clone(),
             })
             .unwrap();
         assert_eq!(
@@ -262,18 +256,22 @@ fn integration_contract_managed_google_is_typed_and_shared_between_apps() {
 #[test]
 fn vault_contract_managed_scope_and_aggregate_bounds() {
     let adapter = crate::adapters::integrations::oauth_engine::OAuthCredentialAdapter::new(
-        crate::application::integrations::manifests::builtin_manifest("gmail")
+        crate::application::integrations::manifests::builtin_manifest("github")
             .unwrap()
             .oauth
             .unwrap(),
         ExternalSubject::parse("client-identity").unwrap(),
     );
+    let mut payload = json!({
+        "subject":"github-subject", "account_label":"fixture account", "client":"client-identity",
+        "refresh_token":"sentinel-refresh", "access_token":"sentinel-access",
+        "expires_at":"2030-01-01T00:00:00Z", "generation":1, "refresh_retry_at":null,
+    });
     for scopes in [
         vec!["s".to_string(); 65],
         vec!["x".repeat(257)],
         vec!["x".repeat(256); 64],
     ] {
-        let mut payload = google_payload();
         payload["scopes"] = json!(scopes);
         assert!(
             adapter
@@ -281,7 +279,6 @@ fn vault_contract_managed_scope_and_aggregate_bounds() {
                 .is_err()
         );
     }
-    let mut payload = google_payload();
     payload["scopes"] = json!(vec!["s"; 64]);
     assert!(
         adapter

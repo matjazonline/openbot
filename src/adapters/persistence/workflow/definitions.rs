@@ -278,7 +278,7 @@ async fn publish_with_steps_on(
     )
     .await?;
     // Agent/skill snapshots are compared with their durable rows at publish only (06-D5).
-    super::agent_publication::verify_on(tx, &command.bundle).await?;
+    super::agent_publication::verify_on(tx, &command.bundle, request.target.actor).await?;
     verify_children(tx, &command.bundle).await?;
     verify_selections_on(tx, command).await?;
     insert_version(tx, command, steps, bindings).await?;
@@ -429,7 +429,7 @@ async fn verify_selections_on(
     )
     .await
     .map_err(map_drift)?;
-    let (mcp_tools, _) = super::mcp::capture_publication_on(
+    let (mcp_tools, mcp_selections) = super::mcp::capture_publication_on(
         tx,
         company,
         reach,
@@ -439,6 +439,11 @@ async fn verify_selections_on(
     )
     .await
     .map_err(map_drift)?;
+    if mcp_selections != command.selections.mcp {
+        return Err(AppError::Conflict(
+            "Workflow publication selections changed during publication".into(),
+        ));
+    }
     let frozen: Vec<serde_json::Value> = command
         .bundle
         .snapshots()
@@ -543,8 +548,8 @@ async fn insert_version(
         let position = i16::try_from(index).map_err(|_| invalid())?;
         sqlx::query(
             "INSERT INTO workflow_version_mcp_selections \
-             (company_id, version_id, \"position\", slot_name, connection_id, tool_name) \
-             VALUES ($1, $2, $3, $4, $5, $6)",
+             (company_id, version_id, \"position\", slot_name, connection_id, tool_name, google_evidence) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
         )
         .bind(draft.company().as_uuid())
         .bind(request.version.as_uuid())
@@ -552,6 +557,7 @@ async fn insert_version(
         .bind(selection.slot.as_str())
         .bind(selection.connection_id)
         .bind(selection.tool_name.as_str())
+        .bind(selection.google_evidence.as_ref().map(sqlx::types::Json))
         .execute(&mut **tx)
         .await
         .map_err(write_error)?;

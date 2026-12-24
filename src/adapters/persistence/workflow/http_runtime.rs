@@ -83,6 +83,8 @@ fn request(
 /// The run's actor and the frozen bundle's capability ceiling.
 pub(in crate::adapters::persistence::workflow) fn context(facts: &RunFacts) -> ActionPolicyContext {
     ActionPolicyContext {
+        calendar: None,
+        gmail: None,
         integration: None,
         origin: crate::application::agent::ToolCallOrigin::Workflow,
         actor: facts.actor.user_id(),

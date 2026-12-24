@@ -131,6 +131,24 @@ fn parse_optional_uuid_field(inputs: &Value, key: &str) -> Result<Option<Uuid>, 
     }
 }
 
+fn parse_card_scopes(value: Option<&Value>) -> Result<Vec<String>, ()> {
+    Ok(match value {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(items)) if items.len() <= 32 => {
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                let s = item.as_str().map(str::trim).ok_or(())?;
+                if s.is_empty() || s.len() > 128 {
+                    return Err(());
+                }
+                out.push(s.to_owned());
+            }
+            out
+        }
+        Some(_) => return Err(()),
+    })
+}
+
 fn parse_card_step(
     step_type: &str,
     inputs: &Value,
@@ -144,6 +162,13 @@ fn parse_card_step(
         .get("destination")
         .and_then(Value::as_str)
         .ok_or(())?;
+    use crate::application::integrations::manifests::{
+        is_google_mcp, is_google_mcp_app, reserved_google_mcp,
+    };
+    let reserved = reserved_google_mcp(raw_dest);
+    if reserved && (!is_google_mcp(raw_dest) || step_type != "integration.request_connect") {
+        return Err(());
+    }
     let destination = validate_https_public_origin(raw_dest)
         .map_err(|_| ())?
         .as_str()
@@ -167,21 +192,14 @@ fn parse_card_step(
         "integration.request_connect" => {
             let raw_app = inputs.get("app").and_then(Value::as_str).ok_or(())?;
             let app_id = AppId::parse(raw_app).map_err(|_| ())?;
+            if is_google_mcp_app(&app_id) != reserved {
+                return Err(());
+            }
             let app_display_name = notices.resolve_connect_app(app_id.as_str()).ok_or(())?;
-            let scopes = match inputs.get("scopes") {
-                None | Some(Value::Null) => Vec::new(),
-                Some(Value::Array(items)) if items.len() <= 32 => {
-                    let mut out = Vec::with_capacity(items.len());
-                    for item in items {
-                        let s = item.as_str().map(str::trim).ok_or(())?;
-                        if s.is_empty() || s.len() > 128 {
-                            return Err(());
-                        }
-                        out.push(s.to_owned());
-                    }
-                    out
-                }
-                Some(_) => return Err(()),
+            let scopes = if reserved {
+                notices.connect_scopes(&app_id).ok_or(())?
+            } else {
+                parse_card_scopes(inputs.get("scopes"))?
             };
             // A connect card always installs a company binding proposal: without one the
             // account it returns has no consumer (fix-review D3.2).
@@ -289,7 +307,7 @@ pub(super) async fn park_integration_card_on(
         secret_key,
         event_name,
         correlation,
-        deadline,
+        mut deadline,
     ) = match &parsed {
         ParsedCardStep::Connect {
             app_slug,
@@ -354,28 +372,35 @@ pub(super) async fn park_integration_card_on(
         return settle_invalid(tx, scope).await;
     };
 
-    // Optional binding proposal must exist in this company, match app & destination, and be open.
-    // Its consent then lives as long as the card's wait: a proposal expiring first would leave a
-    // waiting card that refuses every submit until its deadline (fix-review 3.2).
+    let wait_id = Uuid::new_v4();
+    let google = crate::application::integrations::manifests::is_google_mcp(destination);
     if let Some(pid) = proposal_id {
-        let valid_proposal: Option<Uuid> = sqlx::query_scalar(
-            "UPDATE integration_binding_proposals \
-                SET expires_at = GREATEST(expires_at, $5) \
-              WHERE id = $1 \
-                AND company_id = $2 \
-                AND app_id = $3 \
-                AND rtrim(destination, '/') = $4 \
-                AND NOT consumed \
-                AND expires_at > clock_timestamp() \
-              RETURNING id",
-        )
-        .bind(pid)
-        .bind(scope.company.as_uuid())
-        .bind(app_id)
-        .bind(destination)
-        .bind(deadline)
-        .fetch_optional(&mut **tx)
-        .await?;
+        let valid_proposal = if google {
+            let expires = super::google_card::pin_on(
+                tx,
+                super::google_card::PinRequest {
+                    scope,
+                    correlation: &correlation,
+                    proposal: pid,
+                    wait: wait_id,
+                    recipient: recipient_user_id,
+                    app: app_id,
+                    destination,
+                },
+            )
+            .await?;
+            expires.map(|expires| {
+                deadline = deadline.min(expires);
+                pid
+            })
+        } else {
+            sqlx::query_scalar(
+                "UPDATE integration_binding_proposals SET expires_at=GREATEST(expires_at,$5)
+                 WHERE id=$1 AND company_id=$2 AND app_id=$3 AND rtrim(destination,'/')=$4
+                 AND NOT consumed AND google_consent IS NULL AND expires_at>clock_timestamp() RETURNING id",
+            ).bind(pid).bind(scope.company.as_uuid()).bind(app_id).bind(destination).bind(deadline)
+                .fetch_optional(&mut **tx).await?
+        };
         if valid_proposal.is_none() {
             pending_recovery::settle(
                 tx,
@@ -509,7 +534,6 @@ pub(super) async fn park_integration_card_on(
     .await?;
 
     // 2. Park durable event wait + recipient-pinned card binding atomically.
-    let wait_id = Uuid::new_v4();
     let intent = json!({
         "version": 1,
         "kind": "wait_registered",
@@ -521,8 +545,8 @@ pub(super) async fn park_integration_card_on(
     let stored_deadline: DateTime<Utc> = sqlx::query_scalar(
         "INSERT INTO workflow_waits \
             (company_id, run_id, execution_id, id, reason, deadline, created_at, \
-             event_name, correlation, notification_intent) \
-         VALUES ($1, $2, $3, $4, 'event', $5, clock_timestamp(), $6, $7, $8) \
+             event_name, correlation, notification_intent, google_card_proposal) \
+         VALUES ($1, $2, $3, $4, 'event', $5, clock_timestamp(), $6, $7, $8, $9) \
          RETURNING deadline",
     )
     .bind(scope.company.as_uuid())
@@ -533,6 +557,7 @@ pub(super) async fn park_integration_card_on(
     .bind(event_name)
     .bind(&correlation)
     .bind(intent)
+    .bind(proposal_id.filter(|_| google))
     .fetch_one(&mut **tx)
     .await?;
 

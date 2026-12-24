@@ -73,6 +73,7 @@ impl Scope {
             .begin_connect(
                 &self.f.owner,
                 BeginConnect {
+                    screening_acceptance: None,
                     app,
                     config: entry.config.id.clone(),
                     requested_capabilities: RequestedCapabilities::try_from(

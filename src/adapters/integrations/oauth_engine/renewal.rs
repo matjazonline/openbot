@@ -91,8 +91,19 @@ impl RenewalProvider for OAuthProviderEngine {
         if !(200..300).contains(&response.status) {
             return Err(renewal_provider_error(response.status, &response.body));
         }
-        let token: OAuthTokenResponse = serde_json::from_str(response.body.expose_secret())
-            .map_err(|_| RenewalFailure::Malformed)?;
+        let reply = response.body.expose_secret();
+        // Read the original bytes so a duplicate token or scope field cannot authorize a cache
+        // update. Retain the distinction between an omitted scope and an invalid explicit scope.
+        let token = serde_json::from_str::<OAuthTokenResponse>(reply);
+        let google_scope = if self.credentials.is_google_mcp() {
+            let raw: Value = serde_json::from_str(reply).map_err(|_| RenewalFailure::Malformed)?;
+            google_mcp_scope_field(&raw)
+                .map_err(|_| RenewalFailure::Reconnect)?
+                .map(str::to_owned)
+        } else {
+            None
+        };
+        let token = token.map_err(|_| RenewalFailure::Malformed)?;
         let valid_type = token
             .token_type
             .as_deref()
@@ -119,12 +130,14 @@ impl RenewalProvider for OAuthProviderEngine {
         if expires < Utc::now() + chrono::Duration::seconds(60) {
             return Err(RenewalFailure::Malformed);
         }
-        if let Some(scope) = token.scope {
-            let parsed = parse_scope_list(&scope).map_err(|_| RenewalFailure::Malformed)?;
-            p.scopes = self
-                .credentials
-                .canonical_scopes(parsed)
-                .map_err(|_| RenewalFailure::Malformed)?;
+        if let Some(scope) = google_scope.or(token.scope) {
+            p.scopes = self.credentials.parse_granted_scopes(&scope).map_err(|_| {
+                if self.credentials.is_google_mcp() {
+                    RenewalFailure::Reconnect
+                } else {
+                    RenewalFailure::Malformed
+                }
+            })?;
         }
         p.access_token = Some(token.access_token);
         p.expires_at = Some(expires);

@@ -4,7 +4,7 @@ use crate::use_cases::company::{CompanyPersistence, CompanyWrite};
 
 #[tokio::test]
 async fn vault_google_e2e_all_vault_kinds_survive_key_rotation_retirement_and_native_renewal() {
-    for case in [Case::Bearer, Case::ApiKey, Case::Google, Case::Workspace] {
+    for case in [Case::Bearer, Case::ApiKey, Case::Reusable, Case::Workspace] {
         Box::pin(rotate(case)).await;
     }
 }
@@ -59,7 +59,7 @@ async fn rotate(case: Case) {
     assert_eq!(f.peer.calls(), 1);
     assert_eq!(
         f.token.calls(),
-        usize::from(matches!(case, Case::Google | Case::Workspace))
+        usize::from(matches!(case, Case::Reusable | Case::Workspace))
     );
     assert_eq!(
         vault
@@ -82,7 +82,7 @@ async fn rotate(case: Case) {
 #[tokio::test]
 async fn vault_google_e2e_stale_key_rotation_cas_cannot_overwrite_native_google_refresh() {
     use crate::adapters::persistence::{credentials::CredentialFormat, integrations::inventory};
-    let f = Box::pin(Journey::new(Case::Google)).await;
+    let f = Box::pin(Journey::new(Case::Reusable)).await;
     let mut connection = f.vault.persistence.pool().acquire().await.unwrap();
     let old = inventory::page(&mut connection, None, 100)
         .await
@@ -114,7 +114,7 @@ async fn vault_google_e2e_stale_key_rotation_cas_cannot_overwrite_native_google_
         Arc::new(AuthenticatedExecution {
             registry: active.registry.clone(),
             credentials: Arc::new(active.clone()),
-            transports: f.peer.transports(Case::Google.destination()),
+            transports: f.peer.transports(Case::Reusable.destination()),
         }),
     );
     let rotation = Box::pin(renewal_support::independent_service(&f.vault)).await;
@@ -355,7 +355,7 @@ async fn assert_retired_refresh(f: &Journey, active: &PostgresVault) {
         f.account.authorization_revision
     );
     let payload: Value = serde_json::from_str(stored.payload.expose_secret()).unwrap();
-    assert_eq!(payload["access_token"], Case::Google.access());
+    assert_eq!(payload["access_token"], Case::Reusable.access());
     assert!(
         retired
             .persistence

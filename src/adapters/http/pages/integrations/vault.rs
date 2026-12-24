@@ -75,6 +75,9 @@ pub fn render_chat_integration_card(prompt: &InteractivePrompt) -> String {
 
 /// View model for `GET /ui/profile/vault/connect` (in-chat `ConnectAppCard` landing screen).
 pub struct VaultConnectConsentPage<'a> {
+    pub card_session: Option<Uuid>,
+    pub google_proposal:
+        Option<&'a crate::application::use_cases::integration_binding::BindingProposal>,
     pub company_id: Uuid,
     pub company_name: &'a str,
     pub app_slug: &'a str,
@@ -130,6 +133,37 @@ pub fn vault_connect_consent_page(view: &VaultConnectConsentPage<'_>) -> String 
         );
     }
 
+    let app_id = crate::domain::integrations::AppId::parse(view.app_slug);
+    let google = app_id
+        .as_ref()
+        .is_ok_and(crate::application::integrations::manifests::is_google_mcp_app);
+    let acceptance = app_id
+        .map(|app| super::super::vault::google_screening_acceptance(&app))
+        .unwrap_or_default();
+    if let Some(proposal) = view.google_proposal {
+        let _ = write!(
+            body,
+            "<section aria-label=\"Reviewed tools\"><p>Unit {} · Connection {} · Revision {}</p><ul>",
+            escape_html_text(proposal.unit_name.as_deref().unwrap_or_default()),
+            proposal.connection,
+            proposal.connection_revision
+        );
+        for tool in &proposal.reviewed_tools {
+            let policy = crate::application::integrations::manifests::GoogleMcpTool::for_app(
+                &proposal.app,
+                tool.name.as_str(),
+            );
+            let effect =
+                super::super::vault::google_tool_effect(policy.ok(), tool.approval_required);
+            let _ = write!(
+                body,
+                "<li>{} · {effect}</li>",
+                escape_html_text(tool.name.as_str())
+            );
+        }
+        body.push_str("</ul></section>");
+    }
+
     if view.oauth_connectable {
         let _ = write!(
             body,
@@ -137,7 +171,7 @@ pub fn vault_connect_consent_page(view: &VaultConnectConsentPage<'_>) -> String 
   <h2 class="font-semibold">Step 1: Authorize via OAuth</h2>
   <p class="text-xs opacity-70">Sign in directly with the provider. Tokens are encrypted in your personal vault and never shared with models or company administrators.</p>
   <form method="post" action="/ui/profile/vault/apps/{app_attr}/connect" hx-post="/ui/profile/vault/apps/{app_attr}/connect" hx-sync="this:drop" hx-disabled-elt="find button">
-    <input type="hidden" name="return_target" value="{return_attr}">
+    <input type="hidden" name="return_target" value="{return_attr}">{acceptance}
     <button class="btn btn-primary btn-sm" type="submit">Start OAuth consent for {app}</button>
   </form>
 </section>"##,
@@ -159,6 +193,7 @@ pub fn vault_connect_consent_page(view: &VaultConnectConsentPage<'_>) -> String 
     <input type="hidden" name="proposal_id" value="{proposal_id}">
     <input type="hidden" name="run_id" value="{run_id}">
     <input type="hidden" name="correlation" value="{correlation}">
+    <input type="hidden" name="card_session" value="{card_session}">{acceptance}
     <label class="block text-sm">Select your connected vault account
       <select class="select w-full" name="account_revision" required>"##,
             company_id = view.company_id,
@@ -170,6 +205,10 @@ pub fn vault_connect_consent_page(view: &VaultConnectConsentPage<'_>) -> String 
                 .unwrap_or_default(),
             run_id = view.run_id.map(|id| id.to_string()).unwrap_or_default(),
             correlation = escape_html_attr(view.correlation.unwrap_or("")),
+            card_session = view
+                .card_session
+                .map(|id| id.to_string())
+                .unwrap_or_default(),
         );
         for account in view.ready_accounts {
             let _ = write!(
@@ -188,7 +227,11 @@ pub fn vault_connect_consent_page(view: &VaultConnectConsentPage<'_>) -> String 
   </form>
 </section>"##,
         );
-    } else {
+    } else if google && view.notice.is_none() {
+        body.push_str(
+            r##"<p class="text-xs opacity-70">The private account used for discovery is unavailable. Ask the company manager to reset setup and request consent again.</p>"##,
+        );
+    } else if !google {
         body.push_str(
             r##"<p class="text-xs opacity-70">No ready private account for this app yet. Complete OAuth authorization above or save a credential in your personal vault.</p>"##,
         );

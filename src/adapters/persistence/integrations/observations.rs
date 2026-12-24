@@ -38,6 +38,7 @@ impl Event {
                 match error {
                     ResolutionError::Cancelled => "cancelled",
                     ResolutionError::Configuration => "configuration",
+                    ResolutionError::CatalogChanged => "catalog_changed",
                     ResolutionError::ReconnectRequired => "reconnect",
                     ResolutionError::Integration(_) => "denied_or_unavailable",
                     ResolutionError::Retry(reason, _) => match reason {

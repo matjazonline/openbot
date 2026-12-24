@@ -36,9 +36,44 @@ impl<D: PublicationDirectory> PublicationDirectory for AgentPublicationDirectory
             &mut captured,
         )
         .await?;
+        if captured
+            .selections
+            .mcp
+            .iter()
+            .any(|entry| entry.google_evidence.is_some())
+        {
+            require_google_agent_on(&mut tx, draft.company(), actor, &captured.snapshots.agents)
+                .await?;
+        }
         tx.commit().await?;
         Ok(captured)
     }
+}
+
+pub(super) async fn require_google_agent_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    actor: WorkflowActor,
+    agents: &[AgentReference],
+) -> AppResult<()> {
+    use crate::adapters::persistence::agent_publication::storage;
+    for reference in agents {
+        let scope = crate::application::agent::AgentPublicationScope {
+            company,
+            actor,
+            agent: reference.agent_id,
+        };
+        let active = storage::active_on(db, scope).await?.ok_or_else(missing)?;
+        let revision = storage::revision_on(db, scope, active)
+            .await?
+            .ok_or_else(missing)?;
+        if !revision.definition.tools.is_empty() || !revision.definition.skills.is_empty() {
+            return Err(AppError::BadRequest(
+                "Google MCP workflows require a tool-free agent without skills".into(),
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub(super) struct AgentSelection {
@@ -105,6 +140,7 @@ pub(super) async fn capture_agents_on(
 pub(super) async fn verify_on(
     tx: &mut Transaction<'_, Postgres>,
     bundle: &PublishedBundle,
+    actor: WorkflowActor,
 ) -> AppResult<()> {
     for reference in &bundle.snapshots().agents {
         let current: Option<Uuid> = sqlx::query_scalar(
@@ -121,6 +157,9 @@ pub(super) async fn verify_on(
                 reference.key.as_str()
             )));
         }
+    }
+    if !bundle.snapshots().google_tools.is_empty() {
+        require_google_agent_on(tx, bundle.company_id(), actor, &bundle.snapshots().agents).await?;
     }
     Ok(())
 }

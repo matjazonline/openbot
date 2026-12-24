@@ -436,6 +436,7 @@ async fn admit(
     let p = &f.persistence;
     let result = WorkflowService::new(p.clone(), p.clone(), p.clone(), p.clone(), Preflight)
         .admit(AdmitWorkflowRequest {
+            selection: None,
             history_session: None,
             company_id: f.target.company,
             actor,

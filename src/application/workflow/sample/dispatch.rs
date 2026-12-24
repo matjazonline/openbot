@@ -67,9 +67,11 @@ impl Session {
             "context.history" | "memory.load" | "memory.save" | "learning.gather"
             | "learning.apply" | "message.send" | "message.reply" | "message.ask"
             | "http.request" | "mcp.call" | "tool.call" | "watch.skip_item" => {
-                self.external_step(bundle, activation, path, kind, response)
+                self.external_step(bundle, frame, activation, path, kind, response)
             }
-            "local_agent.run" => self.external_step(bundle, activation, path, kind, response),
+            "local_agent.run" => {
+                self.external_step(bundle, frame, activation, path, kind, response)
+            }
             _ => Err(refused(format!(
                 "Unsupported sample step {kind}; no production fallback exists"
             ))),
@@ -87,7 +89,7 @@ impl Session {
                 "Jev scripts use output.usage only and accept no tools or approval",
             ));
         }
-        let completion = prepare_io(bundle, activation, response.output.clone())?;
+        let completion = prepare_io(bundle, activation, response.output.clone(), None)?;
         let usage = &response.output["usage"];
         let tokens = usage["input_tokens"]
             .as_u64()
@@ -105,13 +107,14 @@ impl Session {
     fn external_step(
         &mut self,
         bundle: &PublishedBundle,
+        frame: &Frame,
         activation: &ActivatedExecution,
         path: &SamplePath,
         kind: &str,
         response: ScriptedResponse,
     ) -> AppResult<PureCompletion> {
         approval(&activation.inputs, response.approval)?;
-        let output = response.output;
+        let mut output = response.output;
         if kind == "mcp.call" && super::super::mcp::mcp_result_is_error(&output) {
             return Err(refused("Scripted MCP tool error; sample stopped"));
         }
@@ -128,7 +131,34 @@ impl Session {
         {
             return Err(refused("Scripted message delivery failed; sample stopped"));
         }
-        let completion = prepare_io(bundle, activation, output.clone())?;
+        if let Some(guard) = super::super::calendar::sample_result(
+            bundle,
+            &activation.inputs,
+            &frame.context(),
+            &mut output,
+        )? {
+            self.effect(SampleEffect {
+                path: path.clone(),
+                operation: crate::domain::workflow::TypeName::parse("suggest_time")
+                    .map_err(|_| refused("Invalid Calendar guard operation"))?,
+                kind: SampleEffectKind::FixtureRead,
+                input: guard["arguments"].clone(),
+                output: guard["result"].clone(),
+                label: Some("Final Calendar availability check"),
+            })?;
+        }
+        super::super::gmail::check_sample_reply(
+            bundle,
+            &activation.inputs,
+            &frame.context(),
+            &output,
+        )?;
+        let completion = prepare_io(
+            bundle,
+            activation,
+            output.clone(),
+            frame.input.get("thread_id"),
+        )?;
         let effect_kind = match kind {
             "context.history" | "memory.load" => SampleEffectKind::FixtureRead,
             "mcp.call" | "tool.call" => self
@@ -179,7 +209,7 @@ impl Session {
                 .unwrap_or(Value::Null),
             None,
         )?;
-        prepare_io(bundle, activation, output)
+        prepare_io(bundle, activation, output, None)
     }
 
     fn model(
@@ -200,7 +230,7 @@ impl Session {
             self.agent_tools(bundle, frame, activation, path, &response)?;
             self.charge(BudgetResource::ModelCall)?;
         }
-        prepare_io(bundle, activation, response.output)
+        prepare_io(bundle, activation, response.output, None)
     }
     fn charge_model_tokens(&mut self, scripted_tokens: u32) -> AppResult<()> {
         self.charge(BudgetResource::ModelCall)?;

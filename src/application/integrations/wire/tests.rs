@@ -5,11 +5,12 @@ use protocol::{Command, PROTOCOL_VERSION, Reply, Request, Response};
 fn invocation() -> AuthorizedInvocation {
     let account = account();
     AuthorizedInvocation {
+        calendar: None,
         authorization: snapshot(&grant(&account)),
         operation: OperationId::parse("messages.read").unwrap(),
         target: OperationTarget::Http,
         arguments: OperationArguments::new(
-            json!({"method":"GET","path":"/gmail/v1/users/me/threads/t"}),
+            json!({"method":"GET","path":"/repos/acme/example/issues/7"}),
         )
         .unwrap(),
         request_digest: [0; 32],
@@ -187,6 +188,7 @@ fn connect_commands() -> Vec<Command> {
     vec![
         Command::ConnectableApps {},
         Command::BeginConnect {
+            screening_acceptance: None,
             app: g.app.clone(),
             config: a.auth_config_id.clone(),
             capabilities: RequestedCapabilities::try_from(vec![
@@ -338,6 +340,7 @@ fn integration_service_contract_public_metadata_replies_round_trip_without_priva
         },
         Reply::Grants {
             inspection: GrantInspection {
+                unavailable: vec![],
                 next: None,
                 grants: vec![g.clone()],
                 attachment_available: true,

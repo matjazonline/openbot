@@ -13,12 +13,22 @@ use crate::application::workflow::{
     mcp::*,
 };
 use crate::entities::mcp::{CompanyMcpConnection, McpAuth};
+use crate::{
+    adapters::persistence::mcp::google_setup,
+    application::{
+        agent::ActionRecovery,
+        integrations::manifests::{GoogleMcpTool, reserved_google_mcp},
+    },
+};
 use serde_json::Value;
 use std::collections::BTreeSet;
 #[path = "mcp_publication.rs"]
 mod publication_owner;
 pub(super) use publication_owner::capture_on as capture_publication_on;
 pub use publication_owner::{McpPublicationDirectory, McpPublicationSelection};
+#[path = "mcp_google_review.rs"]
+mod google_review;
+pub(super) use google_review::{check_run_selection_on, check_selection_on};
 #[path = "mcp_reviews.rs"]
 mod reviews;
 #[path = "mcp_runtime.rs"]
@@ -143,6 +153,20 @@ pub(super) async fn policy_for_capture_on(
     let mut tool: publication::ToolSnapshot =
         serde_json::from_value(snapshot).map_err(|_| invalid())?;
     approved(connection, &tool, approval_required)?;
+    if let Some(setup) = google_setup::on(db, connection.company_id, connection.id).await? {
+        let policy = GoogleMcpTool::for_app(&setup.app, tool.contract.name.as_str())?;
+        let offered = connection
+            .discovered_tools
+            .iter()
+            .find(|item| item.name.as_str() == tool.contract.name.as_str());
+        if tool.policy.effect != google_review::effect(policy)
+            || tool.policy.recovery != ActionRecovery::Reconcile
+            || !policy.permits_approval(approval_required)
+            || offered.is_none_or(|item| item.output_schema.is_none())
+        {
+            return Err(missing());
+        }
+    }
     tool.contract.connection = wanted.contract.connection.clone();
     if serde_json::to_value(&tool).map_err(|_| invalid())?
         != serde_json::to_value(wanted).map_err(|_| invalid())?
@@ -197,6 +221,7 @@ pub(super) async fn current_on(
     let connection = connection_on(tx, request.scope.company, mcp_target(&request.target)?)
         .await?
         .ok_or_else(missing)?;
+    google_review::check_run_selection_on(tx, &connection, request).await?;
     validate_resource(request, &status_on(tx, &connection).await?)?;
     let decision = validate_current_authority(
         request,
@@ -218,11 +243,17 @@ impl action_dispatch::SqlActionAuthority for McpActionAuthority {
         let connection = connection_on(tx, request.scope.company, mcp_target(&request.target)?)
             .await?
             .ok_or_else(missing)?;
+        google_review::check_run_selection_on(tx, &connection, request).await?;
         let current = super::integration_authority::mcp_snapshot(tx, &connection).await?;
         super::integration_authority::check_snapshot(request, current)?;
+        let policy = policy_on(tx, &connection, &request.contract).await?;
+        let calendar = super::calendar_runtime::prove_on(tx, &connection, request).await?;
+        if calendar != request.context.calendar {
+            return Err(missing());
+        }
         Ok(action_dispatch::LockedActionAuthority {
             resource: status_on(tx, &connection).await?,
-            policy: policy_on(tx, &connection, &request.contract).await?,
+            policy,
         })
     }
 }
@@ -264,8 +295,41 @@ async fn current_version(
         .bind(company.as_uuid()).bind(connection).bind(name).fetch_optional(&mut **tx).await?)
 }
 
+async fn register_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    connection: Uuid,
+    operation: McpOperation,
+    expected_version: Option<Uuid>,
+) -> AppResult<Uuid> {
+    let name = operation.tool.contract.name.as_str();
+    let snapshot = serde_json::to_value(&operation.tool).map_err(|_| invalid())?;
+    let version = Uuid::new_v4();
+    let current = current_version(tx, company, connection, name).await?;
+    let written = match (current, expected_version) {
+            (None, None) => sqlx::query("INSERT INTO workflow_mcp_operations(company_id,connection_id,name,snapshot,approval_required,version) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(company_id,connection_id,name) DO UPDATE SET snapshot=EXCLUDED.snapshot,approval_required=EXCLUDED.approval_required,version=EXCLUDED.version,revoked_at=NULL WHERE workflow_mcp_operations.revoked_at IS NOT NULL")
+                .bind(company.as_uuid()).bind(connection).bind(name).bind(snapshot).bind(operation.approval_required).bind(version).execute(&mut **tx).await?,
+            (Some(current), Some(expected)) if current == expected => sqlx::query("UPDATE workflow_mcp_operations SET snapshot=$4,approval_required=$5,version=$6 WHERE company_id=$1 AND connection_id=$2 AND name=$3 AND version=$7")
+                .bind(company.as_uuid()).bind(connection).bind(name).bind(snapshot).bind(operation.approval_required).bind(version).bind(expected).execute(&mut **tx).await?,
+            _ => return Err(conflict()),
+        };
+    if written.rows_affected() != 1 {
+        return Err(conflict());
+    }
+    Ok(version)
+}
+
 #[async_trait]
 impl McpOperations for PostgresPersistence {
+    async fn review_google_catalog(
+        &self,
+        company: CompanyId,
+        actor: WorkflowActor,
+        review: GoogleCatalogReview,
+    ) -> AppResult<()> {
+        google_review::review(self, company, actor, review).await
+    }
+
     async fn reviewed_mcp_operations(
         &self,
         company: CompanyId,
@@ -320,8 +384,6 @@ impl McpOperations for PostgresPersistence {
     ) -> AppResult<Uuid> {
         let tool = &write.operation.tool;
         let name = tool.contract.name.as_str();
-        let snapshot =
-            serde_json::to_value(tool).map_err(|_| crate::application::workflow::mcp::invalid())?;
         let mut tx = begin_http(self).await?;
         let connection = edit_on(
             &mut tx,
@@ -331,6 +393,11 @@ impl McpOperations for PostgresPersistence {
             write.catalog_revision,
         )
         .await?;
+        if reserved_google_mcp(connection.endpoint.as_str()) {
+            return Err(AppError::Forbidden(
+                "Review Google MCP tools through connection setup".into(),
+            ));
+        }
         write.operation.validate(
             company,
             connection
@@ -347,18 +414,14 @@ impl McpOperations for PostgresPersistence {
         if others >= MAX_MCP_OPERATIONS as i64 {
             return Err(crate::application::workflow::mcp::invalid());
         }
-        let version = Uuid::new_v4();
-        let current = current_version(&mut tx, company, connection.id, name).await?;
-        let written = match (current, write.expected_version) {
-            (None, None) => sqlx::query("INSERT INTO workflow_mcp_operations(company_id,connection_id,name,snapshot,approval_required,version) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(company_id,connection_id,name) DO UPDATE SET snapshot=EXCLUDED.snapshot,approval_required=EXCLUDED.approval_required,version=EXCLUDED.version,revoked_at=NULL WHERE workflow_mcp_operations.revoked_at IS NOT NULL")
-                .bind(company.as_uuid()).bind(connection.id).bind(name).bind(snapshot).bind(write.operation.approval_required).bind(version).execute(&mut *tx).await?,
-            (Some(current), Some(expected)) if current == expected => sqlx::query("UPDATE workflow_mcp_operations SET snapshot=$4,approval_required=$5,version=$6 WHERE company_id=$1 AND connection_id=$2 AND name=$3 AND version=$7")
-                .bind(company.as_uuid()).bind(connection.id).bind(name).bind(snapshot).bind(write.operation.approval_required).bind(version).bind(expected).execute(&mut *tx).await?,
-            _ => return Err(conflict()),
-        };
-        if written.rows_affected() != 1 {
-            return Err(conflict());
-        }
+        let version = register_on(
+            &mut tx,
+            company,
+            connection.id,
+            write.operation,
+            write.expected_version,
+        )
+        .await?;
         tx.commit().await?;
         Ok(version)
     }
@@ -369,7 +432,7 @@ impl McpOperations for PostgresPersistence {
         revoke: McpOperationRevoke,
     ) -> AppResult<()> {
         let mut tx = begin_http(self).await?;
-        edit_on(
+        let connection = edit_on(
             &mut tx,
             company,
             actor,
@@ -377,6 +440,9 @@ impl McpOperations for PostgresPersistence {
             revoke.catalog_revision,
         )
         .await?;
+        if reserved_google_mcp(connection.endpoint.as_str()) {
+            return Err(invalid());
+        }
         let deleted = sqlx::query("UPDATE workflow_mcp_operations SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL AND company_id=$1 AND connection_id=$2 AND name=$3 AND version=$4")
             .bind(company.as_uuid()).bind(revoke.connection).bind(revoke.name.as_str()).bind(revoke.version).execute(&mut *tx).await?;
         if deleted.rows_affected() != 1 {

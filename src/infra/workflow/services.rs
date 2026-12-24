@@ -178,6 +178,19 @@ impl WorkflowServices {
     }
 
     /// The workflow routes' read models (p08 B3b-1).
+    pub(crate) async fn google_binding_evidence(
+        &self,
+        company: crate::domain::workflow::CompanyId,
+        actor: crate::application::workflow::WorkflowActor,
+        binding: crate::domain::workflow::WorkflowBindingId,
+    ) -> crate::app_error::AppResult<
+        Option<crate::adapters::persistence::workflow::google_selection::BindingEvidence>,
+    > {
+        self.persistence
+            .google_binding_evidence(company, actor, binding)
+            .await
+    }
+
     pub fn reads(&self) -> &dyn crate::application::workflow::reads::WorkflowReads {
         &self.persistence
     }
@@ -329,6 +342,10 @@ impl WorkflowServices {
         &self,
     ) -> &dyn crate::application::workflow::http::HttpConnectionOperations {
         &self.persistence
+    }
+
+    pub(crate) fn decision_notices(&self) -> &DecisionNotices {
+        &self.notices
     }
 
     pub fn waits(&self) -> &dyn crate::application::workflow::waits::WorkflowWaits {

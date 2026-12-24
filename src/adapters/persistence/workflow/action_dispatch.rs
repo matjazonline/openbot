@@ -184,7 +184,12 @@ impl<A: SqlActionAuthority, L> PostgresActionDispatch<A, L> {
             authority.action.operation_digest().as_str(),
         )
         .await?;
+        let google_write = decisions::approvals::google_write(&authority.action);
         if let Some(id) = approved {
+            if google_write {
+                decisions::approvals::verify_google_decider(tx, request, &authority.action, id)
+                    .await?;
+            }
             policy["approval_required"] = json!(true);
             policy["approval_decision"] = json!(id);
         }

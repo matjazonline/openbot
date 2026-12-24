@@ -10,7 +10,7 @@ async fn owner_page(f: &Journey) -> String {
         .list(&f.account.owner, PageRequest::new(None, 50).unwrap())
         .await
         .unwrap();
-    let entry = f.vault.registry.get(&Case::Google.app()).unwrap();
+    let entry = f.vault.registry.get(&Case::Reusable.app()).unwrap();
     let apps = vec![ConnectApp {
         provider: entry.provider.id.clone(),
         id: entry.app.id.clone(),
@@ -38,7 +38,7 @@ async fn owner_page(f: &Journey) -> String {
 }
 #[tokio::test]
 async fn vault_authoring_owner_forms_and_reconnect_states_emit_real_browser_markup() {
-    let f = Box::pin(Journey::new(Case::Google)).await;
+    let f = Box::pin(Journey::new(Case::Reusable)).await;
     let mut input = write("owner-static", "owner-form-secret-sentinel");
     input.metadata = AccountMetadata::new("<owner label>".into(), None).unwrap();
     f.vault.create(&f.account.owner, input).await.unwrap();
@@ -62,7 +62,7 @@ async fn vault_authoring_owner_forms_and_reconnect_states_emit_real_browser_mark
     );
     assert_eq!(f.peer.calls(), 0);
     let reconnect = owner_page(&f).await;
-    assert!(reconnect.contains("Reconnect required") && reconnect.contains("Reconnect gmail"));
+    assert!(reconnect.contains("Reconnect required") && reconnect.contains("Reconnect github"));
     assert!(owner.contains("&lt;owner label&gt;"));
     for html in [&owner, &reconnect] {
         for secret in [

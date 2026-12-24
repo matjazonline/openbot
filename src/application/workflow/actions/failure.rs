@@ -130,6 +130,7 @@ pub fn integration_pre_dispatch_failure(
         P::Invalid => (FailureClass::Terminal, "integration_invalid"),
         P::ReconnectRequired => (FailureClass::Terminal, "integration_reconnect"),
         P::Configuration => (FailureClass::Terminal, "integration_configuration"),
+        P::CatalogChanged => (FailureClass::Terminal, "integration_catalog_changed"),
         P::Retry => (FailureClass::Retryable, "integration_retry"),
         P::Cancelled => (FailureClass::Retryable, "interrupted"),
     };
@@ -203,6 +204,12 @@ pub fn action_step_failure(
         };
     }
     let (class, suffix) = match outcome {
+        Preparation(AppError::Forbidden(reason))
+            if matches!(family, ActionFamily::Mcp)
+                && reason == crate::application::integrations::screening::REASON =>
+        {
+            (Terminal, "screening_blocked")
+        }
         Preparation(AppError::McpAuthentication) if matches!(family, ActionFamily::Mcp) => {
             (Terminal, "authentication_rejected")
         }

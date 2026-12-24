@@ -38,6 +38,8 @@ async fn channel_reply_e2e_selected_binding_manual_and_schedule_runs_never_inher
     manual::start(
         &d.engine.services().service(),
         StartRun {
+            selection: None,
+            expected_binding_revision: None,
             history_session: None,
             company_id: d.fixture.target.company,
             actor: d.fixture.target.actor,

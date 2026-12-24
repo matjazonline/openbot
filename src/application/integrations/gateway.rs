@@ -48,6 +48,7 @@ pub struct StaticAccountInput {
 pub struct GrantInspection {
     pub next: Option<UseGrantId>,
     pub grants: Vec<UseGrant>,
+    pub unavailable: Vec<UseGrantId>,
     pub attachment_available: bool,
 }
 
@@ -156,6 +157,7 @@ async fn find_account_by_key(
 
 #[derive(Debug, Clone)]
 pub struct BeginConnect {
+    pub screening_acceptance: Option<AppPolicyDigest>,
     pub app: AppId,
     pub config: AuthConfigId,
     pub requested_capabilities: RequestedCapabilities,

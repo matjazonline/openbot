@@ -124,6 +124,14 @@ pub trait McpPersistence: Send + Sync {
         unit_id: Uuid,
         write: McpConnectionWrite,
     ) -> AppResult<CompanyMcpConnection>;
+    async fn create_google_mcp_connection(
+        &self,
+        user: Uuid,
+        company_id: Uuid,
+        unit_id: Uuid,
+        app: crate::domain::integrations::AppId,
+        write: McpConnectionWrite,
+    ) -> AppResult<CompanyMcpConnection>;
     /// Writes apply only while `unit_id`, the authorized unit, still owns the connection.
     async fn update_mcp_connection(
         &self,
@@ -169,6 +177,12 @@ pub trait McpIntegrationDiscovery: Send + Sync {
         owner: crate::application::integrations::VerifiedOwner,
         current: &CompanyMcpConnection,
     ) -> AppResult<CompanyMcpConnection>;
+    async fn refresh_google(
+        &self,
+        user: Uuid,
+        owner: crate::application::integrations::VerifiedOwner,
+        proposal: Uuid,
+    ) -> AppResult<CompanyMcpConnection>;
 }
 #[cfg(test)]
 pub(crate) struct UnavailableMcpDiscovery;
@@ -180,6 +194,16 @@ impl McpIntegrationDiscovery for UnavailableMcpDiscovery {
         _: Uuid,
         _: crate::application::integrations::VerifiedOwner,
         _: &CompanyMcpConnection,
+    ) -> AppResult<CompanyMcpConnection> {
+        Err(AppError::ServiceUnavailable(
+            "Integration discovery is unavailable".into(),
+        ))
+    }
+    async fn refresh_google(
+        &self,
+        _: Uuid,
+        _: crate::application::integrations::VerifiedOwner,
+        _: Uuid,
     ) -> AppResult<CompanyMcpConnection> {
         Err(AppError::ServiceUnavailable(
             "Integration discovery is unavailable".into(),
@@ -296,6 +320,39 @@ impl McpUseCases {
             .create_mcp_connection(company, unit.as_uuid(), write)
             .await
     }
+    pub(crate) async fn install_google(
+        &self,
+        user: Uuid,
+        company: Uuid,
+        unit: Uuid,
+        app: crate::domain::integrations::AppId,
+        slug: crate::entities::value_objects::McpConnectionSlug,
+        endpoint: McpEndpoint,
+    ) -> AppResult<CompanyMcpConnection> {
+        let write = McpConnectionWrite {
+            slug,
+            endpoint,
+            enabled: false,
+            auth: McpAuth::None,
+            discovered_tools: Vec::new(),
+            tool_grants: Vec::new(),
+        };
+        write.validate()?;
+        self.client.validate_endpoint(&write.endpoint)?;
+        self.catalog
+            .create_google_mcp_connection(user, company, unit, app, write)
+            .await
+    }
+
+    pub async fn refresh_google(
+        &self,
+        user: Uuid,
+        owner: crate::application::integrations::VerifiedOwner,
+        proposal: Uuid,
+    ) -> AppResult<CompanyMcpConnection> {
+        self.discovery.refresh_google(user, owner, proposal).await
+    }
+
     pub async fn update(
         &self,
         user: Uuid,
@@ -384,6 +441,13 @@ impl McpUseCases {
         current: &CompanyMcpConnection,
         owner: crate::application::integrations::VerifiedOwner,
     ) -> AppResult<CompanyMcpConnection> {
+        if crate::application::integrations::manifests::reserved_google_mcp(
+            current.endpoint.as_str(),
+        ) {
+            return Err(AppError::Forbidden(
+                "Google tool discovery requires owner consent".into(),
+            ));
+        }
         self.managed_unit(user, current).await?;
         if matches!(current.auth, McpAuth::Integration(_)) {
             return self.discovery.refresh(user, owner, current).await;

@@ -628,6 +628,7 @@ async fn unit_resource_selection_binding_and_admission_refuse_a_slot_connection_
         .unwrap();
     let service = WorkflowService::new(p.clone(), p.clone(), p.clone(), p.clone(), Preflight);
     let request = AdmitWorkflowRequest {
+        selection: None,
         history_session: None,
         company_id: f.target.company,
         actor: f.target.actor,

@@ -3863,6 +3863,25 @@ CREATE TABLE public.company_invites (
 --
 
 CREATE TABLE public.company_mcp_connections (
+    google_app_id text,
+    google_setup_phase text,
+    google_proposal_id uuid,
+    google_discovery_started boolean NOT NULL DEFAULT false
+        CHECK (NOT google_discovery_started OR google_setup_phase IS NOT DISTINCT FROM 'discovering'),
+    CONSTRAINT company_mcp_google_setup_check CHECK (
+        (google_app_id IS NULL AND google_setup_phase IS NULL AND google_proposal_id IS NULL
+            AND endpoint_url NOT IN ('https://gmailmcp.googleapis.com/mcp/v1self', 'https://calendarmcp.googleapis.com/mcp/v1self'))
+        OR (google_app_id IS NOT NULL AND google_setup_phase IS NOT NULL
+            AND (
+                (google_app_id IN ('gmail_mcp-read_only', 'gmail_mcp-reply_draft') AND endpoint_url='https://gmailmcp.googleapis.com/mcp/v1self')
+                OR (google_app_id IN ('calendar_mcp-read_only', 'calendar_mcp-create_event') AND endpoint_url='https://calendarmcp.googleapis.com/mcp/v1self')
+            )
+            AND (
+                (google_setup_phase='pending' AND google_proposal_id IS NULL AND NOT enabled AND auth_type='none' AND discovery_json='[]'::jsonb)
+                OR (google_setup_phase IN ('discovering','discovered','reviewed') AND google_proposal_id IS NOT NULL AND NOT enabled AND auth_type='integration')
+                OR (google_setup_phase='active' AND google_proposal_id IS NOT NULL AND enabled AND auth_type='integration')
+            ))
+    ),
     access_level public.access_level DEFAULT 0 NOT NULL,
     company_id uuid NOT NULL,
     id uuid NOT NULL,
@@ -6253,6 +6272,8 @@ CREATE TRIGGER workflow_bundle_immutable BEFORE UPDATE OR DELETE ON public.workf
     FOR EACH ROW EXECUTE FUNCTION public.guard_workflow_bundle();
 
 CREATE TABLE public.workflow_runs (
+    google_selection jsonb CHECK (jsonb_typeof(google_selection) = 'object'
+        AND octet_length(google_selection::text) <= 1024),
     escalation jsonb,
     knowledge_ceiling public.access_level NOT NULL,
     content_level public.access_level DEFAULT 0 NOT NULL,
@@ -6391,6 +6412,7 @@ CREATE TABLE public.workflow_version_mcp_selections (
     slot_name text NOT NULL,
     connection_id uuid,
     tool_name text NOT NULL,
+    google_evidence jsonb CHECK (jsonb_typeof(google_evidence)='object'),
     CONSTRAINT workflow_version_mcp_selections_position_check CHECK ((("position" >= 0) AND ("position" < 256))),
     CONSTRAINT workflow_version_mcp_selections_slot_name_check CHECK (((octet_length(slot_name) >= 1) AND (octet_length(slot_name) <= 128))),
     CONSTRAINT workflow_version_mcp_selections_tool_name_check CHECK (((octet_length(tool_name) >= 1) AND (octet_length(tool_name) <= 128)))
@@ -6432,6 +6454,8 @@ CREATE TABLE public.workflow_waits (
     event_name text,
     correlation text,
     notification_intent jsonb,
+    google_card_proposal uuid CHECK (google_card_proposal IS NULL OR
+        (reason='event' AND event_name IS NOT DISTINCT FROM 'integration.connected' AND correlation IS NOT NULL)),
     settled_at timestamp with time zone,
     consumed_event_id uuid,
     failure_code text,
@@ -12351,7 +12375,7 @@ END $$;
 CREATE TRIGGER workflow_run_snapshot_immutable BEFORE UPDATE OF company_id, id, binding_id,
     binding_revision, workflow_id, version_id, channel_id, principal_id, thread_id, actor_id, trigger_id,
     correlation_id, bundle_digest, input, params, resources, max_steps, max_context_bytes, deadline,
-    created_at, parent_run_id, parent_execution_id, rerun_of_run_id, delivery_policy, knowledge_ceiling, escalation
+    created_at, parent_run_id, parent_execution_id, rerun_of_run_id, delivery_policy, knowledge_ceiling, escalation, google_selection
     ON public.workflow_runs
     FOR EACH ROW EXECUTE FUNCTION public.guard_workflow_run_snapshot();
 
@@ -16183,6 +16207,7 @@ CREATE TABLE public.integration_owner_states (
     PRIMARY KEY (owner_namespace, owner_subject)
 );
 CREATE TABLE public.integration_accounts (
+    screening_acceptance text CHECK (screening_acceptance ~ '^[0-9a-f]{64}$'),
     id uuid PRIMARY KEY,
     owner_namespace text NOT NULL,
     owner_subject text NOT NULL,
@@ -16396,14 +16421,120 @@ CREATE TABLE public.integration_binding_proposals (
     app_policy text NOT NULL CHECK (app_policy ~ '^[0-9a-f]{64}$'),
     destination text NOT NULL CHECK (octet_length(destination) BETWEEN 8 AND 2048),
     expires_at timestamptz NOT NULL,
+    google_consent text,
+    CONSTRAINT integration_binding_google_purpose_check CHECK (
+        google_consent IS NULL OR (google_consent IN ('discover','activate') AND kind='mcp')
+    ),
+    google_unit_id uuid,
+    google_card_wait uuid UNIQUE CHECK (google_card_wait IS NULL OR google_consent IS NOT DISTINCT FROM 'activate'),
+    google_reviewed_tools jsonb NOT NULL DEFAULT '[]'::jsonb,
+    google_screening_digest text CHECK (google_screening_digest ~ '^[0-9a-f]{64}$'),
+    google_session_id uuid,
+    google_authorization bigint CHECK (google_authorization > 0),
+    CHECK ((google_consent IS NOT NULL) = (google_unit_id IS NOT NULL)),
+    CHECK ((google_consent IS NOT NULL AND consumed) =
+        (google_screening_digest IS NOT NULL AND google_session_id IS NOT NULL AND google_authorization IS NOT NULL)),
     consumed boolean NOT NULL DEFAULT false,
     -- Who confirmed it, with which account: a retry by the same owner with the same account
     -- re-confirms instead of failing on the consumed proposal (fix-review 3.1).
     confirmed_by uuid REFERENCES public.users(id) ON DELETE CASCADE,
     confirmed_account_id uuid,
+    UNIQUE (company_id, connection_id, google_unit_id, id),
+    UNIQUE (company_id, id, google_card_wait, app_id, destination),
     CHECK ((NOT consumed AND confirmed_by IS NULL AND confirmed_account_id IS NULL)
         OR (consumed AND confirmed_by IS NOT NULL AND confirmed_account_id IS NOT NULL))
 );
+
+ALTER TABLE public.company_mcp_connections
+    ADD CONSTRAINT company_mcp_installed_google_proposal_fk
+    FOREIGN KEY (company_id, id, unit_id, google_proposal_id)
+    REFERENCES public.integration_binding_proposals (company_id, connection_id, google_unit_id, id)
+    DEFERRABLE INITIALLY DEFERRED;
+
+-- Proposals keep their original unit after a later move. Validate issuance and freeze identity.
+CREATE FUNCTION public.check_google_proposal_identity() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'UPDATE' THEN
+        IF (OLD.google_consent IS NOT NULL OR NEW.google_consent IS NOT NULL) AND
+            (ROW(NEW.id, NEW.company_id, NEW.connection_id, NEW.kind, NEW.administrator_id,
+                NEW.google_unit_id, NEW.google_consent, NEW.connection_revision, NEW.app_id, NEW.destination,
+                NEW.app_policy, NEW.google_reviewed_tools)
+             IS DISTINCT FROM
+             ROW(OLD.id, OLD.company_id, OLD.connection_id, OLD.kind, OLD.administrator_id,
+                OLD.google_unit_id, OLD.google_consent, OLD.connection_revision, OLD.app_id, OLD.destination,
+                OLD.app_policy, OLD.google_reviewed_tools)
+             OR (OLD.consumed AND ROW(NEW.consumed, NEW.confirmed_by, NEW.confirmed_account_id,
+                    NEW.google_authorization, NEW.google_session_id, NEW.google_screening_digest)
+                  IS DISTINCT FROM ROW(OLD.consumed, OLD.confirmed_by, OLD.confirmed_account_id,
+                    OLD.google_authorization, OLD.google_session_id, OLD.google_screening_digest))
+             OR (OLD.google_card_wait IS NOT NULL AND NEW.google_card_wait IS DISTINCT FROM OLD.google_card_wait)) THEN
+            RAISE EXCEPTION 'Google proposal identity changed' USING ERRCODE = '23514';
+        END IF;
+        IF OLD.google_card_wait IS NULL AND NEW.google_card_wait IS NOT NULL AND (
+            NEW.consumed OR NOT EXISTS (
+                SELECT 1 FROM public.company_mcp_connections AS connection
+                WHERE connection.company_id=NEW.company_id AND connection.id=NEW.connection_id
+                  AND connection.unit_id=NEW.google_unit_id AND connection.google_setup_phase='reviewed'
+                  AND connection.revision=NEW.connection_revision AND connection.deleted_at IS NULL
+            )
+        ) THEN
+            RAISE EXCEPTION 'Google card proposal is stale' USING ERRCODE = '23514';
+        END IF;
+    ELSIF NEW.google_consent IS NOT NULL AND (
+        NEW.consumed OR NEW.google_card_wait IS NOT NULL OR NOT EXISTS (
+            SELECT 1 FROM public.company_mcp_connections AS connection
+            WHERE connection.company_id=NEW.company_id AND connection.id=NEW.connection_id
+              AND connection.unit_id=NEW.google_unit_id AND connection.google_app_id=NEW.app_id
+              AND connection.endpoint_url=NEW.destination AND connection.revision=NEW.connection_revision
+              AND connection.deleted_at IS NULL
+              AND connection.google_setup_phase=CASE NEW.google_consent WHEN 'discover' THEN 'pending' ELSE 'reviewed' END
+        )
+    ) THEN
+        RAISE EXCEPTION 'Google proposal does not match the live connection' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER google_proposal_identity
+BEFORE INSERT OR UPDATE ON public.integration_binding_proposals
+FOR EACH ROW EXECUTE FUNCTION public.check_google_proposal_identity();
+
+CREATE FUNCTION public.check_installed_google_proposal() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    -- Discovery and review retain the proposal which authorized the original list.
+    IF TG_OP='UPDATE' AND NEW.google_proposal_id IS NOT NULL
+       AND NEW.google_proposal_id IS DISTINCT FROM OLD.google_proposal_id
+       AND (
+           (OLD.google_setup_phase='pending' AND NEW.google_setup_phase='discovering')
+           OR (OLD.google_setup_phase='reviewed' AND NEW.google_setup_phase='active')
+       ) IS NOT TRUE THEN
+        RAISE EXCEPTION 'Installed Google proposal cannot change in this phase' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.google_proposal_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM public.integration_binding_proposals AS proposal
+        WHERE proposal.company_id=NEW.company_id AND proposal.connection_id=NEW.id
+          AND proposal.id=NEW.google_proposal_id AND proposal.google_unit_id=NEW.unit_id
+          AND proposal.app_id=NEW.google_app_id AND proposal.destination=NEW.endpoint_url
+          AND proposal.consumed
+          AND (
+            (NEW.google_setup_phase='active' AND proposal.google_consent='activate'
+               AND NEW.revision-proposal.connection_revision=1)
+            OR (NEW.google_setup_phase='discovering' AND proposal.google_consent='discover'
+               AND NEW.revision-proposal.connection_revision=1)
+            OR (NEW.google_setup_phase='discovered' AND proposal.google_consent='discover'
+               AND NEW.revision-proposal.connection_revision=2)
+            OR (NEW.google_setup_phase='reviewed' AND proposal.google_consent='discover'
+               AND NEW.revision-proposal.connection_revision>=3)
+          )
+    ) THEN
+        RAISE EXCEPTION 'Installed Google proposal does not match the connection' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER installed_google_proposal
+BEFORE INSERT OR UPDATE ON public.company_mcp_connections
+FOR EACH ROW EXECUTE FUNCTION public.check_installed_google_proposal();
 
 -- Bounded private external-app consent; never Openbot sign-in state.
 CREATE TABLE integration_connect_attempts (
@@ -24132,6 +24263,15 @@ CREATE TABLE public.workflow_change_watch_polls (
 CREATE INDEX workflow_change_watch_polls_history_idx
     ON public.workflow_change_watch_polls (company_id, watcher_id, polled_at DESC, id DESC);
 
+ALTER TABLE public.integration_binding_proposals ADD CONSTRAINT google_proposal_unit_fk
+    FOREIGN KEY (company_id, google_unit_id) REFERENCES public.departments(company_id, id) ON DELETE CASCADE;
+
+ALTER TABLE public.workflow_waits ADD CONSTRAINT workflow_wait_google_card_key
+    UNIQUE (company_id, id, event_name, correlation, google_card_proposal);
+CREATE UNIQUE INDEX workflow_wait_google_correlation
+    ON public.workflow_waits(company_id, run_id, event_name, correlation)
+    WHERE google_card_proposal IS NOT NULL;
+
 CREATE TABLE public.workflow_integration_card_waits (
     company_id uuid NOT NULL,
     wait_id uuid NOT NULL,
@@ -24146,6 +24286,15 @@ CREATE TABLE public.workflow_integration_card_waits (
     destination text NOT NULL,
     proposal_id uuid,
     secret_key text,
+    google_confirmation_digest text CHECK (google_confirmation_digest ~ '^[0-9a-f]{64}$'),
+    google_event_id uuid,
+    google_proposal uuid GENERATED ALWAYS AS (CASE
+        WHEN destination IN ('https://gmailmcp.googleapis.com/mcp/v1self','https://calendarmcp.googleapis.com/mcp/v1self')
+        THEN proposal_id END) STORED,
+    CHECK (destination NOT IN ('https://gmailmcp.googleapis.com/mcp/v1self','https://calendarmcp.googleapis.com/mcp/v1self')
+        OR (proposal_id IS NOT NULL AND event_name='integration.connected')),
+    CHECK ((google_confirmation_digest IS NULL) = (google_event_id IS NULL)),
+    CHECK (google_event_id IS NULL OR google_proposal IS NOT NULL),
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     CONSTRAINT workflow_integration_card_waits_pkey PRIMARY KEY (company_id, wait_id),
     CONSTRAINT workflow_integration_card_waits_run_correlation_key UNIQUE (company_id, run_id, correlation),
@@ -24166,6 +24315,12 @@ CREATE TABLE public.workflow_integration_card_waits (
     ),
     CONSTRAINT workflow_integration_card_waits_wait_fk FOREIGN KEY (company_id, run_id, execution_id, wait_id)
         REFERENCES public.workflow_waits(company_id, run_id, execution_id, id) ON DELETE CASCADE,
+    CONSTRAINT workflow_integration_card_google_wait_fk
+        FOREIGN KEY (company_id, wait_id, event_name, correlation, google_proposal)
+        REFERENCES public.workflow_waits(company_id, id, event_name, correlation, google_card_proposal) ON DELETE CASCADE,
+    CONSTRAINT workflow_integration_card_google_proposal_fk
+        FOREIGN KEY (company_id, google_proposal, wait_id, app_id, destination)
+        REFERENCES public.integration_binding_proposals(company_id, id, google_card_wait, app_id, destination) ON DELETE CASCADE,
     CONSTRAINT workflow_integration_card_waits_message_fk FOREIGN KEY (company_id, message_id)
         REFERENCES public.messages(company_id, id) ON DELETE CASCADE,
     CONSTRAINT workflow_integration_card_waits_recipient_fk FOREIGN KEY (recipient_user_id)
@@ -24174,6 +24329,29 @@ CREATE TABLE public.workflow_integration_card_waits (
 
 CREATE INDEX workflow_integration_card_waits_run_idx
     ON public.workflow_integration_card_waits (company_id, run_id);
+
+-- A newly assigned proposal pin and the corresponding card are created in the same transaction.
+-- Their historical association survives deletion of the message or wait.
+CREATE FUNCTION public.check_google_proposal_card_pin() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='UPDATE' AND OLD.google_card_wait IS NOT DISTINCT FROM NEW.google_card_wait THEN
+        RETURN NULL;
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.integration_binding_proposals WHERE id=NEW.id)
+        AND NOT EXISTS (
+            SELECT 1 FROM public.workflow_integration_card_waits AS card
+            WHERE card.company_id=NEW.company_id AND card.wait_id=NEW.google_card_wait AND card.google_proposal=NEW.id
+        ) THEN
+        RAISE EXCEPTION 'Google proposal does not match the card wait' USING ERRCODE = '23514';
+    END IF;
+    RETURN NULL;
+END $$;
+
+CREATE CONSTRAINT TRIGGER google_proposal_card_pin
+AFTER INSERT OR UPDATE ON public.integration_binding_proposals
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW WHEN (NEW.google_card_wait IS NOT NULL)
+EXECUTE FUNCTION public.check_google_proposal_card_pin();
 
 -- Feedback learning (plan/feedback-learning 01): effective desk mode and trusted learning records.
 CREATE FUNCTION public.learning_mode_effective(p_company_id uuid, p_channel_id uuid)

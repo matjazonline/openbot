@@ -427,6 +427,9 @@ where
         deadline: tokio::time::Instant,
     ) -> AppResult<Driven> {
         let spec = launch.prepared.spec(claim.fence)?;
+        launch.prepared.screen_google(&spec.initial_prompt)?;
+        launch.prepared.screen_google(&spec.seed)?;
+        launch.prepared.screen_google_preamble()?;
         JsonResponseValidator.validate_contract(
             spec.identity
                 .response_contract
@@ -442,6 +445,11 @@ where
             .prepared
             .validate_mcp_results(&checkpoint.invocations)?;
         if let Some(output) = checkpoint.final_output.clone() {
+            if launch.prepared.requires_google_screening() {
+                launch.prepared.screen_google(&output)?;
+                crate::application::workflow::gmail::reply_text(&structured(&output)?)
+                    .map_err(|_| crate::services::response_contract::invalid_output())?;
+            }
             return Ok(Driven::Completed(output));
         }
         let mut binding = WorkflowBinding {

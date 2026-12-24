@@ -242,7 +242,7 @@ impl SampleCapture {
         )
         .await?;
         captured.snapshots.tools.extend(http_tools);
-        let (mcp_tools, _) = mcp::capture_publication_on(
+        let (mcp_tools, selections) = mcp::capture_publication_on(
             tx,
             target.company,
             crate::adapters::persistence::unit_resources::DefinitionReachTarget::Workflow(
@@ -257,6 +257,7 @@ impl SampleCapture {
         )
         .await?;
         captured.snapshots.tools.extend(mcp_tools);
+        captured.selections.mcp = selections;
         agent_publication::capture_sample_agents_on(tx, &state.draft, &mut captured).await?;
         let captured = child_publication::capture_on(tx, &state.draft, captured).await?;
         Ok(Arc::new(

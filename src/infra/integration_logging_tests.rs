@@ -55,3 +55,57 @@ async fn captured(protected: bool, sse: bool) -> String {
     drop(guard);
     String::from_utf8(output.lock().unwrap().clone()).unwrap()
 }
+
+#[tokio::test]
+async fn gmail_mcp_oauth_g07_screen_does_not_log_provider_payload() {
+    use crate::adapters::mcp::HttpMcpClient;
+    use crate::application::integrations::manifests::GMAIL_MCP_ENDPOINT;
+    use serde_json::json;
+    let output = Arc::new(Mutex::new(Vec::new()));
+    let sink = output.clone();
+    let subscriber = tracing_subscriber::registry()
+        .with(EnvFilter::new("trace,rmcp::service=trace"))
+        .with(tracing_subscriber::filter::filter_fn(permitted_log_target))
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_ansi(false)
+                .with_writer(move || Capture(sink.clone())),
+        );
+    let _guard = tracing::subscriber::set_default(subscriber);
+    let server = Server::google_fixture(
+        true,
+        vec![],
+        json!({
+            "content":[{"type":"text","text":"clean-private-fixture-first"}],
+            "structuredContent":{"marker":"clean-private-fixture-second"},
+        }),
+    )
+    .await;
+    let client = HttpMcpClient::for_scripted_http(GMAIL_MCP_ENDPOINT, &server.url);
+    let endpoint = GMAIL_MCP_ENDPOINT.to_owned().try_into().unwrap();
+    let session = client
+        .connect(&endpoint, Some(SecretString::from("fixture-google-bearer")))
+        .await
+        .unwrap();
+    let tool = "get_message".to_owned().try_into().unwrap();
+    assert!(
+        session
+            .call(&tool, json!({"messageId":"private-fixture-input"}))
+            .await
+            .is_ok()
+    );
+    session.close().await.unwrap();
+    client.shutdown().await.unwrap();
+    tracing::info!(event = "integration.fixture_complete");
+    let logs = String::from_utf8(output.lock().unwrap().clone()).unwrap();
+    assert!(logs.contains("integration.fixture_complete"));
+    for private in [
+        "fixture-google-bearer",
+        "private-fixture-input",
+        "clean-private-fixture-first",
+        "clean-private-fixture-second",
+    ] {
+        assert!(!logs.contains(private));
+    }
+    assert_eq!(server.counts().calls, 1);
+}

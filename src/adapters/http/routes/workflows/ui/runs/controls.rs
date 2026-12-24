@@ -7,7 +7,10 @@
 use super::super::super::bindings::{cancel_command, retry_command, start_command};
 use super::super::super::reconciliations::{ReconcileBody, reconcile_command};
 use super::*;
-use crate::application::workflow::actions::ReconciliationOutcome;
+use crate::application::workflow::{
+    actions::ReconciliationOutcome,
+    reads::{GOOGLE_RERUN_REFUSAL, RunRerun},
+};
 use axum::body::Bytes;
 
 /// The message a control's refusal shows on the pane; `None` is the request's own failure.
@@ -134,12 +137,50 @@ pub(super) async fn rerun(
         .await?
         .into_response());
     }
+    if view.detail.rerun == RunRerun::Blocked {
+        return Ok(answered(
+            &ui,
+            company,
+            run,
+            Err::<(), _>(AppError::Conflict(GOOGLE_RERUN_REFUSAL.into()).into()),
+            |_| String::new(),
+        )
+        .await?
+        .into_response());
+    }
+    if view.detail.rerun == RunRerun::CalendarEventSelection {
+        return Err(AppError::Conflict(
+            "Open a Calendar list result and choose an event to inspect.".into(),
+        )
+        .into());
+    }
+    if matches!(
+        view.detail.rerun,
+        RunRerun::GoogleRead(_) | RunRerun::CalendarRead(_)
+    ) {
+        if view.payload_restricted {
+            return Err(AppError::NotFound("Google read run not found".into()).into());
+        }
+        let destination = format!(
+            "{}&rerun_of={run}",
+            gmail::initial_url(company, summary.binding.as_uuid())
+        );
+        let mut response = StatusCode::OK.into_response();
+        response.headers_mut().insert(
+            "HX-Redirect",
+            HeaderValue::from_str(&destination)
+                .map_err(|_| AppError::Internal("Invalid Google selection URL".into()))?,
+        );
+        return Ok(response);
+    }
     let started = start_command(
         &ui.engine,
         company,
         ui.actor()?,
         summary.binding.as_uuid(),
         super::super::super::bindings::StartDetails {
+            selection: None,
+            expected_binding_revision: None,
             association: Some(summary.association),
             input: view.input.clone(),
             key: form.text("command_key"),
@@ -151,8 +192,18 @@ pub(super) async fn rerun(
     match started {
         Ok((new_run, replayed)) => {
             let new_run = new_run.as_uuid();
+            let key_note = if view
+                .detail
+                .actions
+                .iter()
+                .any(|action| action.provider_key.is_some())
+            {
+                " Matching company HTTP MCP writes reuse their keys."
+            } else {
+                ""
+            };
             let message = format!(
-                "{} run {} as a rerun of {}. Matching company HTTP MCP writes reuse their keys.",
+                "{} run {} as a rerun of {}.{key_note}",
                 if replayed {
                     "Already started"
                 } else {
@@ -178,7 +229,7 @@ pub(super) async fn rerun(
 }
 
 /// POST /ui/workflow-runs/{run}/reconcile — record what happened to one action as an unknown
-/// note. An annotation: the run never resumes from it; recovery is cancel then rerun.
+/// note. An annotation: the run never resumes from it.
 pub(super) async fn reconcile(
     ui: Ui,
     Path(run): Path<Uuid>,
@@ -186,6 +237,7 @@ pub(super) async fn reconcile(
     body: Bytes,
 ) -> WorkflowResult<Html<String>> {
     let company = ui.unit_company(query.company_id).await?.id;
+    let view = ui.visible_run(company, run).await?;
     let form = FormFields::parse(&body);
     let target = match form.get("target") {
         Some("message_delivery") => serde_json::json!({
@@ -210,9 +262,10 @@ pub(super) async fn reconcile(
     let (banner, done) = match outcome {
         Ok(result) => match result.outcome {
             ReconciliationOutcome::UnknownRecorded => (
-                "Recorded: what happened to this action is unknown. The run does not resume from \
-                 this; to recover, cancel it and rerun."
-                    .to_owned(),
+                format!(
+                    "Recorded: what happened to this action is unknown. The run does not resume from this. {}",
+                    pages::reconciliation_recovery(&view.detail)
+                ),
                 true,
             ),
             ReconciliationOutcome::RevisionConflict => (

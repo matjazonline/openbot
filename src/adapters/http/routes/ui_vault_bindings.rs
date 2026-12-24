@@ -3,6 +3,7 @@ use crate::{
         http::{
             auth::AuthenticatedUser,
             pages::{escape_html_attr, escape_html_text},
+            session::SessionAuthority,
         },
         integrations::owner::verified_owner,
     },
@@ -13,18 +14,20 @@ use crate::{
 use axum::{
     Form, Router,
     extract::{DefaultBodyLimit, Path, Query, State},
+    http::HeaderMap,
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
 };
 use serde::Deserialize;
 use std::sync::Arc;
 use uuid::Uuid;
-mod source;
+pub(super) mod source;
 pub(super) fn router<S>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
     Arc<dyn IntegrationGateway>: axum::extract::FromRef<S>,
     Arc<dyn IntegrationBindings>: axum::extract::FromRef<S>,
+    Arc<SessionAuthority>: axum::extract::FromRef<S>,
 {
     Router::new()
         .route(
@@ -43,12 +46,20 @@ async fn propose(
     State(bindings): State<Arc<dyn IntegrationBindings>>,
     user: AuthenticatedUser,
     Form(command): Form<ProposeBinding>,
-) -> AppResult<Redirect> {
+) -> AppResult<Response> {
     let proposal = bindings.propose(user.id, command).await?;
-    Ok(Redirect::to(&format!(
-        "/ui/profile/vault/binding-proposals/{}",
-        proposal.id
-    )))
+    let path = format!("/ui/profile/vault/binding-proposals/{}", proposal.id);
+    if proposal.google_consent.is_some() {
+        let response = Html(crate::adapters::http::pages::base_layout(
+            "Owner confirmation requested",
+            &format!(
+                r#"<main class="mx-auto max-w-3xl p-6 space-y-3"><h1 class="text-2xl">Owner confirmation requested</h1><p role="status">Share this link with the account owner. The request expires in ten minutes.</p><a class="link break-all" href="{path}">{path}</a><p><a class="link" href="/ui/companies/{}/connection-credentials/mcp/{}">Return to setup</a></p></main>"#,
+                proposal.company, proposal.connection,
+            ),
+        ));
+        return Ok(response.into_response());
+    }
+    Ok(Redirect::to(&path).into_response())
 }
 #[derive(Deserialize)]
 struct AccountQuery {
@@ -73,7 +84,10 @@ async fn view(
     let options = page
         .accounts
         .iter()
-        .filter(|a| a.status == AccountStatus::Ready)
+        .filter(|a| {
+            a.status == AccountStatus::Ready
+                && proposal.eligible_account.is_none_or(|id| id == a.id)
+        })
         .map(|a| {
             format!(
                 "<option value=\"{}:{}\">{}</option>",
@@ -84,8 +98,15 @@ async fn view(
         })
         .collect::<String>();
     let more=page.next.map(|account|format!("<a class=\"link\" href=\"/ui/profile/vault/binding-proposals/{id}?after={}\">More accounts</a>",account.as_uuid())).unwrap_or_default();
+    let google = render_google_consent(&proposal);
+    let accept = crate::adapters::http::pages::vault::google_screening_acceptance(&proposal.app);
+    let action = match proposal.google_consent {
+        Some(GoogleConsent::Discover) => "Allow tool discovery",
+        Some(GoogleConsent::Activate) => "Enable reviewed workflow tools",
+        None => "Confirm connection use",
+    };
     let content = format!(
-        r##"<main id="vault-binding-consent" class="mx-auto max-w-3xl p-6"><h1 class="text-2xl">Confirm company credential use</h1><p>Company: {company}</p><p>Connection: {connection} ({kind})</p><p>App: {app}</p><p>Exact destination: {destination}</p><p>This connection may use the selected account for all its registered deterministic workflow operations. Company administrators cannot read the credential. Generic model tools cannot use it.</p><form method="post" action="/ui/profile/vault/binding-proposals/{id}" hx-post="/ui/profile/vault/binding-proposals/{id}" hx-target="#vault-binding-consent" hx-swap="outerHTML" hx-sync="this:drop"><label>Private account<select class="select" name="account_revision" required>{options}</select></label><button class="btn btn-primary" type="submit">Confirm connection use</button></form>{more}</main>"##,
+        r##"<main id="vault-binding-consent" class="mx-auto max-w-3xl p-6"><h1 class="text-2xl">Confirm company credential use</h1><p>Company: {company}</p><p>Connection: {connection} ({kind})</p><p>App: {app}</p><p>Exact destination: {destination}</p>{google}<form method="post" action="/ui/profile/vault/binding-proposals/{id}" hx-post="/ui/profile/vault/binding-proposals/{id}" hx-target="#vault-binding-consent" hx-select="#vault-binding-consent" hx-swap="outerHTML" hx-sync="this:drop"><label>Private account<select class="select" name="account_revision" required>{options}</select></label>{accept}<button class="btn btn-primary" type="submit">{action}</button></form>{more}</main>"##,
         company = escape_html_text(&proposal.company_name),
         connection = proposal.connection,
         kind = proposal.kind.as_str(),
@@ -97,15 +118,42 @@ async fn view(
         &content,
     )))
 }
+fn render_google_consent(proposal: &BindingProposal) -> String {
+    let Some(consent) = proposal.google_consent else {
+        return "<p>This connection may use the selected account for its registered deterministic workflow operations. Company administrators cannot read the credential. Generic model tools cannot use it.</p>".into();
+    };
+    let details = match consent {
+        GoogleConsent::Discover => "<p>OpenBot may list tools for this connection. The connection stays disabled until the reviewed tools receive your confirmation.</p>".to_owned(),
+        GoogleConsent::Activate => {
+            let tools = proposal.reviewed_tools.iter()
+                .map(|tool| {
+                    let policy = crate::application::integrations::manifests::GoogleMcpTool::for_app(&proposal.app, tool.name.as_str());
+                    let effect = crate::adapters::http::pages::vault::google_tool_effect(policy.ok(), tool.approval_required);
+                    format!("<li>{} · {effect}</li>", escape_html_text(tool.name.as_str()))
+                })
+                .collect::<String>();
+            format!("<p>Workflow runs using this connection may call these reviewed tools.</p><ul>{tools}</ul>")
+        }
+    };
+    format!(
+        "<p>Unit {} · Connection revision {}</p>{details}<p>Company managers can see the configured account label and status. Workflow results are visible according to the run's access settings.</p>",
+        escape_html_text(proposal.unit_name.as_deref().unwrap_or_default()),
+        proposal.connection_revision,
+    )
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ConfirmationForm {
     account_revision: String,
+    screening_acceptance: Option<AppPolicyDigest>,
 }
 async fn confirm(
     State(bindings): State<Arc<dyn IntegrationBindings>>,
+    State(sessions): State<Arc<SessionAuthority>>,
     user: AuthenticatedUser,
     Path(id): Path<Uuid>,
+    headers: HeaderMap,
     Form(form): Form<ConfirmationForm>,
 ) -> AppResult<Response> {
     let (account, revision) = form
@@ -115,13 +163,28 @@ async fn confirm(
     let account = AccountId::new(Uuid::parse_str(account).map_err(|_| IntegrationError::Invalid)?);
     let revision =
         AuthorizationRevision::new(revision.parse().map_err(|_| IntegrationError::Invalid)?)?;
-    bindings
-        .confirm(verified_owner(&user), id, account, revision)
-        .await?;
-    Ok(navigate(&format!(
-        "/ui/profile/vault/{}",
-        account.as_uuid()
-    )))
+    let owner = verified_owner(&user);
+    let proposal = bindings.proposal(&owner, id).await?;
+    if let Some(consent) = proposal.google_consent {
+        let owner = super::ui_vault_connect::browser(&sessions, &headers).await?;
+        bindings
+            .confirm_screened(owner, id, account, revision, form.screening_acceptance)
+            .await?;
+        if consent == GoogleConsent::Discover {
+            return Ok(Html(crate::adapters::http::pages::base_layout(
+                "List Google MCP tools",
+                &format!(
+                    r#"<main id="vault-binding-consent" class="mx-auto max-w-3xl p-6 space-y-3"><h1 class="text-2xl">Discovery consent recorded</h1><p>The company connection is disabled while you list its tools.</p><form method="post" action="/ui/integrations/google-mcp/discover" data-submit="busy-once" data-pending-label="Listing tools…"><input type="hidden" name="proposal" value="{id}"><button type="submit" class="btn btn-primary"><span data-label>List tools</span><span data-progress class="loading loading-spinner loading-xs hidden" aria-hidden="true"></span></button></form></main>"#,
+                ),
+            )).into_response());
+        }
+    } else {
+        bindings.confirm(owner, id, account, revision).await?;
+    }
+    Ok(navigate(
+        &format!("/ui/profile/vault/{}", account.as_uuid()),
+        super::super::auth::is_htmx_request(&headers),
+    ))
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -141,11 +204,32 @@ async fn revoke(
             GrantRevision::new(form.expected_revision)?,
         )
         .await?;
-    Ok(navigate("/ui/profile/vault"))
+    Ok(navigate("/ui/profile/vault", false))
 }
 pub(super) fn grant_content(account: AccountId, page: &GrantInspection) -> String {
-    let entries=page.grants.iter().map(|grant|format!(r##"<li><span>{app}: {destination} — {status}</span><p>{binding}</p><form method="post" action="/ui/profile/vault/grants/{id}/revoke" hx-post="/ui/profile/vault/grants/{id}/revoke" hx-sync="this:drop"><input type="hidden" name="expected_revision" value="{revision}"><button class="btn btn-sm" type="submit">Unbind connection</button></form></li>"##,
-        binding=escape_html_text(grant.binding.as_str()),app=escape_html_text(grant.app.as_str()),destination=escape_html_text(grant.destination.as_str()),status=if grant.enabled{"Owner consent recorded; current membership and account authorization still apply"}else{"Revoked"},id=grant.id.as_uuid(),revision=grant.revision.get())).collect::<String>();
+    let entries = page.grants.iter().map(|grant| {
+        let google = crate::application::integrations::manifests::is_google_mcp_app(&grant.app);
+        let discovery = google && grant.binding.as_str().starts_with("mcp-discovery/");
+        let (button, scope) = if discovery {
+            ("Revoke tool discovery", "Discovery consent applies to tool listing. Workflow execution uses separate consent.")
+        } else if google {
+            ("Revoke workflow access", "Revoking this grant stops workflow access. The company manager can reset setup.")
+        } else {
+            ("Unbind connection", "")
+        };
+        let status = if !grant.enabled {
+            "Revoked"
+        } else if page.unavailable.contains(&grant.id) {
+            "Fresh owner consent required"
+        } else {
+            "Owner consent recorded; current membership and account authorization still apply"
+        };
+        format!(
+            r#"<li><span>{app}: {destination} — {status}</span><p>{binding}</p><p>{scope}</p><form method="post" action="/ui/profile/vault/grants/{id}/revoke" hx-post="/ui/profile/vault/grants/{id}/revoke" hx-sync="this:drop"><input type="hidden" name="expected_revision" value="{revision}"><button class="btn btn-sm" type="submit">{button}</button></form></li>"#,
+            binding=escape_html_text(grant.binding.as_str()), app=escape_html_text(grant.app.as_str()),
+            destination=escape_html_text(grant.destination.as_str()), id=grant.id.as_uuid(), revision=grant.revision.get(),
+        )
+    }).collect::<String>();
     let next = page
         .next
         .map(|id| {
@@ -162,8 +246,12 @@ pub(super) fn grant_content(account: AccountId, page: &GrantInspection) -> Strin
     )
 }
 
-fn navigate(target: &str) -> Response {
-    let mut response = Redirect::to(target).into_response();
+fn navigate(target: &str, htmx: bool) -> Response {
+    let mut response = if htmx {
+        axum::http::StatusCode::OK.into_response()
+    } else {
+        Redirect::to(target).into_response()
+    };
     if let Ok(value) = target.parse() {
         response.headers_mut().insert("HX-Redirect", value);
     }

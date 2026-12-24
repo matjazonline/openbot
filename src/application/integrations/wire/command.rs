@@ -87,6 +87,7 @@ pub enum Command {
     },
     ConnectableApps {},
     BeginConnect {
+        screening_acceptance: Option<AppPolicyDigest>,
         app: AppId,
         config: AuthConfigId,
         capabilities: RequestedCapabilities,
@@ -146,6 +147,7 @@ impl Command {
         }
         if let Some(invocation) = self.invocation() {
             invocation.target.validate()?;
+            super::super::calendar::validate_invocation(invocation)?;
         }
         Ok(())
     }

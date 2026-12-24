@@ -152,6 +152,7 @@ impl CredentialAdapter for WorkspaceAdapter {
     }
     fn injection(&self, raw: &SecretString) -> IntegrationResult<TypedInjection> {
         Ok(TypedInjection {
+            calendar_owner: None,
             method: InjectionMethod::Bearer,
             value: self.decode(raw)?.token,
         })
@@ -225,45 +226,22 @@ mod rotation_tests;
 mod storage_tests;
 
 fn google_registry() -> Arc<CodeOwnedRegistry> {
-    let mut registry = static_registry();
-    let provider = ProviderId::parse("google").unwrap();
-    let config = AuthConfigId::parse("google-fixture").unwrap();
-    let client = ExternalSubject::parse("google-client-fixture").unwrap();
-    registry
-        .register(Registration {
-            authorization: None,
-            renewal: crate::application::integrations::renewal::RenewalStrategy::NoRenewal,
-            provider: AuthProvider {
-                id: provider.clone(),
-                method: AuthMethod::OAuthAuthorizationCode,
-                schema: CredentialSchema::parse("google-v1").unwrap(),
-            },
-            config: AuthConfig {
-                id: config.clone(),
-                provider: provider.clone(),
-                client_identity: client.clone(),
-                client_secret_reference: None,
-            },
-            app: AppDefinition {
-                    transport: crate::application::integrations::destinations::AppTransportPolicy::OwnerApproved,
-                id: AppId::parse("google-fixture").unwrap(),
-                provider,
-                config,
-                destinations: vec![],
-                capabilities: vec![],
-            },
-            adapter: Arc::new(
-                crate::adapters::integrations::oauth_engine::OAuthCredentialAdapter::new(
-                    crate::application::integrations::manifests::builtin_manifest("gmail")
-                        .unwrap()
-                        .oauth
-                        .unwrap(),
-                    client,
-                ),
-            ),
-        })
-        .unwrap();
-    Arc::new(registry)
+    use crate::adapters::integrations::oauth_engine::OAuthHttpClient;
+    use crate::infra::config::{AppConfig, IntegrationOAuthConfig};
+    let oauth = IntegrationOAuthConfig::from_lookup(|key| match key {
+        "INTEGRATION_GOOGLE_MCP_CLIENT_ID" => Some("google-client-fixture".into()),
+        "INTEGRATION_GOOGLE_MCP_CLIENT_SECRET" => Some("synthetic-secret".into()),
+        _ => None,
+    })
+    .unwrap();
+    Arc::new(
+        crate::infra::integrations::registry_with_scripted_oauth(
+            &AppConfig::for_test(),
+            &oauth,
+            Arc::new(OAuthHttpClient::new(Default::default())),
+        )
+        .unwrap(),
+    )
 }
 
 #[path = "cache_update_tests.rs"]

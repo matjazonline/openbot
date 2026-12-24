@@ -75,11 +75,21 @@ impl WorkflowAdmission for PostgresPersistence {
             tx.rollback().await?;
             return Err(missing());
         }
+        let predecessor = super::google_selection::predecessor_on(&mut tx, command).await?;
         if !verify_current(&mut tx, command).await? {
             // Nothing was written; the caller re-reads the binding and decides again.
             tx.rollback().await?;
             return Ok(AdmissionResult::Stale);
         }
+        if command.rerun_of().is_some() {
+            admission_source::forbid_google_rerun(
+                &mut tx,
+                command.company_id(),
+                command.version_id(),
+            )
+            .await?;
+        }
+        super::google_selection::verify_on(&mut tx, command, predecessor).await?;
         authorize_token_reviewers(&mut tx, command).await?;
         let reach =
             resources::association_reach_on(&mut tx, command.company_id(), command.association())
@@ -460,7 +470,9 @@ async fn verify_current(
         return Ok(false);
     };
     let selected = command.binding();
-    if !within_association(current.association, command.association()) {
+    if (command.selection().is_some() && current.association != command.association())
+        || !within_association(current.association, command.association())
+    {
         return Err(conflict());
     }
     if !current.active
@@ -477,7 +489,7 @@ async fn verify_current(
     {
         return Ok(false);
     }
-    bindings::verify_selection(tx, selected).await?;
+    bindings::verify_selection(tx, selected, command.actor()).await?;
     Ok(true)
 }
 

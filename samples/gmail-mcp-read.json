@@ -1,0 +1,152 @@
+{
+  "title": "gmail-mcp-read",
+  "source": {
+    "format_version": 1,
+    "workflow_id": "10000000-0000-4000-8000-000000000001",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "page_token": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "arguments": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string"
+            },
+            "pageSize": {
+              "const": 10
+            },
+            "pageToken": {
+              "type": "string"
+            },
+            "messageFormat": {
+              "const": "MINIMAL"
+            },
+            "includeSpamTrash": {
+              "const": false
+            }
+          },
+          "required": [
+            "query",
+            "pageSize",
+            "messageFormat",
+            "includeSpamTrash"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "query",
+        "arguments"
+      ],
+      "additionalProperties": false
+    },
+    "parameter_schema": {
+      "type": "object"
+    },
+    "output_schema": true,
+    "resources": [
+      {
+        "slot": "mail",
+        "kind": "mcp"
+      }
+    ],
+    "entry": "search",
+    "steps": {
+      "search": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "mail"
+          },
+          "tool": {
+            "literal": "search_threads"
+          },
+          "arguments": {
+            "ref": "/input/arguments"
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      }
+    },
+    "limits": {
+      "max_steps": 10,
+      "max_context_bytes": 65536
+    }
+  },
+  "sample": {
+    "input": {
+      "query": "subject:Thursday",
+      "arguments": {
+        "query": "subject:Thursday",
+        "pageSize": 10,
+        "messageFormat": "MINIMAL",
+        "includeSpamTrash": false
+      }
+    },
+    "params": {},
+    "scripts": [
+      {
+        "workflow_id": "10000000-0000-4000-8000-000000000001",
+        "step": "search",
+        "responses": [
+          {
+            "output": {
+              "content": [],
+              "isError": false,
+              "structuredContent": {
+                "threads": [],
+                "nextPageToken": "continue-page"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "agents": []
+  },
+  "reviewed_tools": {
+    "search_threads": {
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "pageSize": {
+            "const": 10
+          },
+          "pageToken": {
+            "type": "string"
+          },
+          "messageFormat": {
+            "const": "MINIMAL"
+          },
+          "includeSpamTrash": {
+            "const": false
+          }
+        },
+        "required": [
+          "query",
+          "pageSize",
+          "messageFormat",
+          "includeSpamTrash"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object"
+      }
+    }
+  }
+}

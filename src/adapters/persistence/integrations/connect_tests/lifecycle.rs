@@ -230,46 +230,19 @@ async fn google_vault_callback_user_deletion_wins_delayed_reconnect() {
     Box::pin(delayed_callback(Management::HostDelete)).await;
 }
 
-fn read_and_full_registry(f: &Fixture) -> Arc<CodeOwnedRegistry> {
-    use crate::application::integrations::registry::Registration;
-    let mut registry = static_registry();
-    let full = f
-        .vault
-        .registry
-        .get(&AppId::parse("gmail").unwrap())
-        .unwrap();
-    for id in ["gmail", "gmail-read"] {
-        let mut app = full.app.clone();
-        app.id = AppId::parse(id).unwrap();
-        if id == "gmail-read" {
-            app.capabilities = vec![Capability::parse("gmail.read").unwrap()];
-        }
-        registry
-            .register(Registration {
-                provider: full.provider.clone(),
-                config: full.config.clone(),
-                app,
-                adapter: full.adapter.clone(),
-                authorization: full.authorization.clone(),
-                renewal: full.renewal.clone(),
-            })
-            .unwrap();
-    }
-    Arc::new(registry)
-}
 #[tokio::test]
 async fn google_vault_broader_consent_is_a_separate_account_and_never_widens_one_in_place() {
     use crate::{
         application::integrations::grants::GrantWriter, domain::integrations::authority::*,
     };
     let f = Box::pin(Fixture::new()).await;
-    let vault =
-        PostgresVault::with_registry(f.vault.persistence.clone(), read_and_full_registry(&f));
-    let service = f.service_on(vault.clone());
+    let vault = &f.vault;
+    let service = &f.service;
     f.script.token.lock().unwrap()["scope"] =
-        json!("openid email https://www.googleapis.com/auth/gmail.readonly");
+        json!("openid email https://www.googleapis.com/auth/gmail.messages.readonly");
     let mut read = command(None);
-    read.app = AppId::parse("gmail-read").unwrap();
+    read.app = AppId::parse("gmail_mcp-read_only").unwrap();
+    read.config = AuthConfigId::parse("gmail_mcp-read_only").unwrap();
     read.requested_capabilities =
         RequestedCapabilities::try_from(vec![Capability::parse("gmail.read").unwrap()]).unwrap();
     let start = service.begin_connect(&f.owner, read).await.unwrap();
@@ -280,7 +253,10 @@ async fn google_vault_broader_consent_is_a_separate_account_and_never_widens_one
     let id = done.account.unwrap();
     let before = vault.get(f.owner.owner(), id).await.unwrap();
     let payload = vault.read_usable(f.owner.owner(), id).await.unwrap();
-    let full = vault.registry.get(&AppId::parse("gmail").unwrap()).unwrap();
+    let full = vault
+        .registry
+        .get(&AppId::parse("gmail_mcp-reply_draft").unwrap())
+        .unwrap();
     assert!(
         full.adapter
             .validate_use(&payload.payload, &full.app)
@@ -291,10 +267,11 @@ async fn google_vault_broader_consent_is_a_separate_account_and_never_widens_one
         owner: f.owner.clone(),
         account: id,
         host_scope: HostBinding::parse(format!("company/{company}")).unwrap(),
-        binding: HostBinding::parse(format!("http/{company}/{}", Uuid::new_v4())).unwrap(),
-        app: AppId::parse("gmail-read").unwrap(),
-        destination: ApprovedDestination::parse("https://gmail.googleapis.com").unwrap(),
-        purpose: InvocationKind::DeterministicHttp,
+        binding: HostBinding::parse(format!("mcp/{company}/{}", Uuid::new_v4())).unwrap(),
+        app: AppId::parse("gmail_mcp-read_only").unwrap(),
+        destination: ApprovedDestination::parse("https://gmailmcp.googleapis.com/mcp/v1self")
+            .unwrap(),
+        purpose: InvocationKind::DeterministicMcp,
         expected_authorization: before.authorization_revision,
         host_authority: HostAuthorityReference::parse(Uuid::new_v4().to_string()).unwrap(),
     };
@@ -314,7 +291,7 @@ async fn google_vault_broader_consent_is_a_separate_account_and_never_widens_one
     // full app leaves the read-only account, its token and its grant exactly as they were, and
     // the read-only account cannot be widened in place by reconnecting it with more scopes.
     f.script.token.lock().unwrap()["scope"] = json!(
-        "openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send"
+        "openid email https://www.googleapis.com/auth/gmail.messages.readonly https://www.googleapis.com/auth/gmail.drafts.create"
     );
     let start = service
         .begin_connect(&f.owner, command(None))
@@ -355,7 +332,7 @@ async fn google_vault_broader_consent_is_a_separate_account_and_never_widens_one
             .is_ok()
     );
 
-    let start = service
+    let result = service
         .begin_connect(
             &f.owner,
             command(Some(ReconnectTarget {
@@ -363,18 +340,8 @@ async fn google_vault_broader_consent_is_a_separate_account_and_never_widens_one
                 authorization: before.authorization_revision,
             })),
         )
-        .await
-        .unwrap();
-    let done = service
-        .finish_connect(&f.owner, f.callback(&start), work(CancellationToken::new()))
-        .await
-        .unwrap();
-    // The wider token is another authorization, so it cannot replace the read-only one.
-    assert_eq!(
-        done.status,
-        ConnectStatus::IdentityMismatch,
-        "a read-only account is not widened in place"
-    );
+        .await;
+    assert!(matches!(result, Err(IntegrationError::Conflict)));
     let unchanged = vault.get(f.owner.owner(), id).await.unwrap();
     assert_eq!(
         unchanged.authorization_revision,

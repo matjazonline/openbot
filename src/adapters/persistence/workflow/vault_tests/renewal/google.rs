@@ -17,11 +17,11 @@ async fn google_refresh_valid_cache_reuses_without_endpoint_and_keeps_private_bo
     assert_eq!(
         f.vault
             .registry
-            .get(&AppId::parse("gmail").unwrap())
+            .get(&AppId::parse("github").unwrap())
             .unwrap()
             .renewal
             .revocation_scope(),
-        RevocationScope::CombinedProject
+        RevocationScope::Installation
     );
 }
 #[tokio::test]
@@ -90,7 +90,7 @@ async fn google_refresh_race_http_and_mcp_apps_share_the_same_account_lock() {
             &f.setup.fixture,
             &f.vault,
             &f.account,
-            AppId::parse("gmail-read").unwrap(),
+            AppId::parse("github-mcp-sibling").unwrap(),
         ),
     )
     .await;

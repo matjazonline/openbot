@@ -166,6 +166,9 @@ pub fn parse_mcp_directory_index(bytes: &[u8]) -> IntegrationResult<Vec<CatalogE
 }
 
 fn parse_mcp_directory_entry(server: RawMcpDirectoryServer) -> IntegrationResult<CatalogEntry> {
+    if crate::application::integrations::manifests::reserved_google_mcp(&server.endpoint_url) {
+        return Err(IntegrationError::Denied);
+    }
     let validated_endpoint = validate_https_public_origin(&server.endpoint_url)?;
     let parsed =
         url::Url::parse(validated_endpoint.as_str()).map_err(|_| IntegrationError::Invalid)?;

@@ -49,5 +49,6 @@ pub enum PreDispatchFailure {
     Retry,
     ReconnectRequired,
     Configuration,
+    CatalogChanged,
     Cancelled,
 }

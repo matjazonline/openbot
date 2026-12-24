@@ -414,6 +414,28 @@ impl Ui {
         let (bindings, hidden) = self
             .visible_usage(company, usage, "workflow-bindings-tab")
             .await?;
+        let mut google_starts = BTreeMap::new();
+        let company_id = super::company(company);
+        let actor = self.actor()?;
+        for binding in bindings.iter().filter(|binding| binding.binding.active) {
+            let evidence = self
+                .engine
+                .google_binding_evidence(company_id, actor, binding.binding.binding)
+                .await;
+            match evidence {
+                Ok(Some(evidence))
+                    if evidence.revision == binding.binding.configuration_revision =>
+                {
+                    google_starts.insert(
+                        binding.binding.binding.as_uuid(),
+                        pages::google_workflow_start_label(&evidence.operations),
+                    );
+                }
+                Ok(_)
+                | Err(AppError::NotFound(_) | AppError::Forbidden(_) | AppError::Conflict(_)) => {}
+                Err(error) => return Err(error),
+            }
+        }
         let options = self.binding_options(company).await?;
         let form = form.unwrap_or_else(|| {
             BindingForm::new_binding(detail.versions.first().map(|v| v.version.as_uuid()))
@@ -444,6 +466,7 @@ impl Ui {
             archived: detail.summary.archived,
             versions: &detail.versions,
             bindings: &bindings,
+            google_starts: &google_starts,
             truncated,
             hidden,
             people: &options.people,

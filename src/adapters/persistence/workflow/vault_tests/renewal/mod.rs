@@ -25,10 +25,10 @@ struct RenewalSetup {
     account: ConnectedAccount,
     server: TokenServer,
 }
-fn google_registry(server: &TokenServer) -> Arc<CodeOwnedRegistry> {
+fn reusable_registry(server: &TokenServer) -> Arc<CodeOwnedRegistry> {
     let mut registry = CodeOwnedRegistry::default();
-    for id in ["gmail", "gmail-read"] {
-        let mut entry = server.google_entry();
+    for id in ["github", "github-mcp-sibling"] {
+        let mut entry = server.reusable_http_entry();
         entry.app.id = AppId::parse(id).unwrap();
         // Scripted test applications deliberately share both HTTP and MCP destinations.
         entry.app.transport =
@@ -38,8 +38,13 @@ fn google_registry(server: &TokenServer) -> Arc<CodeOwnedRegistry> {
     }
     Arc::new(registry)
 }
-pub(super) fn google_payload(subject: &str, expires: chrono::DateTime<Utc>) -> SecretString {
-    SecretString::from(json!({"subject":subject,"client":"google-client-fixture","mailbox":"vault@gmail.com","scopes":["openid","email","https://www.googleapis.com/auth/gmail.readonly","https://www.googleapis.com/auth/gmail.send"],"refresh_token":"refresh-sentinel","access_token":"old-access-sentinel","expires_at":expires,"generation":1,"refresh_retry_at":null}).to_string())
+pub(super) fn reusable_payload(subject: &str, expires: chrono::DateTime<Utc>) -> SecretString {
+    crate::adapters::persistence::integrations::renewal_tests::server::reusable_http_payload(
+        subject,
+        "old-access-sentinel",
+        expires,
+        1,
+    )
 }
 async fn managed(
     vault: &PostgresVault,
@@ -47,8 +52,11 @@ async fn managed(
     subject: &str,
     expires: chrono::DateTime<Utc>,
 ) -> ConnectedAccount {
-    let entry = vault.registry.get(&AppId::parse("gmail").unwrap()).unwrap();
-    let payload = google_payload(subject, expires);
+    let entry = vault
+        .registry
+        .get(&AppId::parse("github").unwrap())
+        .unwrap();
+    let payload = reusable_payload(subject, expires);
     vault
         .create(
             &owner_for_user(user),
@@ -112,16 +120,16 @@ impl RenewalSetup {
         let server = TokenServer::new().await;
         let vault = PostgresVault::with_registry(
             setup.fixture.persistence.clone(),
-            google_registry(&server),
+            reusable_registry(&server),
         );
         let account = managed(
             &vault,
             setup.fixture.target.actor.user_id(),
-            "google-private",
+            "github-private",
             expires,
         )
         .await;
-        attach_app(&setup, &vault, &account, AppId::parse("gmail").unwrap()).await;
+        attach_app(&setup, &vault, &account, AppId::parse("github").unwrap()).await;
         Self {
             setup,
             vault,

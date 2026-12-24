@@ -1,0 +1,64 @@
+{
+  "id": "gmail_mcp",
+  "display_name": "Gmail",
+  "description": "Read a connected Gmail mailbox and save reply drafts for review in Gmail.",
+  "category": "email",
+  "auth_kind": {
+    "kind": "o_auth2_pkce"
+  },
+  "oauth": {
+    "provider_id": "google",
+    "config_id": "gmail_mcp",
+    "env_prefix": "GOOGLE_MCP",
+    "credential_schema": "google-v1",
+    "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",
+    "token_url": "https://oauth2.googleapis.com/token",
+    "revoke_url": "https://oauth2.googleapis.com/revoke",
+    "default_scopes": [
+      "openid",
+      "email"
+    ],
+    "capability_scopes": {
+      "gmail.read": [
+        "https://www.googleapis.com/auth/gmail.messages.readonly"
+      ],
+      "gmail.draft": [
+        "https://www.googleapis.com/auth/gmail.drafts.create"
+      ]
+    },
+    "pkce_required": true,
+    "extra_auth_params": {
+      "access_type": "offline",
+      "prompt": "consent"
+    },
+    "refresh_policy": "reusable",
+    "require_refresh_token": true,
+    "token_auth_method": "body_params",
+    "identity_endpoint": "https://openidconnect.googleapis.com/v1/userinfo",
+    "identity_extractor": {
+      "mode": "oidc_email_verified"
+    }
+  },
+  "capabilities": [
+    "gmail.read",
+    "gmail.draft"
+  ],
+  "capability_bundles": {
+    "read_only": [
+      "gmail.read"
+    ],
+    "reply_draft": [
+      "gmail.read",
+      "gmail.draft"
+    ]
+  },
+  "mcp": {
+    "endpoint": "https://gmailmcp.googleapis.com/mcp/v1self",
+    "tools": [
+      "search_threads",
+      "get_thread",
+      "get_message",
+      "create_draft"
+    ]
+  }
+}

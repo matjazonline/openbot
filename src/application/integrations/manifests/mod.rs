@@ -19,6 +19,9 @@ use std::{
     sync::OnceLock,
 };
 
+mod google_mcp;
+pub(crate) use google_mcp::*;
+
 pub const MAX_MANIFEST_ORIGINS: usize = 16;
 pub const MAX_MANIFEST_PATH_POLICIES: usize = 64;
 pub const MAX_MANIFEST_PRESETS: usize = 64;
@@ -100,7 +103,7 @@ pub enum IdentityExtractor {
 pub struct OAuthManifestConfig {
     pub provider_id: String,
     pub config_id: String,
-    /// Environment variable vendor token (e.g. `GOOGLE` -> `INTEGRATION_GOOGLE_CLIENT_ID` / `_SECRET`).
+    /// Environment variable vendor token (e.g. `GOOGLE_MCP` -> `INTEGRATION_GOOGLE_MCP_CLIENT_ID` / `_SECRET`).
     pub env_prefix: String,
     pub credential_schema: String,
     pub authorize_url: String,
@@ -110,18 +113,18 @@ pub struct OAuthManifestConfig {
     #[serde(default)]
     pub default_scopes: Vec<String>,
     /// Maps each manifest capability (e.g. `gmail.read`) to required provider OAuth scopes.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "unique_map")]
     pub capability_scopes: BTreeMap<String, Vec<String>>,
     /// Scopes of the manifest's capabilities that this app does not have, set when a bundle
     /// app is cut from its manifest. A token carrying one is wider than the app (finding 02 #4).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub withheld_capability_scopes: Vec<String>,
     /// Canonical provider scope aliases (e.g. `email` -> `https://www.googleapis.com/auth/userinfo.email`).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "unique_map")]
     pub scope_aliases: BTreeMap<String, String>,
     #[serde(default = "default_true")]
     pub pkce_required: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "unique_map")]
     pub extra_auth_params: BTreeMap<String, String>,
     #[serde(default = "default_reusable")]
     pub refresh_policy: OAuthRefreshPolicy,
@@ -139,6 +142,35 @@ pub struct OAuthManifestConfig {
     #[serde(default)]
     pub identity_endpoint: Option<String>,
     pub identity_extractor: IdentityExtractor,
+}
+
+fn unique_map<'de, D, V>(deserializer: D) -> Result<BTreeMap<String, V>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    V: Deserialize<'de>,
+{
+    struct UniqueMap<V>(std::marker::PhantomData<V>);
+    impl<'de, V: Deserialize<'de>> serde::de::Visitor<'de> for UniqueMap<V> {
+        type Value = BTreeMap<String, V>;
+
+        fn expecting(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            out.write_str("a map with unique policy keys")
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut source: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut entries = BTreeMap::new();
+            while let Some((key, value)) = source.next_entry()? {
+                if entries.insert(key, value).is_some() {
+                    return Err(serde::de::Error::custom("duplicate policy key"));
+                }
+            }
+            Ok(entries)
+        }
+    }
+    deserializer.deserialize_map(UniqueMap(std::marker::PhantomData))
 }
 
 fn default_true() -> bool {
@@ -222,6 +254,7 @@ pub struct PresetOperation {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ConnectorManifest {
     pub id: String,
     pub display_name: String,
@@ -230,20 +263,35 @@ pub struct ConnectorManifest {
     pub auth_kind: ConnectorAuthKind,
     #[serde(default)]
     pub oauth: Option<OAuthManifestConfig>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allowed_origins: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub path_policies: Vec<PathPolicyRule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) mcp: Option<GoogleMcpManifest>,
     pub capabilities: Vec<String>,
     /// Named capability subsets offered as separate apps (finding 02 #4): `read_only` and a
     /// write tier, say. Each becomes its own app (`{id}-{bundle}`) that asks for, and may use,
     /// only its own capabilities. Without bundles the manifest is one app with all of them.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "unique_map")]
     pub capability_bundles: BTreeMap<String, Vec<String>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub presets: Vec<PresetOperation>,
 }
 
 impl ConnectorManifest {
     pub fn parse_json(raw: &str) -> IntegrationResult<Self> {
         let manifest: Self = serde_json::from_str(raw).map_err(|_| IntegrationError::Invalid)?;
+        if manifest.mcp.is_some() {
+            let keys: BTreeMap<String, serde::de::IgnoredAny> =
+                serde_json::from_str(raw).map_err(|_| IntegrationError::Invalid)?;
+            if ["allowed_origins", "path_policies", "presets"]
+                .iter()
+                .any(|key| keys.contains_key(*key))
+            {
+                return Err(IntegrationError::Invalid);
+            }
+        }
         manifest.validate()?;
         Ok(manifest)
     }
@@ -267,6 +315,9 @@ impl ConnectorManifest {
     }
 
     pub fn destinations(&self) -> IntegrationResult<Vec<ApprovedDestination>> {
+        if let Some(mcp) = &self.mcp {
+            return Ok(vec![ApprovedDestination::parse(mcp.endpoint()?.as_str())?]);
+        }
         self.allowed_origins
             .iter()
             .map(ApprovedDestination::parse)
@@ -278,6 +329,9 @@ impl ConnectorManifest {
     }
 
     pub fn transport_policy(&self) -> IntegrationResult<AppTransportPolicy> {
+        if self.mcp.is_some() {
+            return Ok(AppTransportPolicy::McpEndpoint);
+        }
         let rules = self
             .path_policies
             .iter()
@@ -313,7 +367,13 @@ impl ConnectorManifest {
                 .all(|cap| allowed.contains(cap.as_str()))
         });
         copy.capability_bundles.clear();
+        if let Some(mcp) = &mut copy.mcp {
+            mcp.tools.retain(|tool| allowed.contains(tool.capability()));
+        }
         if let Some(oauth) = copy.oauth.as_mut() {
+            if copy.mcp.is_some() {
+                oauth.config_id = copy.id.clone();
+            }
             // The app asks for its own capabilities' scopes; the others' are what its token must
             // not carry (finding 02 #4).
             let kept: BTreeSet<String> = oauth
@@ -365,23 +425,48 @@ impl ConnectorManifest {
         AppId::parse(&self.id)?;
         if self.display_name.trim().is_empty()
             || self.description.trim().is_empty()
-            || self.allowed_origins.is_empty()
-            || self.allowed_origins.len() > MAX_MANIFEST_ORIGINS
-            || self.path_policies.is_empty()
-            || self.path_policies.len() > MAX_MANIFEST_PATH_POLICIES
             || self.capabilities.is_empty()
             || self.capabilities.len() > MAX_MANIFEST_CAPABILITIES
-            || self.presets.is_empty()
-            || self.presets.len() > MAX_MANIFEST_PRESETS
         {
             return Err(IntegrationError::Invalid);
         }
 
+        match &self.mcp {
+            Some(mcp) => {
+                if !self.allowed_origins.is_empty()
+                    || !self.path_policies.is_empty()
+                    || !self.presets.is_empty()
+                {
+                    return Err(IntegrationError::Invalid);
+                }
+                mcp.validate(self)?;
+            }
+            None => {
+                if self.allowed_origins.is_empty()
+                    || self.allowed_origins.len() > MAX_MANIFEST_ORIGINS
+                    || self.path_policies.is_empty()
+                    || self.path_policies.len() > MAX_MANIFEST_PATH_POLICIES
+                    || self.presets.is_empty()
+                    || self.presets.len() > MAX_MANIFEST_PRESETS
+                    || self
+                        .oauth
+                        .as_ref()
+                        .is_some_and(|oauth| oauth.env_prefix == GOOGLE_MCP_PREFIX)
+                {
+                    return Err(IntegrationError::Invalid);
+                }
+            }
+        }
+
         // Validate every allowed origin is strict HTTPS with no path/query/fragment/credentials.
+        let mut origins = BTreeSet::new();
         for origin in &self.allowed_origins {
             let dest = ApprovedDestination::parse(origin)?;
             let parsed = url::Url::parse(dest.as_str()).map_err(|_| IntegrationError::Invalid)?;
-            if parsed.scheme() != "https" || parsed.path() != "/" {
+            if parsed.scheme() != "https"
+                || parsed.path() != "/"
+                || !origins.insert(dest.as_str().to_owned())
+            {
                 return Err(IntegrationError::Invalid);
             }
         }
@@ -397,6 +482,7 @@ impl ConnectorManifest {
                         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
                     || name.len() > 32
                     || capabilities.is_empty()
+                    || capabilities.iter().collect::<BTreeSet<_>>().len() != capabilities.len()
                     || capabilities
                         .iter()
                         .any(|capability| !self.capabilities.contains(capability))
@@ -685,10 +771,14 @@ fn validate_and_sample_path_template(template: &str) -> IntegrationResult<String
 }
 
 const EMBEDDED_MANIFESTS: &[(&str, &str)] = &[
-    ("gmail", include_str!("definitions/gmail.json")),
+    ("gmail_mcp", include_str!("definitions/gmail_mcp.json")),
     (
-        "google_calendar",
-        include_str!("definitions/google_calendar.json"),
+        "calendar_mcp-read_only",
+        include_str!("definitions/calendar_mcp-read_only.json"),
+    ),
+    (
+        "calendar_mcp-create_event",
+        include_str!("definitions/calendar_mcp-create_event.json"),
     ),
     (
         "microsoft_outlook",
@@ -727,6 +817,11 @@ pub fn builtin_manifest(id: &str) -> IntegrationResult<ConnectorManifest> {
         .find(|m| m.id == id)
         .cloned()
         .ok_or(IntegrationError::NotFound)
+}
+
+#[cfg(test)]
+pub(crate) fn calendar_mcp_oauth_fixture_manifest() -> ConnectorManifest {
+    builtin_manifest("calendar_mcp-read_only").unwrap()
 }
 
 #[cfg(test)]
@@ -814,7 +909,11 @@ mod bundle_tests {
         }
 
         // Google would merge Gmail and Calendar grants into one token.
-        for vendor in ["gmail", "google_calendar"] {
+        for vendor in [
+            "gmail_mcp",
+            "calendar_mcp-read_only",
+            "calendar_mcp-create_event",
+        ] {
             let manifest = builtin_manifest(vendor).unwrap();
             assert!(
                 !manifest
@@ -854,5 +953,23 @@ mod bundle_tests {
         assert!(!prefix.matches("/repos/acme/pulls/7"));
         assert!(ApiPathPrefix::parse("/repos/a*/").is_err());
         assert!(ApiExactPath::parse("/repos/**").is_err());
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn gmail_mcp_oauth_manifest_rejects_duplicate_policy_map_keys() {
+    let source = include_str!("definitions/gmail_mcp.json");
+    for (field, entry) in [
+        ("capability_bundles", "\"read_only\": [\"gmail.read\"],"),
+        ("capability_scopes", "\"gmail.read\": [\"discarded\"],"),
+    ] {
+        let marker = format!("\"{field}\": {{");
+        let duplicated = source.replacen(&marker, &format!("{marker}{entry}"), 1);
+        assert_ne!(source, duplicated);
+        assert!(
+            ConnectorManifest::parse_json(&duplicated).is_err(),
+            "{field}"
+        );
     }
 }

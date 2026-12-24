@@ -1,4 +1,5 @@
 use super::*;
+use crate::application::workflow::reads::{GOOGLE_RERUN_REFUSAL, RunRerun};
 
 /// Locked external trigger row metadata carried into the same admission transaction for
 /// post-replay active-state and burst-quota checks.
@@ -65,7 +66,28 @@ struct RerunOriginal {
     principal_id: Option<Uuid>,
     thread_id: Option<Uuid>,
     workflow_id: Uuid,
+    version_id: Uuid,
     parent_run_id: Option<Uuid>,
+}
+
+pub(super) async fn version_google_rerun_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    version: VersionId,
+) -> AppResult<RunRerun> {
+    let bundle = binding_rows::read_version(db, company, version).await?;
+    super::google_selection::google_rerun_on(db, &bundle).await
+}
+
+pub(super) async fn forbid_google_rerun(
+    db: &mut PgConnection,
+    company: CompanyId,
+    version: VersionId,
+) -> AppResult<()> {
+    if version_google_rerun_on(db, company, version).await? == RunRerun::Blocked {
+        return Err(AppError::Conflict(GOOGLE_RERUN_REFUSAL.into()));
+    }
+    Ok(())
 }
 
 /// The only place the rerun original is checked (07-D1 §D1.7), also on replay. An original the
@@ -76,7 +98,7 @@ async fn rerun(tx: &mut Transaction<'_, Postgres>, command: &PreparedAdmission) 
         return Ok(());
     };
     let original = sqlx::query_as::<_, RerunOriginal>(
-        "SELECT channel_id, principal_id, thread_id, workflow_id, parent_run_id FROM workflow_runs \
+        "SELECT channel_id, principal_id, thread_id, workflow_id, version_id, parent_run_id FROM workflow_runs \
          WHERE company_id = $1 AND id = $2 FOR SHARE",
     )
     .bind(command.company_id().as_uuid())
@@ -101,7 +123,13 @@ async fn rerun(tx: &mut Transaction<'_, Postgres>, command: &PreparedAdmission) 
             "A rerun must run the original's workflow".into(),
         ));
     }
-    Ok(())
+    forbid_google_rerun(
+        tx,
+        command.company_id(),
+        VersionId::new(original.version_id),
+    )
+    .await?;
+    forbid_google_rerun(tx, command.company_id(), command.version_id()).await
 }
 
 async fn message(

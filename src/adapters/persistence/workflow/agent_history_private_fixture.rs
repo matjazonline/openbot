@@ -37,6 +37,7 @@ impl ManualHistory {
     pub(super) async fn start(&mut self, input: Value) -> ClaimedWorkflow {
         let company = self.f.s.fixture.target.company;
         let request = AdmitWorkflowRequest {
+            selection: None,
             company_id: company,
             actor: self.actor,
             binding_id: self.binding,

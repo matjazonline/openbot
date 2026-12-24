@@ -159,6 +159,8 @@ impl Fixture {
             self.actor(),
             binding,
             super::super::super::bindings::StartDetails {
+                selection: None,
+                expected_binding_revision: None,
                 association: None,
                 input,
                 key: Uuid::new_v4().to_string(),
@@ -394,6 +396,14 @@ async fn parent_and_child(f: &Fixture) -> (Uuid, Uuid) {
     (parent_version, child_version)
 }
 
+fn step_query(company_id: Uuid) -> Query<StepQuery> {
+    Query(StepQuery {
+        company_id,
+        gmail_after: None,
+        calendar_after: None,
+    })
+}
+
 #[tokio::test]
 async fn a_run_with_a_child_shows_its_lineage_steps_and_controls_through_the_parent() {
     let Some(f) = Fixture::new().await else {
@@ -486,7 +496,7 @@ async fn a_run_with_a_child_shows_its_lineage_steps_and_controls_through_the_par
     .fetch_one(f.persistence.pool())
     .await
     .unwrap();
-    let body = step(f.ui(f.owner), Path((run, execution)), f.query())
+    let body = step(f.ui(f.owner), Path((run, execution)), step_query(f.company))
         .await
         .unwrap()
         .0;
@@ -611,7 +621,12 @@ async fn the_list_pages_over_runs_an_admin_cannot_see_and_labels_reruns_and_chil
         Err(WorkflowError::App(AppError::NotFound(_)))
     ));
     assert!(matches!(
-        step(f.ui(f.admin), Path((runs[0], Uuid::new_v4())), f.query()).await,
+        step(
+            f.ui(f.admin),
+            Path((runs[0], Uuid::new_v4())),
+            step_query(f.company)
+        )
+        .await,
         Err(AppError::NotFound(_))
     ));
     assert_eq!(
@@ -702,7 +717,7 @@ async fn other_tenants_and_plain_members_reach_no_run_and_hostile_content_is_esc
             .fetch_one(f.persistence.pool())
             .await
             .unwrap();
-    let body = step(f.ui(f.owner), Path((run, execution)), f.query())
+    let body = step(f.ui(f.owner), Path((run, execution)), step_query(f.company))
         .await
         .unwrap()
         .0;
@@ -721,7 +736,7 @@ async fn other_tenants_and_plain_members_reach_no_run_and_hostile_content_is_esc
             ));
         }
         assert!(matches!(
-            step(f.ui(user), Path((run, execution)), query()).await,
+            step(f.ui(user), Path((run, execution)), step_query(company)).await,
             Err(AppError::NotFound(_))
         ));
         let cancelled = cancel(

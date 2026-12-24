@@ -137,6 +137,7 @@ async fn assert_substitution_denied(f: &Fixture, connect: bool, fault: &str) {
     let command = if connect {
         let cmd = super::command(None);
         Command::BeginConnect {
+            screening_acceptance: cmd.screening_acceptance,
             app: cmd.app,
             config: cmd.config,
             capabilities: cmd.requested_capabilities,
@@ -328,6 +329,7 @@ async fn begin(f: &Fixture) -> (ConnectAttempt, String) {
         f,
         &f.owner,
         Command::BeginConnect {
+            screening_acceptance: cmd.screening_acceptance,
             app: cmd.app,
             config: cmd.config,
             capabilities: cmd.requested_capabilities,

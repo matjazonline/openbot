@@ -54,7 +54,7 @@ async fn integration_renewal_generation_drift_cannot_enter_a_cache_update() {
 async fn integration_renewal_initial_generation_must_match_the_durable_entry() {
     let f = Box::pin(RenewalSetup::new(Utc::now() + ChronoDuration::hours(1))).await;
     let mut payload: Value = serde_json::from_str(
-        google_payload("bad-initial", Utc::now() + ChronoDuration::hours(1)).expose_secret(),
+        reusable_payload("bad-initial", Utc::now() + ChronoDuration::hours(1)).expose_secret(),
     )
     .unwrap();
     payload["generation"] = json!(2);
@@ -62,7 +62,7 @@ async fn integration_renewal_initial_generation_must_match_the_durable_entry() {
     let entry = f
         .vault
         .registry
-        .get(&AppId::parse("gmail").unwrap())
+        .get(&AppId::parse("github").unwrap())
         .unwrap();
     let write = AccountWrite {
         key: AccountKey::parse("bad-initial").unwrap(),
@@ -92,8 +92,8 @@ async fn integration_renewal_initial_generation_must_match_the_durable_entry() {
 async fn integration_renewal_shared_app_cannot_change_the_authorizations_protocol() {
     let server = TokenServer::new().await;
     let mut registry = CodeOwnedRegistry::default();
-    registry.register(server.google_entry()).unwrap();
-    let mut other = server.google_entry();
+    registry.register(server.reusable_http_entry()).unwrap();
+    let mut other = server.reusable_http_entry();
     other.app.id = AppId::parse("unsafe-alias").unwrap();
     other.renewal = RenewalStrategy::NoRenewal;
     assert_eq!(
@@ -193,8 +193,8 @@ async fn google_connection_lifecycle_owner_controls_keep_consent_revision_after_
 async fn integration_renewal_expired_token_without_renewal_requires_reconnect() {
     let f = Box::pin(RenewalSetup::new(Utc::now() - ChronoDuration::seconds(1))).await;
     let mut registry = CodeOwnedRegistry::default();
-    for id in ["gmail", "gmail-read"] {
-        let mut entry = f.server.google_entry();
+    for id in ["github", "github-mcp-sibling"] {
+        let mut entry = f.server.reusable_http_entry();
         entry.app.id = AppId::parse(id).unwrap();
         entry.app.transport =
             crate::application::integrations::destinations::AppTransportPolicy::OwnerApproved;

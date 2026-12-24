@@ -39,6 +39,7 @@ pub(super) async fn request(setup: &AgentSetup, key: &str, trigger: Uuid) -> Adm
             .await
             .unwrap();
     AdmitWorkflowRequest {
+        selection: None,
         history_session: None,
         company_id: company,
         actor: setup.fixture.target.actor,

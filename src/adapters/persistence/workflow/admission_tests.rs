@@ -118,6 +118,7 @@ impl AdmissionFixture {
         trigger: TriggerRef,
     ) -> AdmitWorkflowRequest {
         AdmitWorkflowRequest {
+            selection: None,
             history_session: None,
             company_id: self.binding.target.company,
             actor: self.binding.target.actor,

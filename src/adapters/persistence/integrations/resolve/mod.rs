@@ -150,6 +150,42 @@ impl PostgresVault {
     ) -> ResolutionResult<ResolvedCredential> {
         Box::pin(self.resolve_credential(&CredentialUse::configuration(context))).await
     }
+    pub(crate) async fn record_calendar_owner_drift(
+        &self,
+        invocation: &AuthorizedInvocation,
+        context: &ExecutionContext,
+        generation: CredentialGeneration,
+    ) -> IntegrationResult<()> {
+        use crate::application::integrations::manifests::CALENDAR_MCP_ENDPOINT;
+        if invocation.authorization.destination.as_str() != CALENDAR_MCP_ENDPOINT {
+            return Err(IntegrationError::Denied);
+        }
+        let i = CredentialUse::business(invocation, context);
+        let work = RenewalWork {
+            deadline: i.deadline.min(Utc::now() + chrono::Duration::seconds(5)),
+            cancellation: i.cancellation().clone(),
+        };
+        let remaining = (work.deadline - Utc::now())
+            .to_std()
+            .map_err(|_| IntegrationError::Denied)?;
+        tokio::select! { biased;
+            _ = work.cancellation.cancelled() => Err(IntegrationError::Denied),
+            _ = tokio::time::sleep(remaining) => Err(IntegrationError::Unavailable),
+            result = async {
+                i.check(self).await?;
+                let mut locked = locked::lock(self, &i, &work).await.map_err(|_| IntegrationError::Denied)?;
+                if locked.versions.generation != generation {
+                    return Err(IntegrationError::Conflict);
+                }
+                locked::live(&mut locked.tx, &i, &work).await.map_err(|_| IntegrationError::Denied)?;
+                match write::reconnect(self, locked, &work).await {
+                    Err(ResolutionError::ReconnectRequired) => Ok(()),
+                    _ => Err(IntegrationError::Denied),
+                }
+            } => result,
+        }
+    }
+
     async fn resolve_credential(
         &self,
         i: &CredentialUse<'_>,

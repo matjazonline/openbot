@@ -173,15 +173,17 @@ impl FirstPartyManifestSource {
     }
 
     fn entry_from_manifest(manifest: &ConnectorManifest) -> IntegrationResult<CatalogEntry> {
-        let verified_origin = ApprovedDestination::parse(
-            manifest
-                .allowed_origins
-                .first()
-                .ok_or(IntegrationError::Invalid)?,
-        )?
-        .as_str()
-        .trim_end_matches('/')
-        .to_owned();
+        let mcp = manifest.mcp.as_ref();
+        let pinned = if let Some(mcp) = mcp {
+            vec![mcp.endpoint()?.as_str().to_owned()]
+        } else {
+            manifest.allowed_origins.clone()
+        };
+        let verified_origin =
+            ApprovedDestination::parse(pinned.first().ok_or(IntegrationError::Invalid)?)?
+                .as_str()
+                .trim_end_matches('/')
+                .to_owned();
         let auth_mode = match &manifest.auth_kind {
             ConnectorAuthKind::OAuth2Pkce => CatalogAuthMode::OAuth2Pkce,
             ConnectorAuthKind::ApiKeyHeader { header } => CatalogAuthMode::ApiKeyHeader {
@@ -215,10 +217,14 @@ impl FirstPartyManifestSource {
             capabilities: manifest.capabilities.clone(),
             verified_origin,
             install_preview: CatalogInstallPreview {
-                connection_kind: CatalogConnectionKind::Http,
-                pinned_origins: manifest.allowed_origins.clone(),
-                requires_tool_review: false,
-                default_enabled: true,
+                connection_kind: if mcp.is_some() {
+                    CatalogConnectionKind::Mcp
+                } else {
+                    CatalogConnectionKind::Http
+                },
+                pinned_origins: pinned,
+                requires_tool_review: mcp.is_some(),
+                default_enabled: mcp.is_none(),
                 operations,
             },
         };

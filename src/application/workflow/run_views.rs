@@ -301,6 +301,8 @@ pub struct StepSkillsView {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct StepView {
+    pub(crate) calendar: Option<super::calendar::StepResult>,
+    pub(crate) gmail: Option<super::gmail::StepResult>,
     pub calls: CallProvenancePage,
     pub agent: Option<SelectedAgentSummary>,
     pub practices: Vec<StepPracticeView>,
@@ -428,6 +430,8 @@ impl StepView {
         }
         self.calls = CallProvenancePage::default();
         self.channel_calls.restrict();
+        self.gmail = None;
+        self.calendar = None;
         self.frozen_inputs = None;
         self.committed_output = None;
         self.frozen_choice = None;

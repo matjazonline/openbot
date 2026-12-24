@@ -211,6 +211,7 @@ async fn agent_history_identity_manual_thread_attachment_is_private_and_scope_up
     let public = f.next().await;
     let original = f.identity(&public).await;
     let request = AdmitWorkflowRequest {
+        selection: None,
         company_id: f.s.fixture.target.company,
         actor: f.s.owner(),
         binding_id: f.binding,

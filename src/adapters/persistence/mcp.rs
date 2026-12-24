@@ -1,6 +1,7 @@
 //! All catalog mutations serialize on the company row, then the agent row. This single lock order
 //! makes selection/grant bounds and revision comparisons atomic even for competing writers.
 use super::{PostgresPersistence, credentials::envelope::CredentialContext};
+use crate::application::integrations::manifests::reserved_google_mcp;
 use crate::{
     app_error::{AppError, AppResult},
     entities::mcp::*,
@@ -152,7 +153,10 @@ pub(super) async fn authorize_connection_on(
 fn conflict() -> AppError {
     AppError::Conflict("MCP configuration changed or is unavailable; reload before saving".into())
 }
-async fn lock_company(tx: &mut Transaction<'_, Postgres>, company_id: Uuid) -> AppResult<()> {
+pub(super) async fn lock_company(
+    tx: &mut Transaction<'_, Postgres>,
+    company_id: Uuid,
+) -> AppResult<()> {
     sqlx::query_scalar::<_, Uuid>("SELECT id FROM companies WHERE id = $1 FOR UPDATE")
         .bind(company_id)
         .fetch_optional(&mut **tx)
@@ -217,8 +221,8 @@ pub(super) async fn publication_connection_with_locks_on(
     .transpose()
 }
 
-async fn replace_grants(
-    tx: &mut Transaction<'_, Postgres>,
+pub(super) async fn replace_grants(
+    db: &mut PgConnection,
     company: Uuid,
     id: Uuid,
     grants: &[McpToolName],
@@ -227,9 +231,9 @@ async fn replace_grants(
     // regranting a key never restores a reviewed operation or an old agent grant.
     let names: Vec<&str> = grants.iter().map(McpToolName::as_str).collect();
     sqlx::query("UPDATE company_mcp_tool_grants SET revoked_at=clock_timestamp() WHERE company_id = $1 AND connection_id = $2 AND revoked_at IS NULL AND NOT (tool_name = ANY($3::text[]))")
-        .bind(company).bind(id).bind(&names).execute(&mut **tx).await?;
+        .bind(company).bind(id).bind(&names).execute(&mut *db).await?;
     sqlx::query("INSERT INTO company_mcp_tool_grants (company_id, connection_id, tool_name) SELECT $1, $2, unnest($3::text[]) ON CONFLICT (company_id, connection_id, tool_name) DO UPDATE SET revoked_at=NULL WHERE company_mcp_tool_grants.revoked_at IS NOT NULL")
-        .bind(company).bind(id).bind(&names).execute(&mut **tx).await?;
+        .bind(company).bind(id).bind(&names).execute(&mut *db).await?;
     Ok(())
 }
 #[async_trait]
@@ -249,8 +253,18 @@ impl McpPersistence for PostgresPersistence {
         // The unit's manager sets it within their own level; above it is a 403 (Plan06 F10).
         may_assign_connection_level(actor, old.access_level, command.access_level)
             .map_err(|e| AppError::Forbidden(e.to_string()))?;
-        sqlx::query("UPDATE company_mcp_connections SET access_level=$3::smallint,revision=revision+1 WHERE company_id=$1 AND id=$2 AND deleted_at IS NULL")
+        if crate::application::integrations::manifests::reserved_google_mcp(old.endpoint.as_str()) {
+            if old.access_level == command.access_level {
+                tx.commit().await?;
+                return Ok(old);
+            }
+            google_setup::reset_on(&mut tx, old.company_id, old.id).await?;
+            sqlx::query("UPDATE company_mcp_connections SET access_level=$3::smallint WHERE company_id=$1 AND id=$2")
+                .bind(old.company_id).bind(old.id).bind(command.access_level.as_i16()).execute(&mut *tx).await?;
+        } else {
+            sqlx::query("UPDATE company_mcp_connections SET access_level=$3::smallint,revision=revision+1 WHERE company_id=$1 AND id=$2 AND deleted_at IS NULL")
             .bind(command.company.as_uuid()).bind(command.connection).bind(command.access_level.as_i16()).execute(&mut *tx).await?;
+        }
         let result = get_connection(&mut tx, command.company.as_uuid(), command.connection).await?;
         tx.commit().await?;
         Ok(result)
@@ -275,25 +289,62 @@ impl McpPersistence for PostgresPersistence {
         write: McpConnectionWrite,
     ) -> AppResult<CompanyMcpConnection> {
         write.validate()?;
+        if reserved_google_mcp(write.endpoint.as_str()) {
+            return Err(google_setup_required());
+        }
         if matches!(write.auth, McpAuth::Integration(_)) {
             return Err(invalid("Confirm an integration binding through its owner"));
         }
         let mut tx = self.pool.begin().await?;
         lock_company(&mut tx, company_id).await?;
-        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM company_mcp_connections WHERE company_id = $1 AND deleted_at IS NULL")
-            .bind(company_id).fetch_one(&mut *tx).await?;
-        if count >= MAX_MCP_CONNECTIONS as i64 {
-            return Err(invalid(
-                "A company may configure at most 64 MCP connections",
-            ));
+        let result = insert_connection_on(&mut tx, company_id, unit_id, None, write).await?;
+        tx.commit().await?;
+        Ok(result)
+    }
+
+    async fn create_google_mcp_connection(
+        &self,
+        user: Uuid,
+        company_id: Uuid,
+        unit_id: Uuid,
+        app: crate::domain::integrations::AppId,
+        write: McpConnectionWrite,
+    ) -> AppResult<CompanyMcpConnection> {
+        use crate::application::ports::administration::ManagementTarget;
+        use crate::application::workflow::WorkflowActor;
+        use crate::domain::workflow::CompanyId;
+        use crate::entities::department::DepartmentId;
+
+        write.validate()?;
+        if write.enabled
+            || write.auth != McpAuth::None
+            || !write.discovered_tools.is_empty()
+            || !write.tool_grants.is_empty()
+        {
+            return Err(invalid("Google MCP connections start with setup pending"));
         }
-        let id = Uuid::new_v4();
-        sqlx::query("INSERT INTO company_mcp_connections (company_id, id, slug, endpoint_url, enabled, auth_type, discovery_json, unit_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)")
-            .bind(company_id).bind(id).bind(write.slug.as_str()).bind(write.endpoint.as_str())
-            .bind(write.enabled).bind(write.auth.as_str()).bind(serde_json::to_value(&write.discovered_tools).map_err(|_| invalid("Invalid discovery"))?)
-            .bind(unit_id).execute(&mut *tx).await?;
-        replace_grants(&mut tx, company_id, id, &write.tool_grants).await?;
-        let result = get_connection(&mut tx, company_id, id).await?;
+        let company = CompanyId::new(company_id);
+        let unit = DepartmentId::new(unit_id);
+        let mut tx = self.pool.begin().await?;
+        super::integration_bindings::users_on(&mut tx, vec![user]).await?;
+        lock_company(&mut tx, company_id).await?;
+        super::workflow::authority::authorize_person_with_locks(
+            &mut tx,
+            company,
+            WorkflowActor::authenticated(user)?,
+            super::workflow::row_locks::RowLocks::Wait,
+        )
+        .await?;
+        super::administration::management_role_on(
+            &mut tx,
+            user,
+            company,
+            ManagementTarget::Unit(unit),
+        )
+        .await?
+        .ok_or_else(not_found)?;
+        super::department::require_active_unit_on(&mut tx, company, unit).await?;
+        let result = insert_connection_on(&mut tx, company_id, unit_id, Some(app), write).await?;
         tx.commit().await?;
         Ok(result)
     }
@@ -348,6 +399,15 @@ impl McpPersistence for PostgresPersistence {
     ) -> AppResult<()> {
         let mut tx = self.pool.begin().await?;
         lock_company(&mut tx, company_id).await?;
+        let mut expected_revision = expected_revision;
+        if let Some(current) = connection_on(&mut tx, company_id, id).await?
+            && current.revision == expected_revision
+            && current.unit_id == Some(unit_id)
+            && reserved_google_mcp(current.endpoint.as_str())
+        {
+            google_setup::reset_on(&mut tx, company_id, id).await?;
+            expected_revision += 1;
+        }
         // A deleted connection releases its unit, so it never pins a department (Plan07).
         let changed = sqlx::query("UPDATE company_mcp_connections SET deleted_at = CURRENT_TIMESTAMP, enabled = false, unit_id = NULL, revision = revision + 1, credential_revision = credential_revision + 1 WHERE company_id = $1 AND id = $2 AND revision = $3 AND unit_id = $4 AND deleted_at IS NULL")
             .bind(company_id).bind(id).bind(expected_revision).bind(unit_id).execute(&mut *tx).await?.rows_affected();
@@ -398,6 +458,9 @@ impl McpCredentialPersistence for PostgresPersistence {
         let connection = get_connection(&mut tx, company_id, id).await?;
         if connection.unit_id != Some(unit_id) {
             return Err(not_found());
+        }
+        if reserved_google_mcp(connection.endpoint.as_str()) {
+            return Err(google_setup_required());
         }
         if connection.revision != expected_revision {
             return Err(conflict());
@@ -457,6 +520,45 @@ impl McpCredentialPersistence for PostgresPersistence {
     }
 }
 
+fn google_setup_required() -> AppError {
+    AppError::Forbidden("Use the first-party Google MCP setup in Integrations".into())
+}
+
+async fn insert_connection_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: Uuid,
+    unit: Uuid,
+    app: Option<crate::domain::integrations::AppId>,
+    write: McpConnectionWrite,
+) -> AppResult<CompanyMcpConnection> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM company_mcp_connections WHERE company_id=$1 AND deleted_at IS NULL",
+    )
+    .bind(company)
+    .fetch_one(&mut **tx)
+    .await?;
+    if count >= MAX_MCP_CONNECTIONS as i64 {
+        return Err(invalid(
+            "A company may configure at most 64 MCP connections",
+        ));
+    }
+    let id = Uuid::new_v4();
+    let discovery =
+        serde_json::to_value(&write.discovered_tools).map_err(|_| invalid("Invalid discovery"))?;
+    let inserted = sqlx::query(
+        "INSERT INTO company_mcp_connections (company_id,id,unit_id,slug,endpoint_url,enabled,auth_type,discovery_json,google_app_id,google_setup_phase) \
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,CASE WHEN $9::text IS NOT NULL THEN 'pending' END) \
+         ON CONFLICT DO NOTHING",
+    ).bind(company).bind(id).bind(unit).bind(write.slug.as_str()).bind(write.endpoint.as_str())
+        .bind(write.enabled).bind(write.auth.as_str()).bind(discovery)
+        .bind(app.as_ref().map(|app| app.as_str())).execute(&mut **tx).await?;
+    if inserted.rows_affected() != 1 {
+        return Err(conflict());
+    }
+    replace_grants(tx, company, id, &write.tool_grants).await?;
+    get_connection(tx, company, id).await
+}
+
 async fn update_on(
     tx: &mut Transaction<'_, Postgres>,
     company_id: Uuid,
@@ -470,6 +572,9 @@ async fn update_on(
     // The company lock excludes a concurrent move, so the unit authorized is still the owner.
     if old.unit_id != Some(unit_id) {
         return Err(not_found());
+    }
+    if reserved_google_mcp(old.endpoint.as_str()) || reserved_google_mcp(write.endpoint.as_str()) {
+        return Err(google_setup_required());
     }
     if matches!(write.auth, McpAuth::Integration(_)) && write.auth != old.auth {
         return Err(invalid("Confirm an integration binding through its owner"));
@@ -499,3 +604,4 @@ async fn update_on(
 }
 
 pub(crate) mod discovery;
+pub(crate) mod google_setup;

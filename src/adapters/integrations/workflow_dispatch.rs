@@ -96,12 +96,14 @@ impl<A: SqlActionAuthority + 'static, L: SqlLocalAction + 'static> ActionDispatc
         let observed = Arc::new(Mutex::new(None));
         context.dispatch = Arc::new(NativeBusinessDispatch {
             native: self.native.clone(),
+            persistence: self.persistence.clone(),
             request: request.clone(),
             expected: invocation.clone(),
             cancel: cancel.clone(),
             observed: observed.clone(),
             entered: AtomicBool::new(false),
         });
+        let authorization = invocation.authorization.clone();
         let result = match &invocation.target {
             OperationTarget::Http => self.gateway.execute_http(invocation, context).await,
             OperationTarget::Mcp { .. } => self.gateway.call_mcp(invocation, context).await,
@@ -118,6 +120,11 @@ impl<A: SqlActionAuthority + 'static, L: SqlLocalAction + 'static> ActionDispatc
             Err(IntegrationError::Invalid | IntegrationError::Limit) => PreDispatchFailure::Invalid,
             _ => PreDispatchFailure::Retry,
         };
+        if failure == PreDispatchFailure::CatalogChanged {
+            self.persistence
+                .invalidate_google_catalog(request, &authorization)
+                .await?;
+        }
         Ok(RemoteDispatchObservation::PreparationFailed(failure))
     }
 }
@@ -142,6 +149,7 @@ fn preflight_observation(result: RemoteReservationResult) -> AppResult<RemoteDis
 }
 struct NativeBusinessDispatch<A, L> {
     native: Arc<PostgresActionDispatch<A, L>>,
+    persistence: PostgresPersistence,
     request: ActionDispatchRequest,
     expected: AuthorizedInvocation,
     cancel: CancellationToken,
@@ -163,7 +171,15 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> BusinessDispatch for NativeBusine
         }
         let native = self
             .native
-            .remote(&self.request, &NativeCall(call), &self.cancel)
+            .remote(
+                &self.request,
+                &NativeCall {
+                    call,
+                    persistence: &self.persistence,
+                    request: &self.request,
+                },
+                &self.cancel,
+            )
             .await;
         let projected = match &native {
             Ok(RemoteDispatchObservation::Committed(receipt)) => {
@@ -185,16 +201,114 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> BusinessDispatch for NativeBusine
         projected
     }
 }
-struct NativeCall<'a>(&'a dyn PreparedBusinessCall);
+struct NativeCall<'a> {
+    call: &'a dyn PreparedBusinessCall,
+    persistence: &'a PostgresPersistence,
+    request: &'a ActionDispatchRequest,
+}
 #[async_trait]
 impl RemoteAction for NativeCall<'_> {
     fn replay_contract(&self) -> Option<&ProviderReplayContract> {
         None
     }
-    async fn invoke(&self, _: &FrozenAction, _: &ProviderInvocation) -> AppResult<Value> {
-        Ok(self.0.call().await?.value().clone())
+    async fn invoke(&self, action: &FrozenAction, _: &ProviderInvocation) -> AppResult<Value> {
+        use crate::application::{
+            integrations::manifests::{GMAIL_MCP_ENDPOINT, GoogleMcpTool},
+            workflow::{gmail, mcp::mcp_result_is_error},
+        };
+        let result = self.call.call().await;
+        let request = action.request();
+        if result.is_err()
+            && let Some(failure) = self.call.calendar_failure()
+        {
+            self.persistence
+                .record_calendar_failure(self.request, failure)
+                .await?;
+        }
+        let result = result?.value().clone();
+        if request.context.calendar.is_some()
+            && let Err(error) = validate_calendar_read(request, &result)
+        {
+            if request.operation_key.as_str() == "suggest_time" {
+                self.persistence.record_calendar_failure(
+                    self.request,
+                    crate::application::integrations::dispatch::CalendarFailure::AvailabilityLookup,
+                ).await?;
+            }
+            return Err(error);
+        }
+        if let Some(auth) = request
+            .context
+            .integration
+            .as_ref()
+            .filter(|auth| auth.destination.as_str() == GMAIL_MCP_ENDPOINT)
+            && !mcp_result_is_error(&result)
+        {
+            match GoogleMcpTool::for_app(&auth.app, request.operation_key.as_str())? {
+                GoogleMcpTool::SearchThreads => {
+                    gmail::search(&result)?;
+                }
+                GoogleMcpTool::GetThread => {
+                    gmail::thread(&result, &request.arguments["threadId"])?;
+                }
+                GoogleMcpTool::GetMessage => {
+                    let selected_thread = request
+                        .context
+                        .gmail
+                        .as_ref()
+                        .ok_or(IntegrationError::Denied)?
+                        .message_thread()?;
+                    gmail::message(&result, &request.arguments["messageId"], selected_thread)?;
+                }
+                GoogleMcpTool::CreateDraft => {
+                    let proof = request
+                        .context
+                        .gmail
+                        .as_ref()
+                        .and_then(gmail::ActionEvidence::reply)
+                        .ok_or(IntegrationError::Denied)?;
+                    gmail::draft(&result, &proof.thread_id)?;
+                }
+                _ => return Err(IntegrationError::Denied.into()),
+            }
+        }
+        Ok(result)
     }
 }
+fn validate_calendar_read(request: &ActionRequest, result: &Value) -> AppResult<()> {
+    use crate::application::integrations::calendar;
+    let Some(evidence) = &request.context.calendar else {
+        return Err(IntegrationError::Denied.into());
+    };
+    if crate::application::workflow::mcp::mcp_result_is_error(result) {
+        return Err(IntegrationError::Denied.into());
+    }
+    let schema = crate::application::services::tool_schema::compile(
+        &request.contract.contract.output_schema,
+    )?;
+    if !schema.is_valid(&result["structuredContent"]) {
+        return Err(IntegrationError::Invalid.into());
+    }
+    match request.operation_key.as_str() {
+        "list_events" => {
+            calendar::list_result(result, &request.arguments)?;
+        }
+        "get_event" => {
+            calendar::selected_event(
+                result,
+                &request.arguments["eventId"],
+                evidence
+                    .display_window
+                    .as_ref()
+                    .ok_or(IntegrationError::Denied)?,
+            )?;
+        }
+        "suggest_time" | "create_event" => {}
+        _ => return Err(IntegrationError::Denied.into()),
+    }
+    Ok(())
+}
+
 fn failed() -> AppError {
     AppError::Internal("Integration dispatch state unavailable".into())
 }

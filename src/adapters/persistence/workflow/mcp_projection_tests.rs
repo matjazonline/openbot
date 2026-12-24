@@ -44,7 +44,13 @@ async fn vault_workflow_mcp_native_valid_oversized_projection_is_terminal_before
     definition["workflow_id"] = json!(f.setup.fixture.target.workflow);
     definition["steps"]["lookup"]["with"]["arguments"] =
         json!({"literal":{"customer_id":"x".repeat(17_000)}});
-    f.setup.version = Box::pin(publish_unique(&f.setup.fixture, current.id, definition)).await;
+    f.setup.version = Box::pin(publish_unique(
+        &f.setup.fixture,
+        current.id,
+        definition,
+        TOOL,
+    ))
+    .await;
     f.setup.target = Box::pin(bound(&f.setup.fixture, current.id, f.setup.version)).await;
     let scope = Box::pin(admitted(&f.setup, "mcp-projection")).await;
     let claim = Box::pin(claim(&p, scope)).await;

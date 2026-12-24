@@ -448,7 +448,11 @@ async fn mcp_tool(
     )
     .await?
     .ok_or_else(|| AppError::BadRequest("Selected MCP connection is unavailable".into()))?;
-    if !current.enabled {
+    if !current.enabled
+        || crate::application::integrations::manifests::reserved_google_mcp(
+            current.endpoint.as_str(),
+        )
+    {
         return Err(AppError::BadRequest(
             "Selected MCP connection is unavailable".into(),
         ));

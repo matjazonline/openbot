@@ -239,8 +239,23 @@ impl ActionSummary {
     }
 }
 
+pub(crate) const GOOGLE_RERUN_REFUSAL: &str = "Google draft and booking workflows require a fresh selection. Check the original effect before starting again";
+
+/// How to start another run through the current binding, given the original version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunRerun {
+    Standard,
+    GoogleRead(VersionId),
+    CalendarRead(VersionId),
+    CalendarEventSelection,
+    Blocked,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct RunDetail {
+    /// Recovery describes the original effect even when the binding has changed.
+    pub google_write: bool,
+    pub rerun: RunRerun,
     pub summary: RunSummary,
     /// The newest [`MAX_LISTED`] activations, newest first.
     pub executions: Vec<ExecutionSummary>,
@@ -330,6 +345,17 @@ pub trait WorkflowReads: Send + Sync {
     async fn list_bindings(
         &self,
         company: CompanyId,
+        page: PageRequest,
+    ) -> AppResult<Page<BindingSummary>>;
+    /// Ready candidates are checked separately against current actor and operation evidence.
+    async fn list_google_binding_candidates(
+        &self,
+        company: CompanyId,
+        association: RelatedAssociation,
+        tool: &crate::domain::workflow::TypeName,
+        calendar_authorization: Option<
+            &crate::domain::integrations::authority::AuthorizationSnapshot,
+        >,
         page: PageRequest,
     ) -> AppResult<Page<BindingSummary>>;
     async fn binding_summary(

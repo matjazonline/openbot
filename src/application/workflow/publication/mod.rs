@@ -159,6 +159,18 @@ pub fn freeze(
     })?;
     preflight::validate(&snapshots, &children, &parsed)?;
     let child_facts = dependencies::capture(company_id, &parsed, children, &snapshots.tools)?;
+    if child_facts
+        .children
+        .values()
+        .any(|child| !child.snapshots().google_tools.is_empty())
+    {
+        return Err(Diagnostic::at(
+            "publication.google_mcp_child",
+            "A Google MCP workflow must start from a manual selection",
+            "/steps",
+            parsed.locations["/steps"],
+        ));
+    }
     let facts = CatalogueFacts {
         tools: snapshots.tools.iter().map(|t| t.contract.clone()).collect(),
         children: child_facts.contracts,

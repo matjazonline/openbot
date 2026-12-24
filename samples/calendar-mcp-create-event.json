@@ -1,0 +1,440 @@
+{
+  "title": "calendar-mcp-create-event",
+  "source": {
+    "format_version": 1,
+    "workflow_id": "10000000-0000-4000-8000-000000000006",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "arguments": {
+          "type": "object",
+          "properties": {
+            "startTime": {
+              "type": "string"
+            },
+            "endTime": {
+              "type": "string"
+            },
+            "timeZone": {
+              "type": "string"
+            },
+            "attendeeEmails": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "durationMinutes": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "startTime",
+            "endTime",
+            "timeZone",
+            "attendeeEmails",
+            "durationMinutes"
+          ],
+          "additionalProperties": false
+        },
+        "event": {
+          "type": "object",
+          "properties": {
+            "startTime": {
+              "type": "string"
+            },
+            "endTime": {
+              "type": "string"
+            },
+            "timeZone": {
+              "type": "string"
+            },
+            "summary": {
+              "type": "string"
+            },
+            "attendees": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "email"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "notificationLevel": {
+              "enum": [
+                "ALL",
+                "NONE",
+                "EXTERNAL_ONLY"
+              ]
+            }
+          },
+          "required": [
+            "startTime",
+            "endTime",
+            "timeZone",
+            "summary",
+            "attendees",
+            "notificationLevel"
+          ],
+          "additionalProperties": false
+        },
+        "calendar_owner": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "arguments",
+        "event",
+        "calendar_owner"
+      ],
+      "additionalProperties": false
+    },
+    "parameter_schema": {
+      "type": "object",
+      "properties": {
+        "reviewers": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "required": [
+        "reviewers"
+      ]
+    },
+    "output_schema": true,
+    "resources": [
+      {
+        "slot": "calendar",
+        "kind": "mcp"
+      }
+    ],
+    "entry": "availability",
+    "steps": {
+      "availability": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "calendar"
+          },
+          "tool": {
+            "literal": "suggest_time"
+          },
+          "arguments": {
+            "ref": "/input/arguments"
+          }
+        },
+        "routes": {
+          "success": "book"
+        }
+      },
+      "book": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "calendar"
+          },
+          "tool": {
+            "literal": "create_event"
+          },
+          "arguments": {
+            "ref": "/input/event"
+          },
+          "approval": {
+            "object": {
+              "reviewers": {
+                "ref": "/params/reviewers"
+              },
+              "deadline": {
+                "ref": "/run/deadline"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      }
+    },
+    "limits": {
+      "max_steps": 10,
+      "max_context_bytes": 65536
+    }
+  },
+  "sample": {
+    "input": {
+      "calendar_owner": "owner@example.test",
+      "arguments": {
+        "startTime": "2027-01-12T10:00:00",
+        "endTime": "2027-01-12T10:30:00",
+        "timeZone": "Europe/Berlin",
+        "attendeeEmails": [
+          "ben@example.test",
+          "owner@example.test"
+        ],
+        "durationMinutes": 30
+      },
+      "event": {
+        "startTime": "2027-01-12T10:00:00",
+        "endTime": "2027-01-12T10:30:00",
+        "timeZone": "Europe/Berlin",
+        "summary": "Planning",
+        "attendees": [
+          {
+            "email": "ben@example.test"
+          }
+        ],
+        "notificationLevel": "ALL"
+      }
+    },
+    "params": {
+      "reviewers": [
+        {
+          "kind": "principal",
+          "id": "00000000-0000-0000-0000-000000000001"
+        }
+      ]
+    },
+    "agents": [],
+    "scripts": [
+      {
+        "workflow_id": "10000000-0000-4000-8000-000000000006",
+        "step": "availability",
+        "responses": [
+          {
+            "output": {
+              "isError": false,
+              "content": [],
+              "structuredContent": {
+                "timeSlots": [
+                  {
+                    "start": {
+                      "dateTime": "2027-01-12T09:00:00Z",
+                      "timeZone": "Europe/Berlin"
+                    },
+                    "end": {
+                      "dateTime": "2027-01-12T09:30:00Z",
+                      "timeZone": "Europe/Berlin"
+                    }
+                  }
+                ],
+                "omittedAttendees": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "workflow_id": "10000000-0000-4000-8000-000000000006",
+        "step": "book",
+        "responses": [
+          {
+            "output": {
+              "isError": false,
+              "content": [],
+              "structuredContent": {
+                "id": "event-1",
+                "status": "confirmed",
+                "availability": "AVAILABILITY_BUSY",
+                "start": {
+                  "dateTime": "2027-01-12T09:00:00Z",
+                  "timeZone": "Europe/Berlin"
+                },
+                "end": {
+                  "dateTime": "2027-01-12T09:30:00Z",
+                  "timeZone": "Europe/Berlin"
+                }
+              },
+              "_meta": {
+                "openbot/conditionalCheck": {
+                  "arguments": {
+                    "startTime": "2027-01-12T10:00:00",
+                    "endTime": "2027-01-12T10:30:00",
+                    "timeZone": "Europe/Berlin",
+                    "attendeeEmails": [
+                      "ben@example.test",
+                      "owner@example.test"
+                    ],
+                    "durationMinutes": 30
+                  },
+                  "result": {
+                    "isError": false,
+                    "content": [],
+                    "structuredContent": {
+                      "timeSlots": [
+                        {
+                          "start": {
+                            "dateTime": "2027-01-12T09:00:00Z",
+                            "timeZone": "Europe/Berlin"
+                          },
+                          "end": {
+                            "dateTime": "2027-01-12T09:30:00Z",
+                            "timeZone": "Europe/Berlin"
+                          }
+                        }
+                      ],
+                      "omittedAttendees": []
+                    }
+                  }
+                }
+              }
+            },
+            "approval": true
+          }
+        ]
+      }
+    ]
+  },
+  "reviewed_tools": {
+    "suggest_time": {
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "startTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "attendeeEmails": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "durationMinutes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "startTime",
+          "endTime",
+          "timeZone",
+          "attendeeEmails",
+          "durationMinutes"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "timeSlots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "object",
+                  "properties": {
+                    "dateTime": {
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "dateTime"
+                  ],
+                  "additionalProperties": false
+                },
+                "end": {
+                  "type": "object",
+                  "properties": {
+                    "dateTime": {
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "dateTime"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "start",
+                "end"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "omittedAttendees": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    "create_event": {
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "startTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "attendees": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "email": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "email"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "notificationLevel": {
+            "enum": [
+              "ALL",
+              "NONE",
+              "EXTERNAL_ONLY"
+            ]
+          }
+        },
+        "required": [
+          "startTime",
+          "endTime",
+          "timeZone",
+          "summary",
+          "attendees",
+          "notificationLevel"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object"
+      }
+    }
+  }
+}

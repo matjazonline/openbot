@@ -41,6 +41,34 @@ use bindings::*;
 use company_templates::*;
 use editor::*;
 use library::*;
+#[cfg(test)]
+pub(super) async fn create_for_fixture(
+    ui: Ui,
+    query: Query<CompanyQuery>,
+    body: Bytes,
+) -> WorkflowResult<Response> {
+    library::create_draft(ui, query, body).await
+}
+
+#[cfg(test)]
+pub(super) async fn save_for_fixture(
+    ui: Ui,
+    path: Path<Uuid>,
+    query: Query<CompanyQuery>,
+    body: Bytes,
+) -> WorkflowResult<Html<String>> {
+    editor::save(ui, path, query, body).await
+}
+
+#[cfg(test)]
+pub(super) async fn sample_for_fixture(
+    ui: Ui,
+    path: Path<Uuid>,
+    query: Query<CompanyQuery>,
+    body: Bytes,
+) -> WorkflowResult<Html<String>> {
+    sample::sample(ui, path, query, body).await
+}
 use sample::*;
 use tools::*;
 use versions::*;

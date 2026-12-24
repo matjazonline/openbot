@@ -263,7 +263,8 @@ impl PostgresChangeWatchFetcher {
                 failure:
                     PreDispatchFailure::Denied
                     | PreDispatchFailure::Invalid
-                    | PreDispatchFailure::Configuration,
+                    | PreDispatchFailure::Configuration
+                    | PreDispatchFailure::CatalogChanged,
             }) => Err(ChangeWatchFetchError::PermanentConfig(
                 "Connected app operation is denied or misconfigured".into(),
             )),

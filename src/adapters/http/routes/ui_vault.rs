@@ -115,10 +115,10 @@ async fn page(
     })))
 }
 #[derive(Deserialize)]
-struct GrantQuery {
-    after: Option<Uuid>,
+pub(super) struct GrantQuery {
+    pub(super) after: Option<Uuid>,
 }
-async fn detail(
+pub(super) async fn detail(
     State(gateway): State<Arc<dyn IntegrationGateway>>,
     user: AuthenticatedUser,
     Path(id): Path<Uuid>,

@@ -45,7 +45,15 @@ impl CodeOwnedRegistry {
         manifest: super::manifests::ConnectorManifest,
     ) -> IntegrationResult<()> {
         manifest.validate()?;
-        if manifest.app_id()? != entry.app.id {
+        if manifest.app_id()? != entry.app.id
+            || manifest.mcp.is_some()
+                && (!matches!(
+                    entry.app.transport,
+                    super::destinations::AppTransportPolicy::McpEndpoint
+                ) || entry.app.destinations != manifest.destinations()?
+                    || entry.app.capabilities != manifest.parsed_capabilities()?
+                    || entry.config.id != manifest.config_id()?)
+        {
             return Err(IntegrationError::Invalid);
         }
         let app_id = entry.app.id.clone();
@@ -53,13 +61,6 @@ impl CodeOwnedRegistry {
         self.manifests.insert(app_id, manifest);
         Ok(())
     }
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "Manifest lookup is consumed by CatalogSource and authoring UI in Phases 02 and 04"
-        )
-    )]
     pub fn manifest(&self, app: &AppId) -> Option<&super::manifests::ConnectorManifest> {
         self.manifests.get(app)
     }
@@ -150,7 +151,7 @@ impl CodeOwnedRegistry {
         if injection.len() > 16384 {
             return Err(IntegrationError::Limit);
         }
-        let bytes = serde_json::to_vec(&(
+        let facts = (
             &entry.provider.id,
             entry.provider.method,
             &entry.provider.schema,
@@ -161,7 +162,26 @@ impl CodeOwnedRegistry {
             &entry.app.capabilities,
             &entry.app.transport,
             injection,
-        ))
+        );
+        let bytes = if let Some(mcp) = self
+            .manifest(app)
+            .and_then(|manifest| manifest.mcp.as_ref())
+        {
+            let tools = mcp
+                .tools
+                .iter()
+                .map(|tool| (tool.name(), (tool.read_only(), tool.approval_required())))
+                .collect::<BTreeMap<_, _>>();
+            serde_json::to_vec(&(
+                facts,
+                tools,
+                super::manifests::GOOGLE_MCP_ARGUMENT_POLICY_VERSION,
+                super::screening::VERSION,
+                super::screening::disclosure_digest(),
+            ))
+        } else {
+            serde_json::to_vec(&facts)
+        }
         .map_err(|_| IntegrationError::Invalid)?;
         if bytes.len() > 65536 {
             return Err(IntegrationError::Limit);
@@ -379,6 +399,7 @@ impl CredentialAdapter for StaticCredentialAdapter {
             StaticSecretMode::BasicAuth => InjectionMethod::Basic,
         };
         Ok(TypedInjection {
+            calendar_owner: None,
             method,
             value: self.secret(payload)?,
         })

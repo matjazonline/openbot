@@ -161,6 +161,7 @@ fn memory_access_level_every_step_kind_and_tool_target_is_classified() {
         ("decision.agent", StepAccounting::ModelStep),
         ("data.map", StepAccounting::Pure),
         ("data.url", StepAccounting::Pure),
+        ("gmail.reply", StepAccounting::Pure),
         ("channel.no_reply", StepAccounting::Pure),
         ("channel.deny", StepAccounting::Pure),
         ("channel.hand_off", StepAccounting::Pure),

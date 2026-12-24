@@ -441,6 +441,7 @@ async fn admit_card_workflow(
         .workflow
         .service()
         .admit(AdmitWorkflowRequest {
+            selection: None,
             history_session: None,
             company_id: cid,
             actor,
@@ -727,7 +728,10 @@ async fn ac5_integration_request_connect_e2e_in_app_slack_dm_recipient_only_tamp
     assert!(matches!(
         confirm_connect_and_resume(
             env.workspace(&fixture, fixture.owner.id),
+            HeaderMap::new(),
             Form(ConfirmConnectForm {
+                card_session: None,
+                screening_acceptance: None,
                 company_id: fixture.company.id,
                 app: "static-bearer".into(),
                 destination: "https://api.acme-connect.example".into(),
@@ -852,7 +856,10 @@ async fn ac5_integration_request_connect_e2e_in_app_slack_dm_recipient_only_tamp
 
     let confirm_1 = confirm_connect_and_resume(
         env.workspace(&fixture, fixture.member.id),
+        HeaderMap::new(),
         Form(ConfirmConnectForm {
+            card_session: None,
+            screening_acceptance: None,
             company_id: fixture.company.id,
             app: "static-bearer".into(),
             destination: "https://api.acme-connect.example".into(),
@@ -915,7 +922,10 @@ async fn ac5_integration_request_connect_e2e_in_app_slack_dm_recipient_only_tamp
     //    and STILL refuses non-recipient (owner).
     let confirm_2 = confirm_connect_and_resume(
         env.workspace(&fixture, fixture.member.id),
+        HeaderMap::new(),
         Form(ConfirmConnectForm {
+            card_session: None,
+            screening_acceptance: None,
             company_id: fixture.company.id,
             app: "static-bearer".into(),
             destination: "https://api.acme-connect.example".into(),

@@ -40,7 +40,7 @@ pub trait ConfigurationCredentialGate: Send + Sync {
 #[serde(transparent)]
 pub struct DiscoveredCatalog(Vec<McpDiscoveredTool>);
 impl DiscoveredCatalog {
-    pub fn from_redacted(tools: Vec<McpDiscoveredTool>) -> IntegrationResult<Self> {
+    pub(crate) fn validate_bounds(tools: &[McpDiscoveredTool]) -> IntegrationResult<()> {
         if tools.len() > MAX_MCP_DISCOVERED_TOOLS
             || serde_json::to_vec(&tools)
                 .map_err(|_| IntegrationError::Invalid)?
@@ -50,13 +50,20 @@ impl DiscoveredCatalog {
             return Err(IntegrationError::Limit);
         }
         let mut names = std::collections::BTreeSet::new();
-        for tool in &tools {
+        for tool in tools {
             if !names.insert(tool.name.as_str()) {
                 return Err(IntegrationError::Invalid);
             }
             if tool.description.len() > 4096 {
                 return Err(IntegrationError::Limit);
             }
+        }
+        Ok(())
+    }
+
+    pub fn from_redacted(tools: Vec<McpDiscoveredTool>) -> IntegrationResult<Self> {
+        Self::validate_bounds(&tools)?;
+        for tool in &tools {
             for schema in [Some(&tool.input_schema), tool.output_schema.as_ref()]
                 .into_iter()
                 .flatten()

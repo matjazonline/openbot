@@ -7,6 +7,17 @@ impl Registration<'_> {
                 &["origin", "segments"],
                 text(super::super::data_url::MAX_URL_BYTES),
             )),
+            "gmail.reply" => Ok(contract(
+                json!({"selected":true,"message_id":text(MAX_IDENTIFIER),"reply":text(4096)}),
+                &["selected", "message_id", "reply"],
+                object(
+                    json!({
+                        "replyToMessageId":text(MAX_IDENTIFIER),"to":array(text(254),1,1),
+                        "subject":text(1024),"body":text(4096)
+                    }),
+                    &["replyToMessageId", "to", "subject", "body"],
+                ),
+            )),
             "jev.evaluate" => self.jev(),
             // A declined response: its reason and the version's result fields (AWC-P04-D1 D2).
             "channel.deny" => {

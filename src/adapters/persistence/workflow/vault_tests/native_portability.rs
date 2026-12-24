@@ -20,7 +20,7 @@ use crate::domain::integrations::*;
 enum Case {
     Bearer,
     ApiKey,
-    Google,
+    Reusable,
     Workspace,
 }
 impl Case {
@@ -28,29 +28,29 @@ impl Case {
         AppId::parse(match self {
             Self::Bearer => "static-bearer",
             Self::ApiKey => "portable-key-fixture",
-            Self::Google => "gmail",
+            Self::Reusable => "github",
             Self::Workspace => "workspace-strict",
         })
         .unwrap()
     }
     fn destination(self) -> ApprovedDestination {
-        ApprovedDestination::parse(if matches!(self, Self::Google) {
-            "https://gmail.googleapis.com"
+        ApprovedDestination::parse(if matches!(self, Self::Reusable) {
+            "https://api.github.com"
         } else {
             "https://api.example.test"
         })
         .unwrap()
     }
     fn path(self) -> &'static str {
-        if matches!(self, Self::Google) {
-            "/gmail/v1/users/me/threads/portable-thread"
+        if matches!(self, Self::Reusable) {
+            "/repos/acme/portable/issues/7"
         } else {
             "/portable/resource"
         }
     }
     fn access(self) -> &'static str {
         match self {
-            Self::Google => "renewed-access-sentinel",
+            Self::Reusable => "renewed-access-sentinel",
             Self::Workspace => "workspace-renewed-token",
             _ => "native-static-private-sentinel",
         }
@@ -74,7 +74,7 @@ impl Case {
                     renewal: crate::application::integrations::renewal::RenewalStrategy::NoRenewal,
                 })
             }
-            Self::Google => Some(server.google_entry()),
+            Self::Reusable => Some(server.reusable_http_entry()),
             Self::Workspace => {
                 *server.state.reply.lock().unwrap() = Reply::Json(workspace::response());
                 Some(workspace::registration(server))
@@ -87,7 +87,7 @@ impl Case {
     }
     fn payload(self) -> SecretString {
         match self {
-            Self::Google => super::super::renewal::google_payload(
+            Self::Reusable => super::super::renewal::reusable_payload(
                 "portable-mailbox-subject",
                 Utc::now() - ChronoDuration::seconds(1),
             ),
@@ -211,7 +211,7 @@ async fn account_with_payload(
 #[tokio::test]
 async fn integration_portability_all_auth_methods_use_native_http_headers_and_unchanged_workflow_contract()
  {
-    for case in [Case::Bearer, Case::ApiKey, Case::Google, Case::Workspace] {
+    for case in [Case::Bearer, Case::ApiKey, Case::Reusable, Case::Workspace] {
         Box::pin(native_http(case)).await;
     }
 }
@@ -261,7 +261,7 @@ async fn native_http(case: Case) {
             receipts: 1
         }
     );
-    let renewals = usize::from(matches!(case, Case::Google | Case::Workspace));
+    let renewals = usize::from(matches!(case, Case::Reusable | Case::Workspace));
     assert_eq!(server.calls(), renewals);
     Box::pin(runtime.run(&setup.kind, &setup.claim))
         .await

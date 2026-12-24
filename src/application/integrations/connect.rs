@@ -24,6 +24,7 @@ impl std::fmt::Debug for ConnectBrowser {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AttemptFacts {
+    pub screening_acceptance: Option<AppPolicyDigest>,
     pub id: ConnectAttemptId,
     pub owner: AccountOwner,
     pub provider: ProviderId,
@@ -148,6 +149,7 @@ fn browser(owner: &VerifiedOwner) -> IntegrationResult<&ConnectBrowser> {
 impl ConnectService {
     fn current(&self, facts: &AttemptFacts) -> IntegrationResult<&registry::Registration> {
         let entry = self.registry.get(&facts.app)?;
+        self.validate_screening(&facts.app, facts.screening_acceptance.as_ref())?;
         if entry.provider.id != facts.provider
             || entry.config.id != facts.config
             || self.registry.policy(&facts.app)? != facts.policy
@@ -157,6 +159,22 @@ impl ConnectService {
         }
         Ok(entry)
     }
+    fn validate_screening(
+        &self,
+        app: &AppId,
+        digest: Option<&AppPolicyDigest>,
+    ) -> IntegrationResult<()> {
+        if self
+            .registry
+            .manifest(app)
+            .is_some_and(|manifest| manifest.mcp.is_some())
+            && !super::screening::current_acceptance(digest.map(AppPolicyDigest::as_str))
+        {
+            return Err(IntegrationError::Denied);
+        }
+        Ok(())
+    }
+
     async fn exchange_and_finish(
         &self,
         owner: &VerifiedOwner,
@@ -261,6 +279,7 @@ impl ConnectGateway for ConnectService {
         use base64::Engine;
         use sha2::{Digest, Sha256};
         let entry = self.registry.get(&command.app)?;
+        self.validate_screening(&command.app, command.screening_acceptance.as_ref())?;
         let provider = entry
             .authorization
             .as_ref()
@@ -274,6 +293,7 @@ impl ConnectGateway for ConnectService {
         }
         let now = Utc::now();
         let facts = AttemptFacts {
+            screening_acceptance: command.screening_acceptance,
             id: ConnectAttemptId::new(uuid::Uuid::new_v4()),
             owner: owner.owner().clone(),
             provider: entry.provider.id.clone(),

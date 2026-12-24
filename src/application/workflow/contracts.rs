@@ -84,6 +84,7 @@ impl DeliveryPolicy {
 /// The idempotency key identifies a logical admission within one company;
 /// it is independent of correlation IDs and proposed random run IDs.
 pub struct AdmitWorkflowRequest {
+    pub selection: Option<super::google_selection::GoogleSelection>,
     pub company_id: CompanyId,
     pub actor: WorkflowActor,
     pub association: RelatedAssociation,
@@ -129,6 +130,7 @@ pub(super) struct AdmissionSnapshots {
 /// trigger under company/key, excluding revision, actor, correlation and random IDs.
 #[derive(Clone)]
 pub struct PreparedAdmission {
+    selection: Option<super::google_selection::GoogleSelection>,
     company_id: CompanyId,
     actor: WorkflowActor,
     association: RelatedAssociation,
@@ -171,6 +173,7 @@ impl PreparedAdmission {
         )
         .map_err(|error| AppError::Internal(error.to_string()))?;
         Ok(Self {
+            selection: request.selection,
             company_id: request.company_id,
             actor: request.actor,
             association: request.association,
@@ -186,6 +189,10 @@ impl PreparedAdmission {
             admission_claim: request.admission_claim,
         })
     }
+    pub fn selection(&self) -> Option<&super::google_selection::GoogleSelection> {
+        self.selection.as_ref()
+    }
+
     pub fn company_id(&self) -> CompanyId {
         self.company_id
     }

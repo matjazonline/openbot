@@ -387,6 +387,7 @@ fn admission_request(
 ) -> AppResult<AdmitWorkflowRequest> {
     let company = CompanyId::new(occurrence.company_id);
     Ok(AdmitWorkflowRequest {
+        selection: None,
         history_session: None,
         company_id: company,
         actor: binding.run_as,

@@ -542,6 +542,7 @@ fn an_archived_workflows_binding_can_still_be_paused_but_not_activated_or_config
             archived: true,
             versions: &[],
             bindings,
+            google_starts: &std::collections::BTreeMap::new(),
             truncated: false,
             hidden: 0,
             people: &[],

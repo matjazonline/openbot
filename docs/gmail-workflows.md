@@ -1,131 +1,84 @@
-# Gmail HTTP workflow examples
+# Gmail drafts and Google Calendar workflows
 
-For setup, account recovery, data handling and key custody, see
-[private integration accounts and operations](vault-integrations.md).
+OpenBot can save a reply to **Gmail → Drafts** after you select a message. Open and
+send the draft in Gmail. Calendar can independently list events, show an event,
+find available times and create an event after a separate approval. A combined
+workflow can suggest available times in a Gmail draft without booking a meeting
+or notifying guests.
 
-The runnable source and inert sample inputs are in
-[read and prepare](../samples/gmail-read-prepare.json) and
-[reviewed send](../samples/gmail-reviewed-send.json). Copy the `source` object into
-the workflow editor, assigning a new workflow UUID for each definition. Use the
-`sample` object in the sealed sample runner. Fixture addresses, IDs and message
-content are illustrative; samples never contact Google or resolve a vault entry.
+## Connect and review
 
-## Connect and authorize a connection
+Use a deployment approved for your accounts and model data handling. Open
+**Integrations**, choose the Gmail or Calendar app with the permissions you need,
+and install it into the managed unit. A unit manager starts setup with the
+connection disabled. The account owner connects in **Vault / Connected apps** and
+accepts local screening. Your Google account can differ from your OpenBot login.
 
-Sign in to Openbot, open `/ui/profile/vault`, and connect the Gmail app. The
-mailbox may differ from your Openbot login. Connecting stores your private account;
-it does not grant a company permission to use it.
+The account owner separately confirms discovery for the company and connection.
+A manager reviews the discovered schemas and selects the required tools and
+approval settings. The owner confirms use of those tools for the same connection
+and account, which enables the reviewed revision. Changing the review, the
+connection's access or owning unit, or the account authorization can require
+fresh setup and selection. Connect each app separately, even for the same
+Google account. See the [app grants and setup guide](vault-integrations.md#google-mcp-configuration).
 
-A company administrator can create an HTTP connection with an authenticated,
-same-origin JSON `POST /api/companies/{company}/http-connections`:
+## Import, publish and run
 
-```json
-{"slug":"gmail","origin":"https://gmail.googleapis.com"}
-```
+Create a draft in the workflow editor and copy its assigned workflow ID from
+the editor URL or starter source. In the example's `source`, replace
+`workflow_id` with that ID before saving it in the editor. On the Sample tab,
+select the reviewed tools and connections for the workflow's slots. Copy
+`sample.input`, `sample.params`, and `sample.scripts` into their fields.
+Use the draft's ID for `workflow_id` on every script. Keep the step names and
+the sealed responses intact. The sample runner uses those responses without
+calling Google business tools or creating a draft or event.
 
-The response includes its `id`, `slug`, and `revision`. You can rename its slug later
-with `PUT /api/companies/{company}/http-connections/{id}/slug` (`{"slug":"gmail-primary","expected_revision":1}`). Register a deterministic operation
-with `POST /api/companies/{company}/http-connections/{id}/operations`. For sending,
-use the current revision and keep native action approval enabled:
+The plain Gmail draft requires a published, tool-free agent named
+`mail-preparer`. Its model receives the selected message's subject and
+plaintext body. The workflow derives the recipient from the confirmed sender.
+The combined draft uses reviewed Gmail and Calendar read tools to assemble
+the reply deterministically, without an agent or a model call.
 
-```json
-{
-  "expected_revision": 1,
-  "name": "http.request",
-  "input_schema": {
-    "type":"object",
-    "properties": {
-      "method":{"const":"POST"},
-      "path":{"const":"/gmail/v1/users/me/messages/send"},
-      "headers":{"type":"object"},
-      "body":{"type":"object","properties":{
-        "raw":{"type":"string","minLength":1,"maxLength":8192,"pattern":"^[A-Za-z0-9_-]+$"},
-        "threadId":{"type":"string","minLength":1,"maxLength":128}
-      },"required":["raw","threadId"],"additionalProperties":false}
-    },
-    "required":["method","path","body"],
-    "additionalProperties":false
-  },
-  "output_schema": true,
-  "effect": "write",
-  "approval_required": true
-}
-```
+For a live run on an approved deployment, publish with the selected reviewed
+dependencies, then bind and activate that version. Replace the sample's
+synthetic reviewer IDs with eligible reviewers in the live binding.
 
-Create a separate read connection/operation, with `effect: "read"`, `method`
-constrained to `GET`, and `path` constrained to the thread endpoint used by the
-read example. This keeps the registered read contract from permitting sends.
-Registration changes the connection revision; stale writes fail and must be
-reviewed against the current connection. The endpoints accept no credentials.
+| Source | Result |
+| --- | --- |
+| [Gmail search](../samples/gmail-mcp-read.json) | Lists matching conversations and offers continuation when Google returns a cursor. |
+| [Gmail thread](../samples/gmail-mcp-thread.json) | Displays message metadata and IDs with bodies and attachments omitted. |
+| [Gmail reply draft](../samples/gmail-mcp-reply-draft.json) | Reads the confirmed message and saves a draft addressed to its sender. |
+| [Calendar list](../samples/calendar-mcp-list.json) | Lists events in the connected primary calendar. |
+| [Calendar availability](../samples/calendar-mcp-availability.json) | Shows verified available times and their zones. |
+| [Calendar create event](../samples/calendar-mcp-create-event.json) | Requests approval and checks availability again before creating an event. |
+| [Gmail scheduling reply](../samples/gmail-mcp-scheduling-reply.json) | Saves a reply draft with verified available times and no calendar write. |
 
-Open `/ui/companies/{company}/http-connections/{id}`, choose its credential source,
-select Gmail, and explicitly confirm the exact destination and company using your
-own connected account. Other administrators can inspect the approved binding's
-label/status, but cannot browse your vault or read a credential. Register operations
-before consent; a changed connection requires its current revision.
+From an active Gmail binding, choose **Start Gmail workflow**. Enter a query and
+choose a thread, then choose the exact message to answer, including a middle
+message if appropriate. Confirm its sender and the displayed mailbox and
+screening policy. Start again from a refreshed selection if the displayed
+binding or mailbox has changed. Check the run result for a draft reference.
+When draft review is required, the reviewer sees the account, recipient, subject
+and proposed body. Approve only the intended draft. Google can quote original
+content when building the draft.
 
-In workflow publication/binding, select that approved connection for the `service`
-HTTP resource and the registered `http.request` operation. The read example also
-requires a published agent named `assistant`; configure it with no business tools,
-appropriate model instructions and permission to process the selected mailbox text.
-The protected send example already includes `with.approval`, using the binding's
-`params.reviewers` and the run deadline. Replace the sample reviewer UUID with real
-authorized company person principals in the saved binding parameters:
+Calendar start also confirms the displayed account and screening policy. Event
+inspection requires a separate active binding for the reviewed `get_event`
+operation on the same connection. Check the selected slot, original time zone,
+guests and notification choice before approving a booking. An eligible reviewer
+must approve the exact booking. The workflow stops if availability or verified
+identity changes before the create request. A rejected request creates no event.
 
-```json
-{"reviewers":[{"kind":"principal","id":"REVIEWER_PRINCIPAL_UUID"}]}
-```
+## Access changes and uncertain writes
 
-Its sample response declares `approval: true` to simulate review, never to approve
-a production run. Approval covers the frozen business operation, account and arguments. Token refresh
-occurs at execution after review; it does not approve changed inputs or consent.
-Publication, direct agent tools, and samples cannot refresh or borrow the account.
+The Vault owner can inspect and revoke a company's grant or disconnect the private
+account. Use the credential source page to restart company setup if its review
+or consent is stale. Disconnecting stops local use. A revocation made at Google
+can affect other app grants from the same project and lead to separate reconnects.
 
-## Read and prepare
-
-Supply a safe `thread_id` (letters, digits, `_`, `-`; at most 128 characters). The
-workflow uses the supported `concat` binding to construct a relative thread path
-under the fixed Gmail origin. It requests `format=full` with a field mask selecting
-thread ID, message IDs and snippets. It passes only the first message's selected
-snippet and IDs to the model, then returns suggested text for human review. Missing selected fields return an explicit unavailable result without a model
-call; a malformed or oversized response fails. The native HTTP response bound is 32 KiB. This minimal example does
-not page through a mailbox or download attachments.
-
-The API path and `me` user alias follow Google's
-[thread get reference](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.threads/get).
-
-## Send a reviewed message
-
-Prepare and inspect the RFC 5322 MIME message outside the workflow. Supply its
-unpadded base64url encoding as `raw`, plus the existing Gmail `thread_id`. The
-example posts `{"raw":...,"threadId":...}` to the fixed
-`/gmail/v1/users/me/messages/send` path and returns Google's bounded message
-identity. The fixture demonstrates CRLF headers, Subject, Message-ID,
-In-Reply-To and References. Replace its sender, recipients, headers and body with
-reviewed values; do not send the fixture. The workflow validates encoding shape
-and size, not the semantic correctness of arbitrary supplied MIME. No workflow
-MIME/base64 transform exists, and model text is not trusted encoding.
-
-Google requires the thread ID, matching subject and appropriate reply headers for
-thread association. See the [Message resource](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages)
-and [send method](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send).
-A stable Message-ID is correlation only. A timeout after dispatch may have sent the
-message: inspect/reconcile the native action receipt instead of sending it again.
-Refreshing a token never makes an uncertain send safe to replay.
-
-## MCP is a separate integration
-
-The production Gmail app supports the HTTP API only. Its token cannot be attached
-to a user-selected MCP server. Static bearer accounts can use explicitly
-owner-approved MCP endpoints through the same private gateway. Owner-authorized
-catalog refresh returns bounded tool metadata, preserves reviewed grants, and
-cannot make business calls or reveal tokens.
-
-Google's [Gmail MCP guide](https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server)
-currently describes Developer Preview enrollment, read/search/thread/label and
-draft/label operations. It does not establish an available send tool. This release
-does not register that server or claim its live catalog/authentication is verified.
-An equivalent MCP example requires a separately registered, pinned app policy and
-a reviewed actual `tools/list` catalog with matching scopes/schema. Use `mcp.call`
-with the discovered exact tool name and arguments; do not invent a Gmail tool name.
-The HTTP examples require no MCP preview enrollment.
+A timeout or blocked result after possible provider entry can leave a draft or
+event in Google. Check Gmail Drafts or the selected Calendar for the effect
+before starting new work. The workflow retains an uncertain outcome and refuses
+write reruns. If you still need an effect after checking, start a new confirmed
+selection. Read reruns also reopen selection for the current mailbox and policy.
+Restricted viewers receive limited run details.

@@ -460,6 +460,23 @@ async fn open_on(
         },
     )
     .await?;
+    if !spec.prepared["google_screening"].is_null() {
+        use crate::application::integrations::screening;
+        use crate::services::response_contract::invalid_output;
+
+        crate::application::workflow::agent::screen_saved_google_preparation(&spec.prepared)?;
+        if spec
+            .identity
+            .response_contract
+            .as_ref()
+            .map(|contract| contract.schema())
+            != spec.prepared.get("output_schema")
+        {
+            return Err(invalid_output());
+        }
+        screening::inspect(&serde_json::to_value(proposed).map_err(|_| invalid_output())?)
+            .map_err(|_| invalid_output())?;
+    }
     let owned: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM agents WHERE company_id=$1 AND id=$2)")
             .bind(fence.scope.company.as_uuid())

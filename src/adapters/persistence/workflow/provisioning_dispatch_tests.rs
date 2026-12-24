@@ -73,6 +73,7 @@ async fn prepare_provisioning(f: &AdmissionFixture, scope: ActivationRequest) {
         company(f),
         bundle.compiled().graph().definition().version_id,
         DependencySnapshots {
+            google_tools: vec![],
             tools: [
                 ProvisioningKind::ListAgents,
                 ProvisioningKind::CreateAgent,
@@ -162,6 +163,8 @@ fn provisioning_action(
         arguments,
         idempotency: None,
         context: ActionPolicyContext {
+            calendar: None,
+            gmail: None,
             integration: None,
             origin: crate::application::agent::ToolCallOrigin::Workflow,
             actor: owner(f).user_id(),

@@ -80,7 +80,7 @@ pub(super) async fn save_binding_on(
         super::role_binding::check_on(tx, configuration, state.association).await?;
     }
     if !matches!(change, Change::Deactivate) {
-        verify_selection(tx, configuration).await?;
+        verify_selection(tx, configuration, command.actor()).await?;
         let reach = resources::association_reach_on(tx, company, state.association).await?;
         resources::check_readiness(
             tx,
@@ -158,6 +158,7 @@ fn validate_change(command: &PreparedBinding, current: Option<&BindingState>) ->
 pub(super) async fn verify_selection(
     tx: &mut Transaction<'_, Postgres>,
     configuration: &binding::ConfiguredBinding,
+    actor: WorkflowActor,
 ) -> AppResult<()> {
     let bundle = configuration.bundle();
     let definition = bundle.compiled().graph().definition();
@@ -175,6 +176,21 @@ pub(super) async fn verify_selection(
     let stored = read_version(&mut *tx, configuration.company_id(), definition.version_id).await?;
     if store_bundle(&stored)? != store_bundle(bundle)? {
         return Err(conflict());
+    }
+    super::google_selection::validate_graph_on(tx, &stored).await?;
+    if !stored.snapshots().google_tools.is_empty() {
+        if configuration.message_trigger().is_some() {
+            return Err(AppError::BadRequest(
+                "Google MCP connections require a manually started workflow".into(),
+            ));
+        }
+        super::agent_publication::require_google_agent_on(
+            tx,
+            configuration.company_id(),
+            actor,
+            &stored.snapshots().agents,
+        )
+        .await?;
     }
     authority::supported_publication(tx, &stored, workflow_tools::ToolCheck::Run).await
 }

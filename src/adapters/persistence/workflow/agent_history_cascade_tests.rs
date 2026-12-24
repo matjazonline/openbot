@@ -76,6 +76,7 @@ async fn reused_root(setup: &ToolSetup, from: RunId) -> ClaimedWorkflow {
     let company = setup.target.company;
     let result = WorkflowService::new(p.clone(), p.clone(), p.clone(), p.clone(), Preflight)
         .admit(AdmitWorkflowRequest {
+            selection: None,
             history_session: Some(AgentHistorySessionRef { from_run: from }),
             company_id: company,
             actor: setup.target.actor,

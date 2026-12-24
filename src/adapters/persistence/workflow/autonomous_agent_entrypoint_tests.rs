@@ -47,6 +47,8 @@ fn model_source() -> Value {
 
 fn manual_request(d: &Deployment, binding: BindingTarget, key: &str) -> StartRun {
     StartRun {
+        selection: None,
+        expected_binding_revision: None,
         history_session: None,
         company_id: d.fixture.target.company,
         actor: d.fixture.target.actor,

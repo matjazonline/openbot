@@ -69,6 +69,16 @@ pub(crate) async fn retire_member_on(
     )
     .await
     .map_err(AppError::from)?;
+    let google_connections: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT connection.id FROM company_mcp_connections AS connection
+         JOIN integration_binding_proposals AS proposal
+           ON proposal.company_id=connection.company_id AND proposal.id=connection.google_proposal_id
+         WHERE connection.company_id=$1 AND (proposal.confirmed_by=$2 OR proposal.administrator_id=$2)
+         ORDER BY connection.id",
+    ).bind(company.as_uuid()).bind(user).fetch_all(&mut **tx).await?;
+    for connection in google_connections {
+        super::super::mcp::google_setup::reset_on(tx, company.as_uuid(), connection).await?;
+    }
     // Keep roles until this update: its trigger records authenticated retirement snapshots first.
     sqlx::query(
         "UPDATE principals SET kind = 'external', user_id = NULL, updated_at = clock_timestamp() \

@@ -26,6 +26,8 @@ pub(crate) enum ResolutionError {
     ReconnectRequired,
     #[error("Provider client configuration is unavailable")]
     Configuration,
+    #[error("The reviewed provider catalogue changed")]
+    CatalogChanged,
     #[error("Credential resolution cancelled")]
     Cancelled,
 }
@@ -127,6 +129,12 @@ pub(crate) trait ExecutionCredentials: CredentialResolver {
     async fn check_configuration(
         &self,
         context: &super::OwnerDiscoveryContext,
+        generation: CredentialGeneration,
+    ) -> IntegrationResult<()>;
+    async fn calendar_owner_drift(
+        &self,
+        invocation: &AuthorizedInvocation,
+        context: &ExecutionContext,
         generation: CredentialGeneration,
     ) -> IntegrationResult<()>;
     async fn check_generation(

@@ -16,6 +16,55 @@ pub(in crate::adapters::persistence::workflow) async fn approved(
         .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(scope.execution.as_uuid()).bind(subject.invocation.as_uuid()).bind(subject.argument_digest.as_str()).bind(operation_digest).fetch_optional(db).await?)
 }
 
+/// Only trusted integration authorization can identify a Google effect.
+pub(in crate::adapters::persistence::workflow) fn google_write(action: &FrozenAction) -> bool {
+    use crate::application::integrations::manifests::GoogleMcpTool;
+    action
+        .request()
+        .context
+        .integration
+        .as_ref()
+        .is_some_and(|authorization| {
+            GoogleMcpTool::for_app(&authorization.app, action.operation_key().as_str())
+                .is_ok_and(|tool| !tool.read_only())
+        })
+}
+
+pub(in crate::adapters::persistence::workflow) async fn verify_google_decider(
+    db: &mut PgConnection,
+    request: &ActionDispatchRequest,
+    action: &FrozenAction,
+    decision: Uuid,
+) -> AppResult<()> {
+    let scope = request.fence.scope;
+    let digest = hex_digest(&proposal(request.subject.invocation.as_uuid(), action))?;
+    let Some((principal, approval)) = sqlx::query_as::<_, (Uuid, Value)>(
+        "SELECT reviewer.principal_id, execution.frozen_inputs->'approval'
+         FROM workflow_decisions AS decision
+         JOIN workflow_waits AS wait ON wait.company_id=decision.company_id AND wait.id=decision.wait_id
+         JOIN workflow_decision_reviewers AS reviewer ON reviewer.company_id=decision.company_id
+              AND reviewer.decision_id=decision.id AND reviewer.principal_id=decision.submitted_by
+         JOIN workflow_executions AS execution ON execution.company_id=decision.company_id
+              AND execution.run_id=decision.run_id AND execution.id=decision.execution_id
+         WHERE decision.company_id=$1 AND decision.run_id=$2 AND decision.execution_id=$3 AND decision.id=$4
+           AND decision.proposal_digest=$5 AND wait.deadline>clock_timestamp() AND wait.state='completed'",
+    ).bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(scope.execution.as_uuid())
+        .bind(decision).bind(digest).fetch_optional(&mut *db).await? else {
+        return Err(missing());
+    };
+    let (selectors, deadline) = reviewer_deadline(&approval)?;
+    let selected = super::reviewer_resolution::resolve_on(db, scope, &selectors).await?;
+    if deadline <= waits::now(db).await?
+        || !selected.contains(&principal)
+        || approvers_by(db, scope, &[principal], ApproverRule::Privileged)
+            .await?
+            .is_none()
+    {
+        return Err(missing());
+    }
+    Ok(())
+}
+
 pub(in crate::adapters::persistence::workflow) async fn approved_request(
     db: &mut PgConnection,
     request: &ActionRequest,
@@ -187,8 +236,28 @@ pub(in crate::adapters::persistence::workflow) fn proposal(
     invocation: Uuid,
     action: &FrozenAction,
 ) -> Value {
-    json!({"invocation":invocation,"operation":action.operation_key(),"target":action.request().target,
-        "arguments":action.request().arguments,"argument_digest":action.argument_digest().as_str(),"operation_digest":action.operation_digest().as_str()})
+    let mut proposal = json!({"invocation":invocation,"operation":action.operation_key(),"target":action.request().target,
+        "arguments":action.request().arguments,"argument_digest":action.argument_digest().as_str(),"operation_digest":action.operation_digest().as_str()});
+    if let Some(proof) = action
+        .request()
+        .context
+        .gmail
+        .as_ref()
+        .and_then(crate::application::workflow::gmail::ActionEvidence::reply)
+    {
+        proposal["gmail_reply"] = json!({
+            "account":proof.account_label,
+            "thread_id":proof.thread_id,
+            "message_id":action.request().arguments["replyToMessageId"],
+            "note":"Gmail may quote the original message in the saved reply draft.",
+        });
+    }
+    if let Some(calendar) = action.request().context.calendar.as_ref()
+        && calendar.guard.is_some()
+    {
+        proposal["calendar_booking"] = json!({"account":calendar.owner,"calendar":"Primary"});
+    }
+    proposal
 }
 
 pub(in crate::adapters::persistence::workflow) async fn close_attempt(

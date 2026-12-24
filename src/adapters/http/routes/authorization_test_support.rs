@@ -86,7 +86,11 @@ impl Fixture {
     }
 
     pub async fn new() -> Option<Self> {
-        let p = Arc::new(PostgresPersistence::new(test_pool().await?));
+        Some(Self::with_pool(test_pool().await?).await)
+    }
+
+    pub(super) async fn with_pool(pool: sqlx::PgPool) -> Self {
+        let p = Arc::new(PostgresPersistence::new(pool));
         let owner = account(&p, "owner").await;
         let member = account(&p, "member").await;
         let stranger = account(&p, "stranger").await;
@@ -132,7 +136,7 @@ impl Fixture {
             .id;
         let config = super::ui::stream_tests::test_config();
         let threads = thread_use_cases(&p, &config);
-        Some(Self {
+        Self {
             companies: Arc::new(CompanyUseCases::new(p.clone())),
             agents: Arc::new(
                 AgentUseCases::new(
@@ -176,7 +180,7 @@ impl Fixture {
             foreign_channel,
             thread,
             foreign_thread,
-        })
+        }
     }
 
     pub fn denial_cases(&self) -> [ScopeCase<'_>; 3] {

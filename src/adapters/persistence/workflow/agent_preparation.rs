@@ -59,7 +59,7 @@ pub(in crate::adapters::persistence::workflow) async fn current_on(
     )
     .await?;
     super::knowledge::require_consumed_units_on(db, scope, identity.agent).await?;
-    agent_history::check_prepared_on(db, scope, selection.mode(), prepared).await
+    agent_history::check_prepared_on(db, scope, selection.mode(), &bundle, prepared).await
 }
 
 /// Human sessions keep their View requirement. An owned automatic reply may instead

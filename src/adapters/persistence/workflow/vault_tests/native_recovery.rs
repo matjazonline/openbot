@@ -61,7 +61,7 @@ enum CancelAt {
 #[tokio::test]
 async fn vault_google_e2e_native_cancel_releases_lock_and_never_retries_an_uncertain_business_send()
 {
-    for case in [Case::Google, Case::Workspace] {
+    for case in [Case::Reusable, Case::Workspace] {
         for stage in [CancelAt::Lock, CancelAt::Exchange, CancelAt::Business] {
             Box::pin(cancel_at(case, stage)).await;
         }

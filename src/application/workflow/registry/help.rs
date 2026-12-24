@@ -83,6 +83,9 @@ fn notes(name: &str) -> &'static str {
         "data.map" => {
             "Pure typed construction, no scripts; output is value itself and follows output_schema."
         }
+        "gmail.reply" => {
+            "Builds reply arguments from a validated selected Gmail message and plain reply text. The Gmail workflow still checks the committed read, selected recipient and mailbox before creating an action."
+        }
         "data.url" => {
             "Pure HTTPS URL construction; no request, preview or permission grant. origin is at most 2048 bytes and has no credentials, non-root path, query or fragment. Normalizes through the existing HTTP-origin validator. Appends 0–16 ASCII URI-unreserved path segments, each 1–128 bytes; dot and dot-dot are refused. Output is one URL string bounded to 8192 bytes. A trusted origin and authenticated resource identity remain the caller's responsibility."
         }

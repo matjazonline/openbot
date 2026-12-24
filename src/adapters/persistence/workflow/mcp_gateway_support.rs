@@ -323,18 +323,20 @@ pub(super) async fn fixture(delivery: Delivery) -> Harness {
     ))
     .await
 }
-pub(super) fn google_payload(generation: i64, access: &str) -> SecretString {
-    SecretString::from(json!({"subject":"mcp-generation-fixture","client":"google-client-fixture","mailbox":"fixture@gmail.com",
-        "scopes":["openid","email","https://www.googleapis.com/auth/gmail.readonly","https://www.googleapis.com/auth/gmail.send"],
-        "refresh_token":"refresh-sentinel","access_token":access,"expires_at":chrono::Utc::now()+chrono::Duration::hours(1),"generation":generation,"refresh_retry_at":null}).to_string())
+pub(super) fn reusable_payload(generation: i64, access: &str) -> SecretString {
+    crate::adapters::persistence::integrations::renewal_tests::server::reusable_http_payload(
+        "mcp-generation-fixture",
+        access,
+        chrono::Utc::now() + chrono::Duration::hours(1),
+        generation,
+    )
 }
 pub(super) async fn managed_fixture(delivery: Delivery) -> (Harness, TokenServer) {
     let original = Box::pin(original()).await;
     let server = TokenServer::new().await;
-    let mut entry = server.google_entry();
-    // Synthetic Google-shaped credentials and a code-owned scripted endpoint; production
-    // registers no Google MCP server and never inherits this test-only policy.
-    entry.app.id = AppId::parse("google-session-fixture").unwrap();
+    let mut entry = server.reusable_http_entry();
+    // The test uses a scripted endpoint to exercise generic session renewal.
+    entry.app.id = AppId::parse("reusable-oauth-session-fixture").unwrap();
     entry.app.destinations = vec![
         crate::domain::integrations::authority::ApprovedDestination::parse(
             "https://mcp.example.test/rpc",
@@ -343,7 +345,7 @@ pub(super) async fn managed_fixture(delivery: Delivery) -> (Harness, TokenServer
     ];
     entry.app.transport =
         crate::application::integrations::destinations::AppTransportPolicy::McpEndpoint;
-    let payload = google_payload(1, "old-mcp-access-sentinel");
+    let payload = reusable_payload(1, "old-mcp-access-sentinel");
     let input = AccountWrite {
         key: AccountKey::parse("managed-mcp").unwrap(),
         provider: entry.provider.id.clone(),
@@ -377,7 +379,7 @@ pub(super) async fn managed_fixture(delivery: Delivery) -> (Harness, TokenServer
         server,
     )
 }
-pub(super) struct UnreachableProvider;
+pub(in crate::adapters::persistence::workflow::tests) struct UnreachableProvider;
 #[async_trait]
 impl RemoteAction for UnreachableProvider {
     fn replay_contract(&self) -> Option<&ProviderReplayContract> {

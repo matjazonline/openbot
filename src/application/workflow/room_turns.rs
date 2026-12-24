@@ -241,6 +241,7 @@ fn admission_request(
 ) -> AppResult<AdmitWorkflowRequest> {
     let company = turn.claim.company;
     Ok(AdmitWorkflowRequest {
+        selection: None,
         history_session: None,
         company_id: company,
         actor: turn.actor,

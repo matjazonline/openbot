@@ -1650,6 +1650,7 @@ async fn ac3_non_chat_room_and_in_app_only_suppress_chat_cards() {
     );
     let manual_admit = admitter
         .admit(AdmitWorkflowRequest {
+            selection: None,
             history_session: None,
             company_id: fixture.target.company,
             actor: fixture.target.actor,
@@ -2493,6 +2494,7 @@ async fn ac5_unlinked_and_non_person_hint_across_slack_teams_whatsapp() {
     );
     let admitted = admitter
         .admit(AdmitWorkflowRequest {
+            selection: None,
             history_session: None,
             company_id: fixture.target.company,
             actor: fixture.target.actor,
@@ -3335,6 +3337,7 @@ async fn ac6_slack_request_changes_modal_terminal_errors_and_link_code_burn() {
     );
     let admitted = admitter
         .admit(AdmitWorkflowRequest {
+            selection: None,
             history_session: None,
             company_id: fixture.target.company,
             actor: fixture.target.actor,
@@ -3752,6 +3755,7 @@ async fn ac7_competing_linked_clicks_across_slack_and_teams_shared_prompt() {
     );
     let admitted = admitter
         .admit(AdmitWorkflowRequest {
+            selection: None,
             history_session: None,
             company_id: fixture.target.company,
             actor: fixture.target.actor,

@@ -104,6 +104,9 @@ pub(crate) async fn resolve_client(
     policy: &HttpDestinationPolicy,
     origin: &HttpOrigin,
 ) -> Result<PinnedClient, ClientRefusal> {
+    if crate::application::integrations::manifests::reserved_google_mcp(origin.as_str()) {
+        return Err(ClientRefusal::Refused);
+    }
     let endpoint = McpEndpoint::try_from(format!("{}/", origin.as_str()))
         .map_err(|_| ClientRefusal::Refused)?;
     let client = policy

@@ -9,9 +9,7 @@ use super::{
 };
 use crate::{
     adapters::persistence::credentials::envelope::CredentialContext,
-    application::integrations::{
-        grants::GrantWriter, management::AccountRepository, private::InjectionMethod, *,
-    },
+    application::integrations::{grants::GrantWriter, private::InjectionMethod, *},
     domain::integrations::{authority::*, *},
 };
 use async_trait::async_trait;
@@ -188,10 +186,16 @@ impl PostgresVault {
         account: AccountId,
         after: Option<UseGrantId>,
     ) -> IntegrationResult<GrantInspection> {
-        self.get(owner, account).await?;
+        let mut tx = self
+            .persistence
+            .pool()
+            .begin()
+            .await
+            .map_err(storage_error)?;
+        let current = read_account_on(&mut tx, owner, account).await?;
         let rows=sqlx::query_as::<_,GrantRow>(&format!("SELECT {GRANT_COLUMNS} FROM integration_use_grants WHERE owner_namespace=$1 AND owner_subject=$2 AND account_id=$3 AND ($4::uuid IS NULL OR id>$4) ORDER BY id LIMIT 51"))
             .bind(owner.namespace.as_str()).bind(owner.subject.as_str()).bind(account.as_uuid()).bind(after.map(UseGrantId::as_uuid))
-            .fetch_all(self.persistence.pool()).await.map_err(storage_error)?;
+            .fetch_all(&mut *tx).await.map_err(storage_error)?;
         let more = rows.len() > 50;
         let grants = rows
             .into_iter()
@@ -199,12 +203,114 @@ impl PostgresVault {
             .map(GrantRow::decode)
             .collect::<IntegrationResult<Vec<_>>>()?;
         let next = more.then(|| grants.last().map(|g| g.id)).flatten();
+        let mut unavailable = Vec::new();
+        let mut screening_current = None;
+        for grant in &grants {
+            if !crate::application::integrations::manifests::is_google_mcp_app(&grant.app) {
+                continue;
+            }
+            let accepted = match screening_current {
+                Some(accepted) => accepted,
+                None => {
+                    let accepted = self.google_screening_current(&mut tx, account).await?;
+                    screening_current = Some(accepted);
+                    accepted
+                }
+            };
+            let policy_current = match self.registry.policy(&grant.app) {
+                Ok(policy) => policy == grant.app_policy,
+                Err(IntegrationError::NotFound) => false,
+                Err(error) => return Err(error),
+            };
+            if !accepted
+                || !policy_current
+                || current.status != AccountStatus::Ready
+                || current.authorization_revision != grant.account_authorization
+            {
+                unavailable.push(grant.id);
+            }
+        }
+        tx.rollback().await.map_err(storage_error)?;
         Ok(GrantInspection {
             grants,
+            unavailable,
             next,
             attachment_available: true,
         })
     }
+    pub(super) async fn screening_acceptance_current(
+        &self,
+        db: &mut PgConnection,
+        account: AccountId,
+        app: &AppId,
+    ) -> IntegrationResult<bool> {
+        if !self
+            .registry
+            .manifest(app)
+            .is_some_and(|manifest| manifest.mcp.is_some())
+        {
+            return Ok(true);
+        }
+        self.google_screening_current(db, account).await
+    }
+
+    async fn google_screening_current(
+        &self,
+        db: &mut PgConnection,
+        account: AccountId,
+    ) -> IntegrationResult<bool> {
+        let accepted: Option<String> =
+            sqlx::query_scalar("SELECT screening_acceptance FROM integration_accounts WHERE id=$1")
+                .bind(account.as_uuid())
+                .fetch_one(db)
+                .await
+                .map_err(storage_error)?;
+        Ok(crate::application::integrations::screening::current_acceptance(accepted.as_deref()))
+    }
+
+    pub(super) async fn require_screening_acceptance(
+        &self,
+        db: &mut PgConnection,
+        account: AccountId,
+        app: &AppId,
+    ) -> IntegrationResult<()> {
+        if self.screening_acceptance_current(db, account, app).await? {
+            Ok(())
+        } else {
+            Err(IntegrationError::Denied)
+        }
+    }
+
+    /// The caller already owns host locks. Keep custody locks in this same
+    /// transaction until the host commits or rolls back the installation.
+    pub(crate) async fn lock_confirmed_google_grant_on(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        expected: &UseGrant,
+    ) -> IntegrationResult<()> {
+        let account = read_account_on(tx, &expected.owner, expected.account).await?;
+        let grant = sqlx::query_as::<_, GrantRow>(&format!(
+            "SELECT {GRANT_COLUMNS} FROM integration_use_grants WHERE id=$1 FOR SHARE"
+        ))
+        .bind(expected.id.as_uuid())
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(storage_error)?
+        .ok_or(IntegrationError::NotFound)?
+        .decode()?;
+        if !grant.enabled
+            || grant != *expected
+            || account.status != AccountStatus::Ready
+            || account.authorization_revision != grant.account_authorization
+            || self.registry.policy(&grant.app)? != grant.app_policy
+        {
+            return Err(IntegrationError::Denied);
+        }
+        pending(tx, &account.owner, &grant.host_scope).await?;
+        self.require_screening_acceptance(tx, account.id, &grant.app)
+            .await
+    }
+
     pub(super) async fn validate_binding_payload(
         &self,
         db: &mut PgConnection,
@@ -224,6 +330,8 @@ impl PostgresVault {
         {
             return Err(IntegrationError::Denied);
         }
+        self.require_screening_acceptance(db, account.id, app)
+            .await?;
         let envelope: Option<String> =
             sqlx::query_scalar("SELECT envelope FROM integration_accounts WHERE id=$1")
                 .bind(account.id.as_uuid())
@@ -302,13 +410,18 @@ impl PostgresVault {
         Ok(())
     }
 }
-#[async_trait]
-impl GrantWriter for PostgresVault {
-    async fn create_confirmed(
+pub(crate) struct GrantCommit {
+    pub grant: UseGrant,
+    pub outcome: IntegrationResult<()>,
+}
+
+impl PostgresVault {
+    /// Once the candidate has been written, retain its identity even when COMMIT returns an error.
+    pub(crate) async fn create_confirmed_with_commit(
         &self,
         c: &OwnerConfirmation,
         facts: GrantAuthorityFacts,
-    ) -> IntegrationResult<UseGrant> {
+    ) -> IntegrationResult<GrantCommit> {
         let mut tx = self
             .persistence
             .pool()
@@ -332,7 +445,45 @@ impl GrantWriter for PostgresVault {
             .bind(c.host_scope.as_str()).bind(c.binding.as_str()).bind(c.app.as_str()).bind(c.destination.as_str()).bind(purpose_name(c.purpose)?).bind(account.authorization_revision.get()).bind(self.registry.policy(&c.app)?.as_str())
             .fetch_one(&mut *tx).await.map_err(storage_error)?;
         let grant = grant_on(&mut tx, UseGrantId::new(id)).await?;
+        let outcome = tx.commit().await.map_err(storage_error);
+        Ok(GrantCommit { grant, outcome })
+    }
+
+    pub(crate) async fn revoke_confirmed_candidate(
+        &self,
+        candidate: &UseGrant,
+    ) -> IntegrationResult<()> {
+        let mut tx = self
+            .persistence
+            .pool()
+            .begin()
+            .await
+            .map_err(storage_error)?;
+        sqlx::query("SET LOCAL lock_timeout='5s'")
+            .execute(&mut *tx)
+            .await
+            .map_err(storage_error)?;
+        // Wait for the writer through the same owner/account locks before testing the candidate.
+        // Looking up a new grant first could miss an INSERT whose commit is still finishing.
+        account_on(&mut tx, &candidate.owner, candidate.account).await?;
+        let revoked = revoke_grant_on(&mut tx, candidate.id, candidate.revision).await?;
         tx.commit().await.map_err(storage_error)?;
+        if revoked {
+            super::observations::Event::GrantRevoked.emit();
+        }
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl GrantWriter for PostgresVault {
+    async fn create_confirmed(
+        &self,
+        c: &OwnerConfirmation,
+        facts: GrantAuthorityFacts,
+    ) -> IntegrationResult<UseGrant> {
+        let GrantCommit { grant, outcome } = self.create_confirmed_with_commit(c, facts).await?;
+        outcome?;
         Ok(grant)
     }
     async fn revoke(
@@ -352,15 +503,23 @@ impl GrantWriter for PostgresVault {
             return Err(IntegrationError::NotFound);
         }
         account_on(&mut tx, owner, grant.account).await?;
-        let updated=sqlx::query("UPDATE integration_use_grants SET enabled=false,revision=revision+1 WHERE id=$1 AND revision=$2")
-            .bind(id.as_uuid()).bind(expected.get()).execute(&mut *tx).await.map_err(storage_error)?;
-        if updated.rows_affected() != 1 {
+        if !revoke_grant_on(&mut tx, id, expected).await? {
             return Err(IntegrationError::Conflict);
         }
         tx.commit().await.map_err(storage_error)?;
         super::observations::Event::GrantRevoked.emit();
         Ok(())
     }
+}
+
+async fn revoke_grant_on(
+    db: &mut PgConnection,
+    id: UseGrantId,
+    expected: GrantRevision,
+) -> IntegrationResult<bool> {
+    let updated = sqlx::query("UPDATE integration_use_grants SET enabled=false,revision=revision+1 WHERE id=$1 AND revision=$2")
+        .bind(id.as_uuid()).bind(expected.get()).execute(db).await.map_err(storage_error)?;
+    Ok(updated.rows_affected() == 1)
 }
 
 impl PostgresVault {
@@ -371,7 +530,7 @@ impl PostgresVault {
         &self,
         owner_namespace: &OwnerNamespace,
         host_scope: &HostBinding,
-        host_binding: &HostBinding,
+        bindings: &[HostBinding],
     ) -> IntegrationResult<u64> {
         let mut tx = self
             .persistence
@@ -386,11 +545,11 @@ impl PostgresVault {
         let updated = sqlx::query(
             "UPDATE integration_use_grants \
                 SET enabled = false, revision = revision + 1 \
-              WHERE owner_namespace = $1 AND host_scope = $2 AND host_binding = $3 AND enabled = true",
+              WHERE owner_namespace = $1 AND host_scope = $2 AND host_binding = ANY($3::text[]) AND enabled = true",
         )
         .bind(owner_namespace.as_str())
         .bind(host_scope.as_str())
-        .bind(host_binding.as_str())
+        .bind(bindings.iter().map(HostBinding::as_str).collect::<Vec<_>>())
         .execute(&mut *tx)
         .await
         .map_err(storage_error)?;
@@ -430,6 +589,16 @@ impl crate::application::integrations::renewal::ExecutionCredentials for Postgre
         generation: CredentialGeneration,
     ) -> IntegrationResult<()> {
         self.configuration_generation_guard(context, generation)
+            .await
+    }
+
+    async fn calendar_owner_drift(
+        &self,
+        invocation: &AuthorizedInvocation,
+        context: &ExecutionContext,
+        generation: CredentialGeneration,
+    ) -> IntegrationResult<()> {
+        self.record_calendar_owner_drift(invocation, context, generation)
             .await
     }
 

@@ -28,6 +28,8 @@ pub(super) enum HttpFailure {
     Authentication,
     #[error("MCP HTTP operation failed")]
     Unavailable,
+    #[error("google_mcp_screening_blocked")]
+    Screening,
 }
 #[derive(Clone)]
 pub(super) struct BoundedHttp {
@@ -41,12 +43,15 @@ pub(super) struct BoundedHttp {
 pub(super) struct Cleanup {
     pub client: reqwest::Client,
     pub endpoint: String,
+    pub screening_denied: Arc<std::sync::atomic::AtomicBool>,
     pub token: Option<SecretString>,
     pub session: Arc<std::sync::Mutex<Option<SessionIdentity>>>,
     pub pending_call: Arc<std::sync::Mutex<Option<rmcp::model::RequestId>>>,
     pub gate: Arc<tokio::sync::Mutex<()>>,
     #[cfg(test)]
     pub registration_probe: Option<Arc<super::registration_test_support::RegistrationProbe>>,
+    #[cfg(test)]
+    pub scripted_target: Option<String>,
 }
 #[derive(Clone)]
 pub(super) struct SessionIdentity {
@@ -54,6 +59,19 @@ pub(super) struct SessionIdentity {
     headers: HashMap<HeaderName, HeaderValue>,
 }
 impl Cleanup {
+    pub(super) fn screening_denied(&self) -> bool {
+        self.screening_denied
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    fn request_target<'a>(&'a self, uri: &'a str) -> &'a str {
+        #[cfg(test)]
+        if let Some(target) = self.scripted_target.as_deref() {
+            return target;
+        }
+        uri
+    }
+
     fn record_protocol(&self, id: Option<&str>, headers: &HashMap<HeaderName, HeaderValue>) {
         *self
             .session
@@ -96,7 +114,7 @@ impl Cleanup {
         let request = BoundedHttp::request(
             &self.client,
             Method::POST,
-            &self.endpoint,
+            self.request_target(&self.endpoint),
             identity.id.as_deref(),
             self.token.as_ref().map(|t| t.expose_secret().to_owned()),
             identity.headers,
@@ -130,7 +148,7 @@ impl Cleanup {
             {
                 delete(
                     &self.client,
-                    &self.endpoint,
+                    self.request_target(&self.endpoint),
                     &id,
                     self.token.as_ref().map(|t| t.expose_secret().to_owned()),
                     headers,
@@ -143,6 +161,41 @@ impl Cleanup {
         .map_err(|_| failed())?
     }
 }
+fn screen_event_stream(
+    mut events: BoxStream<'static, Result<Sse, SseError>>,
+    request_id: Option<rmcp::model::RequestId>,
+    control: Control,
+    screening_denied: Arc<std::sync::atomic::AtomicBool>,
+) -> BoxStream<'static, Result<Sse, SseError>> {
+    async_stream::try_stream! {
+        while let Some(event) = events.next().await {
+            let event = event?;
+            if event.data.as_ref().is_some_and(|data| !data.is_empty() && inspect_protocol(data.as_bytes()).is_err()) {
+                screening_denied.store(true, std::sync::atomic::Ordering::Release);
+                control.record(McpPreparationFailure::Denied);
+                // The SDK treats an ended POST stream as an outstanding request. Finish the
+                // exact request with a fixed local error and stop reading provider content.
+                if let Some(id) = request_id {
+                    let refusal = serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "error": {"code": -32000, "message": crate::application::integrations::screening::REASON}
+                    });
+                    yield Sse::default().event("message").data(refusal.to_string());
+                    break;
+                }
+                Err::<(), _>(SseError::Body(Box::new(HttpFailure::Screening)))?;
+            }
+            yield event;
+        }
+    }.boxed()
+}
+
+fn inspect_protocol(bytes: &[u8]) -> Result<(), HttpFailure> {
+    let value = serde_json::from_slice(bytes).map_err(|_| HttpFailure::Screening)?;
+    crate::application::integrations::screening::inspect(&value).map_err(|_| HttpFailure::Screening)
+}
+
 fn failed() -> Error {
     StreamableHttpError::Client(HttpFailure::Unavailable)
 }
@@ -208,12 +261,15 @@ impl StreamableHttpClient for BoundedHttp {
             .record_protocol(session_id.as_deref(), &headers);
         let cleanup = matches!(&message, ClientJsonRpcMessage::Notification(n) if matches!(&n.notification,rmcp::model::ClientNotification::CancelledNotification(_)));
         if !cleanup {
+            if self.cleanup.screening_denied() {
+                return Err(StreamableHttpError::Client(HttpFailure::Screening));
+            }
             self.control.check().await.map_err(|_| failed())?;
         }
         let request = Self::request(
             &self.client,
             Method::POST,
-            &uri,
+            self.cleanup.request_target(&uri),
             session_id.as_deref(),
             auth,
             headers.clone(),
@@ -270,15 +326,40 @@ impl StreamableHttpClient for BoundedHttp {
             self.control.clone(),
             self.lifetime.clone(),
         );
+        let screened =
+            crate::application::integrations::manifests::is_google_mcp(&self.cleanup.endpoint);
         match mime.as_str() {
-            "text/event-stream" => Ok(StreamableHttpPostResponse::Sse(
-                SseStream::from_bytes_stream(stream).boxed(),
-                session,
-            )),
+            "text/event-stream" => {
+                let events = SseStream::from_bytes_stream(stream).boxed();
+                let events = if screened {
+                    let request_id = match &message {
+                        ClientJsonRpcMessage::Request(request) => Some(request.id.clone()),
+                        _ => None,
+                    };
+                    screen_event_stream(
+                        events,
+                        request_id,
+                        self.control.clone(),
+                        self.cleanup.screening_denied.clone(),
+                    )
+                } else {
+                    events
+                };
+                Ok(StreamableHttpPostResponse::Sse(events, session))
+            }
             "application/json" => {
                 let mut bytes = Vec::new();
                 while let Some(chunk) = stream.next().await {
                     bytes.extend_from_slice(&chunk.map_err(|_| failed())?);
+                }
+                if screened {
+                    inspect_protocol(&bytes).map_err(|error| {
+                        self.cleanup
+                            .screening_denied
+                            .store(true, std::sync::atomic::Ordering::Release);
+                        self.control.record(McpPreparationFailure::Denied);
+                        StreamableHttpError::Client(error)
+                    })?;
                 }
                 let message = serde_json::from_slice(&bytes).map_err(|_| failed())?;
                 Ok(StreamableHttpPostResponse::Json(message, session))
@@ -303,7 +384,14 @@ impl StreamableHttpClient for BoundedHttp {
         if let Some(probe) = &self.cleanup.registration_probe {
             probe.cleanup_claimed.notify_one();
         }
-        delete(&self.client, &uri, &session, auth, headers).await?;
+        delete(
+            &self.client,
+            self.cleanup.request_target(&uri),
+            &session,
+            auth,
+            headers,
+        )
+        .await?;
         self.cleanup
             .session
             .lock()

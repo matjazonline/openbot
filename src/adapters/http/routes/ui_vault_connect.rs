@@ -37,6 +37,7 @@ where
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StartForm {
+    screening_acceptance: Option<AppPolicyDigest>,
     account: Option<Uuid>,
     authorization: Option<i64>,
     #[serde(default)]
@@ -98,6 +99,7 @@ async fn start(
         .begin_connect(
             &owner,
             BeginConnect {
+                screening_acceptance: form.screening_acceptance,
                 app,
                 config: descriptor.config,
                 requested_capabilities: RequestedCapabilities::try_from(descriptor.capabilities)?,

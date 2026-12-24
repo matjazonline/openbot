@@ -117,6 +117,13 @@ pub(crate) async fn move_resource_on(
         if kind == UnitResourceKind::ModelConnection {
             move_model_connection_on(db, company, id, target).await?;
         } else {
+            if kind == UnitResourceKind::McpConnection
+                && super::mcp::google_setup::on(db, company.as_uuid(), id)
+                    .await?
+                    .is_some()
+            {
+                super::mcp::google_setup::reset_on(db, company.as_uuid(), id).await?;
+            }
             let table = match kind {
                 UnitResourceKind::Skill => "skills",
                 UnitResourceKind::McpConnection => "company_mcp_connections",

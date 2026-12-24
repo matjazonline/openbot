@@ -5,7 +5,7 @@ use crate::application::workflow::{
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Accounts {
+pub(in crate::adapters::persistence::workflow) enum Accounts {
     Company,
     Reply,
 }
@@ -177,6 +177,55 @@ pub(super) async fn prelock_on(
     Ok(owned)
 }
 
+/// The event is known before it is persisted. Plan its actual continuation before any
+/// company ownership, including the manager and recipient in the same sorted user union.
+pub(super) async fn prelock_card_on(
+    db: &mut PgConnection,
+    scope: ActivationRequest,
+    users: [Uuid; 2],
+    event: &WorkflowEvent,
+) -> AppResult<Accounts> {
+    use super::reviewer_accounts::lock_users_with_locks_on;
+    let run = waits::read_run_on(db, scope, waits::WaitRead::Observe)
+        .await?
+        .ok_or_else(missing)?;
+    let needs_reply = run.state == "waiting"
+        && channel_reply_completion::pending_reply_on(db, scope).await?
+        && Box::pin(wake_purpose_on(
+            db,
+            scope,
+            &run,
+            Wake::Event(ReceivedEvent {
+                id: event.id.0,
+                payload: event.payload.clone(),
+            }),
+        ))
+        .await?
+            == Accounts::Reply;
+    let owned = if needs_reply {
+        action_authority::prelock_card_reply_on(
+            db,
+            ActionScope {
+                company: scope.company,
+                run: scope.run,
+                execution: scope.execution,
+            },
+            users,
+        )
+        .await?;
+        Accounts::Reply
+    } else {
+        let mut users = users.to_vec();
+        let found = lock_users_with_locks_on(db, &mut users, row_locks::RowLocks::Wait).await?;
+        if found != users {
+            return Err(missing());
+        }
+        Accounts::Company
+    };
+    lease::lock_lease_company_on(db, scope.company).await?;
+    Ok(owned)
+}
+
 pub(super) async fn ensure_wait_on(
     db: &mut PgConnection,
     scope: ActivationRequest,
@@ -227,10 +276,18 @@ pub(super) async fn event_on(
     recorded_before: Option<chrono::DateTime<chrono::Utc>>,
     read: waits::WaitRead,
 ) -> AppResult<Option<ReceivedEvent>> {
-    const SELECT: &str = "SELECT id,payload FROM workflow_wait_events WHERE company_id=$1 AND run_id=$2 AND event_name=$3 AND correlation=$4 AND consumed_execution_id IS NULL AND ($5::timestamptz IS NULL OR created_at<=$5) ORDER BY created_at,id LIMIT 1";
+    let select = format!(
+        "SELECT event.id,event.payload FROM workflow_wait_events AS event
+         JOIN workflow_waits AS wait ON wait.company_id=event.company_id AND wait.id=$6
+         WHERE event.company_id=$1 AND event.run_id=$2 AND event.event_name=$3 AND event.correlation=$4
+           AND event.consumed_execution_id IS NULL AND ($5::timestamptz IS NULL OR event.created_at<=$5)
+           AND {}
+         ORDER BY event.created_at,event.id LIMIT 1",
+        waits::EVENT_CAN_WAKE,
+    );
     let query = match read {
-        waits::WaitRead::Observe => SELECT.to_owned(),
-        waits::WaitRead::Lock => format!("{SELECT} FOR UPDATE"),
+        waits::WaitRead::Observe => select,
+        waits::WaitRead::Lock => format!("{select} FOR UPDATE OF event"),
     };
     Ok(sqlx::query_as(&query)
         .bind(scope.company.as_uuid())
@@ -238,6 +295,7 @@ pub(super) async fn event_on(
         .bind(&wait.event_name)
         .bind(&wait.correlation)
         .bind(recorded_before)
+        .bind(wait.id)
         .fetch_optional(db)
         .await?)
 }
@@ -261,7 +319,7 @@ pub(super) fn prepare_wake(
                 .step_type
                 .as_str();
             let prepared = match step_type {
-                "message.ask" => prepare_io(bundle, activation, event.payload),
+                "message.ask" => prepare_io(bundle, activation, event.payload, None),
                 "integration.request_connect" | "integration.request_secret" => {
                     prepare_card_event(bundle, activation, event.payload)
                 }
@@ -269,6 +327,6 @@ pub(super) fn prepare_wake(
             };
             (prepared, Some(event.id))
         }
-        Wake::Effect(result) => (prepare_io(bundle, activation, result), None),
+        Wake::Effect(result) => (prepare_io(bundle, activation, result, None), None),
     }
 }

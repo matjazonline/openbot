@@ -35,7 +35,7 @@ pub fn workflow_decision_page(
     base_layout(
         view.subject.label(),
         &format!(
-            r#"<main id="decision-shell" class="mx-auto w-full max-w-3xl px-4 py-6">{}</main>"#,
+            r#"<main id="decision-shell" hx-history="false" class="mx-auto w-full max-w-3xl px-4 py-6">{}</main>"#,
             workflow_decision_section(view, review, learning_review, None, None)
         ),
     )
@@ -71,7 +71,7 @@ pub fn workflow_decision_section(
 ) -> String {
     if view.payload_restricted {
         return format!(
-            r#"<section id="workflow-decision"><p>Restricted run content</p><p>Run {} · step {} · {}</p></section>"#,
+            r#"<section id="workflow-decision" hx-history="false"><p>Restricted run content</p><p>Run {} · step {} · {}</p></section>"#,
             view.run.as_uuid(),
             escape_html_text(view.step.as_str()),
             escape_html_text(&view.state)
@@ -168,6 +168,57 @@ pub fn workflow_decision_section(
             dept = escape_html_text(&lr.department_name),
             digest = escape_html_text(&view.artifact_digest),
         )
+    } else if !view.payload_restricted
+        && let Some(booking) = view.proposal.get("calendar_booking")
+    {
+        let args = &view.proposal["arguments"];
+        let text = |value: &serde_json::Value| escape_html_text(value.as_str().unwrap_or_default());
+        let guests = args["attendees"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|attendee| text(&attendee["email"]))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            r#"<section class="space-y-2"><h2 class="font-semibold">Create Calendar event</h2>
+            <dl><dt>Account</dt><dd>{account}</dd><dt>Calendar</dt><dd>Primary</dd>
+            <dt>Summary</dt><dd>{summary}</dd><dt>Start</dt><dd>{start}</dd>
+            <dt>End</dt><dd>{end}</dd><dt>Time zone</dt><dd>{zone}</dd>
+            <dt>Guests</dt><dd>{guests}</dd><dt>Notifications</dt><dd>{notifications}</dd></dl>
+            <p>Calendar will check this exact time for the account and all guests again before creating the event.</p></section>"#,
+            account = text(&booking["account"]),
+            summary = text(&args["summary"]),
+            start = text(&args["startTime"]),
+            end = text(&args["endTime"]),
+            zone = text(&args["timeZone"]),
+            guests = if guests.is_empty() {
+                "None".to_owned()
+            } else {
+                guests
+            },
+            notifications = text(&args["notificationLevel"]),
+        )
+    } else if !view.payload_restricted
+        && let Some(reply) = view.proposal.get("gmail_reply")
+    {
+        let arguments = &view.proposal["arguments"];
+        let text = |value: &serde_json::Value| escape_html_text(value.as_str().unwrap_or_default());
+        format!(
+            r#"<section class="space-y-2"><h2 class="font-semibold">Save Gmail reply draft</h2>
+            <dl><dt>Mailbox</dt><dd>{account}</dd><dt>Connection</dt><dd>{connection}</dd>
+            <dt>Original message</dt><dd>{message}</dd>
+            <dt>Thread</dt><dd>{thread}</dd><dt>Recipient</dt><dd>{recipient}</dd><dt>Subject</dt><dd>{subject}</dd></dl>
+            <pre class="whitespace-pre-wrap">{body}</pre><p>{note}</p></section>"#,
+            account = text(&reply["account"]),
+            connection = text(&view.proposal["target"]["resource"]),
+            message = text(&reply["message_id"]),
+            thread = text(&reply["thread_id"]),
+            recipient = text(&arguments["to"][0]),
+            subject = text(&arguments["subject"]),
+            body = text(&arguments["body"]),
+            note = text(&reply["note"]),
+        )
     } else {
         format!(
             r#"<section class="space-y-2"><h2 class="font-semibold">Reviewed artifact</h2>
@@ -182,7 +233,7 @@ pub fn workflow_decision_section(
         .unwrap_or(true);
     let approvable = review.is_none_or(BlueprintReview::approvable) && learning_approvable;
     format!(
-        r##"<section id="workflow-decision" class="space-y-6">
+        r##"<section id="workflow-decision" hx-history="false" class="space-y-6">
         <header class="space-y-1"><h1 class="text-xl font-bold">{subject}</h1>
         <p class="text-sm">{title} · step {step}</p><p class="text-xs opacity-70">Decision {decision} · deadline {deadline}</p></header>
         {banner}{context}<p class="text-sm">Reviewers: {reviewers}</p>

@@ -444,6 +444,7 @@ impl PublicationDirectory for ForgedDirectory {
     ) -> AppResult<PublicationDependencies> {
         Ok(PublicationDependencies {
             snapshots: DependencySnapshots {
+                google_tools: vec![],
                 tools: vec![self.0.clone()],
                 ..Default::default()
             },
@@ -1103,6 +1104,7 @@ async fn unit_resource_selection_desk_routes_an_unslotted_operation_within_its_r
     let trigger = TriggerId::new(Uuid::new_v4());
     let correlation = CorrelationId::new();
     let request = || AdmitWorkflowRequest {
+        selection: None,
         history_session: None,
         company_id: company,
         actor,
@@ -1367,6 +1369,7 @@ async fn unit_resource_selection_admission_workflow_child_bundle_out_of_reach_is
         .unwrap();
     let service = WorkflowService::new(p.clone(), p.clone(), p.clone(), p.clone(), Preflight);
     let admit = |key: &'static str| AdmitWorkflowRequest {
+        selection: None,
         history_session: None,
         company_id: target.company,
         actor: target.actor,

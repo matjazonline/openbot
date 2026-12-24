@@ -165,6 +165,9 @@ impl Execution<'_> {
     /// progressing past a settled response.
     async fn model_turn(&mut self) -> AppResult<Option<Driven>> {
         let repair = super::final_response::repair_reservation(&self.checkpoint)?;
+        if repair.is_some() && self.binding.prepared.requires_google_screening() {
+            return Err(crate::services::response_contract::invalid_output());
+        }
         let request = CompletionRequest {
             model: None,
             preamble: Some(super::final_response::response_preamble(
@@ -185,6 +188,7 @@ impl Execution<'_> {
             output_schema: None,
             record_telemetry_content: false,
         };
+        self.binding.prepared.screen_google(&request)?;
         request
             .validate_message_content()
             .map_err(|_| invalid("Invalid Rig model history"))?;
@@ -208,6 +212,17 @@ impl Execution<'_> {
             Admitted::Suspend(wait) => return Ok(Some(Driven::Suspended(wait))),
         }
         let response = super::providers::complete(&self.model, request).await?;
+        self.binding.prepared.screen_google(&response)?;
+        if self.binding.prepared.requires_google_screening() {
+            let [rig_core::message::AssistantContent::Text(text)] = response.choice.as_slice()
+            else {
+                return Err(crate::services::response_contract::invalid_output());
+            };
+            let output: serde_json::Value = serde_json::from_str(&text.text)
+                .map_err(|_| crate::services::response_contract::invalid_output())?;
+            crate::application::workflow::gmail::reply_text(&output)
+                .map_err(|_| crate::services::response_contract::invalid_output())?;
+        }
         let mut turn =
             super::protocol::capture(&self.checkpoint.identity.provider, &reservation, response)?;
         super::final_response::assess_candidate(

@@ -97,6 +97,9 @@ pub(super) async fn lock(
     {
         return Err(IntegrationError::Denied.into());
     }
+    vault
+        .require_screening_acceptance(&mut tx, account.id, &grant.app)
+        .await?;
     let private = private_row(&mut tx, account.id).await?;
     let pending = private.pending()?;
     let envelope = private.envelope.ok_or(IntegrationError::Credential)?;

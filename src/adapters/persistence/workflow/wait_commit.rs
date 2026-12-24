@@ -3,7 +3,7 @@ use crate::application::workflow::message::MessageOrigin;
 use message::receipts::wait_origin_on;
 
 #[path = "wait_account_hints.rs"]
-mod account_hints;
+pub(super) mod account_hints;
 use crate::application::workflow::{activation::*, batch::PureCompletion, completion::*, waits::*};
 use serde_json::{Value, json};
 
@@ -63,6 +63,36 @@ pub(super) async fn resume_on(
     .await
 }
 
+pub(super) async fn prelock_card_on(
+    db: &mut PgConnection,
+    scope: ActivationRequest,
+    users: [Uuid; 2],
+    event: &WorkflowEvent,
+) -> AppResult<account_hints::Accounts> {
+    account_hints::prelock_card_on(db, scope, users, event).await
+}
+
+pub(super) async fn resume_card_on(
+    db: &mut Transaction<'_, Postgres>,
+    app_domain: &str,
+    scope: ActivationRequest,
+    run: waits::WaitRun,
+    wait: waits::WaitRow,
+    accounts: account_hints::Accounts,
+    notices: &crate::application::workflow::decisions::DecisionNotices,
+) -> AppResult<WaitProgress> {
+    Box::pin(resume_waiting(
+        db,
+        Some(app_domain),
+        scope,
+        run,
+        wait,
+        accounts,
+        Some(notices),
+    ))
+    .await
+}
+
 async fn resume_waiting(
     db: &mut Transaction<'_, Postgres>,
     app_domain: Option<&str>,
@@ -83,13 +113,19 @@ async fn resume_waiting(
     // An event recorded at or before an event wait's deadline still completes it, even when this
     // resume runs after the deadline; only a wait with no such event expires (p08 D1.5.6).
     let event_due = wait.reason == "event" && wait.deadline <= now;
-    let answered_in_time = event_due
-        && {
-            sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM workflow_wait_events WHERE company_id=$1 AND run_id=$2 AND event_name=$3 AND correlation=$4 AND consumed_execution_id IS NULL AND created_at<=$5)")
-            .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(&wait.event_name)
-            .bind(&wait.correlation).bind(wait.deadline).fetch_one(&mut **db).await?
-        };
-    if run.state != "waiting" || (event_due && !answered_in_time) {
+    let timely_event = if event_due {
+        Box::pin(account_hints::event_on(
+            db,
+            scope,
+            &wait,
+            Some(wait.deadline),
+            waits::WaitRead::Lock,
+        ))
+        .await?
+    } else {
+        None
+    };
+    if run.state != "waiting" || (event_due && timely_event.is_none()) {
         return expire(db, scope, &run.state).await;
     }
     if wait.reason == "agent_turn" {
@@ -127,6 +163,7 @@ async fn resume_waiting(
             accounts,
             now,
             event_due,
+            timely_event,
         },
         notices,
     ))
@@ -139,6 +176,7 @@ struct ReadyWait {
     accounts: account_hints::Accounts,
     now: chrono::DateTime<chrono::Utc>,
     event_due: bool,
+    timely_event: Option<ReceivedEvent>,
 }
 
 async fn resume_ready(
@@ -154,6 +192,7 @@ async fn resume_ready(
         accounts,
         now,
         event_due,
+        timely_event,
     } = ready;
     let memory = if wait.reason == "effect" {
         memory_steps::effect_resume_on(db, scope, wait.id).await?
@@ -204,15 +243,18 @@ async fn resume_ready(
         // Run-scoped: the oldest unconsumed event with this name and correlation, whenever it
         // arrived (05-D2 §11). Decision waits have no name, so they never match.
         // Past the deadline only an event recorded in time may complete it (checked above).
-        let recorded_by = event_due.then_some(wait.deadline);
-        let event = Box::pin(account_hints::event_on(
-            db,
-            scope,
-            &wait,
-            recorded_by,
-            waits::WaitRead::Lock,
-        ))
-        .await?;
+        let event = if event_due {
+            timely_event
+        } else {
+            Box::pin(account_hints::event_on(
+                db,
+                scope,
+                &wait,
+                None,
+                waits::WaitRead::Lock,
+            ))
+            .await?
+        };
         let Some(event) = event else {
             return Ok(WaitProgress::Pending);
         };

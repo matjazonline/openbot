@@ -95,6 +95,10 @@ impl McpActionPreparation for PostgresPersistence {
         .await?;
         super::super::integration_authority::check_snapshot(&result, current)?;
         current_on(&mut tx, &result).await?;
+        result.context.calendar =
+            super::super::calendar_runtime::prove_on(&mut tx, &connection, &result).await?;
+        result.context.gmail =
+            super::super::gmail_runtime::prove_on(&mut tx, &facts.bundle, &result).await?;
         tx.commit().await?;
         Ok(result)
     }

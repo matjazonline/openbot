@@ -57,3 +57,38 @@ test('actual sample textarea template preserves leading newlines for every raw J
         }
     }finally{await browser.close();}
 });
+
+test('Google MCP example editor submits the sealed scripts and keeps the optional guard editable', async () => {
+    const source = read('src/adapters/http/pages/workflow_authoring/sample.rs');
+    const template = source.match(/<textarea name="\{name\}"[^>]*>[\s\S]*?\{raw\}<\/textarea>/)?.[0];
+    assert.ok(template);
+    const escape = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+    const browser = await chromium.launch(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {});
+    try {
+        const page = await browser.newPage();
+        for (const name of [
+            'gmail-mcp-read', 'gmail-mcp-thread', 'gmail-mcp-reply-draft',
+            'calendar-mcp-list', 'calendar-mcp-availability', 'calendar-mcp-create-event',
+            'gmail-mcp-scheduling-reply',
+        ]) {
+            const {sample} = JSON.parse(read(`samples/${name}.json`));
+            const fields = ['input', 'params', 'scripts'].map(field =>
+                template.replace('{name}', field).replace('{raw}', escape(JSON.stringify(sample[field], null, 2))));
+            await page.setContent(`<form id="workflow-sample-form">${fields.join('')}</form>`);
+            const form = page.locator('#workflow-sample-form');
+            const posted = () => form.evaluate(element =>
+                Object.fromEntries([...new FormData(element)].map(([key,value]) => [key,JSON.parse(value)])));
+            const request = await posted();
+            assert.deepEqual(request, {input:sample.input, params:sample.params, scripts:sample.scripts});
+            if (name === 'calendar-mcp-create-event') {
+                const meta = request.scripts[1].responses[0].output._meta;
+                assert.deepEqual(meta['openbot/conditionalCheck'].arguments, sample.input.arguments);
+                delete meta['openbot/conditionalCheck'];
+                await page.locator('[name=scripts]').fill(JSON.stringify(request.scripts));
+                assert.equal((await posted()).scripts[1].responses[0].output._meta['openbot/conditionalCheck'], undefined);
+            }
+        }
+    } finally {
+        await browser.close();
+    }
+});

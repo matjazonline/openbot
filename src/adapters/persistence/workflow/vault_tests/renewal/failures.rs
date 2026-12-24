@@ -139,7 +139,7 @@ async fn google_refresh_malformed_oversized_short_or_unsafe_tokens_do_not_partia
 async fn google_refresh_scope_drift_requires_reconnect_without_silently_upgrading_grants() {
     let f = Box::pin(RenewalSetup::new(Utc::now() - ChronoDuration::seconds(1))).await;
     *f.server.state.reply.lock().unwrap() = Reply::Json(
-        json!({"access_token":"changed-access","expires_in":3600,"token_type":"Bearer","scope":"openid email https://www.googleapis.com/auth/drive"}),
+        json!({"access_token":"changed-access","expires_in":3600,"token_type":"Bearer","scope":"read:user"}),
     );
     assert_eq!(
         f.resolve().await.unwrap_err(),

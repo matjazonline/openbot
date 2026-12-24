@@ -589,6 +589,7 @@ async fn insert_child_on(
     admission_write::insert_run(
         db,
         &RunRow {
+            google_selection: None,
             goal,
             company: scope.company,
             knowledge,
