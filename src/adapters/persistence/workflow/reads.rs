@@ -2,6 +2,7 @@
 //! route authorizes before it shows any of them.
 use super::association::association_from_columns;
 use super::board_reads;
+use super::google_selection::{GoogleRerun, stored_google_rerun_on, version_google_rerun_on};
 use super::*;
 use crate::application::workflow::board::{BoardCount, RunBoardScope, VisibleInboxes};
 use crate::application::workflow::reads::*;
@@ -418,30 +419,66 @@ fn warn_if_run_list_is_slow(
     );
 }
 
+const RUN_GOOGLE_TOOLS: &str = "SELECT version.google_tools, run.google_selection IS NOT NULL
+       FROM workflow_runs AS run JOIN workflow_versions AS version
+         ON version.company_id=run.company_id AND version.id=run.version_id
+      WHERE run.company_id=$1 AND run.id=$2 AND run.version_id=$3";
+
+async fn original_rerun_policy(
+    persistence: &PostgresPersistence,
+    company: CompanyId,
+    run: &RunSummary,
+) -> AppResult<GoogleRerun> {
+    let mut db = persistence.pool().acquire().await?;
+    let original: Option<(Value, bool)> = sqlx::query_as(RUN_GOOGLE_TOOLS)
+        .bind(company.as_uuid())
+        .bind(run.run.as_uuid())
+        .bind(run.version.as_uuid())
+        .fetch_optional(&mut *db)
+        .await?;
+    let (tools, pin) = original.unzip();
+    stored_google_rerun_on(&mut db, company, run.version, tools, pin).await
+}
+
 async fn run_rerun_mode(
     persistence: &PostgresPersistence,
     company: CompanyId,
     run: &RunSummary,
-    original: RunRerun,
-) -> AppResult<RunRerun> {
-    if original == RunRerun::Blocked {
-        return Ok(original);
-    }
+    original: GoogleRerun,
+) -> AppResult<(GoogleRerun, RunRerunTarget)> {
     let Some(binding) = persistence.binding_summary(company, run.binding).await? else {
-        return Ok(original);
+        return Ok((
+            original,
+            google_rerun_target(original, RunRerunTarget::Missing),
+        ));
     };
-    if binding.version == run.version {
-        return Ok(original);
+    let mut db = persistence.pool().acquire().await?;
+    let mut policy = original;
+    if original.mode != RunRerun::Blocked && binding.version != run.version {
+        let head = version_google_rerun_on(&mut db, company, binding.version, None).await?;
+        if head.mode != RunRerun::Standard {
+            policy = head;
+        }
     }
-    let selected = admission_source::version_google_rerun_on(
-        &mut *persistence.pool().acquire().await?,
-        company,
-        binding.version,
-    )
-    .await?;
-    match selected {
-        RunRerun::Standard => Ok(original),
-        _ => Ok(selected),
+    let target = if policy.mode == RunRerun::Standard {
+        RunRerunTarget::Ready
+    } else if !binding.active
+        || !admission_binding::definition_is_selectable(&mut db, company, binding.workflow).await?
+    {
+        RunRerunTarget::Missing
+    } else if binding.workflow != run.workflow {
+        RunRerunTarget::ChangedWorkflow
+    } else {
+        RunRerunTarget::Ready
+    };
+    Ok((policy, target))
+}
+
+fn google_rerun_target(policy: GoogleRerun, otherwise: RunRerunTarget) -> RunRerunTarget {
+    if policy.mode == RunRerun::Standard {
+        RunRerunTarget::Ready
+    } else {
+        otherwise
     }
 }
 
@@ -560,16 +597,15 @@ impl WorkflowReads for PostgresPersistence {
         company: CompanyId,
         association: RelatedAssociation,
         tool: &TypeName,
-        calendar_authorization: Option<
-            &crate::domain::integrations::authority::AuthorizationSnapshot,
-        >,
+        authorization: &crate::domain::integrations::authority::AuthorizationSnapshot,
         page: PageRequest,
     ) -> AppResult<Page<BindingSummary>> {
         let address = association_columns(association);
-        let calendar_authorization = calendar_authorization
-            .map(serde_json::to_value)
-            .transpose()
-            .map_err(|_| invalid())?;
+        use crate::application::integrations::manifests::{
+            CALENDAR_MCP_ENDPOINT, GMAIL_MCP_ENDPOINT,
+        };
+        let gmail = authorization.destination.as_str() == GMAIL_MCP_ENDPOINT;
+        let authorization = serde_json::to_value(authorization).map_err(|_| invalid())?;
         let rows = sqlx::query_as::<_, BindingRow>(&format!(
             "SELECT {BINDING_COLUMNS} {BINDING_FROM}
              WHERE binding.company_id=$1 AND binding.active
@@ -582,15 +618,19 @@ impl WorkflowReads for PostgresPersistence {
                    WHERE broker.company_id=binding.company_id AND broker.workflow_binding_id=binding.id
                )
                AND EXISTS (
+                   SELECT 1 FROM workflow_definitions AS definition
+                   WHERE definition.company_id=version.company_id AND definition.id=version.workflow_id
+                     AND NOT definition.archived
+               )
+               AND EXISTS (
                    SELECT 1 FROM workflow_version_mcp_selections AS selection
                    WHERE selection.company_id=revision.company_id AND selection.version_id=revision.version_id
-                     AND selection.tool_name=$6 AND selection.google_evidence IS NOT NULL
-                     AND ($8::jsonb IS NULL OR selection.google_evidence->'authorization'=$8)
+                     AND selection.tool_name=$6 AND selection.google_evidence->'authorization'=$8::jsonb
                )
-               AND ($8::jsonb IS NOT NULL OR NOT EXISTS (
+               AND (NOT $9::bool OR NOT EXISTS (
                    SELECT 1 FROM workflow_version_mcp_selections AS calendar
                    WHERE calendar.company_id=revision.company_id AND calendar.version_id=revision.version_id
-                     AND calendar.google_evidence#>>'{{authorization,destination}}'=$9
+                     AND calendar.google_evidence#>>'{{authorization,destination}}'=$10
                ))
              ORDER BY binding.id LIMIT $7"
         ))
@@ -601,8 +641,9 @@ impl WorkflowReads for PostgresPersistence {
         .bind(page.after)
         .bind(tool.as_str())
         .bind(page.size + 1)
-        .bind(calendar_authorization)
-        .bind(crate::application::integrations::manifests::CALENDAR_MCP_ENDPOINT)
+        .bind(authorization)
+        .bind(gmail)
+        .bind(CALENDAR_MCP_ENDPOINT)
         .fetch_all(self.pool())
         .await?
         .into_iter()
@@ -810,16 +851,13 @@ impl WorkflowReads for PostgresPersistence {
         .await?;
         let (waits, waits_truncated) = bounded(waits);
         let (actions, actions_truncated) = self.actions(company, run).await?;
-        let original = admission_source::version_google_rerun_on(
-            &mut *self.pool().acquire().await?,
-            company,
-            summary.version,
-        )
-        .await?;
-        let rerun = run_rerun_mode(self, company, &summary, original).await?;
+        let original = original_rerun_policy(self, company, &summary).await?;
+        let (rerun, rerun_target) = run_rerun_mode(self, company, &summary, original).await?;
         Ok(Some(RunDetail {
-            google_write: original == RunRerun::Blocked,
-            rerun,
+            google_write: original.is_write,
+            rerun: rerun.mode,
+            rerun_target,
+            rerun_blocked_write: rerun.is_write,
             summary,
             executions: executions
                 .into_iter()

@@ -168,6 +168,8 @@ fn sample_view(
         called_by: None,
         detail: RunDetail {
             google_write: false,
+            rerun_target: crate::application::workflow::reads::RunRerunTarget::Ready,
+            rerun_blocked_write: false,
             rerun: crate::application::workflow::reads::RunRerun::Standard,
             summary: RunSummary {
                 role_holders: Vec::new(),

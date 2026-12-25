@@ -86,6 +86,15 @@ fn vault_authoring_gmail_mcp_examples_use_reviewed_tools_and_stop_without_script
         .unwrap();
         complete(&report);
         assert_eq!(report.effects.len(), names.len());
+        if names.contains(&"search_threads") {
+            assert_eq!(
+                report.effects[0].input["arguments"],
+                json!({
+                    "query":"subject:Thursday","pageSize":10,
+                    "includeTrash":false,"view":"THREAD_VIEW_MINIMAL"
+                })
+            );
+        }
         if names.contains(&"create_draft") {
             assert_eq!(
                 report.effects[1].input["arguments"],

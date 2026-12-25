@@ -445,6 +445,34 @@ pub(super) async fn start_command(
     binding: Uuid,
     details: StartDetails,
 ) -> WorkflowResult<(RunId, bool)> {
+    let request = start_request(engine, company_id, actor, binding, details).await?;
+    let started = start(&engine.service(), request).await?;
+    engine.wake_workers();
+    Ok((started.run, started.replayed))
+}
+
+pub(super) async fn recover_rerun(
+    engine: &WorkflowServices,
+    company_id: Uuid,
+    actor: WorkflowActor,
+    binding: Uuid,
+    details: StartDetails,
+) -> WorkflowResult<Option<RunId>> {
+    let request = start_request(engine, company_id, actor, binding, details).await?;
+    let saved = engine.service().recover_rerun(request).await?;
+    if saved.is_some() {
+        engine.wake_workers();
+    }
+    Ok(saved)
+}
+
+async fn start_request(
+    engine: &WorkflowServices,
+    company_id: Uuid,
+    actor: WorkflowActor,
+    binding: Uuid,
+    details: StartDetails,
+) -> WorkflowResult<StartRun> {
     let company = company(company_id);
     let association = match details.association {
         Some(association) => association,
@@ -460,27 +488,21 @@ pub(super) async fn start_command(
                 .association
         }
     };
-    let started = start(
-        &engine.service(),
-        StartRun {
-            selection: details.selection,
-            expected_binding_revision: details
-                .expected_binding_revision
-                .map(|value| revision(value, crate::domain::workflow::BindingRevision::new))
-                .transpose()?,
-            history_session: details.history_session,
-            company_id: company,
-            actor,
-            binding_id: WorkflowBindingId::new(binding),
-            association,
-            input: details.input,
-            idempotency_key: details.key,
-            rerun_of: details.rerun_of.map(RunId::new),
-        },
-    )
-    .await?;
-    engine.wake_workers();
-    Ok((started.run, started.replayed))
+    Ok(StartRun {
+        selection: details.selection,
+        expected_binding_revision: details
+            .expected_binding_revision
+            .map(|value| revision(value, crate::domain::workflow::BindingRevision::new))
+            .transpose()?,
+        history_session: details.history_session,
+        company_id: company,
+        actor,
+        binding_id: WorkflowBindingId::new(binding),
+        association,
+        input: details.input,
+        idempotency_key: details.key,
+        rerun_of: details.rerun_of.map(RunId::new),
+    })
 }
 
 pub(super) fn run_json(run: &RunSummary) -> Value {

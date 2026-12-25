@@ -36,6 +36,9 @@ calling Google business tools or creating a draft or event.
 The plain Gmail draft requires a published, tool-free agent named
 `mail-preparer`. Its model receives the selected message's subject and
 plaintext body. The workflow derives the recipient from the confirmed sender.
+The model must return one plain-text body as a JSON string. For Gemini, the
+workflow screens the normalized model response, including any signature retained
+by the provider adapter. Only the reply text goes into review and the draft.
 The combined draft uses reviewed Gmail and Calendar read tools to assemble
 the reply deterministically, without an agent or a model call.
 
@@ -53,11 +56,16 @@ synthetic reviewer IDs with eligible reviewers in the live binding.
 | [Calendar create event](../samples/calendar-mcp-create-event.json) | Requests approval and checks availability again before creating an event. |
 | [Gmail scheduling reply](../samples/gmail-mcp-scheduling-reply.json) | Saves a reply draft with verified available times and no calendar write. |
 
-From an active Gmail binding, choose **Start Gmail workflow**. Enter a query and
-choose a thread, then choose the exact message to answer, including a middle
-message if appropriate. Confirm its sender and the displayed mailbox and
-screening policy. Start again from a refreshed selection if the displayed
-binding or mailbox has changed. Check the run result for a draft reference.
+From an active Gmail binding, choose **Start Gmail workflow**. Enter a nonblank
+query of up to 256 Unicode characters. Use **Next search page** when Gmail
+returns a cursor, even when the current page is empty. A guided reply needs
+reviewed search, thread, message and draft operations on the same draft-capable
+Gmail connection. To reply after searching through a read-only connection,
+start a new search on the draft-capable connection. If no eligible workflow
+appears or the binding has changed, open the desired connection's search
+workflow and start a fresh selection. Choose the thread and the exact message
+to answer. Confirm its sender, the displayed mailbox and the screening policy.
+Check the run result for a draft reference.
 When draft review is required, the reviewer sees the account, recipient, subject
 and proposed body. Approve only the intended draft. Google can quote original
 content when building the draft.
@@ -80,5 +88,10 @@ A timeout or blocked result after possible provider entry can leave a draft or
 event in Google. Check Gmail Drafts or the selected Calendar for the effect
 before starting new work. The workflow retains an uncertain outcome and refuses
 write reruns. If you still need an effect after checking, start a new confirmed
-selection. Read reruns also reopen selection for the current mailbox and policy.
+selection. A fresh read rerun requires an active binding of the same workflow
+and a fresh confirmation of the account and screening policy. Calendar event
+inspection starts from a fresh Calendar list result. If the binding now points
+to a plain version of the same workflow, a direct API rerun can use valid plain
+input without a Google selection. Repeating the exact submitted rerun command
+with its original key opens its saved run while you retain access.
 Restricted viewers receive limited run details.

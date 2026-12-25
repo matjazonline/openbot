@@ -127,10 +127,17 @@ pub(super) struct VersionRow {
     bundle: Vec<u8>,
     content_hash: String,
     practice_moves: Value,
+    google_tools: Value,
 }
 pub(super) const VERSION_COLUMNS: &str = "company_id, workflow_id, id, draft_revision, \
     command_key, actor_id, title, description, source, template_origin, bundle, content_hash, \
-    practice_moves";
+    practice_moves, google_tools";
+
+pub(super) fn project_google_tools(
+    bundle: &crate::application::workflow::publication::PublishedBundle,
+) -> AppResult<Value> {
+    serde_json::to_value(&bundle.snapshots().google_tools).map_err(|_| invalid())
+}
 impl VersionRow {
     pub fn restore(self) -> AppResult<PublishedCommand> {
         let bundle = restore_bundle(
@@ -143,6 +150,7 @@ impl VersionRow {
             || definition.version_id.as_uuid() != self.id
             || bundle.content_hash().as_str() != self.content_hash
             || bundle.compiled().source() != self.source
+            || self.google_tools != project_google_tools(&bundle)?
         {
             return Err(invalid());
         }

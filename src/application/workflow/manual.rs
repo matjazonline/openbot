@@ -51,29 +51,7 @@ pub async fn start(
 ) -> AppResult<StartedRun> {
     let key = manual_key(&command.idempotency_key)?;
     for _ in 0..MAX_STALE_RETRIES {
-        let result = admitter
-            .admit(AdmitWorkflowRequest {
-                history_session: command.history_session,
-                company_id: command.company_id,
-                actor: command.actor,
-                association: command.association,
-                trigger: TriggerRef::new(
-                    command.company_id,
-                    manual_trigger(command.company_id, &key),
-                    TriggerSource::Manual,
-                )
-                .map_err(|error| AppError::Internal(error.to_string()))?,
-                correlation_id: CorrelationId::new(),
-                binding_id: command.binding_id,
-                idempotency_key: key.clone(),
-                input: command.input.clone(),
-                rerun_of: command.rerun_of,
-                delivery_policy: DeliveryPolicy::Deliver,
-                expected_binding_revision: command.expected_binding_revision,
-                selection: command.selection.clone(),
-                admission_claim: None,
-            })
-            .await?;
+        let result = admitter.admit(manual_request(&command, &key)?).await?;
         match result {
             AdmissionResult::Created(run) => {
                 return Ok(StartedRun {
@@ -88,9 +66,7 @@ pub async fn start(
                 });
             }
             AdmissionResult::Conflict => {
-                return Err(AppError::Conflict(
-                    "This idempotency key already started a different workflow run".into(),
-                ));
+                return Err(command_conflict());
             }
             // Admission re-prepares against the current configuration on the next attempt.
             AdmissionResult::Stale => {}
@@ -99,6 +75,37 @@ pub async fn start(
     Err(AppError::Conflict(
         "The workflow binding kept changing; try again".into(),
     ))
+}
+
+pub(super) fn manual_request(
+    command: &StartRun,
+    key: &IdempotencyKey,
+) -> AppResult<AdmitWorkflowRequest> {
+    Ok(AdmitWorkflowRequest {
+        history_session: command.history_session,
+        company_id: command.company_id,
+        actor: command.actor,
+        association: command.association,
+        trigger: TriggerRef::new(
+            command.company_id,
+            manual_trigger(command.company_id, key),
+            TriggerSource::Manual,
+        )
+        .map_err(|error| AppError::Internal(error.to_string()))?,
+        correlation_id: CorrelationId::new(),
+        binding_id: command.binding_id,
+        idempotency_key: key.clone(),
+        input: command.input.clone(),
+        rerun_of: command.rerun_of,
+        delivery_policy: DeliveryPolicy::Deliver,
+        expected_binding_revision: command.expected_binding_revision,
+        selection: command.selection.clone(),
+        admission_claim: None,
+    })
+}
+
+pub(super) fn command_conflict() -> AppError {
+    AppError::Conflict("This idempotency key already started a different workflow run".into())
 }
 
 pub fn manual_key(client_key: &str) -> AppResult<IdempotencyKey> {

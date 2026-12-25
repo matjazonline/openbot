@@ -35,8 +35,39 @@ try {
       form.getByRole('button', { name: label, exact: true }).click(),
     ]);
   }
-  await page.goto(origin + process.env.GMAIL_BROWSER_BINDING_RUNS);
-  await page.getByRole('link', { name: 'Start Gmail workflow' }).click();
+  async function openSearch() {
+    await page.goto(origin + process.env.GMAIL_BROWSER_BINDING_RUNS);
+    await page.getByRole('link', { name: 'Start Gmail workflow' }).click();
+  }
+  async function insertQuery(length) {
+    const query = page.getByLabel('Gmail query');
+    const text = '😀'.repeat(length);
+    await query.focus();
+    await page.keyboard.insertText(text);
+    assert.ok(await query.inputValue() === text, `Query must retain all ${length} Unicode scalars`);
+  }
+
+  await openSearch();
+  await insertQuery(256);
+  await start();
+  await awaitState('succeeded');
+  await openStep('search');
+  await page.getByRole('link', { name: /Next search page/ }).click();
+  await start();
+  await awaitState('succeeded');
+
+  await openSearch();
+  await insertQuery(257);
+  await page.getByLabel('I accept Gmail MCP screening').check();
+  const rejected = page.waitForResponse(response =>
+    response.request().method() === 'POST'
+    && new URL(response.url()).pathname === '/ui/workflow-runs/gmail-selection');
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  const refusal = await rejected;
+  assert.equal(refusal.status(), 400);
+  assert.equal(refusal.headers().location, undefined);
+
+  await openSearch();
   await page.getByLabel('Gmail query').fill('subject:Thursday');
   await start();
   await awaitState('succeeded');
@@ -45,12 +76,16 @@ try {
   await start();
   await awaitState('succeeded');
   await openStep('search');
+  await expect(page.getByRole('link', { name: /Choose a thread/ })).toHaveCount(1);
+  await expect(runBody.locator(`a[href*="binding_id=${process.env.GMAIL_BROWSER_OTHER_THREAD}"]`)).toHaveCount(0);
   await page.getByRole('link', { name: /Choose a thread/ }).click();
   await expect(page.getByRole('heading', { name: 'Open thread T' })).toBeVisible();
   await start();
   await awaitState('succeeded');
   const threadUrl = page.url();
   await openStep('thread');
+  await expect(page.getByRole('link', { name: /Choose a message to reply to/ })).toHaveCount(1);
+  await expect(runBody.locator(`a[href*="binding_id=${process.env.GMAIL_BROWSER_OTHER_DRAFT}"]`)).toHaveCount(0);
   await page.getByRole('link', { name: /Choose a message to reply to/ }).click();
   const choice = page.locator('form').filter({ has: page.getByRole('heading', { name: /Message B · ben@example.test/ }) });
   await choice.getByLabel('Confirm recipient').check();
@@ -137,7 +172,7 @@ try {
   await page.getByLabel('Thread ID', { exact: true }).fill('T');
   await start();
   await awaitState('succeeded');
-  console.log(`Gmail ${theme} browser workflow, history, and fresh read rerun passed`);
+  console.log(`Gmail ${theme} browser scalar limits, workflow, history, and fresh read rerun passed`);
 } finally {
   await browser.close();
 }

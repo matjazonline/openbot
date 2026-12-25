@@ -215,7 +215,7 @@ fn unrestricted_step_body(view: &StepBodyView<'_>) -> String {
                     format!("{paging}{empty}<ul>{rows}</ul>"),
                 ));
             }
-            StepResult::Thread(projection) => {
+            StepResult::Thread { projection, .. } => {
                 let rows = projection["messages"]
                     .as_array()
                     .into_iter()

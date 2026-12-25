@@ -19,6 +19,7 @@ async fn select(
             f.target.binding,
             &IdempotencyKey::parse(key).unwrap(),
             trigger,
+            AdmissionMode::StartOrReplay,
         )
         .await
         .map(|selected| selected.map(|selected| selected.binding))
@@ -187,7 +188,8 @@ async fn workflow_admission_binding_command_conflicts_and_company_scope() {
                 f.target.company,
                 WorkflowBindingId::new(Uuid::new_v4()),
                 &IdempotencyKey::parse("original").unwrap(),
-                &event
+                &event,
+                AdmissionMode::StartOrReplay,
             )
             .await,
         Err(AppError::Conflict(_))
@@ -203,7 +205,8 @@ async fn workflow_admission_binding_command_conflicts_and_company_scope() {
                 foreign_company,
                 f.target.binding,
                 &IdempotencyKey::parse("original").unwrap(),
-                &foreign
+                &foreign,
+                AdmissionMode::StartOrReplay,
             )
             .await
             .unwrap()

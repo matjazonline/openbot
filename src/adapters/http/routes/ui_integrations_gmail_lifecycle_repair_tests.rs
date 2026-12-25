@@ -29,45 +29,7 @@ async fn gmail_mcp_reply_g02_rerun_refuses_corrupt_original_with_plain_head() {
         StatusCode::OK,
     )
     .await;
-    let definition = format!(
-        "/workflow-definitions/{}",
-        parse_id(&original["workflow_id"])
-    );
-    let current = api
-        .request("GET", &definition, json!(null), StatusCode::OK)
-        .await;
-    let source = json!({
-        "format_version":1, "workflow_id":original["workflow_id"],
-        "input_schema":{"type":"object"}, "parameter_schema":{"type":"object"},
-        "output_schema":true, "resources":[], "entry":"finish",
-        "steps":{"finish":{"type":"data.map","with":{"value":{"literal":{"done":true}},
-        "output_schema":{"literal":{"type":"object"}}},"routes":{"success":"$end"}}},
-        "limits":{"max_steps":10,"max_context_bytes":65536}
-    });
-    let revised = api.request("PUT", &definition, json!({
-        "expected_revision":current["revision"],"title":"Plain workflow","source":source.to_string()
-    }), StatusCode::OK).await;
-    let plain = api
-        .request(
-            "POST",
-            &format!("{definition}/publish"),
-            json!({
-                "expected_revision":revised["revision"],"command_key":"plain-head"
-            }),
-            StatusCode::OK,
-        )
-        .await;
-    api.request(
-        "PUT",
-        &binding,
-        json!({
-            "expected_state_revision":original["state_revision"],
-            "association":{"kind":"company"},"version_id":plain["version_id"],
-            "params":{},"resources":{}
-        }),
-        StatusCode::OK,
-    )
-    .await;
+    Box::pin(rebind_plain(&api, &binding)).await;
 
     let pool = journey.env.persistence.pool();
     let version = parse_id(&original["version_id"]);
@@ -222,39 +184,113 @@ async fn gmail_mcp_reply_g02_rerun_refuses_read_original_with_draft_head() {
     assert!(journey.server.gmail_drafts().is_empty());
 }
 
+fn plain_source(workflow: Uuid) -> serde_json::Value {
+    json!({
+        "format_version":1, "workflow_id":workflow,
+        "input_schema":{"type":"object"}, "parameter_schema":{"type":"object"},
+        "output_schema":true, "resources":[], "entry":"finish",
+        "steps":{"finish":{"type":"data.map","with":{"value":{"literal":{"done":true}},
+        "output_schema":{"literal":{"type":"object"}}},"routes":{"success":"$end"}}},
+        "limits":{"max_steps":10,"max_context_bytes":65536}
+    })
+}
+
+async fn rebind_plain(api: &Api, binding: &str) {
+    Box::pin(replace_head(
+        api,
+        binding,
+        plain_source(Uuid::nil()),
+        vec![],
+        json!({}),
+        json!({}),
+    ))
+    .await;
+}
+
+async fn rebind_thread(api: &Api, connection: Uuid, binding: &str) {
+    let source = serde_json::from_str::<serde_json::Value>(THREAD).unwrap()["source"].clone();
+    Box::pin(replace_head(
+        api,
+        binding,
+        source,
+        vec![json!({"connection":connection,"slot":"mail","tool":"get_thread"})],
+        json!({"mail":connection}),
+        json!({}),
+    ))
+    .await;
+}
+
 async fn rebind_read_to_draft(journey: &Journey, api: &Api, connection: Uuid, binding: &str) {
+    let source = serde_json::from_str::<serde_json::Value>(REPLY).unwrap()["source"].clone();
+    let mcp = ["get_message", "create_draft"]
+        .map(|tool| json!({"connection":connection,"slot":"mail","tool":tool}));
+    let reviewer = principal(journey, journey.fixture.owner.id).await;
+    Box::pin(replace_head(
+        api,
+        binding,
+        source,
+        mcp.to_vec(),
+        json!({"mail":connection}),
+        json!({"reviewers":[{"kind":"principal","id":reviewer}]}),
+    ))
+    .await;
+}
+
+async fn replace_head(
+    api: &Api,
+    binding: &str,
+    source: serde_json::Value,
+    mcp: Vec<serde_json::Value>,
+    resources: serde_json::Value,
+    params: serde_json::Value,
+) {
     let original = api
         .request("GET", binding, json!(null), StatusCode::OK)
         .await;
     let workflow = parse_id(&original["workflow_id"]);
+    let published = Box::pin(publish_for_rebind(api, workflow, source, mcp)).await;
+    api.request(
+        "PUT",
+        binding,
+        json!({
+            "expected_state_revision":original["state_revision"],
+            "association":{"kind":"company"},"version_id":published["version_id"],
+            "params":params,"resources":resources
+        }),
+        StatusCode::OK,
+    )
+    .await;
+    let head = api
+        .request("GET", binding, json!(null), StatusCode::OK)
+        .await;
+    assert_eq!(head["active"], true);
+    assert_eq!(head["workflow_id"], json!(workflow));
+    assert_ne!(head["version_id"], original["version_id"]);
+}
+
+async fn publish_for_rebind(
+    api: &Api,
+    workflow: Uuid,
+    mut source: serde_json::Value,
+    mcp: Vec<serde_json::Value>,
+) -> serde_json::Value {
     let definition = format!("/workflow-definitions/{workflow}");
     let draft = api
         .request("GET", &definition, json!(null), StatusCode::OK)
         .await;
-    let mut source = serde_json::from_str::<serde_json::Value>(REPLY).unwrap()["source"].clone();
     source["workflow_id"] = json!(workflow);
-    let saved = api.request("PUT",&definition,json!({
-        "expected_revision":draft["revision"],"title":"Draft workflow","source":source.to_string()
-    }),StatusCode::OK).await;
-    let mcp = ["get_message", "create_draft"]
-        .map(|tool| json!({"connection":connection,"slot":"mail","tool":tool}));
-    let published = api
-        .request(
-            "POST",
-            &format!("{definition}/publish"),
-            json!({
-                "expected_revision":saved["revision"],"command_key":"draft-head",
-                "mcp":mcp
-            }),
-            StatusCode::OK,
-        )
-        .await;
-    let reviewer = principal(journey, journey.fixture.owner.id).await;
-    api.request("PUT",binding,json!({
-        "expected_state_revision":original["state_revision"],
-        "association":{"kind":"company"},"version_id":published["version_id"],
-        "params":{"reviewers":[{"kind":"principal","id":reviewer}]},"resources":{"mail":connection}
-    }),StatusCode::OK).await;
+    let saved = api.request("PUT", &definition, json!({
+        "expected_revision":draft["revision"],"title":"Republished fixture","source":source.to_string()
+    }), StatusCode::OK).await;
+    api.request(
+        "POST",
+        &format!("{definition}/publish"),
+        json!({
+            "expected_revision":saved["revision"],"command_key":Uuid::new_v4(),"mcp":mcp
+        }),
+        StatusCode::OK,
+    )
+    .await
 }
 
 #[tokio::test]
@@ -596,3 +632,6 @@ async fn gmail_mcp_reply_binding_activation_rechecks_active_agent_skills() {
     assert_eq!(after["active"], false);
     assert!(journey.server.gmail_calls().is_empty());
 }
+
+#[path = "ui_integrations_gmail_rerun_classification_tests.rs"]
+mod rerun_classification_tests;

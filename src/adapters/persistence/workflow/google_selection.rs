@@ -1,5 +1,6 @@
 use super::*;
 use crate::application::workflow::actions::FrozenAction;
+use crate::application::workflow::{gmail::PublishedTool, reads::RunRerun};
 use crate::{
     application::{
         integrations::{
@@ -15,6 +16,7 @@ use crate::{
 };
 use serde::Serialize;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 #[derive(Serialize)]
 struct Operation {
@@ -65,68 +67,149 @@ async fn operations_on(
         .collect()
 }
 
-async fn matching_operations_on(
+async fn matching_bundle_operations_on(
     db: &mut PgConnection,
     bundle: &PublishedBundle,
 ) -> AppResult<Vec<Operation>> {
-    let rows = operations_on(
+    matching_operations_on(
         db,
         bundle.company_id(),
         bundle.compiled().graph().definition().version_id,
+        &bundle.snapshots().google_tools,
     )
-    .await?;
-    let tools = &bundle.snapshots().google_tools;
-    if rows.len() != tools.len()
-        || rows.iter().any(|row| {
-            !tools.iter().any(|tool| {
-                tool.slot.as_str() == row.slot_name
-                    && tool.name.as_str() == row.tool_name
-                    && tool.app == row.google_evidence.authorization.app
-            })
-        })
-    {
+    .await
+}
+
+async fn matching_operations_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    version: VersionId,
+    tools: &[PublishedTool],
+) -> AppResult<Vec<Operation>> {
+    let rows = operations_on(db, company, version).await?;
+    let mut expected: BTreeMap<_, _> = tools
+        .iter()
+        .map(|tool| ((tool.slot.as_str(), tool.name.as_str()), &tool.app))
+        .collect();
+    if expected.len() != tools.len() || rows.len() != tools.len() {
         return Err(stale());
+    }
+    for row in &rows {
+        let auth = &row.google_evidence.authorization;
+        if expected.remove(&(row.slot_name.as_str(), row.tool_name.as_str())) != Some(&auth.app)
+            || GoogleMcpTool::for_app(&auth.app, &row.tool_name)
+                .map_err(|_| stale())?
+                .endpoint()
+                != auth.destination.as_str()
+        {
+            return Err(stale());
+        }
     }
     Ok(rows)
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct GoogleRerun {
+    pub(super) mode: RunRerun,
+    pub(super) is_write: bool,
+}
+
+impl GoogleRerun {
+    const BLOCKED: Self = Self {
+        mode: RunRerun::Blocked,
+        is_write: false,
+    };
+}
+
+pub(super) const VERSION_GOOGLE_TOOLS: &str =
+    "SELECT google_tools FROM workflow_versions WHERE company_id=$1 AND id=$2";
+
+pub(super) async fn version_google_rerun_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    version: VersionId,
+    has_pin: Option<bool>,
+) -> AppResult<GoogleRerun> {
+    let projection = sqlx::query_scalar(VERSION_GOOGLE_TOOLS)
+        .bind(company.as_uuid())
+        .bind(version.as_uuid())
+        .fetch_optional(&mut *db)
+        .await?;
+    stored_google_rerun_on(db, company, version, projection, has_pin).await
+}
+
+#[cfg(test)]
+pub(crate) async fn original_rerun_mode_for_test(
+    db: &mut PgConnection,
+    company: CompanyId,
+    version: VersionId,
+    has_pin: bool,
+) -> AppResult<RunRerun> {
+    Ok(version_google_rerun_on(db, company, version, Some(has_pin))
+        .await?
+        .mode)
+}
+
+pub(super) async fn stored_google_rerun_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    version: VersionId,
+    projection: Option<Value>,
+    has_pin: Option<bool>,
+) -> AppResult<GoogleRerun> {
+    let Some(Value::Array(items)) = projection else {
+        return Ok(GoogleRerun::BLOCKED);
+    };
+    if !items.iter().all(Value::is_object) {
+        return Ok(GoogleRerun::BLOCKED);
+    }
+    let Ok(tools) = serde_json::from_value::<Vec<PublishedTool>>(Value::Array(items)) else {
+        return Ok(GoogleRerun::BLOCKED);
+    };
+    google_rerun_on(db, company, version, &tools, has_pin).await
+}
+
 pub(super) async fn google_rerun_on(
     db: &mut PgConnection,
-    bundle: &PublishedBundle,
-) -> AppResult<crate::application::workflow::reads::RunRerun> {
-    use crate::application::workflow::reads::RunRerun;
-    let tools = &bundle.snapshots().google_tools;
-    // A stored write stays a write even when its review row has gone missing.
+    company: CompanyId,
+    version: VersionId,
+    tools: &[PublishedTool],
+    has_pin: Option<bool>,
+) -> AppResult<GoogleRerun> {
+    let mut result = GoogleRerun::BLOCKED;
+    let mut unknown = false;
+    let mut calendar_read = false;
+    let mut calendar_event = false;
     for tool in tools {
         match GoogleMcpTool::for_app(&tool.app, tool.name.as_str()) {
-            Ok(operation) if operation.read_only() => {}
-            _ => return Ok(RunRerun::Blocked),
+            Ok(operation) => {
+                result.is_write |= !operation.read_only();
+                calendar_event |= operation == GoogleMcpTool::GetEvent;
+                calendar_read |= operation.endpoint() == CALENDAR_MCP_ENDPOINT;
+            }
+            Err(_) => unknown = true,
         }
     }
-    let version = bundle.compiled().graph().definition().version_id;
-    match matching_operations_on(db, bundle).await {
-        Ok(_) if tools.is_empty() => Ok(RunRerun::Standard),
-        Ok(rows) if rows.iter().any(|row| row.tool_name == "get_event") => {
-            Ok(RunRerun::CalendarEventSelection)
-        }
-        Ok(rows)
-            if rows.iter().any(|row| {
-                row.google_evidence.authorization.destination.as_str() == CALENDAR_MCP_ENDPOINT
-            }) =>
-        {
-            Ok(RunRerun::CalendarRead(version))
-        }
-        Ok(_) => Ok(RunRerun::GoogleRead(version)),
-        Err(AppError::Conflict(_) | AppError::BadRequest(_)) => Ok(RunRerun::Blocked),
-        Err(error) => Err(error),
+    // A stored write stays a write even when its review row or selection pin has gone missing.
+    if result.is_write || unknown || has_pin.is_some_and(|present| present == tools.is_empty()) {
+        return Ok(result);
     }
+    result.mode = match matching_operations_on(db, company, version, tools).await {
+        Ok(_) if tools.is_empty() => RunRerun::Standard,
+        Ok(_) if calendar_event => RunRerun::CalendarEventSelection,
+        Ok(_) if calendar_read => RunRerun::CalendarRead(version),
+        Ok(_) => RunRerun::GoogleRead(version),
+        Err(AppError::Conflict(_) | AppError::BadRequest(_)) => RunRerun::Blocked,
+        Err(error) => return Err(error),
+    };
+    Ok(result)
 }
 
 pub(super) async fn validate_graph_on(
     db: &mut PgConnection,
     bundle: &PublishedBundle,
 ) -> AppResult<()> {
-    let rows = matching_operations_on(db, bundle).await?;
+    let rows = matching_bundle_operations_on(db, bundle).await?;
     let selections = rows
         .into_iter()
         .map(|row| {
@@ -233,7 +316,7 @@ pub(super) async fn verify_on(
     command: &PreparedAdmission,
     predecessor: Option<Predecessor>,
 ) -> AppResult<()> {
-    let operations = matching_operations_on(tx, command.binding().bundle()).await?;
+    let operations = matching_bundle_operations_on(tx, command.binding().bundle()).await?;
     if operations.is_empty() {
         return if command.selection().is_none() {
             Ok(())
@@ -451,6 +534,8 @@ pub(crate) struct BindingEvidence {
     pub(crate) accounts: Vec<String>,
     pub(crate) accounts_by_slot: std::collections::BTreeMap<String, String>,
     #[serde(skip)]
+    pub(crate) gmail_authorization: Option<AuthorizationSnapshot>,
+    #[serde(skip)]
     pub(crate) calendar_authorization: Option<AuthorizationSnapshot>,
     pub(crate) operations: Vec<String>,
     pub(crate) screening_policy_digest: String,
@@ -467,6 +552,7 @@ async fn evidence_on(
     let version = binding.bundle().compiled().graph().definition().version_id;
     let mut accounts = std::collections::BTreeMap::new();
     let mut accounts_by_slot = std::collections::BTreeMap::new();
+    let mut gmail_authorization = None;
     for row in operations {
         let id = binding
             .resources()
@@ -508,6 +594,12 @@ async fn evidence_on(
             .await?;
         accounts.insert(authorization.account.as_uuid(), label.clone());
         accounts_by_slot.insert(row.slot_name.clone(), label);
+        if authorization.destination.as_str() == GMAIL_MCP_ENDPOINT {
+            if gmail_authorization.is_some_and(|previous| previous != authorization) {
+                return Err(stale());
+            }
+            gmail_authorization = Some(authorization);
+        }
     }
     let digest = selection_digest(
         version,
@@ -522,6 +614,7 @@ async fn evidence_on(
         digest,
         accounts: accounts.into_values().collect(),
         accounts_by_slot,
+        gmail_authorization: gmail_authorization.cloned(),
         calendar_authorization: operations.iter().find_map(|operation| {
             let authorization = &operation.google_evidence.authorization;
             (authorization.destination.as_str() == CALENDAR_MCP_ENDPOINT)
@@ -613,15 +706,12 @@ impl PostgresPersistence {
             .await?
             .ok_or_else(missing)?;
         association::authorize_association(&mut tx, company, actor, state.association).await?;
-        let version = state
-            .configuration
-            .bundle()
-            .compiled()
-            .graph()
-            .definition()
-            .version_id;
-        let operations = operations_on(&mut tx, company, version).await?;
-        if operations.is_empty() || !state.active {
+        if !super::admission_binding::binding_is_selectable(&mut tx, &state).await? {
+            return Ok(None);
+        }
+        let operations =
+            matching_bundle_operations_on(&mut tx, state.configuration.bundle()).await?;
+        if operations.is_empty() {
             return Ok(None);
         }
         let evidence = evidence_on(

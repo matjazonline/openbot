@@ -84,8 +84,8 @@ impl FixtureTool {
             step["arguments"]["object"] = json!({
                 "query": {"ref": "/input/query"},
                 "pageSize": {"literal": 10},
-                "includeSpamTrash":{"literal":false},
-                "messageFormat":{"literal":"MINIMAL"}
+                "includeTrash":{"literal":false},
+                "view":{"literal":"THREAD_VIEW_MINIMAL"}
             });
         }
         if matches!(self, Self::CalendarList) {
@@ -120,8 +120,8 @@ impl FixtureTool {
         } else {
             json!({"type":"object","properties":{
             "query":{"type":"string","minLength":1,"maxLength":256},
-            "pageSize":{"const":10},"includeSpamTrash":{"const":false},"messageFormat":{"const":"MINIMAL"}
-        },"required":["query","pageSize","includeSpamTrash","messageFormat"],"additionalProperties":false})
+            "pageSize":{"const":10},"includeTrash":{"const":false},"view":{"const":"THREAD_VIEW_MINIMAL"}
+        },"required":["query","pageSize","includeTrash","view"],"additionalProperties":false})
         };
         operation.tool.contract.name = TypeName::parse(name).unwrap();
         operation.tool.contract.input_schema = input.clone();

@@ -124,12 +124,20 @@ pub(super) struct AdmissionSnapshots {
     pub(super) input: Value,
 }
 
+/// A submitted UI rerun may recover its recorded result even when a fresh action is unavailable.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AdmissionMode {
+    StartOrReplay,
+    ReplayOnly,
+}
+
 /// Constructed only after authorization, checked binding selection and bounded input.
 /// Retains the exact immutable configuration; adapters persist it with the run and
 /// first job. Replay equivalence uses logical binding, input, association and stable
 /// trigger under company/key, excluding revision, actor, correlation and random IDs.
 #[derive(Clone)]
 pub struct PreparedAdmission {
+    mode: AdmissionMode,
     selection: Option<super::google_selection::GoogleSelection>,
     company_id: CompanyId,
     actor: WorkflowActor,
@@ -153,6 +161,7 @@ impl PreparedAdmission {
         run_id: RunId,
         execution_id: ExecutionId,
         snapshots: AdmissionSnapshots,
+        mode: AdmissionMode,
     ) -> AppResult<Self> {
         let causality = RunCausality::new(run_id, request.trigger, request.correlation_id)
             .map_err(|error| AppError::BadRequest(error.to_string()))?;
@@ -173,6 +182,7 @@ impl PreparedAdmission {
         )
         .map_err(|error| AppError::Internal(error.to_string()))?;
         Ok(Self {
+            mode,
             selection: request.selection,
             company_id: request.company_id,
             actor: request.actor,
@@ -189,6 +199,10 @@ impl PreparedAdmission {
             admission_claim: request.admission_claim,
         })
     }
+    pub fn mode(&self) -> AdmissionMode {
+        self.mode
+    }
+
     pub fn selection(&self) -> Option<&super::google_selection::GoogleSelection> {
         self.selection.as_ref()
     }

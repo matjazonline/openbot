@@ -126,6 +126,7 @@ impl WorkflowBindings for PostgresPersistence {
         binding: WorkflowBindingId,
         key: &IdempotencyKey,
         trigger: &TriggerRef,
+        mode: AdmissionMode,
     ) -> AppResult<Option<AdmissionBinding>> {
         if trigger.company_id() != company {
             return Err(conflict());
@@ -160,6 +161,8 @@ impl WorkflowBindings for PostgresPersistence {
                 binding,
                 saved: true,
             })
+        } else if mode == AdmissionMode::ReplayOnly {
+            None
         } else {
             current_binding(&mut tx, company, binding, trigger)
                 .await?
@@ -229,18 +232,34 @@ async fn current_binding(
     let Some(state) = binding_rows::read_binding_at(db, company, binding, frozen).await? else {
         return Ok(None);
     };
+    Ok(binding_is_selectable(db, &state)
+        .await?
+        .then_some(state.configuration))
+}
+
+pub(super) async fn binding_is_selectable(
+    db: &mut PgConnection,
+    state: &BindingState,
+) -> AppResult<bool> {
     if !state.active {
-        return Ok(None);
+        return Ok(false);
     }
     let definition = state.configuration.bundle().compiled().graph().definition();
-    let selectable: bool = sqlx::query_scalar(
+    definition_is_selectable(db, state.configuration.company_id(), definition.workflow_id).await
+}
+
+pub(super) async fn definition_is_selectable(
+    db: &mut PgConnection,
+    company: CompanyId,
+    workflow: WorkflowId,
+) -> AppResult<bool> {
+    Ok(sqlx::query_scalar(
         "SELECT NOT archived FROM workflow_definitions WHERE company_id = $1 AND id = $2",
     )
     .bind(company.as_uuid())
-    .bind(definition.workflow_id.as_uuid())
+    .bind(workflow.as_uuid())
     .fetch_one(db)
-    .await?;
-    Ok(selectable.then_some(state.configuration))
+    .await?)
 }
 
 #[derive(sqlx::FromRow)]

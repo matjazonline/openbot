@@ -251,11 +251,37 @@ pub enum RunRerun {
     Blocked,
 }
 
+impl RunRerun {
+    pub(crate) fn blocked_reason(is_write: bool) -> &'static str {
+        if is_write {
+            GOOGLE_RERUN_REFUSAL
+        } else {
+            GOOGLE_RERUN_SELECTION_CHANGED
+        }
+    }
+}
+
+pub(crate) const GOOGLE_RERUN_SELECTION_CHANGED: &str =
+    "The Google selection changed. Open a fresh selection on the intended connection";
+pub(crate) const GOOGLE_RERUN_TARGET_UNAVAILABLE: &str =
+    "This binding is no longer available for this rerun";
+pub(crate) const GOOGLE_RERUN_BINDING_CHANGED: &str =
+    "The Google binding changed. Open the selection again";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunRerunTarget {
+    Ready,
+    Missing,
+    ChangedWorkflow,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct RunDetail {
     /// Recovery describes the original effect even when the binding has changed.
     pub google_write: bool,
     pub rerun: RunRerun,
+    pub rerun_target: RunRerunTarget,
+    pub rerun_blocked_write: bool,
     pub summary: RunSummary,
     /// The newest [`MAX_LISTED`] activations, newest first.
     pub executions: Vec<ExecutionSummary>,
@@ -353,9 +379,7 @@ pub trait WorkflowReads: Send + Sync {
         company: CompanyId,
         association: RelatedAssociation,
         tool: &crate::domain::workflow::TypeName,
-        calendar_authorization: Option<
-            &crate::domain::integrations::authority::AuthorizationSnapshot,
-        >,
+        authorization: &crate::domain::integrations::authority::AuthorizationSnapshot,
         page: PageRequest,
     ) -> AppResult<Page<BindingSummary>>;
     async fn binding_summary(

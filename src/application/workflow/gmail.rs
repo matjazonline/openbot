@@ -4,11 +4,12 @@
 mod reply_syntax;
 
 use crate::{
+    app_error::{AppError, AppResult},
     application::integrations::{
         manifests::{GoogleMailboxAddress, GoogleMcpTool},
         screening,
     },
-    domain::integrations::{IntegrationError, IntegrationResult},
+    domain::integrations::{IntegrationError, IntegrationResult, authority::AuthorizationSnapshot},
 };
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -152,6 +153,22 @@ pub(crate) fn recipient(value: &Value) -> IntegrationResult<GoogleMailboxAddress
     GoogleMailboxAddress::parse(header(value)?)
 }
 
+pub(crate) fn reply_sender(
+    sender: &str,
+    own_email: Option<&str>,
+) -> IntegrationResult<GoogleMailboxAddress> {
+    let address = GoogleMailboxAddress::parse(sender)?;
+    if own_email
+        .map(GoogleMailboxAddress::parse)
+        .transpose()?
+        .is_some_and(|own| own == address)
+        || own_email.is_some_and(|own| own.eq_ignore_ascii_case(sender))
+    {
+        return Err(IntegrationError::Denied);
+    }
+    Ok(address)
+}
+
 pub(crate) struct SelectedMessage<'a> {
     pub id: &'a str,
     pub thread: &'a str,
@@ -193,15 +210,8 @@ pub(crate) fn message<'a>(
 impl SelectedMessage<'_> {
     pub(crate) fn confirm(&self, input: &Value, own_email: Option<&str>) -> IntegrationResult<()> {
         let confirmed = GoogleMailboxAddress::parse(header(&input["recipient"])?)?;
-        let sender = GoogleMailboxAddress::parse(self.sender)?;
-        if own_email
-            .map(GoogleMailboxAddress::parse)
-            .transpose()?
-            .is_some_and(|own| own == sender)
-            || own_email.is_some_and(|own| own.eq_ignore_ascii_case(self.sender))
-            || confirmed != sender
-            || input["recipient"].as_str() != Some(self.sender)
-        {
+        let sender = reply_sender(self.sender, own_email)?;
+        if confirmed != sender || input["recipient"].as_str() != Some(self.sender) {
             return Err(IntegrationError::Denied);
         }
         Ok(())
@@ -515,12 +525,41 @@ pub(crate) fn is_draft_reference(
                 && reference(fields.get("thread_id"), &format!("/steps/{save}/output/structuredContent/threadId")))
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(crate) enum StepResult {
-    Search { projection: Value, query: String },
-    Thread(Value),
+    Search {
+        projection: Value,
+        query: String,
+        authorization: Box<AuthorizationSnapshot>,
+    },
+    Thread {
+        projection: Value,
+        authorization: Box<AuthorizationSnapshot>,
+    },
     Message(Value),
     Draft(Value),
+}
+
+impl StepResult {
+    pub(crate) fn authorization(&self) -> Option<&AuthorizationSnapshot> {
+        match self {
+            Self::Search { authorization, .. } | Self::Thread { authorization, .. } => {
+                Some(authorization)
+            }
+            Self::Message(_) | Self::Draft(_) => None,
+        }
+    }
+}
+
+impl std::fmt::Debug for StepResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Search { .. } => f.debug_struct("Search").finish_non_exhaustive(),
+            Self::Thread { .. } => f.debug_struct("Thread").finish_non_exhaustive(),
+            Self::Message(projection) => f.debug_tuple("Message").field(projection).finish(),
+            Self::Draft(projection) => f.debug_tuple("Draft").field(projection).finish(),
+        }
+    }
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -549,23 +588,32 @@ pub(crate) fn check_inputs(
     bundle: &super::publication::PublishedBundle,
     inputs: &Value,
     context: &crate::domain::workflow::Context<'_>,
-) -> IntegrationResult<()> {
+) -> AppResult<()> {
     let Some(policy) = policy(bundle, inputs) else {
         return Ok(());
     };
     let args = &inputs["arguments"];
-    policy.validate_arguments(args)?;
+    let input = context.input;
+    let validation = policy.validate_arguments(args);
+    if policy == GoogleMcpTool::SearchThreads {
+        // These checks use only the saved input and evaluated arguments. A retry
+        // cannot repair them, so pending recovery must settle the search as invalid input.
+        if validation.is_err()
+            || args["query"] != input["query"]
+            || args["pageToken"] != input["page_token"]
+        {
+            return Err(AppError::BadRequest(
+                "Invalid Gmail search arguments".into(),
+            ));
+        }
+        return Ok(());
+    }
+
+    validation?;
     if !policy.read_only() {
         screening::inspect(args)?;
     }
-    let input = context.input;
     let valid = match policy {
-        GoogleMcpTool::SearchThreads => {
-            args["query"] == input["query"]
-                && args["pageToken"] == input["page_token"]
-                && args["includeSpamTrash"] == false
-                && args["messageFormat"] == "MINIMAL"
-        }
         GoogleMcpTool::GetThread => args["threadId"] == input["thread_id"],
         GoogleMcpTool::GetMessage => args["messageId"] == input["message_id"],
         GoogleMcpTool::CreateDraft => {
@@ -574,7 +622,7 @@ pub(crate) fn check_inputs(
         _ => false,
     };
     if !valid {
-        return Err(IntegrationError::Denied);
+        return Err(IntegrationError::Denied.into());
     }
     Ok(())
 }

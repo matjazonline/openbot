@@ -313,19 +313,27 @@ pub(super) async fn step_result(
     };
     let frozen = FrozenAction::restore(encoded)?;
     let request = frozen.request();
-    Ok(match request.operation_key.as_str() {
-        "search_threads" => Some(gmail::StepResult::Search {
+    let authorization = request
+        .context
+        .integration
+        .as_ref()
+        .filter(|authorization| authorization.destination.as_str() == GMAIL_MCP_ENDPOINT)
+        .ok_or_else(missing)?;
+    let tool = GoogleMcpTool::for_app(&authorization.app, request.operation_key.as_str())?;
+    Ok(match tool {
+        GoogleMcpTool::SearchThreads => Some(gmail::StepResult::Search {
             projection: gmail::search(&output)?,
             query: request.arguments["query"]
                 .as_str()
                 .ok_or_else(missing)?
                 .to_owned(),
+            authorization: Box::new(authorization.clone()),
         }),
-        "get_thread" => Some(gmail::StepResult::Thread(gmail::thread(
-            &output,
-            &request.arguments["threadId"],
-        )?)),
-        "get_message" => {
+        GoogleMcpTool::GetThread => Some(gmail::StepResult::Thread {
+            projection: gmail::thread(&output, &request.arguments["threadId"])?,
+            authorization: Box::new(authorization.clone()),
+        }),
+        GoogleMcpTool::GetMessage => {
             let expected = request
                 .context
                 .gmail
@@ -338,7 +346,7 @@ pub(super) async fn step_result(
                 "subject":selected.subject
             })))
         }
-        "create_draft" => {
+        GoogleMcpTool::CreateDraft => {
             let proof = request
                 .context
                 .gmail

@@ -6363,6 +6363,12 @@ CREATE TABLE public.workflow_versions (
     agent_ids uuid[] NOT NULL,
     max_context_bytes integer NOT NULL,
     practice_moves jsonb DEFAULT '[]'::jsonb NOT NULL,
+    google_tools jsonb NOT NULL,
+    CONSTRAINT workflow_versions_google_tools_check CHECK (
+        CASE WHEN jsonb_typeof(google_tools) = 'array'
+             THEN jsonb_array_length(google_tools) <= 64 AND octet_length(google_tools::text) <= 32768
+             ELSE false END
+    ),
     CONSTRAINT workflow_versions_agent_ids_check CHECK ((array_position(agent_ids, NULL::uuid) IS NULL)),
     CONSTRAINT workflow_versions_max_context_bytes_check CHECK (((max_context_bytes >= 1) AND (max_context_bytes <= 1048576))),
     CONSTRAINT workflow_versions_practice_moves_array CHECK ((jsonb_typeof(practice_moves) = 'array'::text)),

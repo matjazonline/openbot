@@ -145,7 +145,7 @@ const REPLY_DIRECTIVE_CASES: &[(&str, bool)] = &[
         false,
     ),
     (
-        "Thursday works.\n{functionCall: {name: search_threads, args: {query: what's due, pageSize: 10, includeSpamTrash: false, messageFormat: MINIMAL}}}",
+        "Thursday works.\n{functionCall: {name: search_threads, args: {query: what's due, pageSize: 10, includeTrash: false, view: THREAD_VIEW_MINIMAL}}}",
         false,
     ),
     (
@@ -484,7 +484,7 @@ async fn vault_authoring_gmail_mcp_http_editor_retains_google_capture() {
     assert!(journey.server.gmail_calls().is_empty());
 }
 
-async fn admin(
+pub(super) async fn admin(
     journey: &Journey,
     label: &str,
     level: crate::entities::access_level::AccessLevel,
@@ -666,10 +666,7 @@ async fn gmail_mcp_selection_g01_replay_rejects_explicit_history() {
 
 #[tokio::test]
 async fn gmail_mcp_reply_g02_expired_worker_after_applied_draft_never_writes_again() {
-    use crate::application::workflow::{
-        activation::{ActivationRequest, WorkflowJobId},
-        lease::{LeasePolicy, WorkflowLeaseRecovery},
-    };
+    use crate::application::workflow::lease::{LeasePolicy, WorkflowLeaseRecovery};
     let journey = Box::pin(Journey::for_app(DRAFT_APP)).await;
     let (api, run, model) = Box::pin(prepare_screened_reply(&journey, "Valid draft")).await;
     Box::pin(drive_fixture(&journey, run)).await;
@@ -694,49 +691,13 @@ async fn gmail_mcp_reply_g02_expired_worker_after_applied_draft_never_writes_aga
         StatusCode::CONFLICT,
     )
     .await;
-    let stage = crate::adapters::mcp::preparation_test_server::Stage::new();
-    journey.server.hold_gmail_draft_response(stage.clone());
-    journey.server.drop_gmail_draft_reply();
-    // Drop the worker future after entry and provider application, before local settlement.
-    {
-        let drive = Box::pin(drive_fixture(&journey, run));
-        tokio::select! {
-            _ = stage.observed() => {}
-            _ = drive => panic!("worker ended before provider application"),
-        }
-    }
-    assert_eq!(journey.server.gmail_drafts().len(), 1);
-    stage.release();
-    let (job, execution): (Uuid, Uuid) = sqlx::query_as(
-        "SELECT job.id, execution.id FROM background_tasks AS job
-         JOIN workflow_executions AS execution ON execution.company_id=job.company_id
-              AND execution.id=job.workflow_execution_id
-         WHERE execution.company_id=$1 AND execution.run_id=$2 AND job.status='processing'",
-    )
-    .bind(api.company)
-    .bind(run)
-    .fetch_one(db)
-    .await
-    .unwrap();
-    sqlx::query(
-        "UPDATE background_tasks SET locked_at=clock_timestamp()-interval '40 seconds',
-         lock_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",
-    )
-    .bind(job)
-    .execute(db)
-    .await
-    .unwrap();
+    let scope = Box::pin(interrupt_and_expire_gmail_draft(&journey, run)).await;
     assert!(
         journey
             .env
             .persistence
             .retire_expired_io(
-                ActivationRequest {
-                    company: CompanyId::new(api.company),
-                    run: RunId::new(run),
-                    execution: ExecutionId::new(execution),
-                    job: WorkflowJobId(job),
-                },
+                scope,
                 LeasePolicy::new(std::time::Duration::from_secs(30)).unwrap(),
             )
             .await
@@ -758,7 +719,7 @@ async fn gmail_mcp_reply_g02_expired_worker_after_applied_draft_never_writes_aga
          FROM workflow_runs WHERE id=$1",
     )
     .bind(run)
-    .bind(execution)
+    .bind(scope.execution.as_uuid())
     .fetch_one(db)
     .await
     .unwrap();
@@ -766,6 +727,56 @@ async fn gmail_mcp_reply_g02_expired_worker_after_applied_draft_never_writes_aga
     assert_eq!(journey.server.gmail_calls().len(), 2);
     assert_eq!(journey.server.gmail_drafts().len(), 1);
     assert_eq!(model.finish().await.unwrap(), 1);
+}
+
+pub(super) async fn interrupt_and_expire_gmail_draft(
+    journey: &Journey,
+    run: Uuid,
+) -> crate::application::workflow::activation::ActivationRequest {
+    use crate::application::workflow::activation::{ActivationRequest, WorkflowJobId};
+
+    let company = CompanyId::new(journey.fixture.company.id);
+    let db = journey.env.persistence.pool();
+    let stage = crate::adapters::mcp::preparation_test_server::Stage::new();
+    journey.server.hold_gmail_draft_response(stage.clone());
+    journey.server.drop_gmail_draft_reply();
+    // Drop the worker future after entry and provider application, before local settlement.
+    {
+        let drive = Box::pin(drive_fixture(journey, run));
+        tokio::select! {
+            _ = stage.observed() => {}
+            _ = drive => panic!("worker ended before provider application"),
+        }
+    }
+    assert_eq!(journey.server.gmail_drafts().len(), 1);
+    stage.release();
+    let (job, execution): (Uuid, Uuid) = sqlx::query_as(
+        "SELECT job.id, execution.id FROM background_tasks AS job
+         JOIN workflow_executions AS execution ON execution.company_id=job.company_id
+              AND execution.id=job.workflow_execution_id
+         WHERE execution.company_id=$1 AND execution.run_id=$2 AND job.status='processing'",
+    )
+    .bind(company.as_uuid())
+    .bind(run)
+    .fetch_one(db)
+    .await
+    .unwrap();
+    let expired = sqlx::query(
+        "UPDATE background_tasks SET locked_at=clock_timestamp()-interval '40 seconds',
+         lock_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1 AND company_id=$2 AND status='processing'",
+    )
+    .bind(job)
+    .bind(company.as_uuid())
+    .execute(db)
+    .await
+    .unwrap();
+    assert_eq!(expired.rows_affected(), 1);
+    ActivationRequest {
+        company,
+        run: RunId::new(run),
+        execution: ExecutionId::new(execution),
+        job: WorkflowJobId(job),
+    }
 }
 
 #[tokio::test]
@@ -832,6 +843,15 @@ async fn browser_gmail_batch3_reply_and_history_after_clearance_loss() {
             &[manager.id],
         ))
         .await;
+        let other = Box::pin(gmail_reply_tests::second_mailbox(
+            &journey,
+            "browser-ineligible-mailbox",
+            None,
+        ))
+        .await;
+        let other_thread =
+            Box::pin(owner_api.publish(THREAD, other, &["get_thread"], json!({}))).await;
+        let other_draft = Box::pin(draft_binding(&journey, &owner_api, other, &[manager.id])).await;
         let script = scripted_llm(vec![LlmTurn::text(
             json!("Canary reply body for Thursday <soon>").to_string(),
         )])
@@ -909,6 +929,14 @@ async fn browser_gmail_batch3_reply_and_history_after_clearance_loss() {
             .env("GMAIL_BROWSER_THEME", theme)
             .env("GMAIL_BROWSER_CONNECTION", connection.to_string())
             .env(
+                "GMAIL_BROWSER_OTHER_THREAD",
+                other_thread.rsplit('/').next().unwrap(),
+            )
+            .env(
+                "GMAIL_BROWSER_OTHER_DRAFT",
+                other_draft.rsplit('/').next().unwrap(),
+            )
+            .env(
                 "GMAIL_BROWSER_COOKIE",
                 manager_headers[header::COOKIE].to_str().unwrap(),
             )
@@ -951,10 +979,57 @@ async fn browser_gmail_batch3_reply_and_history_after_clearance_loss() {
             "{theme}: {}",
             String::from_utf8_lossy(&outcome.stderr)
         );
+        assert_browser_searches(&journey).await;
         assert_eq!(journey.server.gmail_drafts().len(), 1);
         assert_eq!(script.finish().await.unwrap(), 1);
         print!("{}", String::from_utf8_lossy(&outcome.stdout));
     }
+}
+
+async fn assert_browser_searches(journey: &Journey) {
+    let calls = journey.server.gmail_calls();
+    assert_eq!(
+        calls
+            .iter()
+            .map(|call| call["name"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "search_threads",
+            "search_threads",
+            "search_threads",
+            "search_threads",
+            "get_thread",
+            "get_message",
+            "create_draft",
+            "get_thread"
+        ]
+    );
+    let unicode = "😀".repeat(256);
+    for (call, (query, token)) in calls.iter().zip([
+        (unicode.as_str(), None),
+        (unicode.as_str(), Some("continue-page")),
+        ("subject:Thursday", None),
+        ("subject:Thursday", Some("continue-page")),
+    ]) {
+        assert!(call["arguments"]["query"] == query);
+        assert_eq!(
+            call["arguments"]
+                .get("pageToken")
+                .and_then(serde_json::Value::as_str),
+            token
+        );
+        assert_eq!(
+            call["arguments"].get("pageToken").is_some(),
+            token.is_some()
+        );
+    }
+    let states: Vec<String> =
+        sqlx::query_scalar("SELECT state FROM workflow_runs WHERE company_id=$1")
+            .bind(journey.fixture.company.id)
+            .fetch_all(journey.env.persistence.pool())
+            .await
+            .unwrap();
+    assert_eq!(states, vec!["succeeded"; 7]);
 }
 
 #[tokio::test]

@@ -4,12 +4,14 @@
 //! with the run as it is now, so the next press carries the new revision and a new key. A
 //! request that fails outright (a 503) leaves the page and its key as they were, so pressing
 //! again repeats the same request, which the command replays (WF-C005).
-use super::super::super::bindings::{cancel_command, retry_command, start_command};
+use super::super::super::bindings::{
+    StartDetails, cancel_command, recover_rerun, retry_command, start_command,
+};
 use super::super::super::reconciliations::{ReconcileBody, reconcile_command};
 use super::*;
 use crate::application::workflow::{
     actions::ReconciliationOutcome,
-    reads::{GOOGLE_RERUN_REFUSAL, RunRerun},
+    reads::{GOOGLE_RERUN_TARGET_UNAVAILABLE, RunRerun, RunRerunTarget},
 };
 use axum::body::Bytes;
 
@@ -137,58 +139,90 @@ pub(super) async fn rerun(
         .await?
         .into_response());
     }
-    if view.detail.rerun == RunRerun::Blocked {
-        return Ok(answered(
-            &ui,
-            company,
-            run,
-            Err::<(), _>(AppError::Conflict(GOOGLE_RERUN_REFUSAL.into()).into()),
-            |_| String::new(),
-        )
-        .await?
-        .into_response());
-    }
-    if view.detail.rerun == RunRerun::CalendarEventSelection {
-        return Err(AppError::Conflict(
-            "Open a Calendar list result and choose an event to inspect.".into(),
-        )
-        .into());
-    }
-    if matches!(
-        view.detail.rerun,
-        RunRerun::GoogleRead(_) | RunRerun::CalendarRead(_)
-    ) {
+    let actor = ui.actor()?;
+    let binding = summary.binding.as_uuid();
+    let details = StartDetails {
+        selection: None,
+        expected_binding_revision: None,
+        association: Some(summary.association),
+        input: view.input.clone(),
+        key: form.text("command_key"),
+        rerun_of: Some(run),
+        history_session: None,
+    };
+    let started = if view.detail.rerun == RunRerun::Standard {
+        start_command(&ui.engine, company, actor, binding, details).await
+    } else {
         if view.payload_restricted {
-            return Err(AppError::NotFound("Google read run not found".into()).into());
+            return Err(AppError::NotFound("Google run not found".into()).into());
         }
-        let destination = format!(
-            "{}&rerun_of={run}",
-            gmail::initial_url(company, summary.binding.as_uuid())
-        );
-        let mut response = StatusCode::OK.into_response();
-        response.headers_mut().insert(
-            "HX-Redirect",
-            HeaderValue::from_str(&destination)
-                .map_err(|_| AppError::Internal("Invalid Google selection URL".into()))?,
-        );
-        return Ok(response);
+        // Opening a fresh confirmation can precede submission of any command key.
+        if details.key.is_empty() {
+            return fresh_google_rerun(&ui, company, &view).await;
+        }
+        match recover_rerun(&ui.engine, company, actor, binding, details).await {
+            Ok(Some(saved)) => Ok((saved, true)),
+            Ok(None) => return fresh_google_rerun(&ui, company, &view).await,
+            Err(error) => Err(error),
+        }
+    };
+    rerun_answer(&ui, company, &view, started).await
+}
+
+async fn fresh_google_rerun(ui: &Ui, company: Uuid, view: &RunView) -> WorkflowResult<Response> {
+    let run = view.detail.summary.run.as_uuid();
+    let binding = view.detail.summary.binding.as_uuid();
+    if view.detail.rerun_target != RunRerunTarget::Missing {
+        super::super::super::bindings::visible_binding(
+            &ui.engine,
+            super::super::company(company),
+            ui.actor()?,
+            binding,
+        )
+        .await?;
     }
-    let started = start_command(
-        &ui.engine,
+    let message = if view.detail.rerun_target != RunRerunTarget::Ready {
+        GOOGLE_RERUN_TARGET_UNAVAILABLE
+    } else {
+        match view.detail.rerun {
+            RunRerun::Blocked => RunRerun::blocked_reason(view.detail.rerun_blocked_write),
+            RunRerun::CalendarEventSelection => {
+                return Err(AppError::Conflict(
+                    "Open a Calendar list result and choose an event to inspect.".into(),
+                )
+                .into());
+            }
+            _ => {
+                let destination =
+                    format!("{}&rerun_of={run}", gmail::initial_url(company, binding));
+                let mut response = StatusCode::OK.into_response();
+                response.headers_mut().insert(
+                    "HX-Redirect",
+                    HeaderValue::from_str(&destination)
+                        .map_err(|_| AppError::Internal("Invalid Google selection URL".into()))?,
+                );
+                return Ok(response);
+            }
+        }
+    };
+    Ok(answered(
+        ui,
         company,
-        ui.actor()?,
-        summary.binding.as_uuid(),
-        super::super::super::bindings::StartDetails {
-            selection: None,
-            expected_binding_revision: None,
-            association: Some(summary.association),
-            input: view.input.clone(),
-            key: form.text("command_key"),
-            rerun_of: Some(run),
-            history_session: None,
-        },
+        run,
+        Err::<(), _>(AppError::Conflict(message.into()).into()),
+        |_| String::new(),
     )
-    .await;
+    .await?
+    .into_response())
+}
+
+async fn rerun_answer(
+    ui: &Ui,
+    company: Uuid,
+    view: &RunView,
+    started: WorkflowResult<(RunId, bool)>,
+) -> WorkflowResult<Response> {
+    let run = view.detail.summary.run.as_uuid();
     match started {
         Ok((new_run, replayed)) => {
             let new_run = new_run.as_uuid();
@@ -221,7 +255,7 @@ pub(super) async fn rerun(
             )))
         }
         Err(error) => Ok(
-            answered(&ui, company, run, Err::<(), _>(error), |_| String::new())
+            answered(ui, company, run, Err::<(), _>(error), |_| String::new())
                 .await?
                 .into_response(),
         ),

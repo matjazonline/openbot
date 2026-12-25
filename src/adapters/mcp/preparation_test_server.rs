@@ -100,6 +100,9 @@ struct GmailMailbox {
     drafts: Vec<Value>,
     calls: Vec<Value>,
     read_override: Option<Value>,
+    search_override: Option<Value>,
+    thread_override: Option<Value>,
+    search_cursor: Option<String>,
     draft_response_override: Option<Value>,
     drop_draft_reply: bool,
     draft_response_hold: Option<Arc<Stage>>,
@@ -108,14 +111,21 @@ struct GmailMailbox {
 impl GmailMailbox {
     fn call(&mut self, call: &Value) -> Option<Value> {
         let arguments = &call["arguments"];
+        let cursor = self.search_cursor.as_deref().unwrap_or("continue-page");
         let data = match call["name"].as_str()? {
             "search_threads" if arguments["pageToken"].is_null() => {
-                json!({"threads":[],"nextPageToken":"continue-page"})
+                if let Some(result) = self.search_override.take() {
+                    return Some(result);
+                }
+                json!({"threads":[],"nextPageToken":cursor})
             }
-            "search_threads" if arguments["pageToken"] == "continue-page" => {
+            "search_threads" if arguments["pageToken"] == cursor => {
                 json!({"threads":[{"id":"T"}]})
             }
             "get_thread" if arguments == &json!({"threadId":"T","messageFormat":"MINIMAL"}) => {
+                if let Some(result) = self.thread_override.take() {
+                    return Some(result);
+                }
                 json!({
                     "id":"T",
                     "messages":[
@@ -314,6 +324,36 @@ impl Server {
 
     pub(crate) fn install_gmail_mailbox(&self) {
         self.call_script.lock().unwrap().gmail = Some(GmailMailbox::default());
+    }
+
+    pub(crate) fn gmail_search_cursor(&self, cursor: String) {
+        self.call_script
+            .lock()
+            .unwrap()
+            .gmail
+            .as_mut()
+            .unwrap()
+            .search_cursor = Some(cursor);
+    }
+
+    pub(crate) fn gmail_search_override(&self, result: Value) {
+        self.call_script
+            .lock()
+            .unwrap()
+            .gmail
+            .as_mut()
+            .unwrap()
+            .search_override = Some(result);
+    }
+
+    pub(crate) fn gmail_thread_override(&self, result: Value) {
+        self.call_script
+            .lock()
+            .unwrap()
+            .gmail
+            .as_mut()
+            .unwrap()
+            .thread_override = Some(result);
     }
 
     pub(crate) fn gmail_read_override(&self, result: Value) {

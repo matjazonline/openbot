@@ -1,5 +1,6 @@
+use super::google_selection::{GoogleRerun, google_rerun_on, version_google_rerun_on};
 use super::*;
-use crate::application::workflow::reads::{GOOGLE_RERUN_REFUSAL, RunRerun};
+use crate::application::workflow::{publication::PublishedBundle, reads::RunRerun};
 
 /// Locked external trigger row metadata carried into the same admission transaction for
 /// post-replay active-state and burst-quota checks.
@@ -68,24 +69,31 @@ struct RerunOriginal {
     workflow_id: Uuid,
     version_id: Uuid,
     parent_run_id: Option<Uuid>,
+    has_google_pin: bool,
 }
 
-pub(super) async fn version_google_rerun_on(
+pub(super) async fn check_rerun_candidate(
     db: &mut PgConnection,
-    company: CompanyId,
-    version: VersionId,
-) -> AppResult<RunRerun> {
-    let bundle = binding_rows::read_version(db, company, version).await?;
-    super::google_selection::google_rerun_on(db, &bundle).await
-}
-
-pub(super) async fn forbid_google_rerun(
-    db: &mut PgConnection,
-    company: CompanyId,
-    version: VersionId,
+    bundle: &PublishedBundle,
 ) -> AppResult<()> {
-    if version_google_rerun_on(db, company, version).await? == RunRerun::Blocked {
-        return Err(AppError::Conflict(GOOGLE_RERUN_REFUSAL.into()));
+    let version = bundle.compiled().graph().definition().version_id;
+    check_google_rerun(
+        google_rerun_on(
+            db,
+            bundle.company_id(),
+            version,
+            &bundle.snapshots().google_tools,
+            None,
+        )
+        .await?,
+    )
+}
+
+fn check_google_rerun(policy: GoogleRerun) -> AppResult<()> {
+    if policy.mode == RunRerun::Blocked {
+        return Err(AppError::Conflict(
+            RunRerun::blocked_reason(policy.is_write).into(),
+        ));
     }
     Ok(())
 }
@@ -98,7 +106,8 @@ async fn rerun(tx: &mut Transaction<'_, Postgres>, command: &PreparedAdmission) 
         return Ok(());
     };
     let original = sqlx::query_as::<_, RerunOriginal>(
-        "SELECT channel_id, principal_id, thread_id, workflow_id, version_id, parent_run_id FROM workflow_runs \
+        "SELECT channel_id, principal_id, thread_id, workflow_id, version_id, parent_run_id, \
+                google_selection IS NOT NULL AS has_google_pin FROM workflow_runs \
          WHERE company_id = $1 AND id = $2 FOR SHARE",
     )
     .bind(command.company_id().as_uuid())
@@ -123,13 +132,16 @@ async fn rerun(tx: &mut Transaction<'_, Postgres>, command: &PreparedAdmission) 
             "A rerun must run the original's workflow".into(),
         ));
     }
-    forbid_google_rerun(
-        tx,
-        command.company_id(),
-        VersionId::new(original.version_id),
-    )
-    .await?;
-    forbid_google_rerun(tx, command.company_id(), command.version_id()).await
+    check_google_rerun(
+        version_google_rerun_on(
+            tx,
+            command.company_id(),
+            VersionId::new(original.version_id),
+            Some(original.has_google_pin),
+        )
+        .await?,
+    )?;
+    check_rerun_candidate(tx, command.binding().bundle()).await
 }
 
 async fn message(

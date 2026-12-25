@@ -246,6 +246,7 @@ impl WorkflowBindings for MemoryStore {
         binding_id: WorkflowBindingId,
         key: &IdempotencyKey,
         trigger: &TriggerRef,
+        mode: AdmissionMode,
     ) -> AppResult<Option<AdmissionBinding>> {
         let result = {
             let state = self.state.lock().unwrap();
@@ -269,6 +270,7 @@ impl WorkflowBindings for MemoryStore {
                     binding,
                     saved: true,
                 }),
+                None if mode == AdmissionMode::ReplayOnly => None,
                 None => state
                     .returned_version
                     .clone()

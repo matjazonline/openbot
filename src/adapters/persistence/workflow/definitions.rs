@@ -497,8 +497,8 @@ async fn insert_version(
     sqlx::query(
         "INSERT INTO workflow_versions (company_id, workflow_id, id, draft_revision, command_key, \
         actor_id, title, description, source, template_origin, bundle, content_hash, agent_ids, \
-        max_context_bytes, practice_moves) \
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
+        max_context_bytes, practice_moves, google_tools) \
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
     )
     .bind(draft.company().as_uuid())
     .bind(draft.workflow().as_uuid())
@@ -522,6 +522,7 @@ async fn insert_version(
     // Finding 03 #7: the version's input limit, which webhook ingress checks against.
     .bind(crate::application::workflow::publication::version_context_limit(&command.bundle)?)
     .bind(practice_moves_json)
+    .bind(super::rows::project_google_tools(&command.bundle)?)
     .execute(&mut **tx)
     .await
     .map_err(write_error)?;

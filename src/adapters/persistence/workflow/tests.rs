@@ -542,8 +542,8 @@ async fn workflow_sql_corrupt_source_fails_and_cross_company_version_is_rejected
     .await
     .unwrap();
     let error = sqlx::query("INSERT INTO workflow_versions \
-        (company_id, workflow_id, id, draft_revision, command_key, actor_id, title, description, source, bundle, content_hash, agent_ids, max_context_bytes) \
-        SELECT $1, workflow_id, id, draft_revision, command_key, actor_id, title, description, source, bundle, content_hash, agent_ids, max_context_bytes \
+        (company_id, workflow_id, id, draft_revision, command_key, actor_id, title, description, source, bundle, content_hash, agent_ids, max_context_bytes, google_tools) \
+        SELECT $1, workflow_id, id, draft_revision, command_key, actor_id, title, description, source, bundle, content_hash, agent_ids, max_context_bytes, google_tools \
         FROM workflow_versions WHERE company_id = $2")
         .bind(other.id).bind(fixture.target.company.as_uuid()).execute(fixture.persistence.pool()).await.unwrap_err();
     assert!(
@@ -756,4 +756,149 @@ async fn seed_version_bundle(
     .execute(db)
     .await?;
     Ok(())
+}
+
+#[tokio::test]
+async fn workflow_rerun_classification_projection_schema_and_restore_agreement() {
+    use serde_json::json;
+    use sqlx::Acquire;
+
+    let fixture = Fixture::new().await;
+    let service = fixture.service();
+    service.save(fixture.save(None)).await.unwrap();
+    let request = fixture.publish();
+    service.publish(request.clone()).await.unwrap();
+    let pool = fixture.persistence.pool();
+    let column: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT is_nullable, column_default FROM information_schema.columns
+         WHERE table_schema='public' AND table_name='workflow_versions' AND column_name='google_tools'",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(column, [("NO".into(), None)]);
+
+    let company = fixture.target.company.as_uuid();
+    let version = request.version.as_uuid();
+    let projection: serde_json::Value = sqlx::query_scalar(
+        "SELECT google_tools FROM workflow_versions WHERE company_id=$1 AND id=$2",
+    )
+    .bind(company)
+    .bind(version)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(projection, json!([]));
+
+    let mut tx = pool.begin().await.unwrap();
+    for (value, code) in [
+        ("omitted", "23502"),
+        ("NULL", "23502"),
+        ("'null'::jsonb", "23514"),
+        ("'{}'::jsonb", "23514"),
+        ("jsonb_build_array(repeat('x',32768))", "23514"),
+        (
+            "(SELECT jsonb_agg('{}'::jsonb) FROM generate_series(1,65))",
+            "23514",
+        ),
+    ] {
+        let mut savepoint = tx.begin().await.unwrap();
+        let columns = "company_id,workflow_id,id,draft_revision,command_key,actor_id,title,description,source,bundle,content_hash,agent_ids,max_context_bytes";
+        let snapshot = "company_id,workflow_id,$3,draft_revision,$4,actor_id,title,description,source,bundle,content_hash,agent_ids,max_context_bytes";
+        let sql = if value == "omitted" {
+            format!(
+                "INSERT INTO workflow_versions({columns}) SELECT {snapshot} FROM workflow_versions WHERE company_id=$1 AND id=$2"
+            )
+        } else {
+            format!(
+                "INSERT INTO workflow_versions({columns},google_tools) SELECT {snapshot},{value} FROM workflow_versions WHERE company_id=$1 AND id=$2"
+            )
+        };
+        let error = sqlx::query(&sql)
+            .bind(company)
+            .bind(version)
+            .bind(Uuid::new_v4())
+            .bind(format!("schema-test-{}", Uuid::new_v4()))
+            .execute(&mut *savepoint)
+            .await
+            .unwrap_err();
+        let error = error.as_database_error().unwrap();
+        assert_eq!(error.code().as_deref(), Some(code));
+        if code == "23502" {
+            assert_eq!(
+                error
+                    .try_downcast_ref::<sqlx::postgres::PgDatabaseError>()
+                    .unwrap()
+                    .column(),
+                Some("google_tools")
+            );
+        } else {
+            assert_eq!(
+                error.constraint(),
+                Some("workflow_versions_google_tools_check")
+            );
+        }
+        savepoint.rollback().await.unwrap();
+    }
+
+    let mut savepoint = tx.begin().await.unwrap();
+    let query = "UPDATE workflow_versions SET google_tools=$3 WHERE company_id=$1 AND id=$2";
+    let maximum = json!(vec![
+        json!({"app":"calendar_mcp-create_event","slot":"s".repeat(128),"name":"n".repeat(128)});
+        64
+    ]);
+    let error = sqlx::query(query)
+        .bind(company)
+        .bind(version)
+        .bind(&maximum)
+        .execute(&mut *savepoint)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.as_database_error().unwrap().constraint(),
+        Some("workflow_guard:guard_workflow_publication_snapshot")
+    );
+    savepoint.rollback().await.unwrap();
+
+    sqlx::query("ALTER TABLE workflow_versions DISABLE TRIGGER workflow_version_immutable")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(query)
+        .bind(company)
+        .bind(version)
+        .bind(&maximum)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let bad_entry = json!([{"app":"gmail_mcp-read_only","slot":"mail","name":false}]);
+    sqlx::query(query)
+        .bind(company)
+        .bind(version)
+        .bind(&bad_entry)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let policy = super::google_selection::version_google_rerun_on(
+        &mut tx,
+        fixture.target.company,
+        request.version,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        policy.mode,
+        crate::application::workflow::reads::RunRerun::Blocked
+    );
+    assert!(!policy.is_write);
+    let loaded =
+        super::binding_rows::read_version(&mut tx, fixture.target.company, request.version).await;
+    assert!(matches!(loaded, Err(AppError::Database(_))));
+    assert!(matches!(
+        super::binding_rows::read_version(&mut tx, CompanyId::new(Uuid::new_v4()), request.version)
+            .await,
+        Err(AppError::NotFound(_))
+    ));
+    tx.rollback().await.unwrap();
 }

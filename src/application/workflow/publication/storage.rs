@@ -118,12 +118,31 @@ pub fn store_bundle(bundle: &PublishedBundle) -> AppResult<Vec<u8>> {
     Ok(bytes.0)
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    static BUNDLE_RESTORES: std::cell::Cell<usize>;
+}
+
+#[cfg(test)]
+pub(crate) async fn count_bundle_restores<F: std::future::Future>(
+    operation: F,
+) -> (F::Output, usize) {
+    BUNDLE_RESTORES
+        .scope(std::cell::Cell::new(0), async {
+            let result = operation.await;
+            (result, BUNDLE_RESTORES.with(std::cell::Cell::get))
+        })
+        .await
+}
+
 /// Reject unknown formats, malformed facts, changed compilation/defaults, corrupted
 /// hashes, foreign children and incomplete/cyclic closures. Never fall back to live facts.
 pub fn restore_bundle(
     bytes: &[u8],
     decoder: &impl SourceDecoder,
 ) -> AppResult<Arc<PublishedBundle>> {
+    #[cfg(test)]
+    let _ = BUNDLE_RESTORES.try_with(|count| count.set(count.get() + 1));
     if bytes.len() > MAX_BUNDLE_BYTES {
         return Err(invalid("byte budget"));
     }

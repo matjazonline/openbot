@@ -971,6 +971,7 @@ async fn step(
     let company = ui.company(query.company_id).await?.id;
     let authorized = ui.visible_run(company, run).await?;
     let company_id = super::company(company);
+    let actor = ui.actor()?;
     let step = ui
         .engine
         .run_views()
@@ -978,17 +979,17 @@ async fn step(
             crate::application::workflow::run_views::RunReadScope {
                 company: company_id,
                 run: RunId::new(run),
-                viewer: ui.actor()?,
+                viewer: actor,
             },
             execution,
         )
         .await?
         .ok_or_else(|| AppError::NotFound("Workflow step not found".into()))?;
-    let selection = match step.gmail.as_ref() {
-        Some(
-            result @ (crate::application::workflow::gmail::StepResult::Search { .. }
-            | crate::application::workflow::gmail::StepResult::Thread(_)),
-        ) => Some(
+    let can_select = !authorized.payload_restricted
+        && !step.payload_restricted
+        && gmail::can_select_from(&authorized.detail.summary, actor);
+    let selection = match step.gmail.as_ref().filter(|_| can_select) {
+        Some(result) if result.authorization().is_some() => Some(
             gmail::choose_target(
                 &ui,
                 company_id,
@@ -1004,7 +1005,7 @@ async fn step(
     if query.gmail_after.is_some() {
         return Ok(Html(selection.unwrap_or_default()));
     }
-    let calendar = match step.calendar.as_ref() {
+    let calendar = match step.calendar.as_ref().filter(|_| can_select) {
         Some(result) => Some(
             gmail::calendar_choices(
                 &ui,

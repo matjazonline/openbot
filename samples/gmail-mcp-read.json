@@ -27,18 +27,18 @@
             "pageToken": {
               "type": "string"
             },
-            "messageFormat": {
-              "const": "MINIMAL"
+            "view": {
+              "const": "THREAD_VIEW_MINIMAL"
             },
-            "includeSpamTrash": {
+            "includeTrash": {
               "const": false
             }
           },
           "required": [
             "query",
             "pageSize",
-            "messageFormat",
-            "includeSpamTrash"
+            "view",
+            "includeTrash"
           ],
           "additionalProperties": false
         }
@@ -90,8 +90,8 @@
       "arguments": {
         "query": "subject:Thursday",
         "pageSize": 10,
-        "messageFormat": "MINIMAL",
-        "includeSpamTrash": false
+        "view": "THREAD_VIEW_MINIMAL",
+        "includeTrash": false
       }
     },
     "params": {},
@@ -124,24 +124,25 @@
             "type": "string"
           },
           "pageSize": {
-            "const": 10
+            "type": "integer"
           },
           "pageToken": {
             "type": "string"
           },
-          "messageFormat": {
-            "const": "MINIMAL"
+          "includeTrash": {
+            "type": "boolean"
           },
-          "includeSpamTrash": {
-            "const": false
+          "view": {
+            "type": "string",
+            "enum": [
+              "THREAD_VIEW_UNSPECIFIED",
+              "THREAD_VIEW_METADATA_ONLY",
+              "THREAD_VIEW_MINIMAL",
+              "THREAD_VIEW_IDS_ONLY",
+              "THREAD_VIEW_SUMMARY"
+            ]
           }
         },
-        "required": [
-          "query",
-          "pageSize",
-          "messageFormat",
-          "includeSpamTrash"
-        ],
         "additionalProperties": false
       },
       "output_schema": {

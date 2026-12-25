@@ -102,6 +102,18 @@ async fn replay(
         run,
     )
     .await?;
+    let saved_version = configuration
+        .bundle()
+        .compiled()
+        .graph()
+        .definition()
+        .version_id;
+    if command.rerun_of().is_some()
+        && (saved_version != command.version_id()
+            || configuration.revision() != command.binding().revision())
+    {
+        super::admission_source::check_rerun_candidate(tx, configuration.bundle()).await?;
+    }
     authority::supported_publication(tx, configuration.bundle(), workflow_tools::ToolCheck::Run)
         .await?;
     let reach =

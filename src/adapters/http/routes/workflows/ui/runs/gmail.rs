@@ -1,13 +1,26 @@
 use super::*;
 use crate::{
-    adapters::http::pages::{escape_html_attr, escape_html_text},
-    application::workflow::{
-        gmail::StepResult,
-        google_selection::GoogleSelection,
-        reads::{GOOGLE_RERUN_REFUSAL, RunRerun},
+    adapters::{
+        http::pages::{escape_html_attr, escape_html_text},
+        persistence::workflow::google_selection::BindingEvidence,
     },
+    application::integrations::manifests::{
+        CALENDAR_MCP_ENDPOINT, GMAIL_MCP_ENDPOINT, GMAIL_SEARCH_QUERY_MAX_SCALARS,
+        GmailSearchArguments, GoogleMcpTool,
+    },
+    application::workflow::{
+        calendar::StepResult as CalendarResult,
+        gmail::{StepResult, reply_sender},
+        google_selection::GoogleSelection,
+        reads::{
+            BindingSummary, GOOGLE_RERUN_BINDING_CHANGED, RunDetail, RunRerun, RunRerunTarget,
+            RunStateName,
+        },
+        run_views::RunReadScope,
+    },
+    domain::integrations::authority::AuthorizationSnapshot,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 const CHOICE_PAGE: i64 = 20;
 
@@ -34,24 +47,39 @@ pub(super) async fn choose_target(
     result: &StepResult,
     after: Option<Uuid>,
 ) -> AppResult<String> {
+    let Some(authorization) = result.authorization() else {
+        return Ok(String::new());
+    };
     let target = ChoiceTarget {
         company,
         actor: ui.actor()?,
         run,
         execution,
-        calendar_authorization: None,
+        authorization,
+        reply_thread: match result {
+            StepResult::Thread { projection, .. } => Some(projection),
+            _ => None,
+        },
     };
     let run_id = run.run.as_uuid();
     let mut links = Vec::new();
-    if let StepResult::Search { projection, .. } = result
-        && !projection["next_page_token"].is_null()
+    if after.is_none()
+        && let StepResult::Search {
+            projection, query, ..
+        } = result
+        && page_input(projection, query).is_some()
         && let Some(original) = ui
             .engine
             .reads()
             .binding_summary(company, run.binding)
             .await?
         && let Some(link) = target
-            .link(ui, &original, "search_threads", "Next search page")
+            .link(
+                ui,
+                &original,
+                GoogleMcpTool::SearchThreads,
+                "Next search page",
+            )
             .await?
     {
         links.push(link);
@@ -62,9 +90,13 @@ pub(super) async fn choose_target(
                 .as_array()
                 .is_some_and(|rows| !rows.is_empty()) =>
         {
-            Some(("get_thread", "Choose a thread"))
+            Some((GoogleMcpTool::GetThread, "Choose a thread"))
         }
-        StepResult::Thread(_) => Some(("create_draft", "Choose a message to reply to")),
+        StepResult::Thread { projection, .. }
+            if reply_messages(projection, None).next().is_some() =>
+        {
+            Some((GoogleMcpTool::CreateDraft, "Choose a message to reply to"))
+        }
         _ => None,
     };
     if let Some((tool, label)) = choice {
@@ -74,9 +106,9 @@ pub(super) async fn choose_target(
             .list_google_binding_candidates(
                 company,
                 run.association,
-                &crate::domain::workflow::TypeName::parse(tool)
+                &crate::domain::workflow::TypeName::parse(tool.name())
                     .expect("static Gmail selection operation"),
-                None,
+                authorization,
                 PageRequest::new(after, Some(CHOICE_PAGE))?,
             )
             .await?;
@@ -98,7 +130,7 @@ pub(super) async fn choose_target(
         }
     }
     let choices = if links.is_empty() {
-        "<p>No ready Gmail workflow can use this result.</p>".into()
+        "<p>No ready Gmail workflow can use this result. To continue, start a new search on the Gmail connection you want to use.</p>".into()
     } else {
         format!("<ul>{}</ul>", links.join(""))
     };
@@ -112,11 +144,10 @@ pub(super) async fn calendar_choices(
     company: CompanyId,
     run: &RunSummary,
     execution: Uuid,
-    result: &crate::application::workflow::calendar::StepResult,
+    result: &CalendarResult,
     after: Option<Uuid>,
 ) -> AppResult<String> {
-    use crate::application::workflow::calendar::StepResult;
-    let StepResult::List {
+    let CalendarResult::List {
         projection,
         next,
         authorization,
@@ -130,7 +161,8 @@ pub(super) async fn calendar_choices(
         actor: ui.actor()?,
         run,
         execution,
-        calendar_authorization: Some(authorization),
+        authorization,
+        reply_thread: None,
     };
     let reads = ui.engine.reads();
     let mut links = Vec::new();
@@ -138,7 +170,12 @@ pub(super) async fn calendar_choices(
         && next.is_some()
         && let Some(binding) = reads.binding_summary(company, run.binding).await?
         && let Some(link) = target
-            .link(ui, &binding, "list_events", "Next Calendar page")
+            .link(
+                ui,
+                &binding,
+                GoogleMcpTool::ListEvents,
+                "Next Calendar page",
+            )
             .await?
     {
         links.push(link);
@@ -153,13 +190,18 @@ pub(super) async fn calendar_choices(
                 run.association,
                 &crate::domain::workflow::TypeName::parse("get_event")
                     .expect("static Calendar operation"),
-                Some(authorization),
+                authorization,
                 PageRequest::new(after, Some(CHOICE_PAGE))?,
             )
             .await?;
         for binding in &options.items {
             if let Some(link) = target
-                .link(ui, binding, "get_event", "Inspect a Calendar event")
+                .link(
+                    ui,
+                    binding,
+                    GoogleMcpTool::GetEvent,
+                    "Inspect a Calendar event",
+                )
                 .await?
             {
                 links.push(link);
@@ -192,16 +234,16 @@ struct ChoiceTarget<'a> {
     actor: WorkflowActor,
     run: &'a RunSummary,
     execution: Uuid,
-    calendar_authorization:
-        Option<&'a crate::domain::integrations::authority::AuthorizationSnapshot>,
+    authorization: &'a AuthorizationSnapshot,
+    reply_thread: Option<&'a Value>,
 }
 
 impl ChoiceTarget<'_> {
     async fn link(
         &self,
         ui: &Ui,
-        candidate: &crate::application::workflow::reads::BindingSummary,
-        tool: &str,
+        candidate: &BindingSummary,
+        tool: GoogleMcpTool,
         label: &str,
     ) -> AppResult<Option<String>> {
         if !candidate.active || candidate.association != self.run.association {
@@ -218,8 +260,10 @@ impl ChoiceTarget<'_> {
             }
             Err(error) => return Err(error),
         };
-        if evidence.calendar_authorization.as_ref() != self.calendar_authorization
-            || !evidence.operations.iter().any(|name| name == tool)
+        if !eligible_target(&evidence, self.authorization, tool)
+            || self
+                .reply_thread
+                .is_some_and(|thread| binding_reply_messages(thread, &evidence).next().is_none())
         {
             return Ok(None);
         }
@@ -234,164 +278,322 @@ impl ChoiceTarget<'_> {
     }
 }
 
-async fn require_read_rerun(
+fn has_operation(evidence: &BindingEvidence, tool: GoogleMcpTool) -> bool {
+    evidence.operations.iter().any(|name| name == tool.name())
+}
+
+fn eligible_target(
+    evidence: &BindingEvidence,
+    authorization: &AuthorizationSnapshot,
+    tool: GoogleMcpTool,
+) -> bool {
+    let current = match authorization.destination.as_str() {
+        GMAIL_MCP_ENDPOINT if evidence.calendar_authorization.is_none() => {
+            evidence.gmail_authorization.as_ref()
+        }
+        CALENDAR_MCP_ENDPOINT => evidence.calendar_authorization.as_ref(),
+        _ => return false,
+    };
+    current == Some(authorization)
+        && has_operation(evidence, tool)
+        && (tool != GoogleMcpTool::CreateDraft
+            || has_operation(evidence, GoogleMcpTool::GetMessage))
+}
+
+pub(super) fn can_select_from(run: &RunSummary, actor: WorkflowActor) -> bool {
+    run.state == RunStateName::Succeeded.as_str() && run.actor == actor.user_id()
+}
+
+fn page_input(projection: &Value, query: &str) -> Option<Value> {
+    let token = projection["next_page_token"].as_str()?;
+    let arguments = GmailSearchArguments::new(query, Some(token)).ok()?;
+    Some(json!({"query":query,"page_token":token,"arguments":arguments.wire()}))
+}
+
+fn reply_messages<'a>(
+    projection: &'a Value,
+    own_email: Option<&'a str>,
+) -> impl Iterator<Item = &'a Value> {
+    projection["messages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(move |message| {
+            message["id"].is_string()
+                && message["sender"]
+                    .as_str()
+                    .is_some_and(|sender| reply_sender(sender, own_email).is_ok())
+        })
+}
+
+fn binding_reply_messages<'a>(
+    projection: &'a Value,
+    evidence: &'a BindingEvidence,
+) -> impl Iterator<Item = &'a Value> {
+    // Exact authorization and the plain Gmail reply shape have already been checked.
+    evidence
+        .accounts
+        .first()
+        .into_iter()
+        .flat_map(move |mailbox| reply_messages(projection, Some(mailbox)))
+}
+
+fn stale_selection() -> AppError {
+    AppError::Conflict("The workflow cannot use this selection. Open a fresh selection on the intended connection.".into())
+}
+
+async fn visible_rerun_origin(
     ui: &Ui,
     company: Uuid,
     original: Uuid,
     binding: Uuid,
-) -> WorkflowResult<crate::domain::workflow::VersionId> {
+) -> WorkflowResult<RunView> {
     let view = ui.visible_run(company, original).await?;
-    let missing = || AppError::NotFound("Gmail read run not found".into());
-    if view.payload_restricted || view.detail.summary.binding.as_uuid() != binding {
-        return Err(missing().into());
+    if view.payload_restricted
+        || view.detail.summary.parent.is_some()
+        || view.detail.summary.binding.as_uuid() != binding
+    {
+        return Err(AppError::NotFound("Google read run not found".into()).into());
     }
-    match view.detail.rerun {
+    Ok(view)
+}
+
+fn require_read_rerun(detail: &RunDetail) -> AppResult<crate::domain::workflow::VersionId> {
+    let missing = || AppError::NotFound("Ready Google binding not found".into());
+    match detail.rerun_target {
+        RunRerunTarget::Missing => return Err(missing()),
+        RunRerunTarget::ChangedWorkflow => {
+            return Err(AppError::Conflict(GOOGLE_RERUN_BINDING_CHANGED.into()));
+        }
+        RunRerunTarget::Ready => {}
+    }
+    match detail.rerun {
         RunRerun::GoogleRead(version) | RunRerun::CalendarRead(version) => Ok(version),
         RunRerun::CalendarEventSelection => Err(AppError::Conflict(
             "Open a Calendar list result and choose an event to inspect.".into(),
-        )
-        .into()),
-        RunRerun::Blocked => Err(AppError::Conflict(GOOGLE_RERUN_REFUSAL.into()).into()),
-        RunRerun::Standard => Err(missing().into()),
+        )),
+        RunRerun::Blocked => Err(AppError::Conflict(
+            RunRerun::blocked_reason(detail.rerun_blocked_write).into(),
+        )),
+        RunRerun::Standard => Err(missing()),
     }
+}
+
+struct SelectionForm {
+    label: String,
+    kind: &'static str,
+    input: Value,
+    confirm_recipient: bool,
+}
+
+impl SelectionForm {
+    fn new(label: impl Into<String>, kind: &'static str, input: Value) -> Self {
+        Self {
+            label: label.into(),
+            kind,
+            input,
+            confirm_recipient: false,
+        }
+    }
+}
+
+fn gmail_forms(
+    result: StepResult,
+    evidence: &BindingEvidence,
+    original_binding: bool,
+) -> AppResult<Vec<SelectionForm>> {
+    let authorization = result.authorization().ok_or_else(stale_selection)?;
+    let tool = match &result {
+        StepResult::Search { .. } if has_operation(evidence, GoogleMcpTool::SearchThreads) => {
+            GoogleMcpTool::SearchThreads
+        }
+        StepResult::Search { .. } => GoogleMcpTool::GetThread,
+        StepResult::Thread { .. } => GoogleMcpTool::CreateDraft,
+        _ => return Err(stale_selection()),
+    };
+    if !eligible_target(evidence, authorization, tool) {
+        return Err(stale_selection());
+    }
+    Ok(match result {
+        StepResult::Search { projection, query, .. } if tool == GoogleMcpTool::SearchThreads => {
+            if !original_binding {
+                return Err(stale_selection());
+            }
+            let input = page_input(&projection, &query).ok_or_else(stale_selection)?;
+            vec![SelectionForm::new("Next search page", "page", input)]
+        }
+        StepResult::Search { projection, .. } => projection["threads"]
+            .as_array().into_iter().flatten().map(|thread| {
+                SelectionForm::new(
+                    format!("Open thread {}", thread["id"].as_str().unwrap_or_default()),
+                    "search_result", json!({"thread_id":thread["id"]}),
+                )
+            }).collect(),
+        StepResult::Thread { projection, .. } => binding_reply_messages(&projection, evidence).map(|message| {
+            let sender = message["sender"].as_str().expect("eligible sender");
+            let id = message["id"].as_str().expect("eligible message ID");
+            let date = message["date"].as_str().unwrap_or("Date unavailable");
+            let subject = message["subject"].as_str().unwrap_or("Subject unavailable");
+            SelectionForm {
+                label: format!("Message {id} · {sender} · {date} · {subject}"),
+                kind: "thread",
+                input: json!({"thread_id":projection["id"],"message_id":message["id"],"recipient":sender}),
+                confirm_recipient: true,
+            }
+        }).collect(),
+        _ => return Err(stale_selection()),
+    })
+}
+
+fn calendar_forms(
+    result: CalendarResult,
+    evidence: &BindingEvidence,
+) -> AppResult<Vec<SelectionForm>> {
+    let CalendarResult::List {
+        projection,
+        next,
+        display_window,
+        authorization,
+    } = result
+    else {
+        return Err(stale_selection());
+    };
+    if eligible_target(evidence, &authorization, GoogleMcpTool::ListEvents) {
+        return Ok(vec![SelectionForm::new(
+            "Next Calendar page",
+            "page",
+            next.ok_or_else(|| AppError::BadRequest("No further Calendar page".into()))?,
+        )]);
+    }
+    if !eligible_target(evidence, &authorization, GoogleMcpTool::GetEvent) {
+        return Err(stale_selection());
+    }
+    Ok(projection["events"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|event| {
+            SelectionForm::new(
+                format!("Inspect event {}", event["id"].as_str().unwrap_or_default()),
+                "search_result",
+                json!({"arguments":{"eventId":event["id"]},"display_window":display_window}),
+            )
+        })
+        .collect())
+}
+
+async fn predecessor_forms(
+    ui: &Ui,
+    company: Uuid,
+    target: &Target,
+    binding: &BindingSummary,
+    evidence: &BindingEvidence,
+) -> WorkflowResult<Vec<SelectionForm>> {
+    let (Some(run), Some(execution)) = (target.run_id, target.execution_id) else {
+        return Err(AppError::BadRequest("Both source run and step are required".into()).into());
+    };
+    let actor = ui.actor()?;
+    let visible = ui.visible_run(company, run).await?;
+    let source = &visible.detail.summary;
+    let missing = || AppError::NotFound("Google selection result not found".into());
+    if visible.payload_restricted {
+        return Err(missing().into());
+    }
+    let step = ui
+        .engine
+        .run_views()
+        .step_view(
+            RunReadScope {
+                company: super::super::company(company),
+                run: RunId::new(run),
+                viewer: actor,
+            },
+            execution,
+        )
+        .await?
+        .filter(|step| !step.payload_restricted)
+        .ok_or_else(missing)?;
+    if !can_select_from(source, actor) || source.association != binding.association {
+        return Err(stale_selection().into());
+    }
+    if let Some(result @ CalendarResult::List { .. }) = step.calendar {
+        return Ok(calendar_forms(result, evidence)?);
+    }
+    if evidence.calendar_authorization.is_some() {
+        return Err(AppError::BadRequest(
+            "Start this Calendar workflow with fresh input or a Calendar list result.".into(),
+        )
+        .into());
+    }
+    let result = step.gmail.ok_or_else(stale_selection)?;
+    let forms = gmail_forms(result, evidence, source.binding == binding.binding)?;
+    if forms.is_empty() {
+        return Err(stale_selection().into());
+    }
+    Ok(forms)
 }
 
 pub(super) async fn page(ui: Ui, Query(target): Query<Target>) -> WorkflowResult<Html<String>> {
     let company = ui.unit_company(target.company_id).await?.id;
+    let company_id = super::super::company(company);
     let actor = ui.actor()?;
-    let binding = visible_binding(
-        &ui.engine,
-        super::super::company(company),
-        actor,
-        target.binding_id,
-    )
-    .await?;
+    let binding = visible_binding(&ui.engine, company_id, actor, target.binding_id).await?;
     if let Some(original) = target.rerun_of {
-        let version = require_read_rerun(&ui, company, original, target.binding_id).await?;
-        if version != binding.version {
-            return Err(AppError::Conflict(
-                "The Google binding changed. Open the selection again".into(),
-            )
-            .into());
+        let view = visible_rerun_origin(&ui, company, original, target.binding_id).await?;
+        let version = require_read_rerun(&view.detail)?;
+        if binding.workflow != view.detail.summary.workflow || version != binding.version {
+            return Err(AppError::Conflict(GOOGLE_RERUN_BINDING_CHANGED.into()).into());
         }
     }
     let evidence = ui
         .engine
-        .google_binding_evidence(super::super::company(company), actor, binding.binding)
+        .google_binding_evidence(company_id, actor, binding.binding)
         .await?
         .filter(|value| value.revision == binding.configuration_revision)
         .ok_or_else(|| AppError::NotFound("Ready Google binding not found".into()))?;
-    let searches = evidence
-        .operations
-        .iter()
-        .any(|name| name == "search_threads");
-    let reads_thread = evidence.operations.iter().any(|name| name == "get_thread");
-    let drafts = evidence
-        .operations
-        .iter()
-        .any(|name| name == "create_draft");
     let calendar_tool = ["create_event", "suggest_time", "list_events", "get_event"]
         .into_iter()
         .find(|tool| evidence.operations.iter().any(|name| name == *tool));
-    let scope = |run| crate::application::workflow::run_views::RunReadScope {
-        company: super::super::company(company),
-        run: RunId::new(run),
-        viewer: actor,
-    };
-    let selection = |kind| {
-        json!({"kind":kind,"run_id":target.run_id,"execution_id":target.execution_id,
-        "binding_digest":evidence.digest,"accepted_policy_digest":evidence.screening_policy_digest})
-    };
-    let (_, forms) = match (target.run_id, target.execution_id) {
-        (Some(run), Some(execution)) => {
-            ui.visible_run(company, run).await?;
-            let step = ui
-                .engine
-                .run_views()
-                .step_view(scope(run), execution)
-                .await?
-                .filter(|step| !step.payload_restricted)
-                .ok_or_else(|| AppError::NotFound("Gmail selection result not found".into()))?;
-            if let Some(crate::application::workflow::calendar::StepResult::List {
-                projection,
-                next,
-                display_window,
-                authorization,
-            }) = step.calendar
-            {
-                if evidence.calendar_authorization.as_ref() != Some(authorization.as_ref()) {
-                    return Err(AppError::Conflict(
-                        "Choose a workflow for the same Calendar account and review.".into(),
-                    )
-                    .into());
-                }
-                match (calendar_tool, next) {
-                    (Some("list_events"), Some(next)) =>
-                        ("page", vec![("Next Calendar page".to_owned(), selection("page"), next, false)]),
-                    (Some("get_event"), _) => (
-                        "search_result", projection["events"].as_array().into_iter().flatten().map(|event| (
-                            format!("Inspect event {}", event["id"].as_str().unwrap_or_default()),
-                            selection("search_result"),
-                            json!({"arguments":{"eventId":event["id"]},"display_window":display_window}),
-                            false
-                        )).collect(),
-                    ),
-                    _ => return Err(AppError::BadRequest("No further Calendar page".into()).into()),
-                }
-            } else if calendar_tool.is_some() {
-                return Err(AppError::BadRequest(
-                    "Start this Calendar workflow with fresh input or a Calendar list result."
-                        .into(),
-                )
-                .into());
-            } else {
-                match step.gmail {
-                Some(StepResult::Search { projection, query }) if searches => {
-                    let token = projection["next_page_token"].as_str().ok_or_else(|| AppError::BadRequest("No further search page".into()))?;
-                    ("page",vec![("Next search page".to_string(),selection("page"),
-                        json!({"query":query,"page_token":token,"arguments":{"query":query,"pageToken":token,"pageSize":10,"includeSpamTrash":false,"messageFormat":"MINIMAL"}}),false)])
-                }
-                Some(StepResult::Search { projection, .. }) if reads_thread => (
-                    "search_result",projection["threads"].as_array().into_iter().flatten().map(|thread| (
-                        format!("Open thread {}",thread["id"].as_str().unwrap_or_default()),
-                        selection("search_result"),json!({"thread_id":thread["id"]}),false
-                    )).collect()),
-                Some(StepResult::Thread(projection)) if drafts => (
-                    "thread",projection["messages"].as_array().into_iter().flatten().filter_map(|message| {
-                        let sender = message["sender"].as_str()?;
-                        Some((format!("Message {} · {} · {} · {}",message["id"].as_str()?,sender,
-                            message["date"].as_str().unwrap_or("Date unavailable"),message["subject"].as_str().unwrap_or("Subject unavailable")),
-                            selection("thread"),json!({"thread_id":projection["id"],"message_id":message["id"],"recipient":sender}),true))
-                    }).collect()),
-                _ => return Err(AppError::BadRequest("This binding cannot use the selected Gmail result".into()).into()),
-            }
-            }
+    let forms = if target.run_id.is_some() || target.execution_id.is_some() {
+        predecessor_forms(&ui, company, &target, &binding, &evidence).await?
+    } else {
+        if calendar_tool == Some("get_event") {
+            return Ok(Html(pages::base_layout(
+                "Inspect Calendar event",
+                "<p>Open a Calendar list result and choose an event to inspect.</p>",
+            )));
         }
-        (None, None) => {
-            if calendar_tool == Some("get_event") {
-                return Ok(Html(pages::base_layout(
-                    "Inspect Calendar event",
-                    "<p>Open a Calendar list result and choose an event to inspect.</p>",
-                )));
-            }
-            let mode = if searches { "search" } else { "direct" };
-            (
-                mode,
-                vec![(
-                    pages::google_workflow_start_label(&evidence.operations).to_owned(),
-                    json!({"kind":mode,"binding_digest":evidence.digest,
-                "accepted_policy_digest":evidence.screening_policy_digest}),
-                    json!(null),
-                    drafts,
-                )],
-            )
-        }
-        _ => {
-            return Err(
-                AppError::BadRequest("Both source run and step are required".into()).into(),
-            );
-        }
+        let mode = if has_operation(&evidence, GoogleMcpTool::SearchThreads) {
+            "search"
+        } else {
+            "direct"
+        };
+        vec![SelectionForm::new(
+            pages::google_workflow_start_label(&evidence.operations),
+            mode,
+            Value::Null,
+        )]
     };
+    Ok(render_page(
+        &target,
+        &binding,
+        &evidence,
+        calendar_tool,
+        forms,
+    ))
+}
+
+fn render_page(
+    target: &Target,
+    binding: &BindingSummary,
+    evidence: &BindingEvidence,
+    calendar_tool: Option<&str>,
+    forms: Vec<SelectionForm>,
+) -> Html<String> {
+    let company = target.company_id;
+    let searches = has_operation(evidence, GoogleMcpTool::SearchThreads);
+    let reads_thread = has_operation(evidence, GoogleMcpTool::GetThread);
+    let drafts = has_operation(evidence, GoogleMcpTool::CreateDraft);
     let association = super::super::association_json(binding.association);
     let calendar_owner = evidence
         .accounts_by_slot
@@ -427,13 +629,25 @@ pub(super) async fn page(ui: Ui, Query(target): Query<Target>) -> WorkflowResult
     if target.run_id.is_some() && calendar_tool.is_none() {
         html.push_str("<p>Only available Gmail metadata is shown. Message bodies and attachments are omitted.</p>");
     }
-    for (label, selection, input, confirm) in forms {
+    for SelectionForm {
+        label,
+        kind,
+        input,
+        confirm_recipient,
+    } in forms
+    {
+        let mut selection = json!({"kind":kind,"binding_digest":evidence.digest,
+            "accepted_policy_digest":evidence.screening_policy_digest});
+        if let (Some(run), Some(execution)) = (target.run_id, target.execution_id) {
+            selection["run_id"] = json!(run);
+            selection["execution_id"] = json!(execution);
+        }
         let label = escape_html_text(&label);
         let command = json!({"command_key":Uuid::new_v4().simple().to_string(),
             "expected_binding_revision":revision,"association":association,"selection":selection,"input":input,"rerun_of":target.rerun_of,
             "calendar_tool":calendar_tool,"calendar_reply":calendar_tool.is_some() && drafts});
         let command = escape_html_attr(&command.to_string());
-        let fields = if !input.is_null() && confirm {
+        let fields = if !input.is_null() && confirm_recipient {
             format!(
                 r#"<p>Confirm the recipient {}.</p><label><input type="checkbox" name="recipient_confirmed" required> Confirm recipient</label>"#,
                 escape_html_text(input["recipient"].as_str().unwrap_or_default())
@@ -441,7 +655,10 @@ pub(super) async fn page(ui: Ui, Query(target): Query<Target>) -> WorkflowResult
         } else if !input.is_null() {
             String::new()
         } else if searches {
-            r#"<label>Gmail query <input class="input" name="query" maxlength="256" required></label>"#.into()
+            format!(
+                r#"<label>Gmail query <input class="input" name="query" aria-describedby="gmail-query-limit" required></label>
+                <p id="gmail-query-limit">Up to {GMAIL_SEARCH_QUERY_MAX_SCALARS} characters.</p>"#
+            )
         } else if reads_thread {
             r#"<label>Thread ID <input class="input" name="thread_id" maxlength="128" required></label>"#.into()
         } else if drafts {
@@ -475,7 +692,7 @@ pub(super) async fn page(ui: Ui, Query(target): Query<Target>) -> WorkflowResult
             <button type="submit" class="btn btn-sm"><span data-label>Start</span><span data-progress class="loading loading-spinner loading-xs hidden" aria-hidden="true"></span></button></form>"#));
     }
     html.push_str("</section>");
-    Ok(Html(pages::base_layout(title, &html)))
+    Html(pages::base_layout(title, &html))
 }
 
 #[derive(Deserialize)]
@@ -493,26 +710,25 @@ struct FormCommand {
     calendar_reply: bool,
 }
 
-pub(super) async fn submit(
-    ui: Ui,
-    Query(target): Query<Target>,
-    body: axum::body::Bytes,
-) -> WorkflowResult<Response> {
-    let company = ui.unit_company(target.company_id).await?.id;
-    let form = FormFields::parse(&body);
+fn form_command(form: &FormFields) -> AppResult<FormCommand> {
     let mut command: FormCommand = serde_json::from_str(&form.text("command"))
         .map_err(|_| AppError::BadRequest("Select the Gmail input again".into()))?;
     if form.get("accept") != Some("on") {
-        return Err(
-            AppError::BadRequest("Accept the displayed MCP screening policy".into()).into(),
-        );
+        return Err(AppError::BadRequest(
+            "Accept the displayed MCP screening policy".into(),
+        ));
     }
     if command.input.is_null() {
         command.input = if let Some(tool) = command.calendar_tool.as_deref() {
-            calendar_input(&form, tool, command.calendar_reply)?
+            calendar_input(form, tool, command.calendar_reply)?
         } else if matches!(command.selection, GoogleSelection::Search { .. }) {
-            let query = form.text("query");
-            json!({"query":query,"arguments":{"query":query,"pageSize":10,"includeSpamTrash":false,"messageFormat":"MINIMAL"}})
+            let query = form.get("query").unwrap_or_default();
+            let arguments = GmailSearchArguments::new(query, None).map_err(|_| {
+                AppError::BadRequest(format!(
+                    "Enter a Gmail query of 1 to {GMAIL_SEARCH_QUERY_MAX_SCALARS} characters"
+                ))
+            })?;
+            json!({"query":query,"arguments":arguments.wire()})
         } else {
             serde_json::Value::Object(
                 ["thread_id", "message_id", "recipient"]
@@ -527,27 +743,57 @@ pub(super) async fn submit(
         };
     }
     if !command.input["recipient"].is_null() && form.get("recipient_confirmed") != Some("on") {
-        return Err(AppError::BadRequest("Confirm the recipient address".into()).into());
+        return Err(AppError::BadRequest("Confirm the recipient address".into()));
     }
-    if let Some(original) = command.rerun_of {
-        require_read_rerun(&ui, company, original, target.binding_id).await?;
-    }
-    let (run, _) = super::super::super::bindings::start_command(
-        &ui.engine,
-        company,
-        ui.actor()?,
-        target.binding_id,
-        super::super::super::bindings::StartDetails {
-            association: Some(command.association.into()),
-            input: command.input,
-            key: command.command_key,
-            selection: Some(command.selection),
-            expected_binding_revision: Some(command.expected_binding_revision),
-            rerun_of: command.rerun_of,
-            history_session: None,
-        },
-    )
-    .await?;
+    Ok(command)
+}
+
+pub(super) async fn submit(
+    ui: Ui,
+    Query(target): Query<Target>,
+    body: axum::body::Bytes,
+) -> WorkflowResult<Response> {
+    let company = ui.unit_company(target.company_id).await?.id;
+    let form = FormFields::parse(&body);
+    let command = form_command(&form)?;
+    let actor = ui.actor()?;
+    let fresh = if let Some(original) = command.rerun_of {
+        let view = visible_rerun_origin(&ui, company, original, target.binding_id).await?;
+        require_read_rerun(&view.detail).map(|_| ())
+    } else {
+        Ok(())
+    };
+    let details = super::super::super::bindings::StartDetails {
+        association: Some(command.association.into()),
+        input: command.input,
+        key: command.command_key,
+        selection: Some(command.selection),
+        expected_binding_revision: Some(command.expected_binding_revision),
+        rerun_of: command.rerun_of,
+        history_session: None,
+    };
+    let run = match fresh {
+        Ok(()) => {
+            super::super::super::bindings::start_command(
+                &ui.engine,
+                company,
+                actor,
+                target.binding_id,
+                details,
+            )
+            .await?
+            .0
+        }
+        Err(refusal) => super::super::super::bindings::recover_rerun(
+            &ui.engine,
+            company,
+            actor,
+            target.binding_id,
+            details,
+        )
+        .await?
+        .ok_or(refusal)?,
+    };
     Ok(axum::response::Redirect::to(&format!(
         "/ui/workflow-runs?company_id={company}&run_id={}",
         run.as_uuid()

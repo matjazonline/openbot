@@ -9,7 +9,53 @@ pub(crate) const GMAIL_MCP_ENDPOINT: &str = "https://gmailmcp.googleapis.com/mcp
 pub(crate) const CALENDAR_MCP_ENDPOINT: &str = "https://calendarmcp.googleapis.com/mcp/v1self";
 pub(crate) const GOOGLE_USERINFO_ENDPOINT: &str =
     "https://openidconnect.googleapis.com/v1/userinfo";
-pub(crate) const GOOGLE_MCP_ARGUMENT_POLICY_VERSION: u8 = 1;
+pub(crate) const GOOGLE_MCP_ARGUMENT_POLICY_VERSION: u8 = 2;
+
+pub(crate) const GMAIL_SEARCH_QUERY_MAX_SCALARS: usize = 256;
+
+pub(crate) struct GmailSearchArguments<'a> {
+    query: &'a str,
+    page_token: Option<&'a str>,
+}
+
+impl<'a> GmailSearchArguments<'a> {
+    pub(crate) fn new(query: &'a str, page_token: Option<&'a str>) -> IntegrationResult<Self> {
+        if query.trim().is_empty()
+            || query.chars().count() > GMAIL_SEARCH_QUERY_MAX_SCALARS
+            || page_token.is_some_and(|token| token.trim().is_empty() || token.len() > 4096)
+        {
+            return Err(IntegrationError::Denied);
+        }
+        Ok(Self { query, page_token })
+    }
+
+    pub(crate) fn wire(&self) -> Value {
+        let mut arguments = serde_json::json!({
+            "query": self.query,
+            "pageSize": 10,
+            "includeTrash": false,
+            "view": "THREAD_VIEW_MINIMAL"
+        });
+        if let Some(token) = self.page_token {
+            arguments["pageToken"] = Value::String(token.to_owned());
+        }
+        arguments
+    }
+
+    fn validate(arguments: &'a Value) -> IntegrationResult<()> {
+        let query = arguments["query"]
+            .as_str()
+            .ok_or(IntegrationError::Denied)?;
+        let page_token = match arguments.get("pageToken") {
+            Some(token) => Some(token.as_str().ok_or(IntegrationError::Denied)?),
+            None => None,
+        };
+        if Self::new(query, page_token)?.wire() != *arguments {
+            return Err(IntegrationError::Denied);
+        }
+        Ok(())
+    }
+}
 
 pub(crate) fn reply_subject(mut subject: &str) -> String {
     subject = subject.trim();
@@ -163,6 +209,17 @@ impl GoogleMcpTool {
         }
     }
 
+    pub(crate) fn endpoint(self) -> &'static str {
+        match self {
+            Self::SearchThreads | Self::GetThread | Self::GetMessage | Self::CreateDraft => {
+                GMAIL_MCP_ENDPOINT
+            }
+            Self::ListEvents | Self::GetEvent | Self::SuggestTime | Self::CreateEvent => {
+                CALENDAR_MCP_ENDPOINT
+            }
+        }
+    }
+
     pub(crate) fn read_only(self) -> bool {
         !matches!(self, Self::CreateDraft | Self::CreateEvent)
     }
@@ -176,6 +233,9 @@ impl GoogleMcpTool {
             Self::ListEvents | Self::GetEvent | Self::SuggestTime | Self::CreateEvent
         ) {
             return crate::application::integrations::calendar::validate_arguments(self, arguments);
+        }
+        if self == Self::SearchThreads {
+            return GmailSearchArguments::validate(arguments);
         }
         let arguments = arguments.as_object().ok_or(IntegrationError::Denied)?;
         let text = |value: &Value, max: usize| {
@@ -191,20 +251,6 @@ impl GoogleMcpTool {
                 })
         };
         let valid = match self {
-            Self::SearchThreads => {
-                arguments.get("query").is_some_and(|value| {
-                    value.as_str().is_some_and(|query| {
-                        !query.trim().is_empty() && query.chars().count() <= 256
-                    })
-                }) && arguments.get("pageSize").and_then(Value::as_u64) == Some(10)
-                    && arguments.iter().all(|(key, value)| match key.as_str() {
-                        "query" | "pageSize" => true,
-                        "pageToken" => text(value, 4096),
-                        "includeSpamTrash" => value.as_bool() == Some(false),
-                        "messageFormat" => value.as_str() == Some("MINIMAL"),
-                        _ => false,
-                    })
-            }
             Self::GetThread | Self::GetMessage => {
                 let (id, format) = if self == Self::GetThread {
                     ("threadId", "MINIMAL")
@@ -236,7 +282,11 @@ impl GoogleMcpTool {
                     })
                     && arguments.get("body").is_some_and(|value| text(value, 4096))
             }
-            Self::ListEvents | Self::GetEvent | Self::SuggestTime | Self::CreateEvent => false,
+            Self::SearchThreads
+            | Self::ListEvents
+            | Self::GetEvent
+            | Self::SuggestTime
+            | Self::CreateEvent => false,
         };
         if !valid {
             return Err(IntegrationError::Denied);

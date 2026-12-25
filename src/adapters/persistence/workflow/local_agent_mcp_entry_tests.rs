@@ -92,6 +92,18 @@ async fn native_mcp_workflow_fresh_action_and_credentials_use_original_account_p
     for index in 0..3 {
         let a = Box::pin(action(Box::pin(source()).await)).await;
         let p = &a.source.local.fixture.persistence;
+        let projection: serde_json::Value = sqlx::query_scalar(
+            "SELECT version.google_tools FROM native_mcp_brokers AS broker
+             JOIN workflow_versions AS version ON version.company_id=broker.company_id AND version.id=broker.version_id
+             JOIN workflow_runs AS run ON run.company_id=broker.company_id AND run.version_id=broker.version_id
+             WHERE run.company_id=$1 AND run.id=$2",
+        )
+        .bind(a.claim.fence.scope.company.as_uuid())
+        .bind(a.run.as_uuid())
+        .fetch_one(p.pool())
+        .await
+        .unwrap();
+        assert_eq!(projection, json!([]));
         let service = ActionService::new(p.clone());
         let before = effects(&a.source.local).await;
         let blocker = competitor(&a.source, owners(&a.source)[index]).await;

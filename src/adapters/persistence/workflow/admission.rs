@@ -69,6 +69,10 @@ impl WorkflowAdmission for PostgresPersistence {
             tx.commit().await?;
             return Ok(result);
         }
+        if command.mode() == AdmissionMode::ReplayOnly {
+            tx.rollback().await?;
+            return Ok(AdmissionResult::Stale);
+        }
         if let Some(ext) = &external_trigger
             && ext.status != crate::domain::workflow::ExternalTriggerStatus::Active
         {
@@ -82,12 +86,7 @@ impl WorkflowAdmission for PostgresPersistence {
             return Ok(AdmissionResult::Stale);
         }
         if command.rerun_of().is_some() {
-            admission_source::forbid_google_rerun(
-                &mut tx,
-                command.company_id(),
-                command.version_id(),
-            )
-            .await?;
+            admission_source::check_rerun_candidate(&mut tx, command.binding().bundle()).await?;
         }
         super::google_selection::verify_on(&mut tx, command, predecessor).await?;
         authorize_token_reviewers(&mut tx, command).await?;

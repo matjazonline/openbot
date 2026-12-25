@@ -4,7 +4,10 @@
 use super::*;
 use crate::application::workflow::RelatedAssociation;
 use crate::application::workflow::{
-    reads::{RunDetail, RunRerun},
+    reads::{
+        GOOGLE_RERUN_SELECTION_CHANGED, GOOGLE_RERUN_TARGET_UNAVAILABLE, RunDetail, RunRerun,
+        RunRerunTarget,
+    },
     run_views::RunView,
 };
 use chrono::{DateTime, Utc};
@@ -417,6 +420,12 @@ fn controls(view: &RunPaneView<'_>) -> String {
         RunRerun::Standard | RunRerun::Blocked | RunRerun::CalendarEventSelection => None,
     };
     if run_ended(&summary.state)
+        && !run.payload_restricted
+        && run.detail.rerun_target != RunRerunTarget::Ready
+    {
+        notes.push(GOOGLE_RERUN_TARGET_UNAVAILABLE.to_owned());
+    } else if run_ended(&summary.state)
+        && run.detail.rerun_target == RunRerunTarget::Ready
         && let Some(message) = read_confirmation
     {
         if !run.payload_restricted {
@@ -425,6 +434,7 @@ fn controls(view: &RunPaneView<'_>) -> String {
         }
     } else if run_ended(&summary.state)
         && !run.payload_restricted
+        && run.detail.rerun_target == RunRerunTarget::Ready
         && run.detail.rerun == RunRerun::CalendarEventSelection
     {
         notes.push("Open a Calendar list result and choose an event to inspect again.".to_owned());
@@ -449,6 +459,13 @@ fn controls(view: &RunPaneView<'_>) -> String {
                     .to_owned(),
             );
         }
+    }
+    if run_ended(&summary.state)
+        && !run.payload_restricted
+        && run.detail.rerun_target == RunRerunTarget::Ready
+        && run.detail.rerun == RunRerun::Blocked
+    {
+        notes.push(RunRerun::blocked_reason(run.detail.rerun_blocked_write).to_owned());
     }
     if summary.state == "waiting" && summary.waiting_reason.as_deref() == Some("reconciliation") {
         notes.push(format!(
@@ -726,8 +743,10 @@ fn actions(view: &RunPaneView<'_>) -> String {
 pub(crate) fn reconciliation_recovery(detail: &RunDetail) -> &'static str {
     if detail.google_write {
         "Check Gmail Drafts or Calendar before starting a fresh selection."
+    } else if detail.rerun_target != RunRerunTarget::Ready {
+        GOOGLE_RERUN_TARGET_UNAVAILABLE
     } else if detail.rerun == RunRerun::Blocked {
-        "Check the original effect before starting a fresh selection."
+        GOOGLE_RERUN_SELECTION_CHANGED
     } else {
         "To recover, cancel it and rerun."
     }
