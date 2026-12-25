@@ -1,5 +1,9 @@
 #TODO ideas for future 
 
+> **No backward compatibility.** We don't need backward compatibility and will reset the database
+> when needed. Do not add data backfills, dual reads/writes, legacy decoders, compatibility shims,
+> or staged rollouts for existing data.
+
 - main /ui dashboard uses server-side db polling for every SSE stream - use db events hybrid
 - convert to HTMX 4
 
@@ -79,3 +83,61 @@ its "Deliberately excluded" list holds architectural boundaries, not work items)
 - Recursive workflow dependencies (child calls are acyclic today).
 - Multi-region orchestration or an external workflow service.
 - Export or conversion of business data from the old database (cutover is fresh-database).
+
+## Doop verification follow-ups
+
+Both gates failed in Gmail run `run_0f23760a4500` and on clean `735deef7`.
+See `stage026-doop-comparison.log` in the run's private evidence directory.
+Fix the runner fixtures first, then repeat managed acceptance. Use the
+[Gmail preflight](fix-gmail/README.md#full-gate-and-prerequisites-gmr-06).
+For the standalone managed gate, verify Docker works in a clean environment,
+set `DOOP_TEST_UI_CHROME` to sandboxed Chrome and point `TEST_DATABASE_URL`
+at a fresh, migrated, disposable loopback database.
+
+### Doop runner boundaries
+
+The three cases at [doop-test.py](../scripts/tests/doop-test.py#L426)
+lines 426, 463 and 495 failed together under `077` and passed together under
+`022` on Python 3.13. The [runner](../scripts/doop-test.py#L135) fingerprints
+the revision, paths, full permission modes and contents. Managed checkout and
+patch application use `022`. The reference clone inherits the caller's mask.
+
+1. Compare modes, paths and digests for the reference, patched managed checkout
+   and explicit package reconstruction. Include the changed lock, executable
+   bit, empty file and binary. Locate the first divergent input in each case.
+2. Make fixture creation and reconstruction reproduce the reviewed modes locally.
+   Keep the enclosing temporary directory private and preserve the caller's mask.
+   Preserve production fingerprint checks, ignored-file exclusions and frozen installs.
+3. Exercise both masks in regression coverage. Require one install, reuse of the
+   verified cache, rejection of lock tampering before install and refusal to adopt
+   a partial cache. A changed executable mode must still invalidate the fingerprint.
+
+```sh
+(umask 077 && python3 -B scripts/tests/doop-test.py)
+(umask 022 && python3 -B scripts/tests/doop-test.py)
+node --test scripts/tests/doop-probe.mjs
+```
+
+### Managed Doop service and private integration
+
+Both trees passed `all-disk` and `all-bucket`. During `e2e-disk`,
+`doop_e2e_live_company_documents` failed at the
+[editor checkpoint](../src/adapters/persistence/workflow/doop_document_live_driver.rs#L151).
+`e2e-bucket` never ran. Preserve both backends and the two-company journey.
+
+1. Run the managed gate with sandboxed Chrome and a fresh output path. Capture
+   each company's state, terminal reason, last step, pending decisions and effect
+   counts between create approval and editor approval. Check model listener
+   lifetime and tool responses in the [live journey](../src/adapters/persistence/workflow/doop_document_live_tests.rs#L69).
+2. Trace the first unexpected transition through the worker and approval policy.
+   Fix the responsible transition or a proven fixture mismatch. Retain real
+   create and editor approvals. Before editor approval require a waiting run,
+   a pending decision, one canvas, at least two canvas reads and zero frame writes.
+3. Prove that withholding approval prevents the write and that approval through
+   the restarted engine produces the intended effect once. Check company isolation,
+   reconciliation and cleanup. Require all four stages to complete.
+
+```sh
+work=$(mktemp -d "${TMPDIR:?}/doop-check.XXXXXX")
+python3 scripts/check-doop.py --output "$work/doop"
+```
