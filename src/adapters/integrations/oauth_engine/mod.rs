@@ -72,10 +72,16 @@ pub(crate) fn manifest_registration(
             let schema = CredentialSchema::parse(&oauth.credential_schema)?;
             let secret_ref =
                 ClientSecretReference::parse(format!("{}-oauth-client-secret", oauth.provider_id))?;
-            let adapter = Arc::new(OAuthCredentialAdapter::new(
-                oauth.clone(),
-                creds.client_id.clone(),
-            ));
+            let mut adapter = OAuthCredentialAdapter::new(oauth.clone(), creds.client_id.clone());
+            if manifest.mcp.as_ref().is_some_and(|mcp| {
+                mcp.endpoint().is_ok_and(|endpoint| {
+                    endpoint.as_str()
+                        == crate::application::integrations::manifests::CALENDAR_MCP_ENDPOINT
+                })
+            }) {
+                adapter.calendar_userinfo = Some(http.clone());
+            }
+            let adapter = Arc::new(adapter);
             let engine = Arc::new(OAuthProviderEngine {
                 credentials: adapter.clone(),
                 client_secret: creds.client_secret,
@@ -156,24 +162,4 @@ pub(crate) fn manifest_registration(
             })
         }
     }
-}
-
-/// Convenience builder for the first-party Gmail manifest registration (used by test fixtures).
-#[cfg(test)]
-pub(crate) fn gmail_registration(
-    client: ExternalSubject,
-    secret: SecretString,
-    redirect: url::Url,
-    http: Arc<OAuthHttpClient>,
-) -> IntegrationResult<Registration> {
-    let manifest = crate::application::integrations::manifests::builtin_manifest("gmail")?;
-    manifest_registration(
-        &manifest,
-        Some(OAuthClientCredentials {
-            client_id: client,
-            client_secret: secret,
-            redirect_url: redirect,
-        }),
-        http,
-    )
 }

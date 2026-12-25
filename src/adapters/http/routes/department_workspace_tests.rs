@@ -1113,8 +1113,8 @@ async fn department_workspace_export_browser_fixtures() {
     sqlx::query(
         "INSERT INTO workflow_versions \
              (company_id, workflow_id, id, draft_revision, command_key, actor_id, title, \
-              description, source, bundle, content_hash, agent_ids, max_context_bytes) \
-         VALUES ($1, $2, $3, 1, 'tower-v1', $4, 'Desk Flow', '', '{}', '\\x00'::bytea, $5, $6, 65536)",
+              description, source, bundle, content_hash, agent_ids, max_context_bytes, google_tools) \
+         VALUES ($1, $2, $3, 1, 'tower-v1', $4, 'Desk Flow', '', '{}', '\\x00'::bytea, $5, $6, 65536, '[]'::jsonb)",
     )
     .bind(tower.id)
     .bind(tower_wf)

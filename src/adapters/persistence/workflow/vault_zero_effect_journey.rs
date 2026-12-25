@@ -1,68 +1,33 @@
 use super::*;
+use crate::adapters::persistence::workflow::tests::counted_integration_credentials::CountedCredentials;
 use crate::application::use_cases::integration_binding::*;
 use crate::application::workflow::agent::{AgentPreparation, AgentToolDispatch};
 use crate::{
-    application::integrations::{
-        private::CredentialStore,
-        renewal::{CredentialResolver, ExecutionCredentials, ResolutionResult, ResolvedCredential},
-    },
+    application::integrations::private::CredentialStore,
     application::workflow::{sample::SampleStatus, sample_capture::SampleDefinitionCapture},
     domain::integrations::authority::ApprovedDestination,
 };
 use chrono::{Duration as ChronoDuration, Utc};
 use std::sync::atomic::AtomicUsize;
 
-struct CountedCredentials {
-    vault: PostgresVault,
-    resolutions: Arc<AtomicUsize>,
-}
-#[async_trait]
-impl CredentialResolver for CountedCredentials {
-    async fn resolve(
-        &self,
-        i: &AuthorizedInvocation,
-        c: &ExecutionContext,
-    ) -> ResolutionResult<ResolvedCredential> {
-        self.resolutions.fetch_add(1, Ordering::SeqCst);
-        self.vault.resolve(i, c).await
-    }
-}
-#[async_trait]
-impl ExecutionCredentials for CountedCredentials {
-    async fn resolve_configuration(
-        &self,
-        c: &OwnerDiscoveryContext,
-    ) -> ResolutionResult<ResolvedCredential> {
-        self.resolutions.fetch_add(1, Ordering::SeqCst);
-        self.vault.resolve_configuration(c).await
-    }
-    async fn check_configuration(
-        &self,
-        c: &OwnerDiscoveryContext,
-        g: CredentialGeneration,
-    ) -> IntegrationResult<()> {
-        self.vault.check_configuration(c, g).await
-    }
-    async fn check_generation(
-        &self,
-        i: &AuthorizedInvocation,
-        c: &ExecutionContext,
-        g: CredentialGeneration,
-    ) -> IntegrationResult<()> {
-        self.vault.check_generation(i, c, g).await
-    }
-}
 async fn private_account(
     setup: &AgentSetup,
     token: &TokenServer,
 ) -> (PostgresVault, ConnectedAccount) {
     let mut registry = static_registry();
-    registry.register(token.google_entry()).unwrap();
+    registry.register(token.reusable_http_entry()).unwrap();
     let vault = PostgresVault::with_registry(setup.fixture.persistence.clone(), Arc::new(registry));
-    let entry = vault.registry.get(&AppId::parse("gmail").unwrap()).unwrap();
-    let payload=SecretString::from(json!({"subject":"zero-effect-mailbox","client":"google-client-fixture","mailbox":"vault@gmail.com",
-        "scopes":["openid","email","https://www.googleapis.com/auth/gmail.readonly","https://www.googleapis.com/auth/gmail.send"],
-        "refresh_token":"refresh-sentinel","access_token":"old-access-sentinel","expires_at":Utc::now()-ChronoDuration::seconds(1),"generation":1,"refresh_retry_at":null}).to_string());
+    let entry = vault
+        .registry
+        .get(&AppId::parse("github").unwrap())
+        .unwrap();
+    let payload =
+        crate::adapters::persistence::integrations::renewal_tests::server::reusable_http_payload(
+            "zero-effect-installation",
+            "old-access-sentinel",
+            Utc::now() - ChronoDuration::seconds(1),
+            1,
+        );
     let account = vault
         .create(
             &owner_for_user(setup.fixture.target.actor.user_id()),
@@ -91,7 +56,7 @@ async fn private_account(
                 company: setup.fixture.target.company.as_uuid(),
                 connection: setup.connection.id,
                 kind: crate::application::use_cases::integration_binding::BindingKind::Http,
-                app: AppId::parse("gmail").unwrap(),
+                app: AppId::parse("github").unwrap(),
                 expected_revision: setup.connection.revision,
             },
         )
@@ -160,7 +125,7 @@ async fn sealed_sample(setup: &AgentSetup) -> crate::application::workflow::samp
 #[tokio::test]
 async fn vault_google_e2e_direct_nested_model_and_sealed_sample_never_resolve_private_credentials()
 {
-    let setup = Box::pin(agent_setup("https://gmail.googleapis.com")).await;
+    let setup = Box::pin(agent_setup("https://api.github.com")).await;
     let launch = Box::pin(
         setup
             .fixture
@@ -186,8 +151,7 @@ async fn vault_google_e2e_direct_nested_model_and_sealed_sample_never_resolve_pr
             vault: vault.clone(),
             resolutions: resolutions.clone(),
         }),
-        transports: peer
-            .transports(ApprovedDestination::parse("https://gmail.googleapis.com").unwrap()),
+        transports: peer.transports(ApprovedDestination::parse("https://api.github.com").unwrap()),
     });
     let http = Arc::new(HttpRuntime::with_integrations(
         vault.persistence.clone(),
@@ -196,7 +160,7 @@ async fn vault_google_e2e_direct_nested_model_and_sealed_sample_never_resolve_pr
         None,
         gateway.clone(),
     ));
-    let arguments = json!({"method":"GET","path":"/gmail/v1/users/me/threads/zero-effect"});
+    let arguments = json!({"method":"GET","path":"/repos/acme/zero-effect/issues/7"});
     assert_direct_tool_denied(&setup, &http, arguments.clone()).await;
     let tool = launch
         .prepared

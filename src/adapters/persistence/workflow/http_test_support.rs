@@ -322,6 +322,7 @@ pub(super) async fn claimed_with_key(
     let actor = fixture.target.actor;
     let admission = WorkflowService::new(p.clone(), p.clone(), p.clone(), p.clone(), Preflight)
         .admit(AdmitWorkflowRequest {
+            selection: None,
             history_session: None,
             company_id: company,
             actor,

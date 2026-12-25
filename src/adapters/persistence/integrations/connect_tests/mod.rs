@@ -3,7 +3,7 @@ use crate::{
     adapters::{
         http::session::SessionAuthority,
         integrations::{
-            oauth_engine::{OAuthHttpClient, gmail_registration},
+            oauth_engine::{OAuthClientCredentials, OAuthHttpClient, manifest_registration},
             oauth_state::SignedConnectState,
             owner::owner_for_user,
         },
@@ -55,6 +55,7 @@ pub(crate) struct FormObservation {
 }
 pub(crate) struct Script {
     pub token: Mutex<Value>,
+    pub raw_token: Mutex<Option<String>>,
     pub profile: Mutex<Value>,
     pub status: Mutex<u16>,
     pub calls: AtomicUsize,
@@ -80,8 +81,9 @@ impl Script {
     fn new() -> Self {
         Self {
             token: Mutex::new(
-                json!({"access_token":"access-sentinel","refresh_token":"refresh-sentinel","token_type":"Bearer","expires_in":3600,"scope":"openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send"}),
+                json!({"access_token":"access-sentinel","refresh_token":"refresh-sentinel","token_type":"Bearer","expires_in":3600,"scope":"openid email https://www.googleapis.com/auth/gmail.messages.readonly https://www.googleapis.com/auth/gmail.drafts.create"}),
             ),
+            raw_token: Mutex::new(None),
             profile: Mutex::new(
                 json!({"sub":"provider-subject","email":"different-mailbox@gmail.com","email_verified":true}),
             ),
@@ -121,7 +123,15 @@ async fn token(
     let permit = script.gate.acquire().await.unwrap();
     drop(permit);
     let status = StatusCode::from_u16(*script.status.lock().unwrap()).unwrap();
-    (status, Json(script.token.lock().unwrap().clone()))
+    if let Some(raw) = script.raw_token.lock().unwrap().as_ref() {
+        return (
+            status,
+            [(axum::http::header::CONTENT_TYPE, "application/json")],
+            raw.clone(),
+        )
+            .into_response();
+    }
+    (status, Json(script.token.lock().unwrap().clone())).into_response()
 }
 async fn identity(State(script): State<Arc<Script>>) -> Json<Value> {
     script.identities.fetch_add(1, Ordering::SeqCst);
@@ -135,6 +145,7 @@ pub(crate) struct Fixture {
     pub session: VerifiedSession,
     pub cookie: String,
     pub script: Arc<Script>,
+    pub oauth_http: Arc<OAuthHttpClient>,
     server: tokio::task::JoinHandle<()>,
     _database: OwnDatabase,
 }
@@ -148,6 +159,39 @@ impl Fixture {
         Self::with_lifetime(time::Duration::hours(24))
     }
     pub async fn with_lifetime(lifetime: time::Duration) -> Self {
+        Self::with_registry(lifetime, |_, http| {
+            let mut registry = static_registry();
+            let manifest =
+                crate::application::integrations::manifests::builtin_manifest("gmail_mcp").unwrap();
+            for app in manifest.apps().unwrap() {
+                let entry = manifest_registration(
+                    &app,
+                    Some(OAuthClientCredentials {
+                        client_id: ExternalSubject::parse("google-client-fixture").unwrap(),
+                        client_secret: SecretString::from("client-secret-sentinel"),
+                        redirect_url: url::Url::parse(
+                            "https://openbot.example/auth/integrations/google/callback",
+                        )
+                        .unwrap(),
+                    }),
+                    http.clone(),
+                )
+                .unwrap();
+                registry.register_with_manifest(entry, app).unwrap();
+            }
+            registry
+        })
+        .await
+    }
+
+    pub(crate) async fn with_registry(
+        lifetime: time::Duration,
+        build_registry: impl FnOnce(
+            &AppConfig,
+            Arc<OAuthHttpClient>,
+        )
+            -> crate::application::integrations::registry::CodeOwnedRegistry,
+    ) -> Self {
         let database = own_database().await.expect("owned connect database");
         let p = PostgresPersistence::with_credential_cipher(
             database.pool.clone(),
@@ -186,22 +230,11 @@ impl Fixture {
             .route("/identity", get(identity))
             .with_state(script.clone());
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let mut registry = static_registry();
-        registry
-            .register(
-                gmail_registration(
-                    ExternalSubject::parse("google-client-fixture").unwrap(),
-                    SecretString::from("client-secret-sentinel"),
-                    url::Url::parse("https://openbot.example/auth/integrations/google/callback")
-                        .unwrap(),
-                    Arc::new(OAuthHttpClient::scripted(
-                        format!("{base}/token"),
-                        Some(format!("{base}/identity")),
-                    )),
-                )
-                .unwrap(),
-            )
-            .unwrap();
+        let oauth_http = Arc::new(OAuthHttpClient::scripted(
+            format!("{base}/token"),
+            Some(format!("{base}/identity")),
+        ));
+        let registry = build_registry(&config, oauth_http.clone());
         let registry = Arc::new(registry);
         let vault = PostgresVault::with_registry(p.clone(), registry.clone());
         let service = Arc::new(ConnectService {
@@ -218,6 +251,7 @@ impl Fixture {
             session,
             cookie: cookie.value().to_owned(),
             script,
+            oauth_http,
             server,
             _database: database,
         }
@@ -319,6 +353,9 @@ impl Fixture {
             .await
             .unwrap()
     }
+    pub fn persistence(&self) -> &PostgresPersistence {
+        &self.vault.persistence
+    }
     pub fn pool(&self) -> &sqlx::PgPool {
         self.vault.persistence.pool()
     }
@@ -344,11 +381,17 @@ pub(crate) fn verified(session: VerifiedSession) -> VerifiedOwner {
 }
 fn command(reconnect: Option<ReconnectTarget>) -> BeginConnect {
     BeginConnect {
-        app: AppId::parse("gmail").unwrap(),
-        config: AuthConfigId::parse("google-personal").unwrap(),
+        screening_acceptance: Some(
+            AppPolicyDigest::parse(
+                crate::application::integrations::screening::disclosure_digest(),
+            )
+            .unwrap(),
+        ),
+        app: AppId::parse("gmail_mcp-reply_draft").unwrap(),
+        config: AuthConfigId::parse("gmail_mcp-reply_draft").unwrap(),
         requested_capabilities: RequestedCapabilities::try_from(vec![
             Capability::parse("gmail.read").unwrap(),
-            Capability::parse("gmail.send").unwrap(),
+            Capability::parse("gmail.draft").unwrap(),
         ])
         .unwrap(),
         return_target: SafeReturnTarget::parse("/ui/profile/vault".into()).unwrap(),

@@ -57,6 +57,7 @@ impl PreparedNativeMcp {
             identity.company,
             identity.version,
             DependencySnapshots {
+                google_tools: vec![],
                 agents: vec![],
                 tools: vec![ToolSnapshot {
                     company_id: identity.company,

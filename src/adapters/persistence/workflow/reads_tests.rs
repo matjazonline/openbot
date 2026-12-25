@@ -587,3 +587,23 @@ fn dump_run_list_query_shapes() {
         .collect();
     std::fs::write(path, serde_json::to_string_pretty(&shapes).unwrap()).unwrap();
 }
+
+#[test]
+fn workflow_rerun_classification_missing_binding_preserves_mode() {
+    let read = GoogleRerun {
+        mode: RunRerun::GoogleRead(VersionId::new(Uuid::new_v4())),
+        is_write: false,
+    };
+    let plain = GoogleRerun {
+        mode: RunRerun::Standard,
+        is_write: false,
+    };
+    assert_eq!(
+        google_rerun_target(read, RunRerunTarget::Missing),
+        RunRerunTarget::Missing
+    );
+    assert_eq!(
+        google_rerun_target(plain, RunRerunTarget::Missing),
+        RunRerunTarget::Ready
+    );
+}

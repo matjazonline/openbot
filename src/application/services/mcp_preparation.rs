@@ -29,11 +29,17 @@ pub trait McpRequestAuthority: Send + Sync {
     async fn check(&self) -> McpPreparationResult<()>;
 }
 
+#[async_trait]
+pub(crate) trait CalendarDriftReporter: Send + Sync {
+    async fn record_drift(&self) -> McpPreparationResult<()>;
+}
+
 #[derive(Clone)]
 pub struct McpPreparation {
     pub deadline: DateTime<Utc>,
     pub cancellation: CancellationToken,
     authority: Arc<dyn McpRequestAuthority>,
+    calendar_drift: Option<Arc<dyn CalendarDriftReporter>>,
     failure: Arc<AtomicU8>,
 }
 impl McpPreparation {
@@ -46,6 +52,7 @@ impl McpPreparation {
             deadline,
             cancellation,
             authority,
+            calendar_drift: None,
             failure: Arc::new(AtomicU8::new(0)),
         }
     }
@@ -67,6 +74,19 @@ impl McpPreparation {
         }
         Ok(())
     }
+    pub(crate) fn with_calendar_drift(mut self, reporter: Arc<dyn CalendarDriftReporter>) -> Self {
+        self.calendar_drift = Some(reporter);
+        self
+    }
+
+    pub(crate) async fn calendar_owner_drift(&self) -> McpPreparationResult<()> {
+        self.calendar_drift
+            .as_ref()
+            .ok_or(McpPreparationFailure::Denied)?
+            .record_drift()
+            .await
+    }
+
     pub fn failure(&self) -> Option<McpPreparationFailure> {
         match self.failure.load(Ordering::Acquire) {
             1 => Some(McpPreparationFailure::Denied),

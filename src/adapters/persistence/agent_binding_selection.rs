@@ -79,7 +79,7 @@ async fn registered_source_on(
             FROM workflow_mcp_operations AS operation JOIN company_mcp_connections AS connection
                 ON connection.company_id=operation.company_id AND connection.id=operation.connection_id
             WHERE operation.company_id=$1 AND operation.name=$2 AND operation.revoked_at IS NULL AND connection.enabled
-                AND connection.deleted_at IS NULL
+                AND connection.deleted_at IS NULL AND connection.google_app_id IS NULL
                 AND unit_reaches($1,COALESCE($3,(SELECT id FROM departments WHERE company_id=$1 AND is_root)),connection.unit_id)
             UNION ALL
             SELECT jsonb_build_object('kind','workflow','registration',registration.name,'workflow',registration.workflow_id,

@@ -1,5 +1,5 @@
 //! Phase 01 tests for declarative `ConnectorManifest`, `OAuthProviderEngine`,
-//! single-flight renewal locking, and the 8 first-party SaaS manifests.
+//! single-flight renewal locking, and the embedded first-party SaaS manifests.
 use super::{
     execution::{Delivery, ScriptedTransport},
     *,
@@ -10,7 +10,9 @@ use crate::{
         integrations::oauth_engine::{
             OAuthClientCredentials, OAuthHttpClient, manifest_registration,
         },
-        persistence::integrations::renewal_tests::server::{Reply, TokenServer},
+        persistence::integrations::renewal_tests::server::{
+            Reply, TokenServer, reusable_http_manifest, reusable_http_payload,
+        },
     },
     application::integrations::{
         connect::*,
@@ -189,7 +191,7 @@ fn oauth2_payload(
     )
 }
 
-fn google_v1_payload(
+pub(super) fn google_v1_payload(
     client: &str,
     subject: &str,
     mailbox: &str,
@@ -215,14 +217,15 @@ fn google_v1_payload(
 }
 
 #[test]
-fn manifest_pack_validates_all_eight_first_party_manifests_and_rejects_malformed_definitions() {
+fn manifest_pack_validates_all_first_party_manifests_and_rejects_malformed_definitions() {
     let manifests = builtin_manifests().expect("builtin manifests must parse and validate");
     let ids: Vec<&str> = manifests.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(
         ids,
         vec![
-            "gmail",
-            "google_calendar",
+            "gmail_mcp",
+            "calendar_mcp-read_only",
+            "calendar_mcp-create_event",
             "microsoft_outlook",
             "hubspot",
             "stripe",
@@ -234,14 +237,11 @@ fn manifest_pack_validates_all_eight_first_party_manifests_and_rejects_malformed
 
     for manifest in manifests {
         manifest.validate().expect("manifest valid");
-        assert!(
-            !manifest.allowed_origins.is_empty(),
-            "{} must pin origins",
-            manifest.id
-        );
-        for origin in &manifest.allowed_origins {
+        let destinations = manifest.destinations().unwrap();
+        assert!(!destinations.is_empty(), "{} must pin origins", manifest.id);
+        for origin in &destinations {
             assert!(
-                origin.starts_with("https://"),
+                origin.as_str().starts_with("https://"),
                 "{} origin must be HTTPS",
                 manifest.id
             );
@@ -255,6 +255,11 @@ fn manifest_pack_validates_all_eight_first_party_manifests_and_rejects_malformed
             if let Some(identity) = &oauth.identity_endpoint {
                 assert!(identity.starts_with("https://"));
             }
+        }
+        if let Some(policy) = &manifest.mcp {
+            assert!(manifest.presets.is_empty());
+            assert!(policy.tools.iter().any(|tool| tool.read_only()));
+            continue;
         }
         let has_read = manifest
             .presets
@@ -343,7 +348,7 @@ fn manifest_pack_validates_all_eight_first_party_manifests_and_rejects_malformed
     assert!(external_ref.validate().is_err());
 
     // F5: reserved OAuth query keys in extra_auth_params must be rejected.
-    let mut reserved_param = builtin_manifest("gmail").unwrap();
+    let mut reserved_param = builtin_manifest("github").unwrap();
     reserved_param
         .oauth
         .as_mut()
@@ -371,9 +376,9 @@ fn manifest_pack_validates_all_eight_first_party_manifests_and_rejects_malformed
         Arc::new(OAuthHttpClient::new(HttpDestinationPolicy::default())),
     )
     .unwrap();
-    let gmail = builtin_manifest("gmail").unwrap();
+    let github = builtin_manifest("github").unwrap();
     assert_eq!(
-        reg_mismatch.register_with_manifest(stripe_entry, gmail),
+        reg_mismatch.register_with_manifest(stripe_entry, github),
         Err(IntegrationError::Invalid)
     );
 
@@ -397,75 +402,67 @@ async fn connector_registry_path_policy_rejects_disallowed_method_path_and_read_
  {
     let server = TokenServer::new().await;
 
-    // 1. Gmail manifest: DELETE on /gmail/v1/ and GET on /calendar/v3/ rejected BEFORE refresh.
-    let gmail_setup = Box::pin(setup("https://gmail.googleapis.com", Entrance::Http)).await;
-    let mut gmail_registry = CodeOwnedRegistry::default();
-    let gmail_manifest = builtin_manifest("gmail").unwrap();
-    gmail_registry
-        .register_with_manifest(server.google_entry(), gmail_manifest)
+    // 1. GitHub manifest: DELETE on a repository issue and GET on an unrelated path rejected BEFORE refresh.
+    let http_setup = Box::pin(setup("https://api.github.com", Entrance::Http)).await;
+    let mut http_registry = CodeOwnedRegistry::default();
+    let http_manifest = reusable_http_manifest();
+    http_registry
+        .register_with_manifest(server.reusable_http_entry(), http_manifest)
         .unwrap();
-    let gmail_vault = PostgresVault::with_registry(
-        gmail_setup.fixture.persistence.clone(),
-        Arc::new(gmail_registry),
+    let http_vault = PostgresVault::with_registry(
+        http_setup.fixture.persistence.clone(),
+        Arc::new(http_registry),
     );
-    let gmail_entry = gmail_vault
+    let http_entry = http_vault
         .registry
-        .get(&AppId::parse("gmail").unwrap())
+        .get(&AppId::parse("github").unwrap())
         .unwrap();
-    let expired_payload = google_v1_payload(
-        "google-client-fixture",
+    let expired_payload = reusable_http_payload(
         "policy-sub",
-        "policy@gmail.com",
-        &[
-            "openid",
-            "email",
-            "https://www.googleapis.com/auth/gmail.readonly",
-            "https://www.googleapis.com/auth/gmail.send",
-        ],
         "expired-access",
-        "refresh-sentinel",
         Utc::now() - ChronoDuration::seconds(10),
+        1,
     );
-    let gmail_account = gmail_vault
+    let http_account = http_vault
         .create(
-            &owner_for_user(gmail_setup.fixture.target.actor.user_id()),
+            &owner_for_user(http_setup.fixture.target.actor.user_id()),
             AccountWrite {
-                key: AccountKey::parse("gmail-policy-check").unwrap(),
-                provider: gmail_entry.provider.id.clone(),
-                config: gmail_entry.config.id.clone(),
-                method: gmail_entry.provider.method,
-                schema: gmail_entry.provider.schema.clone(),
-                identity: gmail_entry.adapter.validate(&expired_payload).unwrap(),
-                metadata: AccountMetadata::new("policy@gmail.com".into(), None).unwrap(),
+                key: AccountKey::parse("http-policy-check").unwrap(),
+                provider: http_entry.provider.id.clone(),
+                config: http_entry.config.id.clone(),
+                method: http_entry.provider.method,
+                schema: http_entry.provider.schema.clone(),
+                identity: http_entry.adapter.validate(&expired_payload).unwrap(),
+                metadata: AccountMetadata::new("fixture-user".into(), None).unwrap(),
                 payload: expired_payload,
             },
         )
         .await
         .unwrap();
     attach_source(
-        &gmail_setup,
-        &gmail_vault,
-        &gmail_account,
-        AppId::parse("gmail").unwrap(),
+        &http_setup,
+        &http_vault,
+        &http_account,
+        AppId::parse("github").unwrap(),
     )
     .await;
 
     let transport = ScriptedTransport::new("never-called", "bearer", Delivery::Accepted);
     let execution = AuthenticatedExecution {
-        registry: gmail_vault.registry.clone(),
-        credentials: Arc::new(gmail_vault.clone()),
+        registry: http_vault.registry.clone(),
+        credentials: Arc::new(http_vault.clone()),
         transports: transport.clone(),
     };
-    let (base_invocation, ctx) = prepared(&gmail_setup).await;
+    let (base_invocation, ctx) = prepared(&http_setup).await;
 
     for (label, args) in [
         (
-            "disallowed DELETE method on /gmail/v1/",
-            json!({"method": "DELETE", "path": "/gmail/v1/users/me/messages/123"}),
+            "disallowed DELETE method on a repository issue",
+            json!({"method": "DELETE", "path": "/repos/acme/openbot/issues/123"}),
         ),
         (
-            "disallowed path /calendar/v3/ on gmail app",
-            json!({"method": "GET", "path": "/calendar/v3/calendars/primary/events"}),
+            "disallowed out-of-policy path on the GitHub app",
+            json!({"method": "GET", "path": "/outside/policy"}),
         ),
     ] {
         let mut bad = base_invocation.clone();
@@ -589,47 +586,42 @@ async fn connector_registry_path_policy_rejects_disallowed_method_path_and_read_
 
 #[tokio::test]
 async fn oauth_engine_competing_claimants_eight_concurrent_steps_trigger_single_refresh() {
-    // Part A: ReusableRefresh (Gmail) — 8 concurrent tasks behind a Barrier -> 1 upstream refresh.
+    // Part A: ReusableRefresh (GitHub) — 8 concurrent tasks behind a Barrier -> 1 upstream refresh.
     {
         let server = TokenServer::new().await;
-        let s = Box::pin(setup("https://gmail.googleapis.com", Entrance::Http)).await;
+        let s = Box::pin(setup("https://api.github.com", Entrance::Http)).await;
         let mut registry = CodeOwnedRegistry::default();
         registry
-            .register_with_manifest(server.google_entry(), builtin_manifest("gmail").unwrap())
+            .register_with_manifest(server.reusable_http_entry(), reusable_http_manifest())
             .unwrap();
         let vault = PostgresVault::with_registry(s.fixture.persistence.clone(), Arc::new(registry));
-        let entry = vault.registry.get(&AppId::parse("gmail").unwrap()).unwrap();
-        let payload = google_v1_payload(
-            "google-client-fixture",
-            "concurrent-gmail-sub",
-            "concurrent@gmail.com",
-            &[
-                "openid",
-                "email",
-                "https://www.googleapis.com/auth/gmail.readonly",
-                "https://www.googleapis.com/auth/gmail.send",
-            ],
-            "expired-gmail-access",
-            "gmail-refresh-1",
+        let entry = vault
+            .registry
+            .get(&AppId::parse("github").unwrap())
+            .unwrap();
+        let payload = reusable_http_payload(
+            "concurrent-installation",
+            "expired-access",
             Utc::now() - ChronoDuration::seconds(5),
+            1,
         );
         let account = vault
             .create(
                 &owner_for_user(s.fixture.target.actor.user_id()),
                 AccountWrite {
-                    key: AccountKey::parse("gmail-8-way").unwrap(),
+                    key: AccountKey::parse("reusable-8-way").unwrap(),
                     provider: entry.provider.id.clone(),
                     config: entry.config.id.clone(),
                     method: entry.provider.method,
                     schema: entry.provider.schema.clone(),
                     identity: entry.adapter.validate(&payload).unwrap(),
-                    metadata: AccountMetadata::new("concurrent@gmail.com".into(), None).unwrap(),
+                    metadata: AccountMetadata::new("fixture-user".into(), None).unwrap(),
                     payload,
                 },
             )
             .await
             .unwrap();
-        attach_source(&s, &vault, &account, AppId::parse("gmail").unwrap()).await;
+        attach_source(&s, &vault, &account, AppId::parse("github").unwrap()).await;
         let (inv, ctx) = prepared(&s).await;
 
         let barrier = Arc::new(Barrier::new(8));
@@ -655,7 +647,7 @@ async fn oauth_engine_competing_claimants_eight_concurrent_steps_trigger_single_
         assert_eq!(
             server.calls(),
             1,
-            "8 concurrent Gmail steps must trigger exactly 1 upstream refresh"
+            "8 concurrent GitHub steps must trigger exactly 1 upstream refresh"
         );
     }
 
@@ -1060,7 +1052,7 @@ async fn manifest_pack_executes_read_and_approval_gated_write_presets_through_lo
     let server = TokenServer::new().await;
     let manifests = builtin_manifests().unwrap();
 
-    for manifest in manifests {
+    for manifest in manifests.iter().filter(|manifest| manifest.mcp.is_none()) {
         let origin = &manifest.allowed_origins[0];
         let read_preset = manifest
             .presets
@@ -1245,6 +1237,7 @@ async fn manifest_pack_executes_read_and_approval_gated_write_presets_through_lo
 
     // Also verify BasicAuth manifest execution injects base64 Basic credentials.
     let basic_manifest = ConnectorManifest {
+        mcp: None,
         id: "acme_basic".into(),
         display_name: "Acme Basic".into(),
         description: "Basic auth connector fixture".into(),
@@ -1325,7 +1318,8 @@ async fn manifest_pack_executes_read_and_approval_gated_write_presets_through_lo
 }
 
 #[test]
-fn oauth_engine_google_incremental_scopes_coexist_across_gmail_and_calendar() {
+fn oauth_engine_google_mcp_does_not_merge_incremental_grants() {
+    use crate::application::integrations::renewal::RevocationScope;
     let http = Arc::new(OAuthHttpClient::new(HttpDestinationPolicy::default()));
     let creds = OAuthClientCredentials {
         client_id: ExternalSubject::parse("google-shared-client").unwrap(),
@@ -1333,57 +1327,51 @@ fn oauth_engine_google_incremental_scopes_coexist_across_gmail_and_calendar() {
         redirect_url: url::Url::parse("https://openbot.example/auth/integrations/google/callback")
             .unwrap(),
     };
-    let gmail = builtin_manifest("gmail").unwrap();
-    let cal = builtin_manifest("google_calendar").unwrap();
-    let gmail_reg = manifest_registration(&gmail, Some(creds.clone()), http.clone()).unwrap();
-    let cal_reg = manifest_registration(&cal, Some(creds), http).unwrap();
-
-    for (name, reg) in [("gmail", &gmail_reg), ("google_calendar", &cal_reg)] {
-        let url = reg
-            .authorization
-            .as_ref()
-            .unwrap()
-            .authorization_url(AuthorizationRequest {
-                app: &reg.app,
-                state: "st-1",
-                challenge: "ch-1",
-            })
-            .unwrap();
-        // Finding 02 #4: incremental grants would merge one manifest's read-only and write
-        // bundles into one token, so they are not requested.
-        assert!(
-            !url.as_str().contains("include_granted_scopes"),
-            "{name} authorization_url must not merge earlier grants"
-        );
-    }
-
-    let combined_payload = google_v1_payload(
-        "google-shared-client",
-        "shared-google-sub",
-        "founder@example.com",
-        &[
-            "openid",
-            "email",
-            "https://www.googleapis.com/auth/gmail.readonly",
-            "https://www.googleapis.com/auth/gmail.send",
-            "https://www.googleapis.com/auth/calendar.readonly",
-            "https://www.googleapis.com/auth/calendar.events",
-        ],
-        "shared-access",
-        "shared-refresh",
-        Utc::now() + ChronoDuration::hours(1),
-    );
-    let mut registry = CodeOwnedRegistry::default();
-    registry.register_with_manifest(gmail_reg, gmail).unwrap();
-    registry.register_with_manifest(cal_reg, cal).unwrap();
-    for app in ["gmail", "google_calendar"] {
-        let entry = registry.get(&AppId::parse(app).unwrap()).unwrap();
-        entry
-            .adapter
-            .validate_use(&combined_payload, &entry.app)
-            // Another manifest's scopes are outside this app's capability vocabulary, so they
-            // neither widen nor narrow it.
-            .unwrap_or_else(|e| panic!("combined Google payload must validate for {app}: {e:?}"));
+    for manifest in [
+        "gmail_mcp",
+        "calendar_mcp-read_only",
+        "calendar_mcp-create_event",
+    ] {
+        for app in builtin_manifest(manifest).unwrap().apps().unwrap() {
+            let reg = manifest_registration(&app, Some(creds.clone()), http.clone()).unwrap();
+            let url = reg
+                .authorization
+                .as_ref()
+                .unwrap()
+                .authorization_url(AuthorizationRequest {
+                    app: &reg.app,
+                    state: "st-1",
+                    challenge: "ch-1",
+                })
+                .unwrap();
+            assert!(
+                !url::Url::parse(url.as_str())
+                    .unwrap()
+                    .query_pairs()
+                    .any(|(key, _)| key == "include_granted_scopes")
+            );
+            assert_eq!(
+                reg.renewal.revocation_scope(),
+                RevocationScope::CombinedProject
+            );
+            let mut scopes = app.oauth.as_ref().unwrap().requested_scopes(
+                reg.app
+                    .capabilities
+                    .iter()
+                    .map(|capability| capability.as_str()),
+            );
+            scopes.push("https://www.googleapis.com/auth/drive".into());
+            let payload = google_v1_payload(
+                "google-shared-client",
+                "shared-google-sub",
+                "fixture@example.test",
+                &scopes.iter().map(String::as_str).collect::<Vec<_>>(),
+                "shared-access",
+                "shared-refresh",
+                Utc::now() + ChronoDuration::hours(1),
+            );
+            assert!(reg.adapter.validate_use(&payload, &reg.app).is_err());
+        }
     }
 }
 

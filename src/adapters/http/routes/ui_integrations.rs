@@ -74,7 +74,7 @@ use crate::{
     domain::{
         entities::{
             company::CompanyAccess,
-            mcp::McpToolName,
+            mcp::{McpEndpoint, McpToolName},
             value_objects::{EmailAddress, HttpConnectionSlug, McpConnectionSlug},
         },
         integrations::{AccountKey, AccountMetadata, AppId, IntegrationError, PageRequest},
@@ -86,9 +86,11 @@ use crate::{
 
 use super::ui::{load_account, load_managed_company, load_readable_company, workspace_user};
 
+mod google;
+
 #[cfg(test)]
 #[path = "ui_integrations_tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 /// Every mutating browser route mounted by `/ui/integrations`, verified by the router-level
 /// `browser_security` CSRF test.
@@ -99,6 +101,10 @@ pub(super) const WRITE_ROUTES: &[&str] = &[
     "/ui/integrations/spec/preview",
     "/ui/integrations/spec/commit",
     "/ui/integrations/mcp-directory/install",
+    "/ui/integrations/google-mcp/install",
+    "/ui/integrations/google-mcp/discover",
+    "/ui/integrations/google-mcp/{connection_id}/review",
+    "/ui/integrations/google-mcp/{connection_id}/reset",
     "/ui/integrations/mcp-connections/{connection_id}/approve-tools",
     "/ui/integrations/gateways/connect",
     "/ui/integrations/gateways/{connection_id}/import",
@@ -113,6 +119,10 @@ pub fn router() -> Router<AppState> {
         .route("/ui/integrations", get(integrations_page))
         .route("/ui/integrations/catalog", get(catalog_fragment))
         .route("/ui/integrations/static-connect", post(static_connect))
+        .route("/ui/integrations/google-mcp/install", post(install_google_mcp))
+        .route("/ui/integrations/google-mcp/discover", post(google::discover))
+        .route("/ui/integrations/google-mcp/{connection_id}/review", get(google::review_page).post(google::review_submit))
+        .route("/ui/integrations/google-mcp/{connection_id}/reset", post(google::reset))
         .route(
             "/ui/integrations/http-connections/{connection_id}/operations/{operation_slug}/approval",
             post(toggle_operation_approval),
@@ -712,6 +722,58 @@ struct InstallMcpDirectoryForm {
     unit_id: Option<Uuid>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InstallGoogleMcpForm {
+    company_id: Uuid,
+    unit_id: Uuid,
+    entry_id: String,
+    slug: McpConnectionSlug,
+}
+
+async fn install_google_mcp(
+    workspace: IntegrationsWorkspace,
+    Form(form): Form<InstallGoogleMcpForm>,
+) -> AppResult<Response> {
+    use crate::application::integrations::catalog::CatalogConnectionKind;
+    use crate::application::integrations::manifests::is_google_mcp;
+    let app = AppId::parse(form.entry_id)?;
+    let entry = workspace
+        .catalog
+        .get(CatalogSourceKind::FirstPartyManifest, app.as_str())
+        .await?;
+    let endpoint = entry.install_preview.pinned_origins.as_slice();
+    let [endpoint] = endpoint else {
+        return Err(IntegrationError::Denied.into());
+    };
+    if entry.install_preview.connection_kind != CatalogConnectionKind::Mcp
+        || !is_google_mcp(endpoint)
+        || !workspace
+            .integrations
+            .connectable_apps()
+            .await?
+            .iter()
+            .any(|a| a.id == app)
+    {
+        return Err(IntegrationError::Denied.into());
+    }
+    let connection = workspace
+        .mcp_use_cases
+        .install_google(
+            workspace.user.id,
+            form.company_id,
+            form.unit_id,
+            app,
+            form.slug,
+            McpEndpoint::try_from(endpoint.clone()).map_err(AppError::BadRequest)?,
+        )
+        .await?;
+    Ok(no_store_redirect(&format!(
+        "/ui/companies/{}/connection-credentials/mcp/{}",
+        connection.company_id, connection.id
+    )))
+}
+
 async fn install_mcp_directory_entry(
     workspace: IntegrationsWorkspace,
     Form(form): Form<InstallMcpDirectoryForm>,
@@ -799,6 +861,11 @@ async fn approve_mcp_tools(
         .mcp_use_cases
         .get(workspace.user.id, form.company_id, connection_id)
         .await?;
+    if crate::application::integrations::manifests::reserved_google_mcp(current.endpoint.as_str()) {
+        return Err(AppError::BadRequest(
+            "Review Google MCP tools from the connection setup page".into(),
+        ));
+    }
     if current.revision != form.expected_revision {
         return Err(AppError::Conflict(
             "MCP connection changed; reload and try again".into(),
@@ -1149,6 +1216,9 @@ async fn resolve_spec_target_origin(
 }
 
 fn validate_static_connect_app(app: &str, pinned_origin: &str) -> AppResult<()> {
+    if crate::application::integrations::manifests::reserved_google_mcp(pinned_origin) {
+        return Err(crate::domain::integrations::IntegrationError::Denied.into());
+    }
     if matches!(app, "static-bearer" | "static-api-key") {
         return Ok(());
     }

@@ -173,11 +173,18 @@ impl CardTestEnv {
 
     fn workspace(&self, fixture: &Fixture, user_id: Uuid) -> VaultCardsWorkspace {
         VaultCardsWorkspace {
-            connect_sessions: self.persistence.clone(),
-            company_use_cases: fixture.companies.clone(),
-            integrations: self.integrations.clone(),
-            integration_bindings: self.integration_bindings.clone(),
-            workflow: self.workflow.clone(),
+            services: VaultCardServices {
+                sessions: Arc::new(SessionAuthority::new(
+                    &fixture.config,
+                    self.persistence.clone(),
+                )),
+                app_domain: fixture.config.app_domain_name.clone(),
+                connect_sessions: self.persistence.clone(),
+                company_use_cases: fixture.companies.clone(),
+                integrations: self.integrations.clone(),
+                integration_bindings: self.integration_bindings.clone(),
+                workflow: self.workflow.clone(),
+            },
             user: AuthenticatedUser { id: user_id },
         }
     }
@@ -286,6 +293,7 @@ async fn park_event_workflow(
         .workflow
         .service()
         .admit(AdmitWorkflowRequest {
+            selection: None,
             history_session: None,
             company_id: cid,
             actor,
@@ -557,7 +565,10 @@ async fn connect_card_resume_renders_ui_slack_teams_and_resumes_parked_workflow(
 
     let confirm_resp = confirm_connect_and_resume(
         env.workspace(&fixture, fixture.owner.id),
+        HeaderMap::new(),
         Form(ConfirmConnectForm {
+            screening_acceptance: None,
+            card_session: None,
             company_id: fixture.company.id,
             app: "static-bearer".into(),
             destination: "https://api.hubapi.com".into(),
@@ -867,7 +878,7 @@ async fn connect_card_resume_enforces_proposal_binding_private_desk_isolation_ui
         return;
     };
 
-    // Build an env where Gmail OAuth is configured so `ConnectAppCard` creates a real
+    // Build an env where GitHub OAuth is configured so `ConnectAppCard` creates a real
     // `connect_card_sessions` return target.
     let p = PostgresPersistence::with_credential_cipher(
         fixture.persistence.pool().clone(),
@@ -876,12 +887,15 @@ async fn connect_card_resume_enforces_proposal_binding_private_desk_isolation_ui
     let persistence = Arc::new(p.clone());
     let http = HttpDestinationPolicy::default();
     let registry = Arc::new(
-        crate::infra::integrations::configured_registry(
+        crate::infra::integrations::configured_registry_with_oauth(
             &fixture.config,
-            Some(crate::infra::config::GoogleOAuthConfig {
-                client_id: "test-google-client-id".into(),
-                client_secret: "test-google-client-secret".into(),
-            }),
+            &crate::infra::config::IntegrationOAuthConfig::from_lookup(|key| match key {
+                "INTEGRATION_GITHUB_CLIENT_ID" => Some("test-github-client".into()),
+                "INTEGRATION_GITHUB_CLIENT_SECRET" => Some("test-github-secret".into()),
+                _ => None,
+            })
+            .unwrap(),
+            http.clone(),
         )
         .expect("configured oauth registry"),
     );
@@ -1198,6 +1212,7 @@ async fn connect_card_resume_enforces_proposal_binding_private_desk_isolation_ui
         .workflow
         .service()
         .admit(AdmitWorkflowRequest {
+            selection: None,
             history_session: None,
             company_id: priv_cid,
             actor: owner_actor,
@@ -1297,8 +1312,8 @@ async fn connect_card_resume_enforces_proposal_binding_private_desk_isolation_ui
         env.workspace(&fixture, fixture.owner.id),
         Query(ConnectConsentQuery {
             company_id: fixture.company.id,
-            app: "gmail-read_only".into(),
-            destination: "https://gmail.googleapis.com".into(),
+            app: "github-read_only".into(),
+            destination: "https://api.github.com".into(),
             proposal_id: None,
             run_id: Some(priv_run.as_uuid()),
             correlation: Some(priv_corr.into()),
@@ -1308,15 +1323,12 @@ async fn connect_card_resume_enforces_proposal_binding_private_desk_isolation_ui
     .expect("oauth consent page");
     let (status, oauth_html) = response_text(oauth_page).await;
     assert_eq!(status, StatusCode::OK);
-    // Finding 02 #4: the page shows what this app's connect requests, read-only Gmail here.
+    // Finding 02 #4: the page shows what this app's connect requests, read-only GitHub here.
     assert!(
-        oauth_html.contains("https://www.googleapis.com/auth/gmail.readonly"),
+        oauth_html.contains("read:user"),
         "the selected app's real scopes are shown"
     );
-    assert!(
-        !oauth_html.contains("gmail.send"),
-        "no scope beyond the app's"
-    );
+    assert!(!oauth_html.contains(">repo<"), "no scope beyond the app's");
     let marker = r#"name="return_target" value="/ui/profile/vault/connect-sessions/"#;
     let start = oauth_html
         .find(marker)
@@ -1331,8 +1343,8 @@ async fn connect_card_resume_enforces_proposal_binding_private_desk_isolation_ui
         env.workspace(&fixture, fixture.owner.id),
         Query(ConnectConsentQuery {
             company_id: fixture.company.id,
-            app: "gmail-read_only".into(),
-            destination: "https://gmail.googleapis.com".into(),
+            app: "github-read_only".into(),
+            destination: "https://api.github.com".into(),
             proposal_id: None,
             run_id: Some(priv_run.as_uuid()),
             correlation: Some(priv_corr.into()),
@@ -1350,7 +1362,7 @@ async fn connect_card_resume_enforces_proposal_binding_private_desk_isolation_ui
     );
     let sessions: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM connect_card_sessions \
-              WHERE user_id = $1 AND app_id = 'gmail-read_only' AND run_id = $2",
+              WHERE user_id = $1 AND app_id = 'github-read_only' AND run_id = $2",
     )
     .bind(fixture.owner.id)
     .bind(priv_run.as_uuid())
@@ -1362,8 +1374,8 @@ async fn connect_card_resume_enforces_proposal_binding_private_desk_isolation_ui
         env.workspace(&fixture, fixture.owner.id),
         Query(ConnectConsentQuery {
             company_id: fixture.company.id,
-            app: "gmail-read_only".into(),
-            destination: "https://gmail.googleapis.com".into(),
+            app: "github-read_only".into(),
+            destination: "https://api.github.com".into(),
             proposal_id: None,
             run_id: None,
             correlation: Some("c".repeat(257)),
@@ -1394,18 +1406,18 @@ async fn connect_card_resume_enforces_proposal_binding_private_desk_isolation_ui
     .expect("owner resumes connect session");
     let (status, resumed_html) = response_text(resumed_page).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(resumed_html.contains("https://gmail.googleapis.com"));
-    assert!(resumed_html.contains("gmail.readonly"));
+    assert!(resumed_html.contains("https://api.github.com"));
+    assert!(resumed_html.contains("read:user"));
 
     // --- F4a: /ui Mailbox/Rooms `message_pane` natively renders outbound agent cards ---
     let card_prompt = InteractivePrompt::connect_app_card(&ConnectAppCardSpec {
         prompt_id: InteractivePromptId::random(),
         company_id: fixture.company.id,
         company_name: fixture.company.name.clone(),
-        app_slug: "gmail-read_only".into(),
-        app_display_name: "Gmail".into(),
-        destination_origin: "https://gmail.googleapis.com".into(),
-        scopes: vec!["gmail.readonly".into()],
+        app_slug: "github-read_only".into(),
+        app_display_name: "GitHub".into(),
+        destination_origin: "https://api.github.com".into(),
+        scopes: vec!["read:user".into()],
         proposal_id: None,
         run_id: Some(priv_run.as_uuid()),
         correlation: Some(priv_corr.into()),
@@ -1428,7 +1440,7 @@ async fn connect_card_resume_enforces_proposal_binding_private_desk_isolation_ui
             handle: Some("assistant".into()),
             transport: None,
         },
-        subject: "Connect Gmail".into(),
+        subject: "Connect GitHub".into(),
         body: encoded_card.clone(),
         attachments: vec![],
         direction: crate::entities::message::MessageDirection::Outbound,
@@ -1496,8 +1508,8 @@ async fn connect_card_sessions_are_one_per_context_owned_and_capped() {
     let p = &fixture.persistence;
     let context = |correlation: &str| ConnectCardSession {
         company_id: fixture.company.id,
-        app_id: "gmail-read_only".into(),
-        destination: "https://gmail.googleapis.com".into(),
+        app_id: "github-read_only".into(),
+        destination: "https://api.github.com".into(),
         proposal_id: None,
         run_id: None,
         correlation: Some(correlation.into()),

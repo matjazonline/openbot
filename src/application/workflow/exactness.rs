@@ -33,8 +33,8 @@ pub enum StepAccounting {
 pub fn step_accounting(kind: &str) -> StepAccounting {
     match kind {
         // `data.url` only constructs a URL from inputs (no request), like `data.map`.
-        "data.map" | "data.url" | "decision.rule" | "channel.no_reply" | "channel.deny"
-        | "channel.hand_off" | "wait.timer" => StepAccounting::Pure,
+        "gmail.reply" | "data.map" | "data.url" | "decision.rule" | "channel.no_reply"
+        | "channel.deny" | "channel.hand_off" | "wait.timer" => StepAccounting::Pure,
         "context.history" | "memory.load" | "learning.gather" => StepAccounting::RaisingRead,
         "agent.run" | "ai.classify" | "decision.agent" => StepAccounting::ModelStep,
         "message.send" | "message.reply" | "memory.save" | "watch.skip_item" | "learning.apply" => {

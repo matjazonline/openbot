@@ -94,6 +94,7 @@ impl CredentialAdapter for Adapter {
     }
     fn injection(&self, raw: &SecretString) -> IntegrationResult<TypedInjection> {
         Ok(TypedInjection {
+            calendar_owner: None,
             method: InjectionMethod::Bearer,
             value: self.payload(raw)?.token,
         })

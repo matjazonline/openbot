@@ -95,6 +95,7 @@ impl Fixture {
             | Self::TriageRouting
             | Self::DepartmentLead => agent_snapshots(self, company),
             Self::McpLookup => DependencySnapshots {
+                google_tools: vec![],
                 tools: vec![mcp_snapshot(company)],
                 ..Default::default()
             },
@@ -128,6 +129,7 @@ fn agent_snapshots(fixture: Fixture, company: CompanyId) -> DependencySnapshots 
         _ => "assistant",
     };
     DependencySnapshots {
+        google_tools: vec![],
         agents: if steps.is_empty() {
             vec![]
         } else {

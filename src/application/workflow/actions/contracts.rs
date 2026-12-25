@@ -30,6 +30,10 @@ pub enum ActionTarget {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ActionPolicyContext {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) calendar: Option<Box<crate::application::integrations::calendar::CalendarEvidence>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gmail: Option<crate::application::workflow::gmail::ActionEvidence>,
     pub integration: Option<crate::domain::integrations::authority::AuthorizationSnapshot>,
     pub actor: Uuid,
     pub capability_ceiling: Vec<TypeName>,

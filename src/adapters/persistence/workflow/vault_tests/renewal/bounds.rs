@@ -53,7 +53,7 @@ fn hung_registry(
     entered: Arc<AtomicUsize>,
 ) -> Arc<CodeOwnedRegistry> {
     let mut registry = CodeOwnedRegistry::default();
-    for app in ["gmail", "gmail-read"] {
+    for app in ["github", "github-mcp-sibling"] {
         let entry = f.vault.registry.get(&AppId::parse(app).unwrap()).unwrap();
         let RenewalStrategy::ReusableRefresh(inner) = &entry.renewal else {
             panic!("Reusable provider")

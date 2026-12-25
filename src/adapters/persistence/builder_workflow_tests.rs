@@ -635,6 +635,7 @@ async fn run_desk_message(
     for (binding_id, _) in active_bindings {
         let admitted = service
             .admit(AdmitWorkflowRequest {
+                selection: None,
                 history_session: None,
                 company_id: company,
                 actor,

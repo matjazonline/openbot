@@ -10,9 +10,9 @@ async fn begin_reply(router: &Router, f: &Fixture, body: &str) -> NavigationRepl
         .clone()
         .oneshot(request(
             "POST",
-            "/ui/profile/vault/apps/gmail/connect",
+            "/ui/profile/vault/apps/gmail_mcp-reply_draft/connect",
             Some(&f.cookie),
-            body,
+            &accept_screening(body),
             Some("http://localhost:3000"),
         ))
         .await
@@ -89,11 +89,11 @@ async fn integration_connect_navigation_uses_registered_navigation_and_shared_pr
         ),
     );
     assert_eq!(
-        html.matches("hx-post=\"/ui/profile/vault/apps/gmail/connect\"")
+        html.matches("hx-post=\"/ui/profile/vault/apps/gmail_mcp-reply_draft/connect\"")
             .count(),
         2
     );
-    assert_eq!(html.matches("hx-disabled-elt=\"find button\"").count(), 2);
+    assert_eq!(html.matches("hx-disabled-elt=\"find button\"").count(), 3);
     if let Some(dir) = std::env::var_os("OPENBOT_BROWSER_FIXTURE_DIR") {
         let dir = std::path::PathBuf::from(dir);
         std::fs::create_dir_all(&dir).unwrap();

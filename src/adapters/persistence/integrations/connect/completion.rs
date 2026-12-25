@@ -118,6 +118,12 @@ pub(super) async fn finalize(
     .await;
     let result = match account {
         Ok(account) => {
+            sqlx::query("UPDATE integration_accounts SET screening_acceptance=$2 WHERE id=$1")
+                .bind(account.as_uuid())
+                .bind(f.screening_acceptance.as_ref().map(AppPolicyDigest::as_str))
+                .execute(&mut *tx)
+                .await
+                .map_err(storage_error)?;
             let result = set_terminal(
                 &mut tx,
                 &f.owner,
@@ -190,6 +196,13 @@ fn prepare(
     if entry.provider.id != f.provider
         || entry.config.id != f.config
         || vault.registry.policy(&f.app)? != f.policy
+        || vault
+            .registry
+            .manifest(&f.app)
+            .is_some_and(|manifest| manifest.mcp.is_some())
+            && !crate::application::integrations::screening::current_acceptance(
+                f.screening_acceptance.as_ref().map(AppPolicyDigest::as_str),
+            )
     {
         return Err(IntegrationError::Denied);
     }

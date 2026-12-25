@@ -1393,6 +1393,64 @@ async fn blueprint_spec_operations_export_plan_apply_round_trip_across_companies
     );
 
     let apply_svc = PostgresBlueprintApply::new(p.clone(), templates);
+    let assert_reserved_origin = async |origin: &str| {
+        let mut reserved = reparsed.clone();
+        for operation in &mut reserved.unit.http_operations {
+            operation.origin = origin.to_owned();
+        }
+        let uploaded =
+            crate::application::blueprint::export::encode(&reserved, Encoding::Yaml).unwrap();
+        assert!(
+            matches!(parse_blueprint(&uploaded, Encoding::Yaml), Err(AppError::BadRequest(message)) if message.contains(".origin"))
+        );
+
+        // Exercise the storage boundary even when a caller already holds a typed document.
+        let planned = plan::plan(
+            &reserved,
+            &inputs_b,
+            &PlanOrigin::Person,
+            &deployment.catalogue,
+        )
+        .unwrap()
+        .expect("typed document produces an unbound connection step");
+        let result = apply_svc
+            .apply(ApplyCommand {
+                company: company_b,
+                actor: actor_b,
+                target: root_b_id,
+                blueprint: reserved,
+                document_digest: planned.document_digest,
+                plan_digest: planned.plan_digest,
+                key: format!("bp-reserved-host-{}", Uuid::new_v4()),
+                spam: SpamScanning::Available,
+                origin: ApplyOrigin::Person,
+            })
+            .await
+            .unwrap();
+        assert!(
+            matches!(result, Err(crate::application::ports::blueprint::ApplyRefusal::Operation {
+            error: AppError::BadRequest(message), ..
+        }) if message.contains("Google MCP hosts"))
+        );
+    };
+    for origin in [
+        "https://gmailmcp.googleapis.com",
+        "https://GMAILMCP.GOOGLEAPIS.COM.:8443/",
+        "https://calendarmcp.googleapis.com",
+        "https://CALENDARMCP.GOOGLEAPIS.COM.:8443/",
+    ] {
+        Box::pin(assert_reserved_origin(origin)).await;
+    }
+    let empty: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM workflow_http_connections WHERE company_id=$1),
+                (SELECT count(*) FROM workflow_http_operations WHERE company_id=$1)",
+    )
+    .bind(company_b.as_uuid())
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    assert_eq!(empty, (0, 0));
+
     let applied = apply_svc
         .apply(ApplyCommand {
             company: company_b,

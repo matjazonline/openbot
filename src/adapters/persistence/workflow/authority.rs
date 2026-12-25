@@ -258,7 +258,14 @@ pub(super) async fn supported_publication(
                         .await?;
                     }
                     Some("mcp") => {
-                        mcp::registered_on(tx, current.company_id(), tool).await?;
+                        // First-party selections are checked against the exact captured
+                        // connection and version by publication/readiness, never by a
+                        // registry search that may find another mailbox.
+                        if !snapshots.google_tools.iter().any(|selection| {
+                            &selection.slot == slot && selection.name == tool.contract.name
+                        }) {
+                            mcp::registered_on(tx, current.company_id(), tool).await?;
+                        }
                     }
                     _ => return Err(missing()),
                 },

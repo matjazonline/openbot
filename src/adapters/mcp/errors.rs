@@ -20,10 +20,16 @@ pub(super) fn initialization(error: rmcp::service::ClientInitializeError) -> App
 }
 
 pub(super) fn service(error: ServiceError, message: &'static str) -> AppError {
-    if let ServiceError::TransportSend(error) = &error
-        && authentication(error)
-    {
-        return AppError::McpAuthentication;
+    if let ServiceError::TransportSend(error) = &error {
+        if authentication(error) {
+            return AppError::McpAuthentication;
+        }
+        if matches!(
+            error.error.downcast_ref::<http::Error>(),
+            Some(http::Error::Client(http::HttpFailure::Screening))
+        ) {
+            return super::screening_blocked();
+        }
     }
     failed(message)
 }

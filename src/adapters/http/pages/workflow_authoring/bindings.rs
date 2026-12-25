@@ -40,6 +40,7 @@ pub struct BindingsView<'a> {
     pub versions: &'a [VersionSummary],
     /// The bindings the viewer may see.
     pub bindings: &'a [BindingUse],
+    pub google_starts: &'a BTreeMap<Uuid, &'static str>,
     pub truncated: bool,
     /// Bindings left out (of those listed) because they are on channels the viewer cannot see.
     pub hidden: usize,
@@ -207,12 +208,20 @@ fn binding_row(view: &BindingsView<'_>, binding: &BindingUse) -> String {
             revision = summary.state_revision,
         )
     };
+    let google_start = if let Some(label) = view.google_starts.get(&id) {
+        format!(
+            r#"<a class="link" href="/ui/workflow-runs/gmail-selection?company_id={company_id}&amp;binding_id={id}">{label}</a>"#
+        )
+    } else {
+        String::new()
+    };
     format!(
         r#"<li class="py-3" id="binding-{id}">
             <div class="flex flex-wrap items-center gap-2"><span class="font-semibold">{association}</span>{state}<span class="ml-auto flex gap-1">{toggle}</span></div>
             <p class="text-xs opacity-70">Runs {version} · {trigger} · as {run_as}</p>
             {resources}{schedules}
             <p class="font-mono text-[11px] opacity-60">binding {short} · state revision {revision} · <a class="link" href="/ui/workflow-runs?company_id={company_id}&amp;binding_id={id}">runs</a></p>{refused}
+            {google_start}
         </li>"#,
         association = escape_html_text(&super::versions::association_label(binding)),
         version = escape_html_text(&version_label(view.versions, summary.version.as_uuid())),
@@ -759,4 +768,21 @@ fn channel_binding_row(binding: &BindingUse, company_id: Uuid, responding: Optio
             .map(|trigger| format!("message trigger {}", trigger.as_str()))
             .unwrap_or_else(|| "no message trigger".to_owned())
     )
+}
+
+pub fn google_workflow_start_label(operations: &[String]) -> &'static str {
+    if operations.iter().any(|name| name == "suggest_time")
+        && operations.iter().any(|name| name == "create_draft")
+    {
+        "Start scheduling reply"
+    } else if operations.iter().any(|name| {
+        matches!(
+            name.as_str(),
+            "list_events" | "get_event" | "suggest_time" | "create_event"
+        )
+    }) {
+        "Start Calendar workflow"
+    } else {
+        "Start Gmail workflow"
+    }
 }

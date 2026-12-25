@@ -40,9 +40,13 @@ mod reconciliations;
 mod tools;
 mod ui;
 #[cfg(test)]
+pub(crate) use ui::fixture_browser_routes;
+#[cfg(test)]
 pub(crate) use ui::rerun_for_tests;
 #[cfg(test)]
 pub(crate) use ui::run_page_for_tests;
+#[cfg(test)]
+pub(crate) use ui::submit_gmail_selection_for_tests;
 
 /// A save carries a source of up to `MAX_SOURCE_BYTES` (256 KiB) as a JSON string, which escaping
 /// can grow up to six-fold; nothing else here comes close.
@@ -51,26 +55,7 @@ const BODY_LIMIT: usize = 2 * 1024 * 1024;
 pub fn router() -> Router<AppState> {
     let company = "/api/companies/{company_id}";
     Router::new()
-        .route(
-            &format!("{company}/workflow-definitions"),
-            get(definitions::list),
-        )
-        .route(
-            &format!("{company}/workflow-definitions/{{workflow_id}}"),
-            get(definitions::read).put(definitions::save),
-        )
-        .route(
-            &format!("{company}/workflow-definitions/{{workflow_id}}/validate"),
-            post(definitions::validate),
-        )
-        .route(
-            &format!("{company}/workflow-definitions/{{workflow_id}}/publish"),
-            post(definitions::publish),
-        )
-        .route(
-            &format!("{company}/workflow-definitions/{{workflow_id}}/archive"),
-            post(definitions::archive),
-        )
+        .merge(selection_routes())
         .route(
             &format!("{company}/workflow-templates"),
             get(definitions::templates),
@@ -98,31 +83,7 @@ pub fn router() -> Router<AppState> {
             &format!("{company}/channels/{{channel_id}}/response"),
             get(channel_replies::read).put(channel_replies::configure),
         )
-        .route(
-            &format!("{company}/workflow-bindings/{{binding_id}}"),
-            get(bindings::read).put(bindings::configure),
-        )
-        .route(
-            &format!("{company}/workflow-bindings/{{binding_id}}/activate"),
-            post(bindings::activate),
-        )
-        .route(
-            &format!("{company}/workflow-bindings/{{binding_id}}/deactivate"),
-            post(bindings::deactivate),
-        )
-        .route(
-            &format!("{company}/workflow-bindings/{{binding_id}}/runs"),
-            post(bindings::start_run),
-        )
         .merge(run_routes())
-        .route(
-            &format!("{company}/workflow-decisions/{{decision_id}}"),
-            get(decisions::read),
-        )
-        .route(
-            &format!("{company}/workflow-decisions/{{decision_id}}/submit"),
-            post(decisions::submit),
-        )
         .route(
             &format!("{company}/workflow-decisions/{{decision_id}}/comments"),
             post(decisions::comment),
@@ -159,12 +120,75 @@ pub fn router() -> Router<AppState> {
         )
         .merge(jev::router())
         .merge(ui::router())
+        .layer(axum::middleware::map_response(private_workflow_response))
+        .layer(DefaultBodyLimit::max(BODY_LIMIT))
+}
+
+async fn private_workflow_response(mut response: Response) -> Response {
+    response.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("private, no-store"),
+    );
+    response
+}
+
+pub(super) fn selection_routes<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    Engine: FromRef<S>,
+{
+    let company = "/api/companies/{company_id}";
+    Router::new()
+        .route(
+            &format!("{company}/workflow-definitions"),
+            get(definitions::list),
+        )
+        .route(
+            &format!("{company}/workflow-definitions/{{workflow_id}}"),
+            get(definitions::read).put(definitions::save),
+        )
+        .route(
+            &format!("{company}/workflow-definitions/{{workflow_id}}/validate"),
+            post(definitions::validate),
+        )
+        .route(
+            &format!("{company}/workflow-definitions/{{workflow_id}}/publish"),
+            post(definitions::publish),
+        )
+        .route(
+            &format!("{company}/workflow-definitions/{{workflow_id}}/archive"),
+            post(definitions::archive),
+        )
+        .route(
+            &format!("{company}/workflow-bindings/{{binding_id}}"),
+            get(bindings::read).put(bindings::configure),
+        )
+        .route(
+            &format!("{company}/workflow-bindings/{{binding_id}}/activate"),
+            post(bindings::activate),
+        )
+        .route(
+            &format!("{company}/workflow-bindings/{{binding_id}}/deactivate"),
+            post(bindings::deactivate),
+        )
+        .route(
+            &format!("{company}/workflow-bindings/{{binding_id}}/runs"),
+            post(bindings::start_run),
+        )
+        .route(
+            &format!("{company}/workflow-decisions/{{decision_id}}"),
+            get(decisions::read),
+        )
+        .route(
+            &format!("{company}/workflow-decisions/{{decision_id}}/submit"),
+            post(decisions::submit),
+        )
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
 }
 
 /// The run routes, over any state that holds the engine, so a test can mount them by themselves:
 /// the static `board` segment answers before `{run_id}` would refuse it as an id.
-fn run_routes<S>() -> Router<S>
+pub(super) fn run_routes<S>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
     Engine: FromRef<S>,

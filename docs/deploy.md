@@ -407,9 +407,8 @@ for the code-registered `X-API-Key` header. Values are encrypted on the server w
 credential key ring; this is not end-to-end encryption. Forms offer replacement, never readback.
 Company attachment uses an administrator's proposal followed by the credential owner's explicit
 confirmation of the company, connection, app and exact destination. Only deterministic workflow
-operations may use these grants; generic model tools cannot. Separate Google mailbox consent and
-private credential renewal are implemented. Business integration execution follows in phase 06.
-Google sign-in remains a separate login flow.
+operations may use these grants; generic model tools cannot. Google Workspace MCP uses separate account and company consent. Its tokens
+renew from the same private vault. Google sign-in uses a separate login flow.
 
 `integration_accounts.envelope` participates in the same `credentials status` and
 `credentials rotate` commands below, including keyset batches, unavailable-key reporting and
@@ -980,10 +979,9 @@ Limits:
 
 ### Connected apps and SaaS integration catalog
 
-Google mailbox and calendar consent can reuse `GOOGLE_OAUTH_CLIENT_ID` and
-`GOOGLE_OAUTH_CLIENT_SECRET`, or use dedicated per-vendor pairs read from the environment:
+OAuth connector credentials use dedicated per-vendor pairs read from the environment.
 
-- `INTEGRATION_GOOGLE_CLIENT_ID` / `INTEGRATION_GOOGLE_CLIENT_SECRET` (`gmail`, `google_calendar`)
+- `INTEGRATION_GOOGLE_MCP_CLIENT_ID` / `INTEGRATION_GOOGLE_MCP_CLIENT_SECRET` (Gmail and Calendar MCP)
 - `INTEGRATION_MICROSOFT_CLIENT_ID` / `INTEGRATION_MICROSOFT_CLIENT_SECRET` (`microsoft_outlook`)
 - `INTEGRATION_HUBSPOT_CLIENT_ID` / `INTEGRATION_HUBSPOT_CLIENT_SECRET` (`hubspot`)
 - `INTEGRATION_LINEAR_CLIENT_ID` / `INTEGRATION_LINEAR_CLIENT_SECRET` (`linear`)
@@ -999,55 +997,47 @@ from `APP_DOMAIN_NAME`. Use HTTPS for public deployments. See
 
 ### Google connected apps
 
-Google mailbox consent uses the existing `GOOGLE_OAUTH_CLIENT_ID` and
-`GOOGLE_OAUTH_CLIENT_SECRET` pair. It has a separate callback and credential store
-from Openbot sign-in. Register both the existing sign-in redirect and
-`<public-base>/auth/integrations/google/callback` on that web OAuth client; the public
-base comes from the application's `APP_DOMAIN_NAME` configuration. Use HTTPS for
-public deployments. The integration authorization flow requests offline access,
-PKCE, `openid`, `email`, `gmail.readonly`, and `gmail.send`. Connecting is an explicit
-owner action; ordinary workflow runs do not prompt for consent. See Google's
-[web-server authorization guide](https://developers.google.com/identity/protocols/oauth2/web-server).
+Deploy Gmail and Calendar MCP as a single replacement release. Keep both
+products disabled until separate live authorization, isolated synthetic accounts,
+Google project and administrator approvals, and the deployment checks below are
+complete. Review the [configuration and exact scopes](vault-integrations.md#google-mcp-configuration)
+and [owner workflow](gmail-workflows.md). Register the integration callback on
+the dedicated agent client. The sign-in pair uses its own callback.
 
-Enable `gmail.googleapis.com` in the client project's API library, following
-[Google's API enablement instructions](https://developers.google.com/workspace/guides/enable-apis).
-Choose an audience that includes the accounts you intend to connect: personal
-Gmail accounts need an External audience. In Testing, add the intended accounts
-as test users. Google's [audience guide](https://support.google.com/cloud/answer/15549945?hl=en)
-explains the available audiences and testing restrictions. External Testing
-refresh grants with Gmail scopes ordinarily expire after seven days; see
-[Google's token expiration rules](https://developers.google.com/identity/protocols/oauth2).
-
-`gmail.send` is sensitive and `gmail.readonly` is restricted. Public use can require
-OAuth verification, and storing or transmitting restricted-scope data can require
-a security assessment. Draft management is not included. Check Google's
-[current Gmail scope requirements](https://developers.google.com/workspace/gmail/api/auth/scopes)
-for your deployment. Workspace administrators may additionally restrict or block
-the app through [API controls](https://knowledge.workspace.google.com/admin/apps/control-which-third-party-and-internal-apps-access-google-workspace-data).
-Credential configuration alone does not establish Google verification or Workspace
-approval; startup does not contact Google to validate those approvals.
-
-A connected mailbox may differ from the owner's Openbot login address. Consent
-saves a private account; each company connection still needs the owner's explicit
-binding confirmation. Reconnecting changes authorization identity and requires
-fresh confirmation for existing company grants. Disconnecting locally erases usable
-local credentials and denies those grants; it does not revoke Google's combined
-project grant. Removing one company binding also does not revoke that provider grant.
-
-Connect attempts expire after ten minutes, with at most eight active attempts and
-32 retained outcomes per owner. PKCE verifiers are encrypted in the credential key
-inventory, erased when consumed or when bounded owner maintenance observes expiry,
-and removed on owner retirement. Keep encryption keys available until the existing
-rotation/status commands report convergence. Scripted provider tests do not establish
-live-project readiness. Business Gmail HTTP/MCP transport is delivered by vault
-phase 06, after authorization and private renewal are integrated.
+1. Close ingress and stop old workflow admissions. Drain old workers and
+   reconcile or record outstanding effects. Obtain authorization for a fresh
+   database. Resetting the database cannot undo effects at Google.
+2. Keep ingress closed during fresh database setup. Use the single
+   [init migration](../migrations/20260817000000_init_schema.sql) and the existing
+   advisory-locked startup migration path. Use the same non-root image and
+   private configuration for web and workers, the existing encryption key ring,
+   independent session and auth-attempt secrets, and an HTTPS public base.
+3. Verify effective grants with the actual deployment database role. Exercise
+   owner consent, grant revocation and action settlement, including the required
+   tables, triggers and functions. The init migration does not provision separate
+   Google roles. The checked-in PostgreSQL container bootstraps `open_bots` as
+   a superuser on a fresh volume. Verify the login used by the deployment's
+   `DATABASE_URL` independently of database-owner fixture tests.
+4. Allow outbound HTTPS to the pinned Gmail and Calendar MCP services and the
+   Google authorization, token and userinfo hosts in the manifests. The products
+   need no MCP directory, internal IP allowance or REST business credentials.
+   Reconnect accounts, review and approve tools, and republish bindings on the
+   fresh database.
+5. Verify the same screening and disclosure revision in each deployed process.
+   Run clean and blocked synthetic input and output probes for each product.
+   Disable payload capture in application, model, proxy and trace settings,
+   and inspect logs for absence of probe markers. Record the release, policy
+   version, acceptance revision, counts and redacted verdicts. Obtain separate
+   live acceptance for Gmail, Calendar and the combined flow before enabling them.
+6. Keep traffic closed on failure. Roll back under operator control with the
+   matching prior binary and a database reset. Reconcile external effects
+   separately.
 
 ### Private credential renewal
 
-Vault phase 05 supplies the private resolver for the authenticated transports planned in phase 06.
-Workflow handlers and the public gateway do not receive credential bytes. Google renewal uses
-one account lock across its bounded token request and credential write, shared by every permitted
-app and HTTP/MCP connection using that account. A cached access token needs at least 60 seconds
+Workflow handlers and the public gateway do not receive credential bytes.
+Google renewal uses one account lock across its bounded token request and
+credential write, shared by connections using that private account. A cached access token needs at least 60 seconds
 remaining. Entry-lock waits are limited to 5 seconds and provider work to 10 seconds, capped by the
 caller deadline; total resolution is capped at 30 seconds. These are code limits, not additional
 environment settings. Resolver transactions use a local 12-second idle allowance; general pool

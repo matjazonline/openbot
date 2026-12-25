@@ -908,9 +908,9 @@ async fn learning_authority_and_level_redaction() {
     sqlx::query(
         "INSERT INTO workflow_versions \
              (company_id, workflow_id, id, draft_revision, command_key, actor_id, title, \
-              description, source, bundle, content_hash, agent_ids, max_context_bytes) \
+              description, source, bundle, content_hash, agent_ids, max_context_bytes, google_tools) \
          VALUES ($1, $2, $3, 1, 'bound-wf', $4, 'Bound WF', '', 'steps: {triage: {type: agent.run}}', '\\x00'::bytea, \
-                 $5, ARRAY[]::uuid[], 1024)",
+                 $5, ARRAY[]::uuid[], 1024, '[]'::jsonb)",
     )
     .bind(f.company.as_uuid())
     .bind(bound_wf.as_uuid())

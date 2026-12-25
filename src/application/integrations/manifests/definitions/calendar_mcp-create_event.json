@@ -1,0 +1,55 @@
+{
+  "id": "calendar_mcp-create_event",
+  "display_name": "Google Calendar (create event)",
+  "description": "Check availability and request approval to create a primary-calendar event.",
+  "category": "calendar",
+  "auth_kind": {
+    "kind": "o_auth2_pkce"
+  },
+  "oauth": {
+    "provider_id": "google",
+    "config_id": "calendar_mcp-create_event",
+    "env_prefix": "GOOGLE_MCP",
+    "credential_schema": "google-v1",
+    "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",
+    "token_url": "https://oauth2.googleapis.com/token",
+    "revoke_url": "https://oauth2.googleapis.com/revoke",
+    "default_scopes": [
+      "openid",
+      "email"
+    ],
+    "capability_scopes": {
+      "calendar.read": [
+        "https://www.googleapis.com/auth/calendar.events"
+      ],
+      "calendar.create": [
+        "https://www.googleapis.com/auth/calendar.events"
+      ]
+    },
+    "pkce_required": true,
+    "extra_auth_params": {
+      "access_type": "offline",
+      "prompt": "consent"
+    },
+    "refresh_policy": "reusable",
+    "require_refresh_token": true,
+    "token_auth_method": "body_params",
+    "identity_endpoint": "https://openidconnect.googleapis.com/v1/userinfo",
+    "identity_extractor": {
+      "mode": "oidc_email_verified"
+    }
+  },
+  "capabilities": [
+    "calendar.read",
+    "calendar.create"
+  ],
+  "mcp": {
+    "endpoint": "https://calendarmcp.googleapis.com/mcp/v1self",
+    "tools": [
+      "list_events",
+      "get_event",
+      "suggest_time",
+      "create_event"
+    ]
+  }
+}

@@ -6,7 +6,7 @@ async fn vault_authoring_http_setup_scopes_connection_and_registration_and_check
     let f = Fixture::new().await;
     let create = || {
         Json(
-            serde_json::from_value(json!({"slug":"gmail","origin":"https://gmail.googleapis.com"}))
+            serde_json::from_value(json!({"slug":"github","origin":"https://api.github.com"}))
                 .unwrap(),
         )
     };
@@ -78,7 +78,7 @@ async fn vault_authoring_http_setup_scopes_connection_and_registration_and_check
 fn vault_authoring_http_setup_rejects_credentials_and_unrecognized_fields() {
     assert!(
         serde_json::from_value::<authoring::Create>(
-            json!({"slug":"gmail","origin":"https://gmail.googleapis.com","token":"never"})
+            json!({"slug":"github","origin":"https://api.github.com","token":"never"})
         )
         .is_err()
     );

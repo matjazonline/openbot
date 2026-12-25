@@ -56,6 +56,7 @@ async fn purpose_on(db: &mut PgConnection, result: &FencedWorkflowResult) -> App
         &activation,
         result.output.clone(),
         run.max_steps,
+        run.selected_thread.as_ref(),
     ) {
         Ok(completion) => completion,
         // The actual owner retires this invalid result without producing a final reply.

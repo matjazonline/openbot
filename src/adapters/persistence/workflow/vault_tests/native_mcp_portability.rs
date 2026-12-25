@@ -15,7 +15,7 @@ use crate::application::{
 #[tokio::test]
 async fn integration_portability_bearer_google_and_strict_oauth_use_real_native_mcp_without_workflow_branches()
  {
-    for case in [Case::Bearer, Case::Google, Case::Workspace] {
+    for case in [Case::Bearer, Case::Reusable, Case::Workspace] {
         Box::pin(native_mcp(case)).await;
     }
 }

@@ -1,0 +1,220 @@
+{
+  "title": "calendar-mcp-availability",
+  "source": {
+    "format_version": 1,
+    "workflow_id": "10000000-0000-4000-8000-000000000005",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "arguments": {
+          "type": "object",
+          "properties": {
+            "startTime": {
+              "type": "string"
+            },
+            "endTime": {
+              "type": "string"
+            },
+            "timeZone": {
+              "type": "string"
+            },
+            "attendeeEmails": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "durationMinutes": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "startTime",
+            "endTime",
+            "timeZone",
+            "attendeeEmails",
+            "durationMinutes"
+          ],
+          "additionalProperties": false
+        },
+        "calendar_owner": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "arguments",
+        "calendar_owner"
+      ],
+      "additionalProperties": false
+    },
+    "parameter_schema": true,
+    "output_schema": true,
+    "resources": [
+      {
+        "slot": "calendar",
+        "kind": "mcp"
+      }
+    ],
+    "entry": "availability",
+    "steps": {
+      "availability": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "calendar"
+          },
+          "tool": {
+            "literal": "suggest_time"
+          },
+          "arguments": {
+            "ref": "/input/arguments"
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      }
+    },
+    "limits": {
+      "max_steps": 10,
+      "max_context_bytes": 65536
+    }
+  },
+  "sample": {
+    "input": {
+      "calendar_owner": "owner@example.test",
+      "arguments": {
+        "startTime": "2027-01-12T10:00:00",
+        "endTime": "2027-01-12T10:30:00",
+        "timeZone": "Europe/Berlin",
+        "attendeeEmails": [
+          "ben@example.test",
+          "owner@example.test"
+        ],
+        "durationMinutes": 30
+      }
+    },
+    "params": {},
+    "agents": [],
+    "scripts": [
+      {
+        "workflow_id": "10000000-0000-4000-8000-000000000005",
+        "step": "availability",
+        "responses": [
+          {
+            "output": {
+              "isError": false,
+              "content": [],
+              "structuredContent": {
+                "timeSlots": [
+                  {
+                    "start": {
+                      "dateTime": "2027-01-12T09:00:00Z",
+                      "timeZone": "Europe/Berlin"
+                    },
+                    "end": {
+                      "dateTime": "2027-01-12T09:30:00Z",
+                      "timeZone": "Europe/Berlin"
+                    }
+                  }
+                ],
+                "omittedAttendees": []
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "reviewed_tools": {
+    "suggest_time": {
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "startTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "attendeeEmails": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "durationMinutes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "startTime",
+          "endTime",
+          "timeZone",
+          "attendeeEmails",
+          "durationMinutes"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "timeSlots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "object",
+                  "properties": {
+                    "dateTime": {
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "dateTime"
+                  ],
+                  "additionalProperties": false
+                },
+                "end": {
+                  "type": "object",
+                  "properties": {
+                    "dateTime": {
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "dateTime"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "start",
+                "end"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "omittedAttendees": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  }
+}

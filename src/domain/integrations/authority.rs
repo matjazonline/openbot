@@ -38,7 +38,7 @@ impl From<ApprovedDestination> for String {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UseGrant {
     pub host_scope: HostBinding,
@@ -140,10 +140,16 @@ pub fn authorize_dispatch(
 }
 
 #[derive(Clone, Copy)]
+pub enum ConfigurationAccess {
+    Enabled,
+    OwnerAuthorizedSetup,
+}
+
+#[derive(Clone, Copy)]
 pub struct ConfigurationAuthorityFacts {
     pub owner_is_member: bool,
     pub administrator_can_edit: bool,
-    pub connection_enabled: bool,
+    pub access: ConfigurationAccess,
     pub connection_revision: ConnectionRevision,
     pub catalog_revision: CatalogRevision,
 }
@@ -159,7 +165,8 @@ pub fn authorize_configuration(
     if &account.owner != owner
         || !facts.owner_is_member
         || !facts.administrator_can_edit
-        || !facts.connection_enabled
+        || (matches!(facts.access, ConfigurationAccess::OwnerAuthorizedSetup)
+            && !matches!(grant.purpose, InvocationKind::DeterministicMcp))
         || facts.connection_revision != expected.connection_revision
         || facts.catalog_revision != expected.catalog_revision
     {

@@ -593,6 +593,7 @@ pub(crate) struct ComposedDecisionChatCard {
 /// Never touches credential storage or private vault ports.
 pub trait IntegrationCardAppCatalog: Send + Sync {
     fn resolve_connect_app(&self, app_slug: &str) -> Option<String>;
+    fn connect_scopes(&self, app_slug: &str) -> Option<Vec<String>>;
 }
 
 /// Pure default lookup covering built-in first-party manifests and static secret apps when a
@@ -679,6 +680,26 @@ impl DecisionNotices {
             Some(catalog) => catalog.resolve_connect_app(app_slug),
             None => default_connect_app_display_name(app_slug),
         }
+    }
+
+    pub(crate) fn connect_scopes(
+        &self,
+        app: &crate::domain::integrations::AppId,
+    ) -> Option<Vec<String>> {
+        if let Some(catalog) = &self.app_catalog {
+            return catalog.connect_scopes(app.as_str());
+        }
+        let manifest = crate::application::integrations::manifests::builtin_manifests()
+            .ok()?
+            .iter()
+            .flat_map(|manifest| manifest.apps().into_iter().flatten())
+            .find(|manifest| manifest.id == app.as_str())?;
+        Some(
+            manifest
+                .oauth
+                .as_ref()?
+                .requested_scopes(manifest.capabilities.iter().map(String::as_str)),
+        )
     }
 
     pub(crate) fn notify_delivery_wakeup(&self) {

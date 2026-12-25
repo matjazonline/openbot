@@ -75,7 +75,7 @@ async fn parallel(kind: OwnerCase) {
         OwnerCase::SameOwner => assert_eq!(f.account.owner, account.owner),
         OwnerCase::DifferentUser => assert_ne!(f.account.owner, account.owner),
     }
-    attach_app(&second, &f.vault, &account, AppId::parse("gmail").unwrap()).await;
+    attach_app(&second, &f.vault, &account, AppId::parse("github").unwrap()).await;
     let a = prepared(&f.setup).await;
     let b = prepared(&second).await;
     let held = f.server.state.gate.clone().acquire_owned().await.unwrap();

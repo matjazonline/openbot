@@ -335,9 +335,9 @@ fn bounded_root_budget_and_external_kinds_never_fall_back() {
             "integration.request_connect",
             json!({
                 "status": "connected",
-                "app": "gmail-read_only",
+                "app": "github-read_only",
                 "account_id": "00000000-0000-4000-8000-000000000010",
-                "destination": "https://gmail.googleapis.com"
+                "destination": "https://api.github.com"
             }),
         ),
         (

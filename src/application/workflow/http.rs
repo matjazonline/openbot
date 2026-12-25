@@ -39,6 +39,11 @@ impl HttpOrigin {
         {
             return Err(invalid());
         }
+        if crate::application::integrations::manifests::reserved_google_mcp(value) {
+            return Err(AppError::BadRequest(
+                "Google MCP hosts require a Google MCP connection".into(),
+            ));
+        }
         Ok(Self(url.origin().ascii_serialization()))
     }
     pub fn as_str(&self) -> &str {

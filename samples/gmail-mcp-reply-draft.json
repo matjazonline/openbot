@@ -1,0 +1,362 @@
+{
+  "title": "gmail-mcp-reply-draft",
+  "source": {
+    "format_version": 1,
+    "workflow_id": "10000000-0000-4000-8000-000000000003",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "message_id": {
+          "type": "string"
+        },
+        "recipient": {
+          "type": "string"
+        },
+        "thread_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "message_id",
+        "recipient"
+      ],
+      "additionalProperties": false
+    },
+    "parameter_schema": {
+      "type": "object",
+      "properties": {
+        "reviewers": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "required": [
+        "reviewers"
+      ]
+    },
+    "output_schema": true,
+    "resources": [
+      {
+        "slot": "mail",
+        "kind": "mcp"
+      }
+    ],
+    "entry": "read",
+    "steps": {
+      "read": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "mail"
+          },
+          "tool": {
+            "literal": "get_message"
+          },
+          "arguments": {
+            "object": {
+              "messageId": {
+                "ref": "/input/message_id"
+              },
+              "messageFormat": {
+                "literal": "PLAIN_TEXT"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "compose"
+        }
+      },
+      "compose": {
+        "type": "agent.run",
+        "with": {
+          "agent": {
+            "literal": "mail-preparer"
+          },
+          "context": {
+            "object": {
+              "subject": {
+                "default": {
+                  "ref": "/steps/read/output/structuredContent/subject",
+                  "value": {
+                    "literal": ""
+                  }
+                }
+              },
+              "plaintextBody": {
+                "default": {
+                  "ref": "/steps/read/output/structuredContent/plaintextBody",
+                  "value": {
+                    "literal": ""
+                  }
+                }
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          }
+        },
+        "routes": {
+          "success": "reply"
+        }
+      },
+      "reply": {
+        "type": "gmail.reply",
+        "with": {
+          "message_id": {
+            "ref": "/input/message_id"
+          },
+          "selected": {
+            "ref": "/steps/read/output"
+          },
+          "reply": {
+            "ref": "/steps/compose/output"
+          }
+        },
+        "routes": {
+          "success": "save"
+        }
+      },
+      "save": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "mail"
+          },
+          "tool": {
+            "literal": "create_draft"
+          },
+          "arguments": {
+            "ref": "/steps/reply/output"
+          },
+          "approval": {
+            "object": {
+              "reviewers": {
+                "ref": "/params/reviewers"
+              },
+              "deadline": {
+                "ref": "/run/deadline"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "finish"
+        }
+      },
+      "finish": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "draft_id": {
+                "default": {
+                  "ref": "/steps/save/output/structuredContent/id",
+                  "value": {
+                    "literal": ""
+                  }
+                }
+              },
+              "thread_id": {
+                "default": {
+                  "ref": "/steps/save/output/structuredContent/threadId",
+                  "value": {
+                    "literal": ""
+                  }
+                }
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "draft_id": {
+                  "type": "string"
+                },
+                "thread_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "draft_id",
+                "thread_id"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      }
+    },
+    "limits": {
+      "max_steps": 10,
+      "max_context_bytes": 65536
+    }
+  },
+  "sample": {
+    "input": {
+      "thread_id": "T",
+      "message_id": "B",
+      "recipient": "ben@example.test"
+    },
+    "params": {
+      "reviewers": [
+        {
+          "kind": "principal",
+          "id": "00000000-0000-0000-0000-000000000001"
+        }
+      ]
+    },
+    "scripts": [
+      {
+        "workflow_id": "10000000-0000-4000-8000-000000000003",
+        "step": "read",
+        "responses": [
+          {
+            "output": {
+              "content": [],
+              "isError": false,
+              "structuredContent": {
+                "id": "B",
+                "threadId": "T",
+                "sender": "ben@example.test",
+                "subject": "Selected",
+                "plaintextBody": "The selected request is for Thursday."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "workflow_id": "10000000-0000-4000-8000-000000000003",
+        "step": "compose",
+        "responses": [
+          {
+            "output": "Thursday works for me.",
+            "tokens": 10
+          }
+        ]
+      },
+      {
+        "workflow_id": "10000000-0000-4000-8000-000000000003",
+        "step": "save",
+        "responses": [
+          {
+            "output": {
+              "content": [],
+              "isError": false,
+              "structuredContent": {
+                "id": "draft-1",
+                "threadId": "T"
+              }
+            },
+            "approval": true
+          }
+        ]
+      }
+    ],
+    "agents": []
+  },
+  "reviewed_tools": {
+    "get_message": {
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "messageId": {
+            "type": "string"
+          },
+          "messageFormat": {
+            "const": "PLAIN_TEXT"
+          }
+        },
+        "required": [
+          "messageId",
+          "messageFormat"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "string"
+          },
+          "sender": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "plaintextBody": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "threadId",
+          "sender",
+          "subject",
+          "plaintextBody"
+        ]
+      }
+    },
+    "create_draft": {
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "replyToMessageId": {
+            "type": "string"
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subject": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "replyToMessageId",
+          "to",
+          "subject",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "threadId"
+        ]
+      }
+    }
+  }
+}

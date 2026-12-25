@@ -6,6 +6,7 @@ use crate::{
 struct SourceRow {
     destination: ApprovedDestination,
     revision: i64,
+    binding: HostBinding,
     reference: Option<IntegrationReference>,
 }
 async fn source_on(
@@ -24,6 +25,7 @@ async fn source_on(
             Ok(SourceRow {
                 destination: ApprovedDestination::parse(c.origin.as_str())?,
                 revision: c.revision,
+                binding: binding(target.company, target.connection, target.kind),
                 reference: match c.credential_source {
                     CredentialSource::Integration(reference) => Some(reference),
                     _ => None,
@@ -41,6 +43,7 @@ async fn source_on(
             Ok(SourceRow {
                 destination: ApprovedDestination::parse(c.endpoint.as_str())?,
                 revision: c.revision,
+                binding: mcp_binding(&c),
                 reference: match c.auth {
                     McpAuth::Integration(reference) => Some(reference),
                     _ => None,
@@ -80,10 +83,20 @@ impl PostgresIntegrationBindings {
                         reference,
                         client: &client_namespace(),
                         scope: &company_binding(target.company),
-                        binding: &binding(target.company, target.connection, target.kind),
+                        binding: &current.binding,
                     })
                     .await?,
             },
+        };
+        let google_setup = if target.kind == BindingKind::Mcp {
+            super::super::mcp::google_setup::on(&mut tx, target.company, target.connection)
+                .await?
+                .map(|setup| GoogleSetupInfo {
+                    app: setup.app,
+                    phase: setup.phase,
+                })
+        } else {
+            None
         };
         tx.rollback().await?;
         Ok(BindingSourceInfo {
@@ -91,6 +104,7 @@ impl PostgresIntegrationBindings {
             destination: current.destination,
             revision: current.revision,
             source,
+            google_setup,
         })
     }
 }

@@ -128,12 +128,6 @@ fn render_step_skills(skills: &crate::application::workflow::run_views::StepSkil
 fn unrestricted_step_body(view: &StepBodyView<'_>) -> String {
     let step = view.step;
     let company_id = view.company_id;
-    let section = |title: &str, body: String| {
-        format!(
-            r#"<div class="space-y-1"><p class="text-xs font-semibold">{}</p>{body}</div>"#,
-            escape_html_text(title)
-        )
-    };
     let mut parts = vec![format!(
         r#"<p class="text-xs opacity-70">Created {created}{activated}{completed}{choice}{route}</p>"#,
         created = format_date_time(step.created_at),
@@ -160,6 +154,15 @@ fn unrestricted_step_body(view: &StepBodyView<'_>) -> String {
             _ => String::new(),
         },
     )];
+    if let Some(result) = &step.calendar {
+        parts.push(calendar_result(result));
+    }
+    if let Some(crate::application::workflow::gmail::StepResult::Draft(draft)) = &step.gmail {
+        let id = escape_html_text(draft["draft_id"].as_str().unwrap_or_default());
+        parts.push(format!(
+            r#"<p><strong>Draft saved</strong> <span class="font-mono">{id}</span></p>"#
+        ));
+    }
     if let Some(agent) = &step.agent {
         parts.push(section(
             "Agent selected for this step",
@@ -182,15 +185,80 @@ fn unrestricted_step_body(view: &StepBodyView<'_>) -> String {
             .map(json_preview)
             .unwrap_or_else(|| r#"<p class="text-xs opacity-70">Not frozen yet.</p>"#.to_owned()),
     ));
-    parts.push(section(
-        "Output",
-        step.committed_output
-            .as_ref()
-            .map(json_preview)
-            .unwrap_or_else(|| {
-                r#"<p class="text-xs opacity-70">No output committed.</p>"#.to_owned()
-            }),
-    ));
+    if let Some(result) = &step.gmail {
+        use crate::application::workflow::gmail::StepResult;
+        match result {
+            StepResult::Search { projection, .. } => {
+                let rows = projection["threads"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|thread| {
+                        format!(
+                            "<li>Thread {}</li>",
+                            escape_html_text(thread["id"].as_str().unwrap_or_default())
+                        )
+                    })
+                    .collect::<String>();
+                let paging = if projection["incomplete"] == true {
+                    "<p>Another search page is available.</p>"
+                } else {
+                    ""
+                };
+                let empty = if rows.is_empty() {
+                    "<p>No visible threads on this page.</p>"
+                } else {
+                    ""
+                };
+                parts.push(section(
+                    "Gmail search results",
+                    format!("{paging}{empty}<ul>{rows}</ul>"),
+                ));
+            }
+            StepResult::Thread { projection, .. } => {
+                let rows = projection["messages"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|message| {
+                        let field =
+                            |key| escape_html_text(message[key].as_str().unwrap_or("Unavailable"));
+                        format!(
+                            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                            field("id"),
+                            field("sender"),
+                            field("date"),
+                            field("subject")
+                        )
+                    })
+                    .collect::<String>();
+                let incomplete = if projection["incomplete"] == true {
+                    "<p>Some message metadata was unavailable.</p>"
+                } else {
+                    ""
+                };
+                parts.push(section("Gmail thread",format!(r#"{incomplete}<p>Message bodies and attachments omitted.</p>
+                    <table class="table table-sm"><thead><tr><th>Message ID</th><th>Sender</th><th>Date</th><th>Subject</th></tr></thead><tbody>{rows}</tbody></table>"#)));
+            }
+            StepResult::Message(projection) => {
+                parts.push(section("Gmail message", json_preview(projection)))
+            }
+            StepResult::Draft(_) => {}
+        }
+    } else if !matches!(
+        step.calendar,
+        Some(crate::application::workflow::calendar::StepResult::AvailabilityLookupFailed)
+    ) {
+        parts.push(section(
+            "Output",
+            step.committed_output
+                .as_ref()
+                .map(json_preview)
+                .unwrap_or_else(|| {
+                    r#"<p class="text-xs opacity-70">No output committed.</p>"#.to_owned()
+                }),
+        ));
+    }
     if !step.tool_calls.calls.is_empty() {
         parts.push(section("Tool calls", tool_calls_section(&step.tool_calls)));
     }
@@ -223,7 +291,7 @@ fn unrestricted_step_body(view: &StepBodyView<'_>) -> String {
             ),
         ));
     }
-    if !step.receipts.is_empty() {
+    if !step.receipts.is_empty() && step.gmail.is_none() && step.calendar.is_none() {
         let rows: String = step
             .receipts
             .iter()
@@ -306,7 +374,10 @@ fn unrestricted_step_body(view: &StepBodyView<'_>) -> String {
         &step.channel_calls,
         view.calls,
     ));
-    format!(r#"<div class="space-y-3">{}</div>"#, parts.join(""))
+    format!(
+        r#"<div hx-history="false" class="space-y-3">{}</div>"#,
+        parts.join("")
+    )
 }
 
 fn truncation_footer(step: &StepView) -> String {
@@ -410,5 +481,63 @@ fn json_text_preview(raw: &str, truncated: bool) -> String {
     format!(
         r#"<pre class="max-h-96 overflow-auto rounded-box bg-base-200 p-3 font-mono text-xs">{}</pre>{note}"#,
         escape_html_text(raw),
+    )
+}
+
+fn calendar_result(result: &crate::application::workflow::calendar::StepResult) -> String {
+    use crate::application::workflow::calendar::StepResult;
+    match result {
+        StepResult::Created(event) => {
+            let id = escape_html_text(event["id"].as_str().unwrap_or_default());
+            if let Some(link) = event["link"].as_str() {
+                format!(
+                    r#"<p><strong>Event created</strong> <a class="link" href="{}">{id}</a></p>"#,
+                    escape_html_attr(link)
+                )
+            } else {
+                format!(
+                    r#"<p><strong>Event created</strong> <span class="font-mono">{id}</span></p>"#
+                )
+            }
+        }
+        StepResult::AvailabilityLookupFailed => {
+            "<p>Calendar availability lookup failed. No verified suggestions are available.</p>"
+                .to_owned()
+        }
+        StepResult::Availability(result) => match result["status"].as_str() {
+            Some("verified") => section("Verified suggestions", json_preview(result)),
+            Some("unknown") => section(
+                "Availability unknown",
+                json_preview(&result["omitted_attendees"]),
+            ),
+            _ => "<p>No matching suggestion.</p>".to_owned(),
+        },
+        StepResult::List { projection, .. } => {
+            let heading = if projection["partial"] == true {
+                "Calendar events · partial results"
+            } else {
+                "Calendar events"
+            };
+            section(heading, json_preview(&projection["events"]))
+        }
+        StepResult::Event(event) => section("Calendar event", json_preview(event)),
+        StepResult::GuardRefused(failure) => {
+            use crate::application::integrations::dispatch::CalendarGuardFailure;
+            let message = match failure {
+                CalendarGuardFailure::Unavailable => "The final availability lookup failed.",
+                CalendarGuardFailure::NoMatchingTime => "The selected time is no longer available.",
+                CalendarGuardFailure::UnknownGuests => {
+                    "Availability is unknown for one or more participants."
+                }
+            };
+            format!("<p>{message} Choose another time to request a new booking.</p>")
+        }
+    }
+}
+
+fn section(title: &str, body: String) -> String {
+    format!(
+        r#"<div class="space-y-1"><p class="text-xs font-semibold">{}</p>{body}</div>"#,
+        escape_html_text(title)
     )
 }

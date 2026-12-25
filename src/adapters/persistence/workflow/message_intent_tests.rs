@@ -1258,6 +1258,7 @@ async fn message_intent_admission_replay_with_another_delivery_policy_conflicts(
     let trigger = TriggerId::new(Uuid::new_v4());
     let correlation = crate::entities::correlation::CorrelationId::new();
     let request = |policy| AdmitWorkflowRequest {
+        selection: None,
         history_session: None,
         company_id: company,
         actor: s.owner(),

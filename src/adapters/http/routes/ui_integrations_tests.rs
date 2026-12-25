@@ -86,8 +86,7 @@ impl TestEnv {
         let persistence = Arc::new(p.clone());
         let http = HttpDestinationPolicy::default();
         let registry = Arc::new(
-            crate::infra::integrations::configured_registry(&config, None)
-                .expect("configured registry"),
+            crate::infra::integrations::configured_registry(&config).expect("configured registry"),
         );
         let vault = PostgresVault::with_registry(p.clone(), registry.clone());
         let bindings = Arc::new(PostgresIntegrationBindings {
@@ -1389,3 +1388,6 @@ async fn ac2_external_gateway_connect_import_cross_admin_disable_and_rbac() {
 
     server.abort();
 }
+
+#[path = "ui_integrations_google_tests.rs"]
+pub(in crate::adapters::http::routes) mod google_tests;

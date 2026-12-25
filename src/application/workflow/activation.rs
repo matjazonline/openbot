@@ -131,10 +131,12 @@ pub fn prepare_inputs(
     step: &StepId,
     context: &Context<'_>,
 ) -> AppResult<Value> {
-    bundle
+    let prepared = bundle
         .prepare_step_inputs(step, context)
-        .map(|prepared| prepared.value().clone())
-        .map_err(|diagnostic| AppError::BadRequest(diagnostic.message.into()))
+        .map_err(|diagnostic| AppError::BadRequest(diagnostic.message.into()))?;
+    super::gmail::check_inputs(bundle, prepared.value(), context)?;
+    super::calendar::check_reply_input(bundle, step, context, prepared.value())?;
+    Ok(prepared.value().clone())
 }
 
 /// Shared pure preparation for durable activation and isolated samples.

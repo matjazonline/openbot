@@ -181,8 +181,26 @@ pub struct McpOperationRevoke {
     pub version: Uuid,
 }
 
+pub struct GoogleToolReview {
+    pub name: crate::entities::mcp::McpToolName,
+    pub expected_version: Option<Uuid>,
+    pub approval_required: bool,
+}
+
+pub struct GoogleCatalogReview {
+    pub connection: Uuid,
+    pub catalog_revision: i64,
+    pub tools: Vec<GoogleToolReview>,
+}
+
 #[async_trait]
 pub trait McpOperations: Send + Sync {
+    async fn review_google_catalog(
+        &self,
+        company: CompanyId,
+        actor: WorkflowActor,
+        review: GoogleCatalogReview,
+    ) -> AppResult<()>;
     async fn reviewed_mcp_operations(
         &self,
         company: CompanyId,

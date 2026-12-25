@@ -19,9 +19,9 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 #[derive(Clone)]
-struct ConnectionServices {
-    workflow: std::sync::Arc<crate::infra::workflow::WorkflowServices>,
-    mcp_use_cases: std::sync::Arc<crate::use_cases::mcp::McpUseCases>,
+pub(super) struct ConnectionServices {
+    pub(super) workflow: std::sync::Arc<crate::infra::workflow::WorkflowServices>,
+    pub(super) mcp_use_cases: std::sync::Arc<crate::use_cases::mcp::McpUseCases>,
 }
 impl axum::extract::FromRef<AppState> for ConnectionServices {
     fn from_ref(state: &AppState) -> Self {
@@ -32,7 +32,11 @@ impl axum::extract::FromRef<AppState> for ConnectionServices {
     }
 }
 
-pub(super) fn router() -> Router<AppState> {
+pub(super) fn router<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    ConnectionServices: axum::extract::FromRef<S>,
+{
     Router::new()
         .route(
             "/api/companies/{company}/http-connections",

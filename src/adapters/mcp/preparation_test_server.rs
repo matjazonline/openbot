@@ -2,8 +2,9 @@
 use crate::entities::mcp::McpDiscoveredTool;
 use axum::{
     Json, Router,
-    extract::State,
+    extract::{Request, State},
     http::{HeaderMap, StatusCode},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::post,
 };
@@ -15,6 +16,7 @@ use tokio_util::sync::CancellationToken;
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Counts {
+    pub received: usize,
     pub initialize: usize,
     pub initialized: usize,
     pub catalogs: usize,
@@ -60,18 +62,124 @@ impl Stage {
         self.release.add_permits(64);
     }
 }
+#[derive(Default)]
+struct CallScript {
+    priming: Option<&'static str>,
+    rpc_error: Option<Value>,
+    fail_delete: bool,
+    list_hold: Option<Arc<Stage>>,
+    gmail: Option<GmailMailbox>,
+    calendar: Option<CalendarFixture>,
+}
+
+#[derive(Default)]
+struct CalendarFixture {
+    calls: Vec<Value>,
+    created: Vec<Value>,
+    replies: std::collections::VecDeque<CalendarReply>,
+}
+
+pub(crate) struct CalendarReply {
+    pub result: Value,
+    pub hold: Option<Arc<Stage>>,
+    pub lose_response: bool,
+}
+
+impl From<Value> for CalendarReply {
+    fn from(result: Value) -> Self {
+        Self {
+            result,
+            hold: None,
+            lose_response: false,
+        }
+    }
+}
+
+#[derive(Default)]
+struct GmailMailbox {
+    drafts: Vec<Value>,
+    calls: Vec<Value>,
+    read_override: Option<Value>,
+    search_override: Option<Value>,
+    thread_override: Option<Value>,
+    search_cursor: Option<String>,
+    draft_response_override: Option<Value>,
+    drop_draft_reply: bool,
+    draft_response_hold: Option<Arc<Stage>>,
+}
+
+impl GmailMailbox {
+    fn call(&mut self, call: &Value) -> Option<Value> {
+        let arguments = &call["arguments"];
+        let cursor = self.search_cursor.as_deref().unwrap_or("continue-page");
+        let data = match call["name"].as_str()? {
+            "search_threads" if arguments["pageToken"].is_null() => {
+                if let Some(result) = self.search_override.take() {
+                    return Some(result);
+                }
+                json!({"threads":[],"nextPageToken":cursor})
+            }
+            "search_threads" if arguments["pageToken"] == cursor => {
+                json!({"threads":[{"id":"T"}]})
+            }
+            "get_thread" if arguments == &json!({"threadId":"T","messageFormat":"MINIMAL"}) => {
+                if let Some(result) = self.thread_override.take() {
+                    return Some(result);
+                }
+                json!({
+                    "id":"T",
+                    "messages":[
+                        {"id":"A","sender":"ada@example.test","subject":"Earlier","date":"2026-12-01"},
+                        {"id":"B","sender":"ben@example.test","subject":"Selected","date":"2026-12-02"},
+                        {"id":"C","sender":"cam@example.test","subject":"Later","date":"2026-12-03"}
+                    ]
+                })
+            }
+            "get_message"
+                if arguments == &json!({"messageId":"B","messageFormat":"PLAIN_TEXT"}) =>
+            {
+                if let Some(result) = self.read_override.take() {
+                    return Some(result);
+                }
+                json!({
+                    "id":"B","threadId":"T","sender":"ben@example.test","subject":"Selected",
+                    "plaintextBody":"The selected request is for Thursday."
+                })
+            }
+            "create_draft" => {
+                let draft = json!({
+                    "id":format!("draft-{}", self.drafts.len() + 1),
+                    "threadId":"T",
+                    "arguments":arguments
+                });
+                self.drafts.push(draft.clone());
+                if let Some(result) = self.draft_response_override.take() {
+                    return Some(result);
+                }
+                json!({"id":draft["id"],"threadId":draft["threadId"]})
+            }
+            _ => return None,
+        };
+        Some(json!({"content":[],"isError":false,"structuredContent":data}))
+    }
+}
+
 #[derive(Clone)]
 struct Peer {
     counts: Arc<Mutex<Counts>>,
     hold: Option<Arc<Stage>>,
     name: String,
     sse: bool,
-    tools: Vec<McpDiscoveredTool>,
+    call_script: Arc<Mutex<CallScript>>,
+    tools: Arc<Mutex<Vec<McpDiscoveredTool>>>,
     result: Value,
-    expected: Option<SecretString>,
+    expected: Arc<Mutex<Option<SecretString>>>,
 }
 pub(crate) struct Server {
     pub url: String,
+    expected: Arc<Mutex<Option<SecretString>>>,
+    tools: Arc<Mutex<Vec<McpDiscoveredTool>>>,
+    call_script: Arc<Mutex<CallScript>>,
     counts: Arc<Mutex<Counts>>,
     hold: Option<Arc<Stage>>,
     stop: CancellationToken,
@@ -116,6 +224,32 @@ impl Server {
         ))
         .await
     }
+    pub(crate) async fn google_fixture(
+        sse: bool,
+        tools: Vec<McpDiscoveredTool>,
+        result: Value,
+    ) -> Self {
+        Box::pin(Self::configured(
+            None,
+            "counted-google-mcp".into(),
+            sse,
+            tools,
+            result,
+            Some(SecretString::from("fixture-google-bearer")),
+        ))
+        .await
+    }
+    pub(crate) async fn held_google_fixture(hold: Arc<Stage>) -> Self {
+        Box::pin(Self::configured(
+            Some(hold),
+            "counted-google-mcp".into(),
+            false,
+            vec![],
+            json!({"content":[],"isError":false}),
+            Some(SecretString::from("fixture-google-bearer")),
+        ))
+        .await
+    }
     async fn configured(
         hold: Option<Arc<Stage>>,
         name: String,
@@ -129,16 +263,24 @@ impl Server {
         let counts = Arc::new(Mutex::new(Counts::default()));
         let stop = CancellationToken::new();
         let token = stop.clone();
+        let call_script = Arc::new(Mutex::new(CallScript::default()));
+        let tools = Arc::new(Mutex::new(tools));
+        let expected = Arc::new(Mutex::new(expected));
         let router = Router::new()
             .route("/mcp", post(message).delete(delete))
+            .layer(middleware::from_fn_with_state(
+                counts.clone(),
+                count_received,
+            ))
             .with_state(Peer {
                 counts: counts.clone(),
                 hold: hold.clone(),
                 name,
                 sse,
-                tools,
+                call_script: call_script.clone(),
+                tools: tools.clone(),
                 result,
-                expected,
+                expected: expected.clone(),
             });
         let task = tokio::spawn(async move {
             axum::serve(listener, router)
@@ -148,12 +290,166 @@ impl Server {
         });
         Self {
             url,
+            expected,
+            tools,
+            call_script,
             counts,
             hold,
             stop,
             task: Some(task),
         }
     }
+    pub(crate) fn expect_bearer(&self, bearer: SecretString) {
+        *self.expected.lock().unwrap() = Some(bearer);
+    }
+
+    pub fn prime_calls(&self, data: &'static str) {
+        self.call_script.lock().unwrap().priming = Some(data);
+    }
+    pub fn fail_calls_with_json_rpc_error(&self, error: Value) {
+        self.call_script.lock().unwrap().rpc_error = Some(error);
+    }
+
+    pub(crate) fn hold_next_list(&self, stage: Arc<Stage>) {
+        self.call_script.lock().unwrap().list_hold = Some(stage);
+    }
+
+    pub(crate) fn fail_delete(&self) {
+        self.call_script.lock().unwrap().fail_delete = true;
+    }
+
+    pub(crate) fn replace_tools(&self, tools: Vec<McpDiscoveredTool>) {
+        *self.tools.lock().unwrap() = tools;
+    }
+
+    pub(crate) fn install_gmail_mailbox(&self) {
+        self.call_script.lock().unwrap().gmail = Some(GmailMailbox::default());
+    }
+
+    pub(crate) fn gmail_search_cursor(&self, cursor: String) {
+        self.call_script
+            .lock()
+            .unwrap()
+            .gmail
+            .as_mut()
+            .unwrap()
+            .search_cursor = Some(cursor);
+    }
+
+    pub(crate) fn gmail_search_override(&self, result: Value) {
+        self.call_script
+            .lock()
+            .unwrap()
+            .gmail
+            .as_mut()
+            .unwrap()
+            .search_override = Some(result);
+    }
+
+    pub(crate) fn gmail_thread_override(&self, result: Value) {
+        self.call_script
+            .lock()
+            .unwrap()
+            .gmail
+            .as_mut()
+            .unwrap()
+            .thread_override = Some(result);
+    }
+
+    pub(crate) fn gmail_read_override(&self, result: Value) {
+        self.call_script
+            .lock()
+            .unwrap()
+            .gmail
+            .as_mut()
+            .unwrap()
+            .read_override = Some(result);
+    }
+
+    pub(crate) fn drop_gmail_draft_reply(&self) {
+        self.call_script
+            .lock()
+            .unwrap()
+            .gmail
+            .as_mut()
+            .unwrap()
+            .drop_draft_reply = true;
+    }
+
+    pub(crate) fn gmail_draft_response_override(&self, result: Value) {
+        self.call_script
+            .lock()
+            .unwrap()
+            .gmail
+            .as_mut()
+            .unwrap()
+            .draft_response_override = Some(result);
+    }
+
+    pub(crate) fn hold_gmail_draft_response(&self, stage: Arc<Stage>) {
+        self.call_script
+            .lock()
+            .unwrap()
+            .gmail
+            .as_mut()
+            .unwrap()
+            .draft_response_hold = Some(stage);
+    }
+
+    pub(crate) fn gmail_calls(&self) -> Vec<Value> {
+        self.call_script
+            .lock()
+            .unwrap()
+            .gmail
+            .as_ref()
+            .unwrap()
+            .calls
+            .clone()
+    }
+
+    pub(crate) fn gmail_drafts(&self) -> Vec<Value> {
+        self.call_script
+            .lock()
+            .unwrap()
+            .gmail
+            .as_ref()
+            .unwrap()
+            .drafts
+            .clone()
+    }
+
+    pub(crate) fn script_calendar(&self, replies: impl IntoIterator<Item = CalendarReply>) {
+        self.call_script
+            .lock()
+            .unwrap()
+            .calendar
+            .get_or_insert_with(Default::default)
+            .replies
+            .extend(replies);
+    }
+
+    pub(crate) fn calendar_calls(&self) -> Vec<Value> {
+        self.call_script
+            .lock()
+            .unwrap()
+            .calendar
+            .as_ref()
+            .unwrap()
+            .calls
+            .clone()
+    }
+
+    pub(crate) fn calendar_events(&self) -> Vec<Value> {
+        self.call_script
+            .lock()
+            .unwrap()
+            .calendar
+            .as_ref()
+            .unwrap()
+            .created
+            .clone()
+    }
+
     pub fn counts(&self) -> Counts {
         *self.counts.lock().unwrap()
     }
@@ -181,6 +477,15 @@ impl Drop for Server {
         }
     }
 }
+async fn count_received(
+    State(counts): State<Arc<Mutex<Counts>>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    counts.lock().unwrap().received += 1;
+    next.run(request).await
+}
+
 async fn message(
     State(peer): State<Peer>,
     headers: HeaderMap,
@@ -190,7 +495,7 @@ async fn message(
     if headers.get("authorization").is_none() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    if let Some(expected) = &peer.expected
+    if let Some(expected) = peer.expected.lock().unwrap().as_ref()
         && headers
             .get("authorization")
             .and_then(|value| value.to_str().ok())
@@ -214,31 +519,105 @@ async fn message(
         "notifications/cancelled" => return StatusCode::ACCEPTED.into_response(),
         "tools/list" => {
             peer.counts.lock().unwrap().catalogs += 1;
-            let tools=peer.tools.iter().map(|tool|json!({"name":tool.name,"description":tool.description,"inputSchema":tool.input_schema,"outputSchema":tool.output_schema})).collect::<Vec<_>>();
-            json!({"tools":tools})
+            let hold = peer.call_script.lock().unwrap().list_hold.take();
+            if let Some(stage) = hold {
+                stage.wait().await;
+            }
+            let offered = peer.tools.lock().unwrap();
+            let offset = match body["params"]["cursor"].as_str() {
+                Some(cursor) => match cursor.parse::<usize>() {
+                    Ok(offset) if offset < offered.len() => offset,
+                    _ => return StatusCode::BAD_REQUEST.into_response(),
+                },
+                None => 0,
+            };
+            let tools = offered.iter().skip(offset).take(1).map(|tool| json!({
+                "name":tool.name,"description":tool.description,"inputSchema":tool.input_schema,"outputSchema":tool.output_schema
+            })).collect::<Vec<_>>();
+            if offset + 1 < offered.len() {
+                json!({"tools":tools,"nextCursor":(offset + 1).to_string()})
+            } else {
+                json!({"tools":tools})
+            }
         }
         "tools/call" => {
-            if !peer.tools.is_empty()
-                && !peer
-                    .tools
-                    .iter()
-                    .any(|tool| body["params"]["name"].as_str() == Some(tool.name.as_str()))
+            if let Some(gmail) = peer.call_script.lock().unwrap().gmail.as_mut() {
+                gmail.calls.push(body["params"].clone());
+            }
             {
-                return StatusCode::BAD_REQUEST.into_response();
+                let offered = peer.tools.lock().unwrap();
+                if !offered.is_empty()
+                    && !offered
+                        .iter()
+                        .any(|tool| body["params"]["name"].as_str() == Some(tool.name.as_str()))
+                {
+                    return StatusCode::BAD_REQUEST.into_response();
+                }
             }
             peer.counts.lock().unwrap().calls += 1;
-            peer.result.clone()
+            let (result, hold, lost) = {
+                let mut script = peer.call_script.lock().unwrap();
+                if let Some(calendar) = script.calendar.as_mut() {
+                    let params = &body["params"];
+                    calendar.calls.push(params.clone());
+                    let reply = calendar.replies.pop_front();
+                    if params["name"] == "create_event" && reply.is_some() {
+                        calendar.created.push(params["arguments"].clone());
+                    }
+                    match reply {
+                        Some(reply) => (Some(reply.result), reply.hold, reply.lose_response),
+                        None => (None, None, false),
+                    }
+                } else {
+                    match script.gmail.as_mut() {
+                        Some(gmail) => {
+                            let draft = body["params"]["name"] == "create_draft";
+                            let result = gmail.call(&body["params"]);
+                            let hold = if draft {
+                                gmail.draft_response_hold.take()
+                            } else {
+                                None
+                            };
+                            (result, hold, draft && gmail.drop_draft_reply)
+                        }
+                        None => (Some(peer.result.clone()), None, false),
+                    }
+                }
+            };
+            let Some(result) = result else {
+                return StatusCode::BAD_REQUEST.into_response();
+            };
+            if let Some(stage) = hold {
+                stage.wait().await;
+            }
+            if lost {
+                let body = axum::body::Body::from_stream(futures::stream::once(async {
+                    Err::<axum::body::Bytes, _>(std::io::Error::other("synthetic response lost"))
+                }));
+                return Response::new(body);
+            }
+            result
         }
         _ => return StatusCode::BAD_REQUEST.into_response(),
     };
-    let envelope = json!({"jsonrpc":"2.0","id":body["id"],"result":result});
+    let mut envelope = json!({"jsonrpc":"2.0","id":body["id"],"result":result});
+    let mut priming = String::new();
+    if body["method"] == "tools/call" {
+        let config = peer.call_script.lock().unwrap();
+        if let Some(error) = &config.rpc_error {
+            envelope = json!({"jsonrpc":"2.0","id":body["id"],"error":error});
+        }
+        if let Some(data) = config.priming {
+            priming = format!("event: message\ndata: {data}\n\n");
+        }
+    }
     if peer.sse {
         return (
             [
                 ("mcp-session-id", "fixture-session"),
                 ("content-type", "text/event-stream"),
             ],
-            format!("event: message\ndata: {envelope}\n\n"),
+            format!("{priming}event: message\ndata: {envelope}\n\n"),
         )
             .into_response();
     }
@@ -246,5 +625,52 @@ async fn message(
 }
 async fn delete(State(peer): State<Peer>) -> StatusCode {
     peer.counts.lock().unwrap().deletes += 1;
-    StatusCode::NO_CONTENT
+    if peer.call_script.lock().unwrap().fail_delete {
+        StatusCode::INTERNAL_SERVER_ERROR
+    } else {
+        StatusCode::NO_CONTENT
+    }
+}
+
+#[tokio::test]
+async fn gmail_mcp_oauth_fixture_counts_requests_rejected_before_application() {
+    let server = Server::google_fixture(
+        false,
+        vec![McpDiscoveredTool {
+            name: "search_threads".to_owned().try_into().unwrap(),
+            description: "Search fixture threads".into(),
+            input_schema: json!({"type":"object"}),
+            output_schema: None,
+        }],
+        json!({"content":[]}),
+    )
+    .await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    for (bearer, expected) in [
+        ("wrong-fixture-bearer", StatusCode::UNAUTHORIZED),
+        ("fixture-google-bearer", StatusCode::BAD_REQUEST),
+    ] {
+        let response = client
+            .post(&server.url)
+            .bearer_auth(bearer)
+            .json(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_message"}}))
+            .send().await.unwrap();
+        assert_eq!(response.status(), expected);
+    }
+    assert_eq!(
+        server.counts(),
+        Counts {
+            received: 2,
+            ..Counts::default()
+        }
+    );
+    let accepted = client
+        .post(&server.url)
+        .bearer_auth("fixture-google-bearer")
+        .json(&json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"search_threads"}}))
+        .send().await.unwrap();
+    assert_eq!(accepted.status(), StatusCode::OK);
+    let counters = server.counts();
+    assert_eq!(counters.received, 3);
+    assert_eq!(counters.calls, 1);
 }

@@ -20,7 +20,7 @@ use crate::{
                 mcp_directory::{DEFAULT_MCP_DIRECTORY_CACHE_TTL, McpDirectorySource},
             },
             connect::ConnectService,
-            manifests::{ConnectorAuthKind, builtin_manifests},
+            manifests::{ConnectorAuthKind, GOOGLE_MCP_PREFIX, builtin_manifests},
             registry::{CodeOwnedRegistry, static_registry},
             *,
         },
@@ -32,17 +32,24 @@ use crate::{
         McpDirectoryConfig,
     },
 };
+#[cfg(test)]
 use secrecy::SecretString;
 use std::{collections::BTreeMap, sync::Arc};
-struct StaticAppCatalog(BTreeMap<String, String>);
+struct StaticAppCatalog {
+    names: BTreeMap<String, String>,
+    scopes: BTreeMap<String, Vec<String>>,
+}
 
 impl crate::application::workflow::decisions::IntegrationCardAppCatalog for StaticAppCatalog {
     fn resolve_connect_app(&self, app_slug: &str) -> Option<String> {
-        self.0.get(app_slug).cloned()
+        self.names.get(app_slug).cloned()
+    }
+    fn connect_scopes(&self, app_slug: &str) -> Option<Vec<String>> {
+        self.scopes.get(app_slug).cloned()
     }
 }
 
-pub(super) struct IntegrationServices {
+pub(crate) struct IntegrationServices {
     pub gateway: Arc<dyn IntegrationGateway>,
     pub bindings: Arc<dyn IntegrationBindings>,
     pub discovery: Arc<dyn crate::application::use_cases::mcp::McpIntegrationDiscovery>,
@@ -60,31 +67,62 @@ pub(super) fn gateway(
     mcp: Arc<dyn crate::application::services::mcp_client::McpClient>,
     memory_url: Option<&str>,
 ) -> anyhow::Result<IntegrationServices> {
-    let mcp_directory_config = McpDirectoryConfig::from_env();
-    let gateways_config = ExternalGatewaysConfig::from_env()?;
-    gateway_with_config(p, c, mcp, memory_url, mcp_directory_config, gateways_config)
+    let login = GoogleOAuthConfig::from_env();
+    gateway_with_config(
+        p,
+        c,
+        mcp,
+        memory_url,
+        GatewayConfig {
+            mcp_directory_config: McpDirectoryConfig::from_env(),
+            gateways_config: ExternalGatewaysConfig::from_env()?,
+            login_client_id: login.as_ref().map(|login| login.client_id.as_str()),
+            oauth: IntegrationOAuthConfig::from_env()?,
+            #[cfg(test)]
+            scripted_oauth: None,
+        },
+    )
 }
 
-pub(super) fn gateway_with_config(
+#[derive(Default)]
+struct GatewayConfig<'a> {
+    mcp_directory_config: McpDirectoryConfig,
+    gateways_config: ExternalGatewaysConfig,
+    login_client_id: Option<&'a str>,
+    oauth: IntegrationOAuthConfig,
+    #[cfg(test)]
+    scripted_oauth: Option<Arc<OAuthHttpClient>>,
+}
+
+fn gateway_with_config(
     p: &PostgresPersistence,
     c: &AppConfig,
     mcp: Arc<dyn crate::application::services::mcp_client::McpClient>,
     memory_url: Option<&str>,
-    mcp_directory_config: McpDirectoryConfig,
-    gateways_config: ExternalGatewaysConfig,
+    setup: GatewayConfig<'_>,
 ) -> anyhow::Result<IntegrationServices> {
+    if let (Some(agent), Some(login)) = (
+        setup.oauth.for_prefix(GOOGLE_MCP_PREFIX),
+        setup.login_client_id,
+    ) && agent.client_id == login
+    {
+        anyhow::bail!("INTEGRATION_GOOGLE_MCP_CLIENT_ID must differ from GOOGLE_OAUTH_CLIENT_ID");
+    }
     // No integration call may reach the memory service either (phase 05 E5).
     let http = match memory_url {
         Some(url) => HttpDestinationPolicy::default().reserving(url)?,
         None => HttpDestinationPolicy::default(),
     };
-    let oauth_config = IntegrationOAuthConfig::from_env()?;
-    let registry = Arc::new(configured_registry_with_oauth(
-        c,
-        GoogleOAuthConfig::from_env(),
-        &oauth_config,
-        http.clone(),
-    )?);
+    let oauth_http = Arc::new(OAuthHttpClient::new(http.clone()));
+    #[cfg(test)]
+    let oauth_http = setup.scripted_oauth.unwrap_or(oauth_http);
+    let manifests = builtin_manifests()?;
+    let registry = Arc::new(configured_registry_inner(c, &setup.oauth, oauth_http)?);
+    let GatewayConfig {
+        mcp_directory_config,
+        gateways_config,
+        ..
+    } = setup;
     let vault = PostgresVault::with_registry(p.clone(), registry.clone());
     let bindings = Arc::new(PostgresIntegrationBindings {
         persistence: p.clone(),
@@ -106,13 +144,9 @@ pub(super) fn gateway_with_config(
         DEFAULT_MCP_DIRECTORY_CACHE_TTL,
     );
     let mut app_names: BTreeMap<String, String> = BTreeMap::new();
-    if let Ok(manifests) = builtin_manifests() {
-        for manifest in manifests {
-            if let Ok(apps) = manifest.apps() {
-                for app in apps {
-                    app_names.insert(app.id, app.display_name);
-                }
-            }
+    for manifest in manifests {
+        for app in manifest.apps()? {
+            app_names.insert(app.id, app.display_name);
         }
     }
     for app in registry.binding_apps() {
@@ -127,7 +161,14 @@ pub(super) fn gateway_with_config(
     }
     let card_app_catalog: Arc<
         dyn crate::application::workflow::decisions::IntegrationCardAppCatalog,
-    > = Arc::new(StaticAppCatalog(app_names));
+    > = Arc::new(StaticAppCatalog {
+        names: app_names,
+        scopes: registry
+            .connectable()
+            .into_iter()
+            .map(|app| (app.id.as_str().to_owned(), app.requested_scopes))
+            .collect(),
+    });
     let execution = Arc::new(
         crate::application::integrations::execute::AuthenticatedExecution {
             registry,
@@ -148,7 +189,9 @@ pub(super) fn gateway_with_config(
     let persistence_arc = Arc::new(p.clone());
     let mcp_directory_installer = Arc::new(McpDirectoryInstaller::new(persistence_arc.clone()));
     let mut catalog_sources: Vec<Arc<dyn CatalogSource>> = vec![
-        Arc::new(FirstPartyManifestSource::builtin()),
+        Arc::new(FirstPartyManifestSource::from_manifests(
+            manifests.to_vec(),
+        )?),
         Arc::new(mcp_directory_source),
     ];
     let mut external_gateways = BTreeMap::new();
@@ -218,26 +261,29 @@ fn provider_redirect_url(base: &str, provider_id: &str) -> anyhow::Result<url::U
 }
 
 #[cfg(test)]
-pub(crate) fn configured_registry(
-    c: &AppConfig,
-    google: Option<GoogleOAuthConfig>,
-) -> anyhow::Result<CodeOwnedRegistry> {
+pub(crate) fn configured_registry(c: &AppConfig) -> anyhow::Result<CodeOwnedRegistry> {
     configured_registry_with_oauth(
         c,
-        google,
         &IntegrationOAuthConfig::default(),
         HttpDestinationPolicy::default(),
     )
 }
 
+#[cfg(test)]
 pub(crate) fn configured_registry_with_oauth(
     c: &AppConfig,
-    google: Option<GoogleOAuthConfig>,
     oauth_config: &IntegrationOAuthConfig,
     http_policy: HttpDestinationPolicy,
 ) -> anyhow::Result<CodeOwnedRegistry> {
+    configured_registry_inner(c, oauth_config, Arc::new(OAuthHttpClient::new(http_policy)))
+}
+
+fn configured_registry_inner(
+    c: &AppConfig,
+    oauth_config: &IntegrationOAuthConfig,
+    oauth_http: Arc<OAuthHttpClient>,
+) -> anyhow::Result<CodeOwnedRegistry> {
     let mut registry = static_registry();
-    let oauth_http = Arc::new(OAuthHttpClient::new(http_policy));
     let base = callback_base_url(c)?;
 
     for manifest in builtin_manifests()? {
@@ -246,19 +292,7 @@ pub(crate) fn configured_registry_with_oauth(
                 let Some(oauth) = &manifest.oauth else {
                     continue;
                 };
-                let creds = if let Some(explicit) = oauth_config.for_prefix(&oauth.env_prefix) {
-                    Some((explicit.client_id.clone(), explicit.client_secret.clone()))
-                } else if oauth.env_prefix == "GOOGLE" {
-                    google.as_ref().map(|g| {
-                        (
-                            g.client_id.clone(),
-                            SecretString::from(g.client_secret.clone()),
-                        )
-                    })
-                } else {
-                    None
-                };
-                let Some((client_id, client_secret)) = creds else {
+                let Some(credentials) = oauth_config.for_prefix(&oauth.env_prefix) else {
                     continue;
                 };
                 let redirect_url = provider_redirect_url(&base, &oauth.provider_id)?;
@@ -268,8 +302,8 @@ pub(crate) fn configured_registry_with_oauth(
                     let entry = manifest_registration(
                         &app,
                         Some(OAuthClientCredentials {
-                            client_id: ExternalSubject::parse(client_id.clone())?,
-                            client_secret: client_secret.clone(),
+                            client_id: ExternalSubject::parse(credentials.client_id.clone())?,
+                            client_secret: credentials.client_secret.clone(),
                             redirect_url: redirect_url.clone(),
                         }),
                         oauth_http.clone(),
@@ -292,6 +326,36 @@ pub(crate) fn configured_registry_with_oauth(
 }
 
 #[cfg(test)]
+pub(crate) fn services_with_scripted_oauth(
+    persistence: &PostgresPersistence,
+    config: &AppConfig,
+    oauth: &IntegrationOAuthConfig,
+    oauth_http: Arc<OAuthHttpClient>,
+    mcp: Arc<dyn crate::application::services::mcp_client::McpClient>,
+) -> anyhow::Result<IntegrationServices> {
+    gateway_with_config(
+        persistence,
+        config,
+        mcp,
+        None,
+        GatewayConfig {
+            oauth: oauth.clone(),
+            scripted_oauth: Some(oauth_http),
+            ..Default::default()
+        },
+    )
+}
+
+#[cfg(test)]
+pub(crate) fn registry_with_scripted_oauth(
+    config: &AppConfig,
+    oauth: &IntegrationOAuthConfig,
+    http: Arc<OAuthHttpClient>,
+) -> anyhow::Result<CodeOwnedRegistry> {
+    configured_registry_inner(config, oauth, http)
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::infra::config::IntegrationOAuthCredentials;
@@ -299,15 +363,14 @@ mod tests {
     #[test]
     fn integration_portability_production_composition_registers_no_test_provider_or_app() {
         let config = AppConfig::for_test();
-        for google in [
-            None,
-            Some(GoogleOAuthConfig {
-                client_id: "production-composition-fixture-client".into(),
-                client_secret: "not-a-live-secret".into(),
-            }),
+        for oauth in [
+            IntegrationOAuthConfig::default(),
+            google_mcp_tests::oauth_pair(GOOGLE_MCP_PREFIX, "production-agent-fixture"),
         ] {
-            let enabled = google.is_some();
-            let registry = configured_registry(&config, google).unwrap();
+            let enabled = oauth.for_prefix(GOOGLE_MCP_PREFIX).is_some();
+            let registry =
+                configured_registry_with_oauth(&config, &oauth, HttpDestinationPolicy::default())
+                    .unwrap();
             assert!(
                 registry
                     .get(&AppId::parse("static-bearer").unwrap())
@@ -319,12 +382,12 @@ mod tests {
                     .is_ok()
             );
             assert!(registry.get(&AppId::parse("stripe").unwrap()).is_ok());
-            // Finding 02 #4: one app per capability bundle, none for the whole manifest.
+            // Each Google app uses its own reviewed capability bundle.
             for app in [
-                "gmail-read_only",
-                "gmail-send_and_write",
-                "google_calendar-read_only",
-                "google_calendar-events_write",
+                "gmail_mcp-read_only",
+                "gmail_mcp-reply_draft",
+                "calendar_mcp-read_only",
+                "calendar_mcp-create_event",
             ] {
                 assert_eq!(
                     registry.get(&AppId::parse(app).unwrap()).is_ok(),
@@ -335,6 +398,7 @@ mod tests {
             for app in [
                 "gmail",
                 "google_calendar",
+                "gmail_mcp",
                 "hubspot-read_only",
                 "microsoft_outlook",
             ] {
@@ -346,7 +410,7 @@ mod tests {
                 "workspace-writer",
                 "workspace-other-client",
                 "workspace-strict",
-                "gmail-mcp-fixture",
+                "reusable-oauth-mcp-fixture",
             ] {
                 assert!(
                     registry.get(&AppId::parse(fixture).unwrap()).is_err(),
@@ -385,7 +449,7 @@ mod tests {
             "IntegrationOAuthCredentials Debug output must redact client_secret"
         );
         let registry =
-            configured_registry_with_oauth(&config, None, &oauth, HttpDestinationPolicy::default())
+            configured_registry_with_oauth(&config, &oauth, HttpDestinationPolicy::default())
                 .unwrap();
         // Finding 02 #4: each bundle is its own app with only its own capabilities and rules.
         let read_only = AppId::parse("hubspot-read_only").unwrap();
@@ -477,8 +541,7 @@ mod tests {
             &config,
             mcp_client.clone(),
             None,
-            McpDirectoryConfig::default(),
-            ExternalGatewaysConfig::default(),
+            GatewayConfig::default(),
         )
         .expect("air-gapped composition");
         assert!(!air_gapped.mcp_directory_configured);
@@ -490,16 +553,19 @@ mod tests {
             &config,
             mcp_client,
             None,
-            McpDirectoryConfig {
-                index_url: Some("https://mcp.openbot.example/index.json".into()),
+            GatewayConfig {
+                mcp_directory_config: McpDirectoryConfig {
+                    index_url: Some("https://mcp.openbot.example/index.json".into()),
+                },
+                gateways_config: ExternalGatewaysConfig::from_lookup(|k| match k {
+                    "INTEGRATION_GATEWAY_ACTION_URL" => {
+                        Some("https://actions.acme-cloud.example".into())
+                    }
+                    _ => None,
+                })
+                .unwrap(),
+                ..Default::default()
             },
-            ExternalGatewaysConfig::from_lookup(|k| match k {
-                "INTEGRATION_GATEWAY_ACTION_URL" => {
-                    Some("https://actions.acme-cloud.example".into())
-                }
-                _ => None,
-            })
-            .unwrap(),
         )
         .expect("configured composition");
         assert!(configured.mcp_directory_configured);
@@ -514,7 +580,7 @@ mod tests {
         assert!(
             configured
                 .card_app_catalog
-                .resolve_connect_app("gmail-read_only")
+                .resolve_connect_app("gmail_mcp-read_only")
                 .is_some()
         );
         assert!(
@@ -529,5 +595,280 @@ mod tests {
         assert!(
             crate::application::workflow::registry::TYPES.contains(&"integration.request_secret")
         );
+    }
+}
+
+#[cfg(test)]
+mod google_mcp_tests {
+    use super::*;
+    use crate::application::integrations::catalog::{
+        CatalogConnectionKind, CatalogQuery, CatalogSourceKind,
+    };
+    use crate::application::integrations::manifests::{
+        ConnectorManifest, GMAIL_MCP_ENDPOINT, builtin_manifest,
+    };
+    use crate::infra::config::IntegrationOAuthCredentials;
+
+    pub(super) fn oauth_pair(prefix: &str, id: &str) -> IntegrationOAuthConfig {
+        IntegrationOAuthConfig {
+            vendors: BTreeMap::from([(
+                prefix.into(),
+                IntegrationOAuthCredentials {
+                    client_id: id.into(),
+                    client_secret: SecretString::from("synthetic-secret"),
+                },
+            )]),
+        }
+    }
+
+    #[tokio::test]
+    async fn vault_google_e2e_mcp_production_registry() {
+        let config = AppConfig::for_test();
+        let pool = sqlx::PgPool::connect_lazy("postgres://unused@127.0.0.1:1/unused").unwrap();
+        let persistence = PostgresPersistence::new(pool);
+        let mcp = Arc::new(crate::adapters::mcp::HttpMcpClient::new(
+            crate::adapters::mcp::policy::EndpointPolicy::default(),
+        ));
+        let login = GoogleOAuthConfig {
+            client_id: "login-client".into(),
+            client_secret: "test-secret".into(),
+        };
+        let reused_client = gateway_with_config(
+            &persistence,
+            &config,
+            mcp.clone(),
+            None,
+            GatewayConfig {
+                login_client_id: Some(&login.client_id),
+                oauth: oauth_pair(GOOGLE_MCP_PREFIX, &login.client_id),
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            reused_client.err().unwrap().to_string(),
+            "INTEGRATION_GOOGLE_MCP_CLIENT_ID must differ from GOOGLE_OAUTH_CLIENT_ID"
+        );
+        let agent = oauth_pair(GOOGLE_MCP_PREFIX, "agent-client");
+        let retired = [
+            "gmail",
+            "gmail-read_only",
+            "gmail-send_and_write",
+            "google_calendar",
+            "google_calendar-read_only",
+            "google_calendar-events_write",
+        ];
+        for (login_client_id, oauth) in [
+            (
+                Some(login.client_id.as_str()),
+                IntegrationOAuthConfig::default(),
+            ),
+            (None, agent),
+        ] {
+            let login_page =
+                crate::adapters::http::pages::login_page(login_client_id.is_some(), false);
+            assert_eq!(
+                login_page.contains("/auth/google/login"),
+                login_client_id.is_some()
+            );
+            let agent_configured = oauth.for_prefix(GOOGLE_MCP_PREFIX).is_some();
+            let services = gateway_with_config(
+                &persistence,
+                &config,
+                mcp.clone(),
+                None,
+                GatewayConfig {
+                    login_client_id,
+                    oauth,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            assert!(!services.mcp_directory_configured);
+            let available = services.gateway.connectable_apps().await.unwrap();
+            assert!(
+                !available
+                    .iter()
+                    .any(|app| retired.contains(&app.id.as_str())),
+                "retired Google HTTP app appears in the production registry"
+            );
+            assert!(
+                !services
+                    .gateway
+                    .binding_apps()
+                    .await
+                    .unwrap()
+                    .iter()
+                    .any(|app| retired.contains(&app.id.as_str()))
+            );
+            let catalog = services
+                .catalog
+                .search(&CatalogQuery {
+                    source_kind: Some(CatalogSourceKind::FirstPartyManifest),
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+            assert!(
+                !catalog
+                    .iter()
+                    .any(|entry| retired.contains(&entry.entry_id.as_str()))
+            );
+            let google: std::collections::BTreeSet<_> = available
+                .iter()
+                .filter(|app| app.provider.as_str() == "google")
+                .map(|app| app.id.as_str())
+                .collect();
+            let expected = if agent_configured {
+                [
+                    "gmail_mcp-read_only",
+                    "gmail_mcp-reply_draft",
+                    "calendar_mcp-read_only",
+                    "calendar_mcp-create_event",
+                ]
+                .into_iter()
+                .collect()
+            } else {
+                std::collections::BTreeSet::new()
+            };
+            assert_eq!(google, expected);
+        }
+    }
+
+    #[test]
+    fn calendar_mcp_availability_calendar_only() {
+        let config = AppConfig::for_test();
+        let oauth = oauth_pair(GOOGLE_MCP_PREFIX, "calendar-only-agent-client");
+        let http = Arc::new(OAuthHttpClient::new(HttpDestinationPolicy::default()));
+        let registry = registry_with_scripted_oauth(&config, &oauth, http).unwrap();
+        let app = AppId::parse("calendar_mcp-read_only").unwrap();
+        let manifest = registry
+            .manifest(&app)
+            .expect("Calendar-only availability needs an independent reviewed app");
+        let policy = manifest
+            .mcp
+            .as_ref()
+            .expect("Calendar self-mode MCP policy");
+        for tool in ["list_events", "get_event", "suggest_time"] {
+            assert!(policy.tool(tool).unwrap().read_only());
+        }
+        assert!(policy.tool("create_event").is_err());
+    }
+
+    #[tokio::test]
+    async fn gmail_mcp_oauth_configuration_and_catalog() {
+        let config = AppConfig::for_test();
+        let http = Arc::new(OAuthHttpClient::new(HttpDestinationPolicy::default()));
+        let oauth = oauth_pair("GITHUB", "github-test");
+        let registry = registry_with_scripted_oauth(&config, &oauth, http.clone()).unwrap();
+        assert!(
+            registry
+                .binding_apps()
+                .iter()
+                .any(|app| app.provider.as_str() == "github")
+        );
+        for present in [
+            "INTEGRATION_GOOGLE_MCP_CLIENT_ID",
+            "INTEGRATION_GOOGLE_MCP_CLIENT_SECRET",
+        ] {
+            let error = IntegrationOAuthConfig::from_lookup(|key| {
+                (key == present).then(|| "synthetic-secret".into())
+            })
+            .unwrap_err()
+            .to_string();
+            assert!(
+                error.contains("INTEGRATION_GOOGLE_MCP_CLIENT_ID")
+                    && error.contains("INTEGRATION_GOOGLE_MCP_CLIENT_SECRET")
+            );
+            assert!(!error.contains("synthetic-secret"));
+        }
+        let oauth = oauth_pair(GOOGLE_MCP_PREFIX, "agent-client");
+        let registry = registry_with_scripted_oauth(&config, &oauth, http).unwrap();
+        let read = AppId::parse("gmail_mcp-read_only").unwrap();
+        let draft = AppId::parse("gmail_mcp-reply_draft").unwrap();
+        assert_ne!(
+            registry.policy(&read).unwrap(),
+            registry.policy(&draft).unwrap()
+        );
+        assert!(
+            registry
+                .manifest(&read)
+                .unwrap()
+                .mcp
+                .as_ref()
+                .unwrap()
+                .tool("create_draft")
+                .is_err()
+        );
+        assert!(
+            registry
+                .manifest(&draft)
+                .unwrap()
+                .mcp
+                .as_ref()
+                .unwrap()
+                .tool("create_draft")
+                .unwrap()
+                .approval_required()
+        );
+        let source =
+            FirstPartyManifestSource::from_manifests(builtin_manifests().unwrap().to_vec())
+                .unwrap();
+        let entries = source.list_entries().await.unwrap();
+        for app in [read, draft] {
+            let entry = entries
+                .iter()
+                .find(|entry| entry.entry_id == app.as_str())
+                .unwrap();
+            assert_eq!(entry.verified_origin, GMAIL_MCP_ENDPOINT);
+            assert_eq!(
+                entry.install_preview.connection_kind,
+                CatalogConnectionKind::Mcp
+            );
+            assert!(
+                entry.install_preview.requires_tool_review
+                    && !entry.install_preview.default_enabled
+            );
+        }
+    }
+
+    #[test]
+    fn gmail_mcp_oauth_invalid_or_mixed_manifest_transport() {
+        let manifest = builtin_manifest("gmail_mcp").unwrap();
+        let base = serde_json::to_value(manifest).unwrap();
+        for endpoint in [
+            "https://gmailmcp.googleapis.com/mcp/v1",
+            "https://gmailmcp.googleapis.com/mcp/v1self/",
+            "https://gmailmcp.googleapis.com:443/mcp/v1self",
+            "https://gmailmcp.googleapis.com:8443/mcp/v1self",
+            "https://gmailmcp.googleapis.com/mcp/v1self?test=1",
+            "https://gmailmcp.googleapis.com/mcp/v1self#test",
+            "https://test@gmailmcp.googleapis.com/mcp/v1self",
+            "https://gmailmcp.googleapis.com.example.test/mcp/v1self",
+            "https://gmailmcp.googleapis.com/mcp/../mcp/v1self",
+            "https://calendarmcp.googleapis.com/mcp/v1self",
+        ] {
+            let mut manifest = base.clone();
+            manifest["mcp"]["endpoint"] = serde_json::json!(endpoint);
+            assert!(ConnectorManifest::parse_json(&manifest.to_string()).is_err());
+        }
+        for (field, value) in [
+            ("allowed_origins", serde_json::json!([])),
+            ("path_policies", serde_json::json!([])),
+            ("presets", serde_json::json!([])),
+            ("transport", serde_json::json!("alternate")),
+        ] {
+            let mut manifest = base.clone();
+            manifest[field] = value;
+            assert!(ConnectorManifest::parse_json(&manifest.to_string()).is_err());
+        }
+        for tools in [
+            serde_json::json!([]),
+            serde_json::json!(["get_thread", "get_thread"]),
+            serde_json::json!(["send_message"]),
+        ] {
+            let mut manifest = base.clone();
+            manifest["mcp"]["tools"] = tools;
+            assert!(ConnectorManifest::parse_json(&manifest.to_string()).is_err());
+        }
     }
 }

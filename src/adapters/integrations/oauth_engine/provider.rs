@@ -1,6 +1,7 @@
 //! The authorization half of the engine: authorize URL, code exchange, identity extraction and
 //! finalizing the account.
 use super::*;
+use crate::application::integrations::manifests::GoogleMailboxAddress;
 
 /// Generic OAuth2 authorization + token-renewal engine driven by [`OAuthManifestConfig`].
 pub(crate) struct OAuthProviderEngine {
@@ -36,6 +37,74 @@ pub(super) struct OidcProfile {
     sub: ExternalSubject,
     email: VerifiedMailbox,
     email_verified: bool,
+}
+
+async fn verified_google_userinfo(
+    http: &OAuthHttpClient,
+    endpoint: &str,
+    bearer: &str,
+    deadline: DateTime<Utc>,
+    cancellation: &CancellationToken,
+) -> Result<OidcProfile, ConnectStatus> {
+    let reply = http
+        .get_identity(endpoint, bearer, deadline, cancellation)
+        .await?;
+    if !(200..300).contains(&reply.status) {
+        return Err(connect_failure(&reply));
+    }
+    let profile: OidcProfile = serde_json::from_str(reply.body.expose_secret())
+        .map_err(|_| ConnectStatus::IdentityMismatch)?;
+    if !profile.email_verified {
+        return Err(ConnectStatus::IdentityMismatch);
+    }
+    Ok(profile)
+}
+
+pub(super) struct CalendarIdentity {
+    pub(super) http: Arc<OAuthHttpClient>,
+    pub(super) subject: ExternalSubject,
+    pub(super) address: GoogleMailboxAddress,
+}
+
+impl std::fmt::Debug for CalendarIdentity {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.debug_struct("CalendarIdentity").finish_non_exhaustive()
+    }
+}
+
+#[async_trait]
+impl crate::application::integrations::private::CalendarOwnerProof for CalendarIdentity {
+    fn address(&self) -> &GoogleMailboxAddress {
+        &self.address
+    }
+
+    fn subject(&self) -> &ExternalSubject {
+        &self.subject
+    }
+
+    async fn verify(
+        &self,
+        bearer: &SecretString,
+        work: &RenewalWork,
+    ) -> IntegrationResult<crate::application::integrations::private::CalendarOwnerMatch> {
+        use crate::application::integrations::{
+            manifests::GOOGLE_USERINFO_ENDPOINT, private::CalendarOwnerMatch,
+        };
+        let profile = verified_google_userinfo(
+            &self.http,
+            GOOGLE_USERINFO_ENDPOINT,
+            bearer.expose_secret(),
+            work.deadline,
+            &work.cancellation,
+        )
+        .await
+        .map_err(|_| IntegrationError::Denied)?;
+        let address = GoogleMailboxAddress::parse(profile.email.as_str())?;
+        if profile.sub != self.subject || address != self.address {
+            return Ok(CalendarOwnerMatch::Drifted);
+        }
+        Ok(CalendarOwnerMatch::Current)
+    }
 }
 
 #[derive(Deserialize)]
@@ -88,10 +157,22 @@ impl OAuthProviderEngine {
         if !(200..300).contains(&reply.status) {
             return Err(connect_failure(&reply));
         }
-        let raw_json: Value = serde_json::from_str(reply.body.expose_secret())
+        let body = reply.body.expose_secret();
+        // Preserve the original OAuth shape for identity extractors. Google MCP must first
+        // reject repeated security fields that JSON value conversion would silently collapse.
+        let google_token = self
+            .credentials
+            .is_google_mcp()
+            .then(|| serde_json::from_str::<OAuthTokenResponse>(body))
+            .transpose()
             .map_err(|_| ConnectStatus::ProviderError)?;
-        let token: OAuthTokenResponse =
-            serde_json::from_value(raw_json.clone()).map_err(|_| ConnectStatus::ProviderError)?;
+        let raw_json: Value =
+            serde_json::from_str(body).map_err(|_| ConnectStatus::ProviderError)?;
+        let token = match google_token {
+            Some(token) => token,
+            None => serde_json::from_value(raw_json.clone())
+                .map_err(|_| ConnectStatus::ProviderError)?,
+        };
         let valid_type = token
             .token_type
             .as_deref()
@@ -136,25 +217,37 @@ impl OAuthProviderEngine {
     /// The token's scopes as this manifest spells them, which must fit the app exactly.
     fn granted_scopes(
         &self,
+        raw_json: &Value,
         token: &OAuthTokenResponse,
         app: &AppDefinition,
     ) -> Result<Vec<Scope>, ConnectStatus> {
-        let raw_scopes = match token.scope.as_deref() {
-            Some(s) => parse_scope_list(s).map_err(|_| ConnectStatus::MissingPermissions)?,
+        let scope = if self.credentials.is_google_mcp() {
+            google_mcp_scope_field(raw_json).map_err(|_| ConnectStatus::MissingPermissions)?
+        } else {
+            token.scope.as_deref()
+        };
+        let scopes = match scope {
+            Some(s) => self
+                .credentials
+                .parse_granted_scopes(s)
+                .map_err(|_| ConnectStatus::MissingPermissions)?,
+            None if self.credentials.is_google_mcp() => {
+                return Err(ConnectStatus::MissingPermissions);
+            }
             // RFC 6749 §5.1: a token response omits `scope` only when it granted exactly what
             // was requested (HubSpot always omits it; finding 02 #1).
             None => self
-                .requested_scopes(app)
-                .map_err(|_| ConnectStatus::MissingPermissions)?
-                .iter()
-                .map(Scope::parse)
-                .collect::<IntegrationResult<Vec<_>>>()
+                .credentials
+                .canonical_scopes(
+                    self.requested_scopes(app)
+                        .map_err(|_| ConnectStatus::MissingPermissions)?
+                        .iter()
+                        .map(Scope::parse)
+                        .collect::<IntegrationResult<Vec<_>>>()
+                        .map_err(|_| ConnectStatus::MissingPermissions)?,
+                )
                 .map_err(|_| ConnectStatus::MissingPermissions)?,
         };
-        let scopes = self
-            .credentials
-            .canonical_scopes(raw_scopes)
-            .map_err(|_| ConnectStatus::MissingPermissions)?;
         if scopes.len() > MAX_SCOPES {
             return Err(ConnectStatus::MissingPermissions);
         }
@@ -204,18 +297,14 @@ impl OAuthProviderEngine {
                     .identity_endpoint
                     .as_deref()
                     .ok_or(ConnectStatus::Configuration)?;
-                let reply = self
-                    .http
-                    .get_identity(endpoint, access_token, deadline, cancellation)
-                    .await?;
-                if !(200..300).contains(&reply.status) {
-                    return Err(connect_failure(&reply));
-                }
-                let profile: OidcProfile = serde_json::from_str(reply.body.expose_secret())
-                    .map_err(|_| ConnectStatus::IdentityMismatch)?;
-                if !profile.email_verified {
-                    return Err(ConnectStatus::IdentityMismatch);
-                }
+                let profile = verified_google_userinfo(
+                    &self.http,
+                    endpoint,
+                    access_token,
+                    deadline,
+                    cancellation,
+                )
+                .await?;
                 Ok((profile.sub, profile.email.as_str().to_owned()))
             }
             IdentityExtractor::JsonPath {
@@ -295,6 +384,12 @@ pub(super) fn json_dot_string(root: &Value, path: &str) -> Option<String> {
     }
 }
 
+pub(super) fn google_mcp_scope_field(raw: &Value) -> IntegrationResult<Option<&str>> {
+    raw.get("scope")
+        .map(|scope| scope.as_str().ok_or(IntegrationError::Credential))
+        .transpose()
+}
+
 pub(super) fn parse_scope_list(raw: &str) -> IntegrationResult<Vec<Scope>> {
     raw.split(|c: char| c.is_whitespace() || c == ',')
         .filter(|token| !token.is_empty())
@@ -358,7 +453,7 @@ impl AuthorizationProvider for OAuthProviderEngine {
         let started = Utc::now();
         let (raw_json, token) = self.request_token(&r).await?;
         let expires_at = self.token_expiry(&token, started)?;
-        let scopes = self.granted_scopes(&token, r.app)?;
+        let scopes = self.granted_scopes(&raw_json, &token, r.app)?;
         let (subject, account_label) = self
             .extract_identity(
                 token.access_token.expose_secret(),

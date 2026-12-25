@@ -1,9 +1,9 @@
 use super::contracts::AdmissionSnapshots;
 use super::{
-    AdmissionBinding, AdmissionResult, AdmitWorkflowRequest, CancelCommand, CancelResult,
-    CancelWorkflowRequest, PreparedAdmission, RetryCommand, RetryResult, RetryWorkflowRequest,
-    WorkflowAdmission, WorkflowAuthorization, WorkflowBindings, WorkflowInspection,
-    WorkflowOperation, WorkflowRunTransitions, binding::ConfiguredBinding,
+    AdmissionBinding, AdmissionMode, AdmissionResult, AdmitWorkflowRequest, CancelCommand,
+    CancelResult, CancelWorkflowRequest, PreparedAdmission, RetryCommand, RetryResult,
+    RetryWorkflowRequest, WorkflowAdmission, WorkflowAuthorization, WorkflowBindings,
+    WorkflowInspection, WorkflowOperation, WorkflowRunTransitions, binding::ConfiguredBinding,
 };
 use crate::application::app_error::{AppError, AppResult};
 use crate::domain::workflow::{
@@ -43,6 +43,40 @@ where
     /// Resource readiness is checked on activation; effects recheck current access,
     /// revocation and secrets at use time. A frozen snapshot is never an access grant.
     pub async fn admit(&self, request: AdmitWorkflowRequest) -> AppResult<AdmissionResult> {
+        self.admit_with_mode(request, AdmissionMode::StartOrReplay)
+            .await?
+            .ok_or_else(|| AppError::NotFound("workflow binding".into()))
+    }
+
+    pub(crate) async fn recover_rerun(
+        &self,
+        command: super::manual::StartRun,
+    ) -> AppResult<Option<RunId>> {
+        use super::manual::{command_conflict, manual_key, manual_request};
+        if command.rerun_of.is_none() {
+            return Err(AppError::BadRequest(
+                "A replay-only start must name a rerun original".into(),
+            ));
+        }
+        let key = manual_key(&command.idempotency_key)?;
+        match self
+            .admit_with_mode(manual_request(&command, &key)?, AdmissionMode::ReplayOnly)
+            .await?
+        {
+            None | Some(AdmissionResult::Stale) => Ok(None),
+            Some(AdmissionResult::Replayed(run)) => Ok(Some(run)),
+            Some(AdmissionResult::Conflict) => Err(command_conflict()),
+            Some(AdmissionResult::Created(_)) => Err(AppError::Internal(
+                "Replay-only admission created a workflow run".into(),
+            )),
+        }
+    }
+
+    async fn admit_with_mode(
+        &self,
+        request: AdmitWorkflowRequest,
+        mode: AdmissionMode,
+    ) -> AppResult<Option<AdmissionResult>> {
         admissible_trigger(&request)?;
         self.authorization
             .authorize(
@@ -59,16 +93,22 @@ where
                 },
             )
             .await?;
-        let AdmissionBinding { binding, saved } = self
+        let Some(AdmissionBinding { binding, saved }) = self
             .bindings
             .admission_binding(
                 request.company_id,
                 request.binding_id,
                 &request.idempotency_key,
                 &request.trigger,
+                mode,
             )
             .await?
-            .ok_or_else(|| AppError::NotFound("workflow binding".into()))?;
+        else {
+            return Ok(None);
+        };
+        if !saved && mode == AdmissionMode::ReplayOnly {
+            return Ok(None);
+        }
         // Before validating input against it: the caller evaluated another configuration, and a
         // refusal by this one would be the wrong answer to a question it never asked.
         if !saved
@@ -76,7 +116,7 @@ where
                 .expected_binding_revision
                 .is_some_and(|expected| expected != binding.revision())
         {
-            return Ok(AdmissionResult::Stale);
+            return Ok(Some(AdmissionResult::Stale));
         }
         verify_binding(&binding, &request)?;
         let proposed_run = RunId::new(Uuid::new_v4());
@@ -87,8 +127,9 @@ where
             proposed_run,
             ExecutionId::new(Uuid::new_v4()),
             snapshots,
+            mode,
         )?;
-        self.admission.admit(&command).await
+        self.admission.admit(&command).await.map(Some)
     }
 
     pub async fn cancel(&self, request: CancelWorkflowRequest) -> AppResult<CancelResult> {

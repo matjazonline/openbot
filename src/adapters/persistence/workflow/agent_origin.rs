@@ -138,6 +138,8 @@ pub(super) async fn request_on(
         arguments,
         idempotency: None,
         context: ActionPolicyContext {
+            calendar: None,
+            gmail: None,
             integration: None,
             origin: ToolCallOrigin::Agent(origin),
             actor: facts.actor.user_id(),

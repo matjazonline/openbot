@@ -64,6 +64,15 @@ pub fn catalog(
 pub fn detail(company: Uuid, connection: &CompanyMcpConnection, draft: &DefinitionDraft) -> String {
     let id = connection.id;
     let revision = connection.revision;
+    if crate::application::integrations::manifests::reserved_google_mcp(
+        connection.endpoint.as_str(),
+    ) {
+        return format!(
+            r#"<p>{slug}</p><a class="link" href="/ui/companies/{company}/connection-credentials/mcp/{id}">Google MCP setup</a><form data-submit="busy-once" data-pending-label="Working…" method="post" action="/ui/companies/{company}/mcp-connections/{id}/delete"><input type="hidden" name="expected_revision" value="{revision}">{delete}</form>"#,
+            slug = escape_html_text(&connection.slug),
+            delete = button("Delete server"),
+        );
+    }
     let fields = definition_form(company, Some(connection), draft, "");
     let credentials = if connection.auth == McpAuth::Bearer {
         format!(

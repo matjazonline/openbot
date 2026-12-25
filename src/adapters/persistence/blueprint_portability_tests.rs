@@ -412,6 +412,7 @@ async fn admit_and_run<H: WorkflowHandler + Sync>(
         LifecycleAuthorizer::new(p.clone(), p.clone(), p.clone()),
     )
     .admit(AdmitWorkflowRequest {
+        selection: None,
         history_session: None,
         company_id: company,
         actor,
@@ -1642,6 +1643,7 @@ async fn admit_and_run_combined(
         LifecycleAuthorizer::new(p.clone(), p.clone(), p.clone()),
     )
     .admit(AdmitWorkflowRequest {
+        selection: None,
         history_session: None,
         company_id: company,
         actor,

@@ -11,6 +11,8 @@ struct SavedCommand {
 }
 #[derive(sqlx::FromRow)]
 struct SavedInput {
+    google_selection: Option<Value>,
+    actor_id: Uuid,
     input: Value,
     channel_id: Option<Uuid>,
     principal_id: Option<Uuid>,
@@ -68,7 +70,7 @@ async fn replay(
     run: Uuid,
 ) -> AppResult<AdmissionResult> {
     let saved = sqlx::query_as::<_, SavedInput>(
-        "SELECT input, channel_id, principal_id, thread_id, rerun_of_run_id, delivery_policy FROM workflow_runs \
+        "SELECT input, channel_id, principal_id, thread_id, rerun_of_run_id, delivery_policy, google_selection, actor_id FROM workflow_runs \
          WHERE company_id = $1 AND id = $2 FOR SHARE",
     )
     .bind(command.company_id().as_uuid())
@@ -76,7 +78,10 @@ async fn replay(
     .fetch_one(&mut **tx)
     .await?;
     let association = association::association_columns(command.association());
-    if saved.input != *command.input()
+    if saved.google_selection != super::google_selection::command_pin(command)?
+        || (saved.google_selection.is_some()
+            && (saved.actor_id != command.actor().user_id() || command.history_session().is_some()))
+        || saved.input != *command.input()
         || (saved.channel_id != association.channel_id
             || saved.principal_id != association.principal_id
             || saved.thread_id != association.thread_id)
@@ -97,6 +102,18 @@ async fn replay(
         run,
     )
     .await?;
+    let saved_version = configuration
+        .bundle()
+        .compiled()
+        .graph()
+        .definition()
+        .version_id;
+    if command.rerun_of().is_some()
+        && (saved_version != command.version_id()
+            || configuration.revision() != command.binding().revision())
+    {
+        super::admission_source::check_rerun_candidate(tx, configuration.bundle()).await?;
+    }
     authority::supported_publication(tx, configuration.bundle(), workflow_tools::ToolCheck::Run)
         .await?;
     let reach =

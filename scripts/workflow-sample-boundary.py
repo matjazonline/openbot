@@ -25,6 +25,9 @@ PURE = {
     'publication::ToolKind::Workflow', 'publication::ActionEffect::Read', 'publication::ActionEffect::Write',
     'registry::ModelStep', 'registry::mcp_tool_result', 'mcp::mcp_result_is_error',
     'agent::McpErrorPolicy', 'agent::McpResultSource',
+    # Match the scripted draft's thread against the selected fixture message.
+    'gmail::check_sample_reply',
+    'calendar::sample_result',
     # A scripted sample has no admitted department, so a role step is refused, not resolved.
     'roles::refuse_unresolved_sample_role',
     # A scripted channel.call runs live's pure launch checks over its frozen target (AWC-P05-D2

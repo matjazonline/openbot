@@ -368,7 +368,33 @@ async fn park_on(
 /// Persist a run-scoped event before any worker wakes for it (05-D1 §11, 05-D2 §11). Producers
 /// to one run serialize on an advisory lock, so the unconsumed bound is exact; consumers never
 /// take it, and a concurrent consumption only lowers the count.
+pub(super) async fn lock_event_ingress_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    run: RunId,
+) -> AppResult<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('workflow_wait_events:' || $1::text || ':' || $2::text, 0))")
+        .bind(company.as_uuid()).bind(run.as_uuid()).execute(db).await?;
+    Ok(())
+}
+
 async fn record_event_on(db: &mut PgConnection, event: WorkflowEvent) -> AppResult<EventIngress> {
+    record_event_with_card_on(db, event, None).await
+}
+
+pub(super) async fn record_google_card_on(
+    db: &mut PgConnection,
+    event: WorkflowEvent,
+    wait: Uuid,
+) -> AppResult<EventIngress> {
+    record_event_with_card_on(db, event, Some(wait)).await
+}
+
+async fn record_event_with_card_on(
+    db: &mut PgConnection,
+    event: WorkflowEvent,
+    expected_card: Option<Uuid>,
+) -> AppResult<EventIngress> {
     if event.name.0 == crate::application::workflow::triggers::CHANNEL_QUESTION_REPLY_EVENT {
         return Err(AppError::BadRequest(
             "Question responses require trusted reply ingress".into(),
@@ -382,8 +408,45 @@ async fn record_event_on(db: &mut PgConnection, event: WorkflowEvent) -> AppResu
         return Err(AppError::BadRequest("Invalid workflow event".into()));
     }
     sqlx::query("SELECT set_config('lock_timeout','1000ms',true),set_config('statement_timeout','1000ms',true)").execute(&mut *db).await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('workflow_wait_events:' || $1::text || ':' || $2::text, 0))")
-        .bind(event.company.as_uuid()).bind(event.run.as_uuid()).execute(&mut *db).await?;
+    lock_event_ingress_on(db, event.company, event.run).await?;
+    let google_card: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM workflow_waits
+         WHERE company_id=$1 AND run_id=$2 AND event_name=$3 AND correlation=$4
+           AND google_card_proposal IS NOT NULL",
+    )
+    .bind(event.company.as_uuid())
+    .bind(event.run.as_uuid())
+    .bind(&event.name.0)
+    .bind(&event.correlation.0)
+    .fetch_optional(&mut *db)
+    .await?;
+    if google_card != expected_card {
+        return Err(AppError::Forbidden(
+            "Google workflow cards require owner confirmation".into(),
+        ));
+    }
+    if let Some(wait) = expected_card {
+        let confirmed: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM workflow_integration_card_waits AS card
+             JOIN workflow_waits AS wait ON wait.company_id=card.company_id AND wait.id=card.wait_id
+             WHERE card.company_id=$1 AND card.wait_id=$2 AND card.google_event_id=$3
+               AND card.proposal_id=wait.google_card_proposal AND card.google_confirmation_digest IS NOT NULL)",
+        ).bind(event.company.as_uuid()).bind(wait).bind(event.id.0).fetch_one(&mut *db).await?;
+        if !confirmed {
+            return Err(AppError::Forbidden(
+                "Google workflow cards require owner confirmation".into(),
+            ));
+        }
+        let earlier: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM workflow_wait_events WHERE company_id=$1 AND run_id=$2 AND event_name=$3 AND correlation=$4)",
+        ).bind(event.company.as_uuid()).bind(event.run.as_uuid()).bind(&event.name.0).bind(&event.correlation.0)
+            .fetch_one(&mut *db).await?;
+        if earlier {
+            return Err(AppError::Conflict(
+                "Another event already targets this workflow card".into(),
+            ));
+        }
+    }
     let saved: Option<SavedEvent> = sqlx::query_as("SELECT run_id,event_name,correlation,payload FROM workflow_wait_events WHERE company_id=$1 AND id=$2")
         .bind(event.company.as_uuid()).bind(event.id.0).fetch_optional(&mut *db).await?;
     if let Some(saved) = saved {
@@ -468,10 +531,18 @@ struct SavedEvent {
 /// Waits the sweeper settles: past a deadline, on a finished run, with a ready local call or
 /// agent turn, or with a matching event recorded but not consumed. The last heals a request that
 /// recorded its event and then failed before resuming the wait (fix-review 3.1).
+// The event and wait aliases are shared with wait_account_hints::event_on.
+pub(super) const EVENT_CAN_WAKE: &str = "(wait.google_card_proposal IS NULL OR EXISTS (
+    SELECT 1 FROM workflow_integration_card_waits AS card
+    WHERE card.company_id=wait.company_id AND card.wait_id=wait.id AND card.run_id=wait.run_id
+      AND card.event_name=wait.event_name AND card.correlation=wait.correlation
+      AND card.proposal_id=wait.google_card_proposal AND card.google_confirmation_digest IS NOT NULL
+      AND card.google_event_id=event.id))";
+
 async fn select_due(pool: &sqlx::PgPool, limit: u16) -> AppResult<Vec<SweepCandidate>> {
     let mut tx = pool.begin().await?;
     sqlx::query("SELECT set_config('lock_timeout','1000ms',true),set_config('statement_timeout','1000ms',true)").execute(&mut *tx).await?;
-    let rows=sqlx::query_as("SELECT wait.company_id,wait.run_id,wait.execution_id,job.id AS job_id FROM workflow_waits AS wait JOIN workflow_runs AS run ON run.company_id=wait.company_id AND run.id=wait.run_id JOIN background_tasks AS job ON job.company_id=wait.company_id AND job.workflow_execution_id=wait.execution_id WHERE wait.state='waiting' AND (wait.deadline<=clock_timestamp() OR run.deadline<=clock_timestamp() OR run.state IN ('cancelled','failed','succeeded') OR EXISTS(SELECT 1 FROM workflow_local_agent_calls AS call WHERE call.company_id=wait.company_id AND call.wait_id=wait.id AND call.ready_at IS NOT NULL) OR (wait.reason='agent_turn' AND agent_history_turn_ready(wait.company_id,wait.agent_exchange_id)) OR (wait.event_name IS NOT NULL AND EXISTS(SELECT 1 FROM workflow_wait_events AS event WHERE event.company_id=wait.company_id AND event.run_id=wait.run_id AND event.event_name=wait.event_name AND event.correlation=wait.correlation AND event.consumed_execution_id IS NULL))) ORDER BY wait.deadline,wait.id LIMIT $1")
+    let rows=sqlx::query_as(&format!("SELECT wait.company_id,wait.run_id,wait.execution_id,job.id AS job_id FROM workflow_waits AS wait JOIN workflow_runs AS run ON run.company_id=wait.company_id AND run.id=wait.run_id JOIN background_tasks AS job ON job.company_id=wait.company_id AND job.workflow_execution_id=wait.execution_id WHERE wait.state='waiting' AND (wait.deadline<=clock_timestamp() OR run.deadline<=clock_timestamp() OR run.state IN ('cancelled','failed','succeeded') OR EXISTS(SELECT 1 FROM workflow_local_agent_calls AS call WHERE call.company_id=wait.company_id AND call.wait_id=wait.id AND call.ready_at IS NOT NULL) OR (wait.reason='agent_turn' AND agent_history_turn_ready(wait.company_id,wait.agent_exchange_id)) OR (wait.event_name IS NOT NULL AND EXISTS(SELECT 1 FROM workflow_wait_events AS event WHERE event.company_id=wait.company_id AND event.run_id=wait.run_id AND event.event_name=wait.event_name AND event.correlation=wait.correlation AND event.consumed_execution_id IS NULL AND {EVENT_CAN_WAKE}))) ORDER BY wait.deadline,wait.id LIMIT $1"))
             .bind(i64::from(limit)).fetch_all(&mut *tx).await?;
     tx.commit().await?;
     Ok(rows)

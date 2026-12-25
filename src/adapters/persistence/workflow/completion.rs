@@ -11,6 +11,7 @@ use serde_json::Value;
 struct CompletionRun {
     binding_id: Uuid,
     max_steps: i32,
+    selected_thread: Option<Value>,
 }
 #[derive(sqlx::FromRow)]
 struct CompletionExecution {
@@ -43,7 +44,7 @@ async fn run_on(
     read: CompletionRead,
 ) -> AppResult<Option<CompletionRun>> {
     let query = format!(
-        "SELECT binding_id,max_steps FROM workflow_runs WHERE company_id=$1 AND id=$2{}",
+        "SELECT binding_id,max_steps,CASE WHEN google_selection IS NOT NULL THEN input->'thread_id' END AS selected_thread FROM workflow_runs WHERE company_id=$1 AND id=$2{}",
         read.lock_clause(),
     );
     Ok(sqlx::query_as(&query)
@@ -178,17 +179,21 @@ pub(super) async fn complete_on(
     let activation = activation::activate_on(db, scope)
         .await?
         .ok_or_else(invalid)?;
-    let completion =
-        match prepare_result(binding.bundle(), &activation, result.output, run.max_steps) {
-            Ok(completion) => completion,
-            Err(cause) => {
-                // Pure schema/route validation failed after the handler returned. The
-                // retirement owner decides effect safety from the frozen step kind.
-                recovery::retire_on(db, result.fence, lease::Retirement::Interrupted(cause))
-                    .await?;
-                return Ok(None);
-            }
-        };
+    let completion = match prepare_result(
+        binding.bundle(),
+        &activation,
+        result.output,
+        run.max_steps,
+        run.selected_thread.as_ref(),
+    ) {
+        Ok(completion) => completion,
+        Err(cause) => {
+            // Pure schema/route validation failed after the handler returned. The
+            // retirement owner decides effect safety from the frozen step kind.
+            recovery::retire_on(db, result.fence, lease::Retirement::Interrupted(cause)).await?;
+            return Ok(None);
+        }
+    };
     // Check the actual writer purpose under its row locks without new account acquisition.
     Box::pin(accounts::ensure_on(db, scope, accounts, &completion)).await?;
     let successor = batch_commit::complete(
@@ -397,6 +402,7 @@ fn prepare_result(
     activation: &crate::application::workflow::activation::ActivatedExecution,
     output: serde_json::Value,
     max_steps: i32,
+    selected_thread: Option<&Value>,
 ) -> Result<
     crate::application::workflow::batch::PureCompletion,
     crate::application::workflow::lease::LeaseReleaseCause,
@@ -406,8 +412,8 @@ fn prepare_result(
     if activation.ordinal > limit {
         return Err(LeaseReleaseCause::ActivationLimit);
     }
-    let completion =
-        prepare_io(bundle, activation, output).map_err(|_| LeaseReleaseCause::InvalidResult)?;
+    let completion = prepare_io(bundle, activation, output, selected_thread)
+        .map_err(|_| LeaseReleaseCause::InvalidResult)?;
     if completion.target != TransitionTarget::End && activation.ordinal >= limit {
         return Err(LeaseReleaseCause::ActivationLimit);
     }

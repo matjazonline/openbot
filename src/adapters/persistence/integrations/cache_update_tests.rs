@@ -2,20 +2,20 @@ use super::*;
 
 #[tokio::test]
 async fn vault_storage_cache_updates_preserve_each_providers_authorization_facts() {
-    for app in ["workspace-a", "google-fixture"] {
+    for app in ["workspace-a", "gmail_mcp-read_only"] {
         let mut f = Fixture::shared().await;
-        f.vault.registry = if app == "google-fixture" {
+        f.vault.registry = if app == "gmail_mcp-read_only" {
             google_registry()
         } else {
             managed_registry()
         };
         let registration = f.vault.registry.get(&AppId::parse(app).unwrap()).unwrap();
-        let mut original = if app == "google-fixture" {
-            json!({"subject":"google-account","mailbox":"mailbox@gmail.com","client":"google-client-fixture","scopes":["mail.read","mail.send"],"refresh_token":"fixture-refresh","access_token":"fixture-access","expires_at":"2030-01-01T00:00:00Z","generation":1,"refresh_retry_at":null})
+        let mut original = if app == "gmail_mcp-read_only" {
+            json!({"subject":"google-account","mailbox":"mailbox@gmail.com","client":"google-client-fixture","scopes":["openid","email","https://www.googleapis.com/auth/gmail.messages.readonly"],"refresh_token":"fixture-refresh","access_token":"fixture-access","expires_at":"2030-01-01T00:00:00Z","generation":1,"refresh_retry_at":null})
         } else {
             json!({"workspace":"workspace-without-email","client":"same-client","permissions":["resource.read","resource.write"],"token":"fixture-managed-secret","generation":1})
         };
-        let permission = if app == "google-fixture" {
+        let permission = if app == "gmail_mcp-read_only" {
             "scopes"
         } else {
             "permissions"
@@ -43,7 +43,7 @@ async fn vault_storage_cache_updates_preserve_each_providers_authorization_facts
                     SecretString::from(changed.to_string())
                 )
                 .await,
-            Err(IntegrationError::Denied)
+            Err(IntegrationError::Denied | IntegrationError::Credential)
         ));
         let retained = f.vault.read_usable(&f.owner, account.id).await.unwrap();
         assert_eq!(retained.versions, before.versions);
@@ -58,7 +58,7 @@ async fn vault_storage_cache_updates_preserve_each_providers_authorization_facts
         assert!(retained.payload.expose_secret() == before.payload.expose_secret());
         original[permission].as_array_mut().unwrap().reverse();
         original["generation"] = json!(2);
-        original[if app == "google-fixture" {
+        original[if app == "gmail_mcp-read_only" {
             "access_token"
         } else {
             "token"

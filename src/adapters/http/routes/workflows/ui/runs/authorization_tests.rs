@@ -90,7 +90,11 @@ async fn reconciliation_and_step_refuse_foreign_and_hidden_channel_identities() 
             let refused = step(
                 ui(),
                 Path((action.run, action.execution)),
-                Query(CompanyQuery { company_id }),
+                Query(StepQuery {
+                    company_id,
+                    gmail_after: None,
+                    calendar_after: None,
+                }),
             )
             .await;
             assert!(matches!(refused, Err(AppError::NotFound(_))), "{refused:?}");

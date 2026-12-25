@@ -282,6 +282,13 @@ async fn load_read_only_mcp_op_on(
     operation_name: &str,
     resolved_query: &Value,
 ) -> AppResult<(McpOperation, McpToolName)> {
+    if crate::application::integrations::manifests::reserved_google_mcp(
+        connection.endpoint.as_str(),
+    ) {
+        return Err(AppError::Forbidden(
+            "Google MCP connections require a manually started workflow".into(),
+        ));
+    }
     let op_row: Option<(Value, bool)> = sqlx::query_as(
         "SELECT snapshot, approval_required \
          FROM workflow_mcp_operations \
@@ -354,6 +361,7 @@ fn build_watcher_invocation(
         HostAuthorityReference::parse(format!("watcher:{watcher_id}")).map_err(|_| invalid())?;
     let cancellation = CancellationId::parse(Uuid::new_v4().to_string()).map_err(|_| invalid())?;
     Ok(AuthorizedInvocation {
+        calendar: None,
         authorization,
         operation,
         target,

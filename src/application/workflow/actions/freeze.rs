@@ -24,9 +24,25 @@ pub(super) fn freeze(mut request: ActionRequest) -> AppResult<FrozenAction> {
     let argument_digest = digest(&request.arguments)?;
     // Bind effect identity to the actual operation/target and approved contract, never attempts
     // or use-time policy lookups. Context changes conflict with the existing frozen intent.
-    let operation = json!({"scope":request.scope,"key":request.operation_key,
+    let mut operation = json!({"scope":request.scope,"key":request.operation_key,
         "target":request.target,"contract":request.contract,"arguments":request.arguments,
         "origin":request.context.origin,"idempotency":request.idempotency});
+    if let Some(proof) = &request.context.gmail {
+        operation["gmail"] = json!(proof);
+        operation["mailbox_authorization"] = json!(request.context.integration);
+    }
+    if let Some(calendar) = &request.context.calendar {
+        if let Some(guard) = &calendar.guard {
+            guard.validate(
+                &request.arguments,
+                crate::application::integrations::manifests::GoogleMailboxAddress::parse(
+                    &calendar.owner,
+                )?,
+            )?;
+        }
+        operation["calendar"] = json!(calendar);
+        operation["calendar_authorization"] = json!(request.context.integration);
+    }
     let operation = canonical(&operation, MAX_OPERATION_BYTES)?;
     let operation_digest = digest(&operation)?;
     let saved = canonical(

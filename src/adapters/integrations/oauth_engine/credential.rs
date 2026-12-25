@@ -67,15 +67,57 @@ pub(super) struct DecodedOAuthPayload {
 pub(crate) struct OAuthCredentialAdapter {
     pub oauth: OAuthManifestConfig,
     pub client: ExternalSubject,
+    pub(super) calendar_userinfo: Option<Arc<OAuthHttpClient>>,
 }
 
 impl OAuthCredentialAdapter {
     pub(crate) fn new(oauth: OAuthManifestConfig, client: ExternalSubject) -> Self {
-        Self { oauth, client }
+        Self {
+            oauth,
+            client,
+            calendar_userinfo: None,
+        }
     }
 
     fn is_google_v1(&self) -> bool {
         self.oauth.credential_schema == "google-v1"
+    }
+
+    pub(super) fn is_google_mcp(&self) -> bool {
+        self.oauth.env_prefix == crate::application::integrations::manifests::GOOGLE_MCP_PREFIX
+    }
+
+    pub(super) fn parse_granted_scopes(&self, raw: &str) -> IntegrationResult<Vec<Scope>> {
+        let scopes = if self.is_google_mcp() {
+            raw.split_ascii_whitespace()
+                .map(Scope::parse)
+                .collect::<IntegrationResult<Vec<_>>>()?
+        } else {
+            parse_scope_list(raw)?
+        };
+        self.canonical_scopes(scopes)
+    }
+
+    fn exact_scope_fit(
+        &self,
+        scopes: &[Scope],
+        capabilities: impl IntoIterator<Item = impl AsRef<str>>,
+    ) -> ScopeFit {
+        let capabilities = capabilities.into_iter().collect::<Vec<_>>();
+        let required = self
+            .oauth
+            .requested_scopes(capabilities.iter().map(AsRef::as_ref));
+        let granted: BTreeSet<_> = scopes.iter().map(Scope::as_str).collect();
+        if granted
+            .iter()
+            .any(|scope| !required.iter().any(|expected| expected == *scope))
+        {
+            ScopeFit::Excess
+        } else if granted.len() != required.len() {
+            ScopeFit::Missing
+        } else {
+            ScopeFit::Exact
+        }
     }
 
     pub(super) fn canonical_scopes(&self, scopes: Vec<Scope>) -> IntegrationResult<Vec<Scope>> {
@@ -93,6 +135,13 @@ impl OAuthCredentialAdapter {
     /// (Entra's `https://graph.microsoft.com/`), through any alias, and in the manifest's own
     /// case when it names the same scope (finding 02 #1).
     fn canonical_scope<'a>(&'a self, raw: &'a str) -> &'a str {
+        // Google agent scopes are case-sensitive. Normalize only the documented email alias.
+        if self.is_google_mcp() {
+            return match raw {
+                "https://www.googleapis.com/auth/userinfo.email" => "email",
+                _ => raw,
+            };
+        }
         let raw = self
             .oauth
             .granted_scope_prefixes
@@ -153,6 +202,11 @@ impl OAuthCredentialAdapter {
         granted: &[Scope],
         app: &AppDefinition,
     ) -> IntegrationResult<ScopeFit> {
+        if self.is_google_mcp() {
+            return Ok(
+                self.exact_scope_fit(granted, app.capabilities.iter().map(Capability::as_str))
+            );
+        }
         let required: BTreeSet<String> = self.required_scopes_for_app(app)?.into_iter().collect();
         let carried = self.capability_scopes_in(granted);
         Ok(if !required.is_subset(&carried) {
@@ -183,6 +237,12 @@ impl OAuthCredentialAdapter {
             let payload: GoogleV1Payload = serde_json::from_str(raw.expose_secret())
                 .map_err(|_| IntegrationError::Credential)?;
             let scopes = self.canonical_scopes(payload.scopes)?;
+            if self.is_google_mcp()
+                && self.exact_scope_fit(&scopes, self.oauth.capability_scopes.keys())
+                    != ScopeFit::Exact
+            {
+                return Err(IntegrationError::Credential);
+            }
             if payload.client != self.client
                 || scopes.len() > MAX_SCOPES
                 || !opaque_token(&payload.refresh_token)
@@ -345,9 +405,28 @@ impl CredentialAdapter for OAuthCredentialAdapter {
 
     fn injection(&self, raw: &SecretString) -> IntegrationResult<TypedInjection> {
         let payload = self.decode(raw)?;
+        let calendar_owner = self
+            .calendar_userinfo
+            .as_ref()
+            .map(|http| {
+                let pair = CalendarIdentity {
+                    http: http.clone(),
+                    subject: payload.subject,
+                    address:
+                        crate::application::integrations::manifests::GoogleMailboxAddress::parse(
+                            &payload.account_label,
+                        )?,
+                };
+                Ok::<
+                    Box<dyn crate::application::integrations::private::CalendarOwnerProof>,
+                    IntegrationError,
+                >(Box::new(pair))
+            })
+            .transpose()?;
         Ok(TypedInjection {
             method: InjectionMethod::Bearer,
             value: payload.access_token.ok_or(IntegrationError::Credential)?,
+            calendar_owner,
         })
     }
 

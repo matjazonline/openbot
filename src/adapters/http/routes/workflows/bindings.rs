@@ -192,8 +192,18 @@ pub async fn read(
     user: AuthenticatedUser,
     Path((company_id, binding)): Path<(Uuid, Uuid)>,
 ) -> WorkflowResult<Json<Value>> {
-    let binding = visible_binding(&engine, company(company_id), actor(&user)?, binding).await?;
-    Ok(ok(summary_json(&binding)))
+    let company = company(company_id);
+    let actor = actor(&user)?;
+    let binding = visible_binding(&engine, company, actor, binding).await?;
+    let mut response = summary_json(&binding);
+    if let Some(evidence) = engine
+        .google_binding_evidence(company, actor, binding.binding)
+        .await?
+        .filter(|evidence| evidence.revision == binding.configuration_revision)
+    {
+        response["google_selection"] = json!(evidence);
+    }
+    Ok(ok(response))
 }
 
 #[derive(Debug, Deserialize)]
@@ -368,6 +378,8 @@ pub async fn deactivate(
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StartBody {
+    pub selection: Option<crate::application::workflow::google_selection::GoogleSelection>,
+    pub expected_binding_revision: Option<u64>,
     pub input: Value,
     /// A retry with the key returns its run; the key with a different start is a conflict.
     pub command_key: String,
@@ -392,6 +404,8 @@ pub async fn start_run(
         actor(&user)?,
         binding,
         StartDetails {
+            selection: body.selection,
+            expected_binding_revision: body.expected_binding_revision,
             association: body.association.map(Into::into),
             input: body.input,
             key: body.command_key,
@@ -412,6 +426,8 @@ pub async fn start_run(
 }
 
 pub(super) struct StartDetails {
+    pub selection: Option<crate::application::workflow::google_selection::GoogleSelection>,
+    pub expected_binding_revision: Option<u64>,
     pub association: Option<RelatedAssociation>,
     pub input: Value,
     pub key: String,
@@ -429,31 +445,64 @@ pub(super) async fn start_command(
     binding: Uuid,
     details: StartDetails,
 ) -> WorkflowResult<(RunId, bool)> {
+    let request = start_request(engine, company_id, actor, binding, details).await?;
+    let started = start(&engine.service(), request).await?;
+    engine.wake_workers();
+    Ok((started.run, started.replayed))
+}
+
+pub(super) async fn recover_rerun(
+    engine: &WorkflowServices,
+    company_id: Uuid,
+    actor: WorkflowActor,
+    binding: Uuid,
+    details: StartDetails,
+) -> WorkflowResult<Option<RunId>> {
+    let request = start_request(engine, company_id, actor, binding, details).await?;
+    let saved = engine.service().recover_rerun(request).await?;
+    if saved.is_some() {
+        engine.wake_workers();
+    }
+    Ok(saved)
+}
+
+async fn start_request(
+    engine: &WorkflowServices,
+    company_id: Uuid,
+    actor: WorkflowActor,
+    binding: Uuid,
+    details: StartDetails,
+) -> WorkflowResult<StartRun> {
     let company = company(company_id);
     let association = match details.association {
         Some(association) => association,
+        None if details.selection.is_some() => {
+            return Err(AppError::Conflict(
+                "Choose the displayed binding association again".into(),
+            )
+            .into());
+        }
         None => {
             visible_binding(engine, company, actor, binding)
                 .await?
                 .association
         }
     };
-    let started = start(
-        &engine.service(),
-        StartRun {
-            history_session: details.history_session,
-            company_id: company,
-            actor,
-            binding_id: WorkflowBindingId::new(binding),
-            association,
-            input: details.input,
-            idempotency_key: details.key,
-            rerun_of: details.rerun_of.map(RunId::new),
-        },
-    )
-    .await?;
-    engine.wake_workers();
-    Ok((started.run, started.replayed))
+    Ok(StartRun {
+        selection: details.selection,
+        expected_binding_revision: details
+            .expected_binding_revision
+            .map(|value| revision(value, crate::domain::workflow::BindingRevision::new))
+            .transpose()?,
+        history_session: details.history_session,
+        company_id: company,
+        actor,
+        binding_id: WorkflowBindingId::new(binding),
+        association,
+        input: details.input,
+        idempotency_key: details.key,
+        rerun_of: details.rerun_of.map(RunId::new),
+    })
 }
 
 pub(super) fn run_json(run: &RunSummary) -> Value {

@@ -1,7 +1,7 @@
 use axum::{
     Form, Json, Router,
     extract::State,
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
@@ -11,7 +11,7 @@ use std::{
     collections::BTreeMap,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
 use tokio::sync::{Notify, Semaphore};
@@ -36,6 +36,13 @@ pub(crate) struct StateData {
     pub status: Mutex<StatusCode>,
     pub gate: Arc<Semaphore>,
     pub observation: Mutex<Option<Observation>>,
+    pub identity_profile: Mutex<Value>,
+    pub identity_status: Mutex<StatusCode>,
+    pub defer_identity_profile: AtomicBool,
+    pub identity_bearer: Mutex<Option<secrecy::SecretString>>,
+    pub identity_gate: Semaphore,
+    pub hold_identity: AtomicBool,
+    pub identity_entered: Notify,
     entered: Notify,
 }
 pub(crate) struct TokenServer {
@@ -54,11 +61,20 @@ impl TokenServer {
             calls: AtomicUsize::new(0),
             identities: AtomicUsize::new(0),
             reply: Mutex::new(Reply::Json(
-                json!({"access_token":"renewed-access-sentinel","expires_in":3600,"token_type":"Bearer","scope":"openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send"}),
+                json!({"access_token":"renewed-access-sentinel","expires_in":3600,"token_type":"Bearer","scope":"read:user repo"}),
             )),
             status: Mutex::new(StatusCode::OK),
             gate: Arc::new(Semaphore::new(1)),
             observation: Mutex::new(None),
+            identity_profile: Mutex::new(
+                json!({"sub":"google-private","email":"vault@gmail.com","email_verified":true,"id":"github-private","login":"fixture-user"}),
+            ),
+            identity_bearer: Mutex::new(None),
+            identity_status: Mutex::new(StatusCode::OK),
+            defer_identity_profile: AtomicBool::new(false),
+            identity_gate: Semaphore::new(0),
+            hold_identity: AtomicBool::new(false),
+            identity_entered: Notify::new(),
             entered: Notify::new(),
         });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -88,20 +104,57 @@ impl TokenServer {
     pub fn calls(&self) -> usize {
         self.state.calls.load(Ordering::SeqCst)
     }
-    pub fn google_entry(&self) -> crate::application::integrations::registry::Registration {
-        crate::adapters::integrations::oauth_engine::gmail_registration(
-            crate::domain::integrations::ExternalSubject::parse("google-client-fixture").unwrap(),
-            secrecy::SecretString::from("client-secret-sentinel"),
-            url::Url::parse("http://localhost/auth/integrations/google/callback").unwrap(),
-            Arc::new(
-                crate::adapters::integrations::oauth_engine::OAuthHttpClient::scripted(
-                    self.url.clone(),
-                    Some(self.url.replace("/token", "/identity")),
-                ),
-            ),
+    pub fn reusable_http_entry(&self) -> crate::application::integrations::registry::Registration {
+        use crate::adapters::integrations::oauth_engine::{
+            OAuthClientCredentials, OAuthHttpClient, manifest_registration,
+        };
+        use crate::domain::integrations::ExternalSubject;
+        manifest_registration(
+            &reusable_http_manifest(),
+            Some(OAuthClientCredentials {
+                client_id: ExternalSubject::parse("github-client-fixture").unwrap(),
+                client_secret: secrecy::SecretString::from("client-secret-sentinel"),
+                redirect_url: url::Url::parse("http://localhost/auth/integrations/github/callback")
+                    .unwrap(),
+            }),
+            Arc::new(OAuthHttpClient::scripted(
+                self.url.clone(),
+                Some(self.url.replace("/token", "/identity")),
+            )),
         )
         .unwrap()
     }
+}
+
+pub(crate) fn reusable_http_manifest()
+-> crate::application::integrations::manifests::ConnectorManifest {
+    use crate::application::integrations::manifests::builtin_manifest;
+    let mut manifest = builtin_manifest("github").unwrap();
+    // Scripted installation exercises GitHub's HTTP policy with reusable refresh.
+    manifest.oauth.as_mut().unwrap().require_refresh_token = true;
+    manifest
+}
+
+pub(crate) fn reusable_http_payload(
+    subject: &str,
+    access: &str,
+    expires_at: chrono::DateTime<chrono::Utc>,
+    generation: i64,
+) -> secrecy::SecretString {
+    secrecy::SecretString::from(
+        json!({
+            "subject": subject,
+            "client": "github-client-fixture",
+            "account_label": "fixture-user",
+            "scopes": ["read:user", "repo"],
+            "refresh_token": "refresh-sentinel",
+            "access_token": access,
+            "expires_at": expires_at,
+            "generation": generation,
+            "refresh_retry_at": null,
+        })
+        .to_string(),
+    )
 }
 async fn token(
     State(state): State<Arc<StateData>>,
@@ -118,12 +171,14 @@ async fn token(
             .get("code_verifier")
             .map(|value| Sha256::digest(value.as_bytes()).into()),
         grant: form.get("grant_type").cloned().unwrap_or_default(),
-        client_valid: form
-            .get("client_id")
-            .is_some_and(|s| s == "google-client-fixture" || s == "strict-client")
-            && form
-                .get("client_secret")
-                .is_none_or(|s| s == "client-secret-sentinel"),
+        client_valid: form.get("client_id").is_some_and(|s| {
+            matches!(
+                s.as_str(),
+                "google-client-fixture" | "github-client-fixture" | "strict-client"
+            )
+        }) && form
+            .get("client_secret")
+            .is_none_or(|s| s == "client-secret-sentinel"),
         refresh_digest: Sha256::digest(
             form.get("refresh_token")
                 .map(String::as_bytes)
@@ -153,7 +208,32 @@ async fn token(
     }
 }
 
-async fn identity(State(state): State<Arc<StateData>>) -> Json<Value> {
+async fn identity(State(state): State<Arc<StateData>>, headers: HeaderMap) -> Response {
+    use secrecy::ExposeSecret;
+    if state
+        .identity_bearer
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|expected| {
+            headers
+                .get("authorization")
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.strip_prefix("Bearer "))
+                != Some(expected.expose_secret())
+        })
+    {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let immediate = (!state.defer_identity_profile.load(Ordering::SeqCst))
+        .then(|| state.identity_profile.lock().unwrap().clone());
+    let hold = state.hold_identity.load(Ordering::SeqCst);
     state.identities.fetch_add(1, Ordering::SeqCst);
-    Json(json!({"sub":"google-private","email":"vault@gmail.com","email_verified":true}))
+    state.identity_entered.notify_one();
+    if hold {
+        state.identity_gate.acquire().await.unwrap().forget();
+    }
+    let profile = immediate.unwrap_or_else(|| state.identity_profile.lock().unwrap().clone());
+    let status = *state.identity_status.lock().unwrap();
+    (status, Json(profile)).into_response()
 }

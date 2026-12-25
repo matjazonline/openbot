@@ -983,6 +983,7 @@ async fn watch_skip_item_batched_child_run_mismatch_missing_and_fencing() {
     // 3. Manual, Webhook, and WholeSnapshotHash runs fail terminally with `watch.not_watcher_run`.
     let manual_run = match admission(&p)
         .admit(AdmitWorkflowRequest {
+            selection: None,
             company_id: fixture.target.company,
             actor: fixture.target.actor,
             association: RelatedAssociation::Channel(RelatedChannelId::new(desk)),
@@ -1081,6 +1082,7 @@ async fn watch_skip_item_batched_child_run_mismatch_missing_and_fencing() {
     let webhook_id = created_webhook.trigger.id;
     let webhook_run = match admission(&p)
         .admit(AdmitWorkflowRequest {
+            selection: None,
             company_id: fixture.target.company,
             actor: fixture.target.actor,
             association: RelatedAssociation::Channel(RelatedChannelId::new(desk)),
@@ -1183,6 +1185,7 @@ async fn watch_skip_item_schema_constraints_concurrency_and_lease_fence() {
     let digest = [0x42_u8; 32];
     let run_id = match admission(&p)
         .admit(AdmitWorkflowRequest {
+            selection: None,
             company_id: fixture.target.company,
             actor: fixture.target.actor,
             association: RelatedAssociation::Channel(RelatedChannelId::new(desk)),

@@ -11,6 +11,7 @@ pub(super) struct DocumentRun<'a> {
 impl DocumentRun<'_> {
     pub(super) fn request(&self, input: Value) -> AdmitWorkflowRequest {
         AdmitWorkflowRequest {
+            selection: None,
             history_session: None,
             company_id: self.target.company,
             actor: self.target.actor,

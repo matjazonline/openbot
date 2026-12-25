@@ -1,6 +1,7 @@
 //! Openbot's host consent adapter. User/company/connection locks precede module
 //! locks. No credential column or token is read here.
 use super::{PostgresPersistence, integrations::PostgresVault};
+mod google;
 mod source;
 use crate::{
     adapters::integrations::owner::{client_namespace, company_binding},
@@ -35,6 +36,23 @@ pub(crate) fn binding(company: Uuid, connection: Uuid, kind: BindingKind) -> Hos
     HostBinding::parse(format!("{}/{company}/{connection}", kind.as_str()))
         .expect("code-owned UUID binding")
 }
+/// Keep a failed final-consent write from replacing the grant authorizing discovery.
+pub(super) fn google_discovery_binding(company: Uuid, connection: Uuid) -> HostBinding {
+    HostBinding::parse(format!("mcp-discovery/{company}/{connection}"))
+        .expect("code-owned UUID binding")
+}
+
+pub(super) fn mcp_binding(connection: &crate::entities::mcp::CompanyMcpConnection) -> HostBinding {
+    if !connection.enabled
+        && crate::application::integrations::manifests::reserved_google_mcp(
+            connection.endpoint.as_str(),
+        )
+    {
+        return google_discovery_binding(connection.company_id, connection.id);
+    }
+    binding(connection.company_id, connection.id, BindingKind::Mcp)
+}
+
 fn denied() -> AppError {
     AppError::Forbidden("Connection consent is unavailable or changed".into())
 }
@@ -65,6 +83,12 @@ struct ProposalRow {
     app_id: String,
     app_policy: String,
     destination: String,
+    google_consent: Option<String>,
+    google_unit_id: Option<Uuid>,
+    google_reviewed_tools: serde_json::Value,
+    unit_name: Option<String>,
+    eligible_account: Option<Uuid>,
+    intended_owner: Option<Uuid>,
 }
 impl ProposalRow {
     fn metadata(&self) -> AppResult<BindingProposal> {
@@ -82,6 +106,15 @@ impl ProposalRow {
             app: AppId::parse(self.app_id.clone())?,
             app_policy: AppPolicyDigest::parse(self.app_policy.clone())?,
             connection_revision: self.connection_revision,
+            google_consent: self
+                .google_consent
+                .as_deref()
+                .map(GoogleConsent::parse)
+                .transpose()?,
+            unit_name: self.unit_name.clone(),
+            eligible_account: self.eligible_account.map(AccountId::new),
+            reviewed_tools: serde_json::from_value(self.google_reviewed_tools.clone())
+                .map_err(|_| denied())?,
         })
     }
 }
@@ -92,7 +125,15 @@ async fn proposal_on(
     id: Uuid,
     confirmed_by: Option<Uuid>,
 ) -> AppResult<ProposalRow> {
-    sqlx::query_as::<_,ProposalRow>("SELECT proposal.id,proposal.company_id,company.name AS company_name,proposal.connection_id,proposal.kind,proposal.administrator_id,proposal.connection_revision,proposal.app_id,proposal.app_policy,proposal.destination FROM integration_binding_proposals AS proposal JOIN companies AS company ON company.id=proposal.company_id WHERE proposal.id=$1 AND (NOT proposal.consumed OR proposal.confirmed_by=$2) AND proposal.expires_at>clock_timestamp()")
+    sqlx::query_as::<_,ProposalRow>("SELECT proposal.id,proposal.company_id,company.name AS company_name,proposal.connection_id,proposal.kind,proposal.administrator_id,proposal.connection_revision,proposal.app_id,proposal.app_policy,proposal.destination,proposal.google_consent,proposal.google_unit_id,proposal.google_reviewed_tools,unit.name AS unit_name,
+        CASE WHEN proposal.google_consent='activate' THEN connection.integration_account_id END AS eligible_account,
+        CASE WHEN proposal.google_consent='activate' THEN coalesce(proposal.confirmed_by,discovery.confirmed_by) END AS intended_owner
+        FROM integration_binding_proposals AS proposal
+        JOIN companies AS company ON company.id=proposal.company_id
+        LEFT JOIN departments AS unit ON unit.company_id=proposal.company_id AND unit.id=proposal.google_unit_id
+        LEFT JOIN company_mcp_connections AS connection ON proposal.kind='mcp' AND connection.company_id=proposal.company_id AND connection.id=proposal.connection_id
+        LEFT JOIN integration_binding_proposals AS discovery ON discovery.id=connection.google_proposal_id
+        WHERE proposal.id=$1 AND (NOT proposal.consumed OR proposal.confirmed_by=$2) AND proposal.expires_at>clock_timestamp()")
         .bind(id).bind(confirmed_by).fetch_optional(&mut **tx).await?.ok_or_else(denied)
 }
 pub(super) async fn member_on(
@@ -126,6 +167,7 @@ struct DestinationRow {
     revision: i64,
     enabled: bool,
     integration_account_id: Option<Uuid>,
+    unit_id: Option<Uuid>,
 }
 async fn destination_on(
     tx: &mut Transaction<'_, Postgres>,
@@ -135,10 +177,10 @@ async fn destination_on(
 ) -> AppResult<DestinationRow> {
     let sql = match kind {
         BindingKind::Http => {
-            "SELECT origin AS destination,revision,enabled,integration_account_id FROM workflow_http_connections WHERE company_id=$1 AND id=$2 FOR UPDATE"
+            "SELECT origin AS destination,revision,enabled,integration_account_id,unit_id FROM workflow_http_connections WHERE company_id=$1 AND id=$2 FOR UPDATE"
         }
         BindingKind::Mcp => {
-            "SELECT endpoint_url AS destination,revision,enabled,integration_account_id FROM company_mcp_connections WHERE company_id=$1 AND id=$2 AND deleted_at IS NULL FOR UPDATE"
+            "SELECT endpoint_url AS destination,revision,enabled,integration_account_id,unit_id FROM company_mcp_connections WHERE company_id=$1 AND id=$2 AND deleted_at IS NULL FOR UPDATE"
         }
     };
     sqlx::query_as(sql)
@@ -157,7 +199,7 @@ impl IntegrationBindings for PostgresIntegrationBindings {
     ) -> AppResult<BindingSourceInfo> {
         Box::pin(self.inspect_source(actor, target)).await
     }
-    async fn propose(&self, actor: Uuid, c: ProposeBinding) -> AppResult<BindingProposal> {
+    async fn propose(&self, actor: Uuid, mut c: ProposeBinding) -> AppResult<BindingProposal> {
         let app_policy = self.vault.registry.policy(&c.app)?;
         let mut tx = self.persistence.pool().begin().await?;
         sqlx::query("SET LOCAL lock_timeout='5s'")
@@ -173,21 +215,44 @@ impl IntegrationBindings for PostgresIntegrationBindings {
             c.connection,
         )
         .await?;
-        let current = destination_on(&mut tx, c.company, c.connection, c.kind).await?;
-        if current.revision != c.expected_revision || !current.enabled {
+        let mut current = destination_on(&mut tx, c.company, c.connection, c.kind).await?;
+        if current.revision != c.expected_revision {
             return Err(denied());
         }
+        if c.kind == BindingKind::Mcp
+            && super::mcp::google_setup::reset_expired_on(&mut tx, c.company, c.connection).await?
+        {
+            current = destination_on(&mut tx, c.company, c.connection, c.kind).await?;
+            c.expected_revision = current.revision;
+        }
+        let google = self.google_proposal_on(&mut tx, &c, &current).await?;
+        if google.is_none() && !current.enabled {
+            return Err(denied());
+        }
+        let (purpose, unit, reviewed_tools) = match &google {
+            Some((purpose, tools)) => (
+                Some(purpose.as_str()),
+                current.unit_id,
+                serde_json::to_value(tools).map_err(|_| denied())?,
+            ),
+            None => (None, None, serde_json::json!([])),
+        };
         let destination = ApprovedDestination::parse(current.destination)?;
-        sqlx::query("DELETE FROM integration_binding_proposals WHERE company_id=$1 AND connection_id=$2 AND kind=$3 AND (expires_at<=clock_timestamp() OR consumed)")
+        sqlx::query("DELETE FROM integration_binding_proposals WHERE company_id=$1 AND connection_id=$2 AND kind=$3 AND (expires_at<=clock_timestamp() OR consumed)
+            AND (google_consent IS NULL OR
+                 (google_card_wait IS NULL AND NOT EXISTS (
+                     SELECT 1 FROM company_mcp_connections AS connection
+                     WHERE connection.google_proposal_id=integration_binding_proposals.id
+                 )))")
             .bind(c.company).bind(c.connection).bind(c.kind.as_str()).execute(&mut *tx).await?;
-        let count:i64=sqlx::query_scalar("SELECT count(*) FROM integration_binding_proposals WHERE company_id=$1 AND connection_id=$2 AND kind=$3")
+        let count:i64=sqlx::query_scalar("SELECT count(*) FROM integration_binding_proposals WHERE company_id=$1 AND connection_id=$2 AND kind=$3 AND NOT consumed AND expires_at>clock_timestamp()")
             .bind(c.company).bind(c.connection).bind(c.kind.as_str()).fetch_one(&mut *tx).await?;
         if count >= 8 {
             return Err(IntegrationError::Limit.into());
         }
         let id = Uuid::new_v4();
-        sqlx::query("INSERT INTO integration_binding_proposals(id,company_id,connection_id,kind,administrator_id,connection_revision,app_id,destination,app_policy,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,clock_timestamp()+interval '10 minutes')")
-            .bind(id).bind(c.company).bind(c.connection).bind(c.kind.as_str()).bind(actor).bind(c.expected_revision).bind(c.app.as_str()).bind(destination.as_str()).bind(app_policy.as_str()).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO integration_binding_proposals(id,company_id,connection_id,kind,administrator_id,connection_revision,app_id,destination,app_policy,expires_at,google_consent,google_unit_id,google_reviewed_tools) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,clock_timestamp()+interval '10 minutes',$10,$11,$12)")
+            .bind(id).bind(c.company).bind(c.connection).bind(c.kind.as_str()).bind(actor).bind(c.expected_revision).bind(c.app.as_str()).bind(destination.as_str()).bind(app_policy.as_str()).bind(purpose).bind(unit).bind(reviewed_tools).execute(&mut *tx).await?;
         let result = proposal_on(&mut tx, id, None).await?.metadata()?;
         tx.commit().await?;
         Ok(result)
@@ -197,6 +262,11 @@ impl IntegrationBindings for PostgresIntegrationBindings {
         let mut tx = self.persistence.pool().begin().await?;
         let proposal = proposal_on(&mut tx, id, Some(user)).await?;
         member_on(&mut tx, proposal.company_id, user).await?;
+        if proposal.google_consent.as_deref() == Some("activate")
+            && proposal.intended_owner != Some(user)
+        {
+            return Err(denied());
+        }
         let result = proposal.metadata()?;
         tx.commit().await?;
         Ok(result)
@@ -208,7 +278,23 @@ impl IntegrationBindings for PostgresIntegrationBindings {
         account: AccountId,
         authorization: AuthorizationRevision,
     ) -> AppResult<UseGrant> {
+        self.confirm_screened(owner, id, account, authorization, None)
+            .await
+    }
+    async fn confirm_screened(
+        &self,
+        owner: VerifiedOwner,
+        id: Uuid,
+        account: AccountId,
+        authorization: AuthorizationRevision,
+        screening_accepted: Option<AppPolicyDigest>,
+    ) -> AppResult<UseGrant> {
         let proposal = self.proposal(&owner, id).await?;
+        if proposal.google_consent.is_some() {
+            return self
+                .confirm_google(owner, proposal, account, authorization, screening_accepted)
+                .await;
+        }
         let command = OwnerConfirmation {
             owner,
             account,
@@ -225,6 +311,45 @@ impl IntegrationBindings for PostgresIntegrationBindings {
             authority: Arc::new(self.clone()),
         };
         Ok(service.create_use_grant(command).await?)
+    }
+    async fn reset_google(
+        &self,
+        actor: Uuid,
+        company: Uuid,
+        connection: Uuid,
+        expected_revision: i64,
+    ) -> AppResult<()> {
+        use super::mcp::{google_setup, lock_company};
+        let mut tx = self.persistence.pool().begin().await?;
+        users_on(&mut tx, vec![actor]).await?;
+        lock_company(&mut tx, company).await?;
+        super::unit_resources::authorize_resource_on(
+            &mut tx,
+            WorkflowActor::authenticated(actor)?,
+            CompanyId::new(company),
+            BindingKind::Mcp.unit_resource(),
+            connection,
+        )
+        .await?;
+        let current = destination_on(&mut tx, company, connection, BindingKind::Mcp).await?;
+        if expected_revision != current.revision
+            || google_setup::on(&mut tx, company, connection)
+                .await?
+                .is_none()
+        {
+            return Err(denied());
+        }
+        google_setup::reset_on(&mut tx, company, connection).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+    async fn confirm_google_card(
+        &self,
+        command: GoogleCardConfirmation,
+        notices: &crate::application::workflow::decisions::DecisionNotices,
+        app_domain: &str,
+    ) -> AppResult<bool> {
+        Box::pin(self.settle_google_card(command, notices, app_domain)).await
     }
     async fn revoke_company_binding_grants(
         &self,
@@ -252,13 +377,20 @@ impl IntegrationBindings for PostgresIntegrationBindings {
         ) {
             return Err(AppError::NotFound("Company not found".into()));
         }
-        let _ = destination_on(&mut tx, company, target.connection, target.kind).await?;
+        let current = destination_on(&mut tx, company, target.connection, target.kind).await?;
         tx.commit().await?;
         let namespace = client_namespace();
         let host_scope = company_binding(company);
-        let host_binding = binding(company, target.connection, target.kind);
+        let mut bindings = vec![binding(company, target.connection, target.kind)];
+        if target.kind == BindingKind::Mcp
+            && crate::application::integrations::manifests::reserved_google_mcp(
+                &current.destination,
+            )
+        {
+            bindings.push(google_discovery_binding(company, target.connection));
+        }
         self.vault
-            .revoke_host_binding_grants(&namespace, &host_scope, &host_binding)
+            .revoke_host_binding_grants(&namespace, &host_scope, &bindings)
             .await
             .map_err(Into::into)
     }
@@ -392,7 +524,11 @@ impl PostgresIntegrationBindings {
         } else {
             current.revision == proposal.connection_revision
         };
-        if !current.enabled
+        if proposal.google_consent.is_some()
+            || crate::application::integrations::manifests::reserved_google_mcp(
+                destination.as_str(),
+            )
+            || !current.enabled
             || !unchanged
             || destination != proposal.destination
             || c.app != proposal.app

@@ -200,7 +200,7 @@ pub(super) fn render_catalog_section(
       <p class="text-xs opacity-70">Every connector pins its exact HTTPS origin. Credentials are stored encrypted in your personal vault and never shared with models or company administrators.</p>
     </div>
   </div>
-  <form method="get" action="/ui/integrations" hx-get="/ui/integrations/catalog" hx-target="#catalog-results" hx-swap="outerHTML" hx-indicator="#catalog-loading" class="grid grid-cols-1 gap-3 md:grid-cols-3">
+  <form method="get" action="/ui/integrations" hx-get="/ui/integrations/catalog" hx-sync="this:replace" hx-target="#catalog-results" hx-swap="outerHTML" hx-indicator="#catalog-loading" class="grid grid-cols-1 gap-3 md:grid-cols-3">
     <input type="hidden" name="company_id" value="{company_id}">
     <label class="block text-sm">
       <span class="block text-xs opacity-70">Search connectors</span>
@@ -253,9 +253,6 @@ pub fn catalog_results_fragment(
     mcp_install: &McpInstallUiContext<'_>,
 ) -> String {
     let mut out = String::with_capacity(4096);
-    let configured_oauth: BTreeSet<&str> =
-        connectable_apps.iter().map(|app| app.id.as_str()).collect();
-
     out.push_str(r##"<div id="catalog-results" class="grid grid-cols-1 gap-4 md:grid-cols-2">"##);
 
     if category.eq_ignore_ascii_case("custom") {
@@ -275,7 +272,10 @@ pub fn catalog_results_fragment(
         );
     } else {
         for entry in entries {
-            render_catalog_entry_card(&mut out, company_id, entry, &configured_oauth, mcp_install);
+            let configured = connectable_apps
+                .iter()
+                .find(|app| app.id.as_str() == entry.entry_id);
+            render_catalog_entry_card(&mut out, company_id, entry, configured, mcp_install);
         }
     }
 
@@ -287,7 +287,7 @@ pub(super) fn render_catalog_entry_card(
     out: &mut String,
     company_id: Uuid,
     entry: &CatalogEntry,
-    configured_oauth: &BTreeSet<&str>,
+    configured_app: Option<&ConnectApp>,
     mcp_install: &McpInstallUiContext<'_>,
 ) {
     let source_badge = match entry.source_kind {
@@ -297,7 +297,9 @@ pub(super) fn render_catalog_entry_card(
     };
     let auth_label = auth_modes_label(&entry.auth_modes);
     let origins = entry.install_preview.pinned_origins.join(", ");
-    let scopes = if entry.capabilities.is_empty() {
+    let scopes = if let Some(app) = configured_app.filter(|app| !app.requested_scopes.is_empty()) {
+        app.requested_scopes.join(" ")
+    } else if entry.capabilities.is_empty() {
         "Default connection scope".to_string()
     } else {
         entry.capabilities.join(", ")
@@ -351,7 +353,25 @@ pub(super) fn render_catalog_entry_card(
         scopes = escape_html_text(&scopes),
     );
 
-    if is_oauth {
+    if entry.source_kind == CatalogSourceKind::FirstPartyManifest
+        && entry.install_preview.connection_kind
+            == crate::application::integrations::catalog::CatalogConnectionKind::Mcp
+    {
+        if configured_app.is_some() {
+            if mcp_install.can_install_mcp {
+                render_mcp_install_form(
+                    out,
+                    company_id,
+                    entry,
+                    mcp_install,
+                    "/ui/integrations/google-mcp/install",
+                );
+            }
+            out.push_str(r#"<a class="link text-xs" href="/ui/profile/vault">Connect your private account</a>"#);
+        } else {
+            out.push_str(r#"<p role="status">OAuth client not configured</p>"#);
+        }
+    } else if is_oauth {
         let consent_href = {
             let mut qs = url::form_urlencoded::Serializer::new(String::new());
             qs.append_pair("company_id", &company_id.to_string());
@@ -362,7 +382,7 @@ pub(super) fn render_catalog_entry_card(
             }
             format!("/ui/profile/vault/connect?{}", qs.finish())
         };
-        if configured_oauth.contains(entry.entry_id.as_str()) {
+        if configured_app.is_some() {
             let _ = write!(
                 out,
                 r##"<div class="flex flex-wrap items-center gap-2">
@@ -413,52 +433,68 @@ pub(super) fn render_catalog_entry_card(
         && mcp_install.can_install_mcp
         && mcp_install.mcp_directory_configured
     {
-        let default_slug = sanitize_key(&entry.entry_id);
-        let _ = write!(
+        render_mcp_install_form(
             out,
-            r##"<form method="post" action="/ui/integrations/mcp-directory/install" hx-disabled-elt="find button" class="rounded-box border border-base-300 bg-base-200 p-3 space-y-2">
-  <input type="hidden" name="company_id" value="{company_id}">
-  <input type="hidden" name="entry_id" value="{entry_id_attr}">
-  <label class="block text-xs">Connection slug<input class="input input-sm w-full" name="slug" value="{slug_attr}" maxlength="64" required></label>"##,
-            entry_id_attr = escape_html_attr(&entry.entry_id),
-            slug_attr = escape_html_attr(&default_slug),
-        );
-        if mcp_install.managed_units.len() > 1 {
-            out.push_str(
-                r##"<label class="block text-xs">Unit<select class="select select-sm w-full" name="unit_id">"##,
-            );
-            for unit in mcp_install.managed_units {
-                let unit_uuid = unit.id.as_uuid();
-                let selected = if mcp_install.default_unit == Some(unit_uuid) {
-                    " selected"
-                } else {
-                    ""
-                };
-                let _ = write!(
-                    out,
-                    r##"<option value="{id}"{selected}>{name}</option>"##,
-                    id = unit_uuid,
-                    name = escape_html_text(&unit.name),
-                );
-            }
-            out.push_str("</select></label>");
-        } else if let Some(unit_id) = mcp_install
-            .default_unit
-            .or_else(|| mcp_install.managed_units.first().map(|u| u.id.as_uuid()))
-        {
-            let _ = write!(
-                out,
-                r##"<input type="hidden" name="unit_id" value="{unit_id}">"##
-            );
-        }
-        out.push_str(
-            r##"<p class="text-xs opacity-70">Installs disabled with zero tool grants. Review discovered tools before enabling.</p>
-  <button class="btn btn-primary btn-sm" type="submit">Install pending tool review</button>
-</form>"##,
+            company_id,
+            entry,
+            mcp_install,
+            "/ui/integrations/mcp-directory/install",
         );
     }
 
     out.push_str("</article>");
+}
+
+fn render_mcp_install_form(
+    out: &mut String,
+    company_id: Uuid,
+    entry: &CatalogEntry,
+    mcp_install: &McpInstallUiContext<'_>,
+    action: &'static str,
+) {
+    let default_slug = sanitize_key(&entry.entry_id);
+    let _ = write!(
+        out,
+        r##"<form method="post" action="{action}" data-submit="busy-once" data-pending-label="Installing connection…" class="rounded-box border border-base-300 bg-base-200 p-3 space-y-2">
+  <input type="hidden" name="company_id" value="{company_id}">
+  <input type="hidden" name="entry_id" value="{entry_id_attr}">
+  <label class="block text-xs">Connection slug<input class="input input-sm w-full" name="slug" value="{slug_attr}" maxlength="64" required></label>"##,
+        entry_id_attr = escape_html_attr(&entry.entry_id),
+        slug_attr = escape_html_attr(&default_slug),
+    );
+    if mcp_install.managed_units.len() > 1 {
+        out.push_str(
+            r##"<label class="block text-xs">Unit<select class="select select-sm w-full" name="unit_id">"##,
+        );
+        for unit in mcp_install.managed_units {
+            let unit_uuid = unit.id.as_uuid();
+            let selected = if mcp_install.default_unit == Some(unit_uuid) {
+                " selected"
+            } else {
+                ""
+            };
+            let _ = write!(
+                out,
+                r##"<option value="{id}"{selected}>{name}</option>"##,
+                id = unit_uuid,
+                name = escape_html_text(&unit.name),
+            );
+        }
+        out.push_str("</select></label>");
+    } else if let Some(unit_id) = mcp_install
+        .default_unit
+        .or_else(|| mcp_install.managed_units.first().map(|u| u.id.as_uuid()))
+    {
+        let _ = write!(
+            out,
+            r##"<input type="hidden" name="unit_id" value="{unit_id}">"##
+        );
+    }
+    out.push_str(
+        r##"<p class="text-xs opacity-70">Installs disabled with zero tool grants. Review discovered tools before enabling.</p>
+  <button class="btn btn-primary btn-sm" type="submit"><span data-label>Install pending tool review</span><span data-progress class="loading loading-spinner loading-xs hidden" aria-hidden="true"></span></button>
+</form>"##,
+    );
 }
 
 pub(super) fn render_personal_accounts_section(

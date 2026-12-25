@@ -200,6 +200,7 @@ pub enum PreparedStep {
 
 #[derive(Clone, Serialize)]
 pub struct PreparedAgent {
+    google_screening: Option<crate::domain::integrations::AppPolicyDigest>,
     version: u8,
     step: ModelStep,
     #[serde(serialize_with = "serialize_selection")]
@@ -226,6 +227,31 @@ pub struct PreparedAgent {
     history: Option<FrozenAgentHistory>,
     output_schema: Value,
     mcp_error_policy: McpErrorPolicy,
+}
+
+/// Check the exact serialized preparation at the durable owner, independently of Rig.
+pub(crate) fn screen_saved_google_preparation(prepared: &Value) -> AppResult<()> {
+    use crate::application::integrations::screening;
+    use crate::services::response_contract::{final_answer_preamble, invalid_output};
+
+    if !screening::current_acceptance(prepared["google_screening"].as_str()) {
+        return Err(invalid_output());
+    }
+    let preamble = prepared["preamble"].as_str().ok_or_else(invalid_output)?;
+    let contract = parse_workflow_response_contract(&prepared["output_schema"])?;
+    screening::inspect(&Value::String(final_answer_preamble(
+        preamble.to_owned(),
+        Some(&contract),
+    )))
+    .map_err(|_| invalid_output())?;
+    screening::inspect(prepared).map_err(|_| invalid_output())
+}
+
+fn parse_workflow_response_contract(schema: &Value) -> AppResult<ResponseContract> {
+    ResponseContract::parse(
+        &json!({"version":1,"format":"json_schema","schema":schema}).to_string(),
+    )
+    .map_err(|_| invalid("Model step output schema is not a supported response contract"))
 }
 
 impl PreparedAgent {
@@ -297,7 +323,49 @@ impl PreparedAgent {
             history: None,
             output_schema,
             mcp_error_policy,
+            google_screening: None,
         })
+    }
+
+    pub(crate) fn for_google_mail(mut self) -> AppResult<Self> {
+        if self.step != ModelStep::AgentRun
+            || !self.tools.is_empty()
+            || self.history_exchange.is_some()
+        {
+            return Err(crate::services::response_contract::invalid_output());
+        }
+        let policy = crate::application::integrations::screening::disclosure_digest();
+        self.google_screening = Some(crate::domain::integrations::AppPolicyDigest::parse(policy)?);
+        self.screen_google(&self.context.value())?;
+        self.screen_google_preamble()?;
+        Ok(self)
+    }
+
+    pub(crate) fn screen_google_preamble(&self) -> AppResult<()> {
+        if self.requires_google_screening() {
+            self.screen_google(&crate::services::response_contract::final_answer_preamble(
+                self.preamble.clone(),
+                Some(&self.response_contract()?),
+            ))?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn requires_google_screening(&self) -> bool {
+        self.google_screening.is_some()
+    }
+
+    pub(crate) fn screen_google(&self, value: &impl Serialize) -> AppResult<()> {
+        use crate::application::integrations::screening;
+        if let Some(policy) = &self.google_screening {
+            let error = crate::services::response_contract::invalid_output;
+            if !screening::current_acceptance(Some(policy.as_str())) {
+                return Err(error());
+            }
+            screening::inspect(&serde_json::to_value(value).map_err(|_| error())?)
+                .map_err(|_| error())?;
+        }
+        Ok(())
     }
 
     pub fn validate_mcp_results(
@@ -528,10 +596,7 @@ impl PreparedAgent {
     }
 
     pub fn response_contract(&self) -> AppResult<ResponseContract> {
-        ResponseContract::parse(
-            &json!({"version":1,"format":"json_schema","schema":self.output_schema}).to_string(),
-        )
-        .map_err(|_| invalid("Model step output schema is not a supported response contract"))
+        parse_workflow_response_contract(&self.output_schema)
     }
 
     pub fn policy(&self) -> AppResult<RigExecutionPolicy> {

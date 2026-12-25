@@ -269,6 +269,7 @@ async fn claim_without_slots(fixture: &Fixture) -> ClaimedWorkflow {
     let target = bind_without_slots(fixture, publication.version).await;
     let admission = WorkflowService::new(p.clone(), p.clone(), p.clone(), p.clone(), Preflight)
         .admit(AdmitWorkflowRequest {
+            selection: None,
             history_session: None,
             company_id: company,
             actor: fixture.target.actor,

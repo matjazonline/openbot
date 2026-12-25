@@ -39,6 +39,7 @@ fn authority(request: ActionRequest) -> ActionRunAuthority {
         request.scope.company,
         VersionId::new(Uuid::from_u128(40)),
         publication::DependencySnapshots {
+            google_tools: vec![],
             tools: vec![request.contract.clone()],
             ..Default::default()
         },

@@ -65,6 +65,8 @@ fn request(
         arguments: json!({"content":{"subject":"Racing branch","body":body},"destinations":[{"kind":kind,"id":destination.to_string()}]}),
         idempotency: None,
         context: ActionPolicyContext {
+            calendar: None,
+            gmail: None,
             integration: None,
             origin: crate::application::agent::ToolCallOrigin::Workflow,
             actor: f.binding.target.actor.user_id(),

@@ -14,6 +14,7 @@ pub(crate) enum Fault {
     CancelBeforeDispatch,
     LostReply,
     InvalidReplyVersion,
+    VerifyCalendar(fn(&Request)),
 }
 pub(crate) struct SerializationGateway {
     inner: Arc<dyn ExecutionGateway>,
@@ -60,6 +61,15 @@ impl SerializationGateway {
                 }
             },
         };
+        if let Fault::VerifyCalendar(check) = self.fault
+            && request
+                .command
+                .invocation()
+                .is_some_and(|invocation| invocation.operation.as_str() == "create_event")
+        {
+            check(&request);
+            verify_frozen_calendar_request(&request, &context)?;
+        }
         let factory = LocalContextFactory::new(&request, context)?;
         let decoded = match self.round_trip(&request) {
             Ok(decoded) => decoded,
@@ -117,6 +127,43 @@ impl SerializationGateway {
             _ => Ok(ExecutionOutcome::Uncertain),
         }
     }
+}
+
+fn verify_frozen_calendar_request(
+    request: &Request,
+    context: &ExecutionContext,
+) -> IntegrationResult<()> {
+    let original = serde_json::to_value(request).map_err(|_| IntegrationError::Invalid)?;
+    let factory = LocalContextFactory::new(request, context.clone())?;
+    for (field, replacement) in [
+        ("predecessor", serde_json::json!("9".repeat(64))),
+        (
+            "schema",
+            serde_json::json!({"type":"object","additionalProperties":true}),
+        ),
+        (
+            "coordinated guest",
+            serde_json::json!("charlie@example.test"),
+        ),
+    ] {
+        let mut altered = original.clone();
+        let invocation = &mut altered["command"]["invocation"];
+        match field {
+            "predecessor" => invocation["calendar"]["guard"]["predecessor_receipt"] = replacement,
+            "schema" => invocation["calendar"]["guard"]["output_schema"] = replacement,
+            _ => {
+                invocation["calendar"]["guard"]["arguments"]["attendeeEmails"][0] =
+                    replacement.clone();
+                invocation["arguments"]["attendees"][0]["email"] = replacement;
+            }
+        }
+        let decoded = Request::decode(&serde_json::to_vec(&altered).unwrap())?;
+        assert!(
+            matches!(factory.resolve(&decoded), Err(IntegrationError::Denied)),
+            "{field}"
+        );
+    }
+    Ok(())
 }
 
 /// Created from the authenticated LOCAL caller's exact request and its real runtime context.

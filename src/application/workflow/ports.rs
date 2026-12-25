@@ -1,6 +1,7 @@
 use super::{
-    AdmissionBinding, AdmissionResult, CancelCommand, CancelResult, ClaimRequest, ClaimedExecution,
-    CompanyId, IdempotencyKey, PreparedAdmission, RetryCommand, RetryResult, RunHead,
+    AdmissionBinding, AdmissionMode, AdmissionResult, CancelCommand, CancelResult, ClaimRequest,
+    ClaimedExecution, CompanyId, IdempotencyKey, PreparedAdmission, RetryCommand, RetryResult,
+    RunHead,
 };
 use crate::application::app_error::AppResult;
 use crate::domain::workflow::{RunId, TriggerRef, WorkflowBindingId};
@@ -13,6 +14,7 @@ use async_trait::async_trait;
 /// even when a redelivery uses a different command key or trigger UUID. Manual
 /// events use their stable trigger UUID; messages use their canonical message ID,
 /// schedules their occurrence, and child events their immediate execution/action.
+/// ReplayOnly skips the current-configuration fallback.
 /// Never substitute current configuration for a saved run, even after archive or
 /// deactivation. None means absent/unselectable; errors propagate. The returned
 /// company and logical binding must match. This read is not an activation grant:
@@ -24,6 +26,7 @@ pub trait WorkflowBindings: Send + Sync {
         binding_id: WorkflowBindingId,
         key: &IdempotencyKey,
         trigger: &TriggerRef,
+        mode: AdmissionMode,
     ) -> AppResult<Option<AdmissionBinding>>;
 }
 

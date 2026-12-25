@@ -215,7 +215,9 @@ async fn authorized_on(
         run: fence.scope.run,
         execution: fence.scope.execution,
     };
-    if !agent_history_eligible(facts.kind) {
+    if !agent_history_eligible(facts.kind)
+        || super::gmail_runtime::needs_screened_agent_on(tx, action, &facts.bundle).await?
+    {
         return Ok(None);
     }
     let boundary = scope::boundary_on(tx, action, actor, &facts).await?;

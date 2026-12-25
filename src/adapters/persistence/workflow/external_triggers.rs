@@ -126,7 +126,7 @@ impl ExternalTriggerAdmissionStore for PostgresPersistence {
             }
             Err(error) => return Err(error),
         }
-        match bindings::verify_selection(&mut tx, &current.configuration).await {
+        match bindings::verify_selection(&mut tx, &current.configuration, run_as).await {
             Ok(()) => {}
             Err(AppError::NotFound(_)) => {
                 tx.rollback().await?;

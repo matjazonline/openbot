@@ -51,7 +51,7 @@ pub(crate) struct AuthenticatedExecution {
     pub transports: Arc<dyn AuthenticatedTransports>,
 }
 impl AuthenticatedExecution {
-    fn validate(&self, i: &AuthorizedInvocation) -> IntegrationResult<()> {
+    pub(crate) fn validate(&self, i: &AuthorizedInvocation) -> IntegrationResult<()> {
         i.target.validate()?;
         // Revalidate even an in-process projection, just as a decoded wire message would be.
         OperationArguments::new(i.arguments.value().clone())?;
@@ -65,17 +65,47 @@ impl AuthenticatedExecution {
         {
             return Err(IntegrationError::Denied);
         }
+        let manifest = self
+            .registry
+            .manifest(&i.authorization.app)
+            .and_then(|entry| entry.mcp.as_ref());
+        let reserved = super::manifests::reserved_google_mcp(i.authorization.destination.as_str());
+        super::calendar::validate_invocation(i)?;
+        if let Some(policy) = manifest {
+            if policy.endpoint()?.as_str() != i.authorization.destination.as_str()
+                || !matches!(i.target, OperationTarget::Mcp { .. })
+            {
+                return Err(IntegrationError::Denied);
+            }
+        } else if reserved {
+            return Err(IntegrationError::Denied);
+        }
         match &i.target {
             OperationTarget::Http => {
                 let url = self.transports.http_url(i)?;
+                if super::manifests::reserved_google_mcp(url.as_str()) {
+                    return Err(IntegrationError::Denied);
+                }
                 let method = self.transports.http_method(i)?;
                 entry
                     .app
                     .transport
                     .http_request(&method, &url, &entry.app.capabilities)
             }
-            OperationTarget::Mcp { .. } => {
+            OperationTarget::Mcp {
+                tool,
+                output_schema,
+                ..
+            } => {
                 entry.app.transport.mcp()?;
+                if let Some(mcp) = manifest {
+                    let policy = mcp.tool(tool.as_str())?;
+                    if output_schema.is_none() {
+                        return Err(IntegrationError::Denied);
+                    }
+                    super::screening::inspect(i.arguments.value())?;
+                    policy.validate_arguments(i.arguments.value())?;
+                }
                 self.transports
                     .mcp_destination(&i.authorization.destination)
             }
@@ -185,6 +215,7 @@ fn preparation_failure(error: ResolutionError) -> PreDispatchFailure {
     match error {
         ResolutionError::ReconnectRequired => PreDispatchFailure::ReconnectRequired,
         ResolutionError::Configuration => PreDispatchFailure::Configuration,
+        ResolutionError::CatalogChanged => PreDispatchFailure::CatalogChanged,
         ResolutionError::Cancelled => PreDispatchFailure::Cancelled,
         ResolutionError::Retry(_, _) => PreDispatchFailure::Retry,
         ResolutionError::Integration(IntegrationError::Invalid | IntegrationError::Limit) => {
@@ -211,15 +242,17 @@ impl PreparedBusinessCall for GuardedCall {
         if self.called.swap(true, Ordering::AcqRel) {
             return Err(IntegrationError::Denied);
         }
-        self.credentials
-            .check_generation(&self.invocation, &self.context, self.generation)
-            .await?;
-        if self.context.cancellation.is_cancelled()
-            || self.invocation.deadline <= chrono::Utc::now()
-        {
-            return Err(IntegrationError::Denied);
-        }
+        super::preparation::check_business_authority(
+            self.credentials.as_ref(),
+            &self.invocation,
+            &self.context,
+            self.generation,
+        )
+        .await?;
         self.call.call().await
+    }
+    fn calendar_failure(&self) -> Option<super::dispatch::CalendarFailure> {
+        self.call.calendar_failure()
     }
     async fn close(&self) -> IntegrationResult<()> {
         self.call.close().await
@@ -239,6 +272,13 @@ impl ExecutionGateway for AuthenticatedExecution {
             return Err(IntegrationError::Denied);
         }
         entry.app.transport.mcp()?;
+        let mcp = self
+            .registry
+            .manifest(&c.authorization.app)
+            .and_then(|manifest| manifest.mcp.as_ref());
+        if mcp.is_none() && super::manifests::is_google_mcp(c.authorization.destination.as_str()) {
+            return Err(IntegrationError::Denied);
+        }
         self.transports
             .mcp_destination(&c.authorization.destination)?;
         for _ in 0..2 {
@@ -261,7 +301,12 @@ impl ExecutionGateway for AuthenticatedExecution {
                 .await
                 .map_err(discovery_error)?;
             let latest = self.credentials.resolve_configuration(&c).await;
-            let tools = catalog.tools().to_vec();
+            let tools = catalog
+                .tools()
+                .iter()
+                .filter(|tool| mcp.is_none_or(|policy| policy.tool(tool.name.as_str()).is_ok()))
+                .cloned()
+                .collect();
             let closed = catalog.close().await;
             let latest = latest.map_err(discovery_error)?;
             closed?;
@@ -302,9 +347,9 @@ fn discovery_error(error: ResolutionError) -> IntegrationError {
     match error {
         ResolutionError::Integration(error) => error,
         ResolutionError::ReconnectRequired => IntegrationError::Credential,
-        ResolutionError::Configuration | ResolutionError::Retry(_, _) => {
-            IntegrationError::Unavailable
-        }
+        ResolutionError::CatalogChanged
+        | ResolutionError::Configuration
+        | ResolutionError::Retry(_, _) => IntegrationError::Unavailable,
         ResolutionError::Cancelled => IntegrationError::Denied,
     }
 }

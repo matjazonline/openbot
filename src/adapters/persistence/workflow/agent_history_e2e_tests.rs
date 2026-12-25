@@ -101,6 +101,7 @@ async fn work(p: &PostgresPersistence, candidate: PollCandidate) {
 async fn pending(f: &ManualHistory, input: Value) -> ActivationRequest {
     let company = f.f.s.fixture.target.company;
     let request = AdmitWorkflowRequest {
+        selection: None,
         company_id: company,
         actor: f.actor,
         binding_id: f.binding,

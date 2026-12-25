@@ -1065,6 +1065,7 @@ mod tests {
             .services()
             .service()
             .admit(AdmitWorkflowRequest {
+                selection: None,
                 history_session: None,
                 company_id: target.company,
                 actor: target.actor,

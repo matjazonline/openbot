@@ -217,6 +217,7 @@ impl Verification {
             .services()
             .service()
             .admit(AdmitWorkflowRequest {
+                selection: None,
                 history_session: None,
                 company_id: company,
                 actor: self.target.actor,

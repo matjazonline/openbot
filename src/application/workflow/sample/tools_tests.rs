@@ -139,6 +139,7 @@ fn protected_step_workflow_tool_needs_approval_and_executes_child() {
     let bundle = build(
         &raw,
         DependencySnapshots {
+            google_tools: vec![],
             tools: vec![tool],
             ..Default::default()
         },

@@ -146,12 +146,22 @@ pub struct PublishedHttpSelection {
     pub operation_name: TypeName,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GoogleMcpSelectionEvidence {
+    pub authorization: crate::domain::integrations::authority::AuthorizationSnapshot,
+    pub operation_version: Uuid,
+    pub policy_revision: u64,
+    pub approval_required: bool,
+}
+
 /// One publish-time MCP tool selection persisted alongside its `workflow_versions` row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublishedMcpSelection {
     pub slot: ResourceName,
     pub connection_id: Uuid,
     pub tool_name: TypeName,
+    pub google_evidence: Option<GoogleMcpSelectionEvidence>,
 }
 
 /// Publish-time HTTP and MCP selections captured into one `workflow_versions` row.

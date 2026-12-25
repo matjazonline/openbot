@@ -47,6 +47,7 @@ async fn mixed_requests(
         first.scope().company,
         authority.bundle.compiled().graph().definition().version_id,
         DependencySnapshots {
+            google_tools: vec![],
             tools: vec![original.contract.clone(), supported.contract.clone()],
             ..Default::default()
         },

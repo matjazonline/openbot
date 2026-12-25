@@ -43,6 +43,7 @@ async fn admit(fixture: &Fixture, target: BindingTarget) -> ClaimedWorkflow {
     let company = target.company;
     let admission = WorkflowService::new(p.clone(), p.clone(), p.clone(), p.clone(), Preflight)
         .admit(AdmitWorkflowRequest {
+            selection: None,
             history_session: None,
             company_id: company,
             actor: target.actor,

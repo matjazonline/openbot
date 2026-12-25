@@ -145,6 +145,7 @@ async fn connect_or_grant(
             apps: gateway.connectable_apps().await?,
         }),
         Command::BeginConnect {
+            screening_acceptance,
             app,
             config,
             capabilities,
@@ -155,6 +156,7 @@ async fn connect_or_grant(
                 .begin_connect(
                     owner,
                     BeginConnect {
+                        screening_acceptance,
                         app,
                         config,
                         requested_capabilities: capabilities,

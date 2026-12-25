@@ -746,6 +746,7 @@ async fn channel_call_integration_member_caller_and_unavailable_desks() {
     let p = s.p();
     let admitted = WorkflowService::new(p.clone(), p.clone(), p.clone(), p.clone(), Preflight)
         .admit(AdmitWorkflowRequest {
+            selection: None,
             history_session: None,
             company_id: s.company(),
             actor: WorkflowActor::authenticated(plain).unwrap(),

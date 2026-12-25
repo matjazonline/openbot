@@ -234,6 +234,7 @@ async fn learning_e2e_mcp_result_taints_suggestion_on_an_internal_desk() {
             .services()
             .service()
             .admit(AdmitWorkflowRequest {
+                selection: None,
                 company_id: company,
                 actor,
                 association: RelatedAssociation::Channel(RelatedChannelId::new(d.channel)),

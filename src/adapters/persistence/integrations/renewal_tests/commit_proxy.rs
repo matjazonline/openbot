@@ -1,4 +1,4 @@
-//! Fixture-only PostgreSQL wire proxy: discard one real committed transaction's ACK.
+//! Fixture-only PostgreSQL wire proxy for losing a transaction reply or connection.
 use sqlx::{
     PgPool,
     postgres::{PgConnectOptions, PgSslMode},
@@ -19,6 +19,10 @@ use tokio::{
 pub(crate) enum Fault {
     CredentialWrite,
     PendingReservation,
+    PauseGrantCommit,
+    DropGrantCommit,
+    AbortGrantCommit,
+    DropHostRollback,
 }
 struct Shared {
     fault: Fault,
@@ -124,6 +128,10 @@ fn target(frame: &Frame, fault: Fault) -> bool {
     let needle: &[u8] = match fault {
         Fault::CredentialWrite => b"UPDATE integration_accounts SET renewal_attempt_id=NULL",
         Fault::PendingReservation => b"UPDATE integration_accounts SET renewal_attempt_id=$2",
+        Fault::PauseGrantCommit | Fault::DropGrantCommit | Fault::AbortGrantCommit => {
+            b"INSERT INTO integration_use_grants"
+        }
+        Fault::DropHostRollback => b"UPDATE company_mcp_connections SET google_setup_phase=$3",
     };
     frame.body.windows(needle.len()).any(|s| s == needle)
 }
@@ -152,6 +160,16 @@ async fn connection(
     let dirty = AtomicBool::new(false);
     let upstream = async {
         while let Some(frame) = read_frame(&mut from_client).await? {
+            if matches!(shared.fault, Fault::AbortGrantCommit)
+                && frame.kind == b'Q'
+                && frame.body == b"COMMIT\0"
+                && dirty.load(Ordering::SeqCst)
+                && shared.armed.swap(false, Ordering::SeqCst)
+            {
+                shared.dropped.fetch_add(1, Ordering::SeqCst);
+                shared.notify.notify_one();
+                return Ok::<_, io::Error>(());
+            }
             if target(&frame, shared.fault) {
                 dirty.store(true, Ordering::SeqCst);
             }
@@ -160,13 +178,26 @@ async fn connection(
         Ok::<_, io::Error>(())
     };
     let downstream = async {
+        let discarded_reply: &[u8] = match shared.fault {
+            Fault::DropHostRollback => b"ROLLBACK\0",
+            _ => b"COMMIT\0",
+        };
         while let Some(frame) = read_frame(&mut from_server).await? {
             if frame.kind == b'C'
-                && frame.body == b"COMMIT\0"
+                && frame.body == discarded_reply
                 && dirty.load(Ordering::SeqCst)
                 && shared.armed.swap(false, Ordering::SeqCst)
             {
-                // CommandComplete confirms commit; consume ReadyForQuery before dropping ACK.
+                // CommandComplete confirms completion. Hold the commit acknowledgement at the boundary.
+                if matches!(shared.fault, Fault::PauseGrantCommit) {
+                    shared.dropped.fetch_add(1, Ordering::SeqCst);
+                    shared.notify.notify_one();
+                    let permit = shared.after_commit.acquire().await.unwrap();
+                    drop(permit);
+                    send_frame(&mut to_client, &frame).await?;
+                    continue;
+                }
+                // Consume ReadyForQuery before dropping the acknowledgement.
                 while let Some(done) = read_frame(&mut from_server).await? {
                     if done.kind == b'Z' {
                         assert_eq!(done.body, b"I");

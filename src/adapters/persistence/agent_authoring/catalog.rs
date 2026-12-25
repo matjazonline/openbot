@@ -22,7 +22,7 @@ pub(super) async fn connections(
             "SELECT id, slug || ' (' || origin || ')' AS name FROM workflow_http_connections WHERE enabled AND company_id="
         }
         AgentToolKind::Mcp => {
-            "SELECT id,slug AS name FROM company_mcp_connections WHERE enabled AND deleted_at IS NULL AND company_id="
+            "SELECT id,slug AS name FROM company_mcp_connections WHERE enabled AND deleted_at IS NULL AND google_app_id IS NULL AND company_id="
         }
         _ => {
             return Ok(AgentConnectionPage {
@@ -159,6 +159,11 @@ pub(super) async fn mcp(
         super::super::mcp::publication_connection_on(db, request.scope.company.as_uuid(), id)
             .await?
             .ok_or_else(|| AppError::NotFound("MCP connection".into()))?;
+    if crate::application::integrations::manifests::reserved_google_mcp(
+        connection.endpoint.as_str(),
+    ) {
+        return Err(AppError::NotFound("MCP connection".into()));
+    }
     // A connection outside the agent's own reach is not offered (Plan07 decision d, 01B.1).
     let reached: bool = sqlx::query_scalar("SELECT COALESCE(agent_reaches($1,$2,$3),false)")
         .bind(request.scope.company.as_uuid())

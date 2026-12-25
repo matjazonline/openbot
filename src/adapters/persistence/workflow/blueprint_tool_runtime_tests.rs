@@ -2504,6 +2504,7 @@ async fn builder_authored_procedure_runtime_reads_grammar_fixes_compile_and_exec
     );
     let admitted = service
         .admit(AdmitWorkflowRequest {
+            selection: None,
             history_session: None,
             company_id: c2,
             actor: o2,
@@ -2936,6 +2937,7 @@ async fn builder_procedure_e2e_full_lifecycle_from_default_off_through_update_re
         for (desk_id, binding_id) in rows {
             let admitted = service
                 .admit(AdmitWorkflowRequest {
+                    selection: None,
                     history_session: None,
                     company_id: company,
                     actor: owner,

@@ -27,6 +27,20 @@ fn step_listed<R, T: From<R>>(rows: Vec<R>) -> (Vec<T>, bool) {
     (rows.into_iter().map(T::from).collect(), cut)
 }
 
+const HAS_CALENDAR_SELECTION: &str = "run.google_selection IS NOT NULL AND EXISTS (
+    SELECT 1 FROM workflow_version_mcp_selections AS selection
+    WHERE selection.company_id=run.company_id AND selection.version_id=run.version_id
+      AND selection.google_evidence#>>'{authorization,destination}' = ";
+
+fn visible_calendar_input(value: Value, calendar_selected: bool) -> Value {
+    use crate::application::integrations::screening;
+    if calendar_selected && screening::inspect(&value).is_err() {
+        serde_json::json!({"screening":"Calendar input was blocked by screening."})
+    } else {
+        value
+    }
+}
+
 /// What the run's own row, its version and its channel say about it.
 #[derive(sqlx::FromRow)]
 struct FactsRow {
@@ -35,6 +49,7 @@ struct FactsRow {
     channel_name: Option<String>,
     input: Value,
     params: Value,
+    calendar_selected: bool,
 }
 
 #[derive(sqlx::FromRow)]
@@ -162,6 +177,7 @@ struct StepRow {
     frozen_choice: Option<String>,
     committed_route: Option<String>,
     route_target: Option<String>,
+    calendar_selected: bool,
 }
 
 #[derive(sqlx::FromRow)]
@@ -349,20 +365,21 @@ impl PostgresPersistence {
     }
 
     async fn run_facts(&self, company: CompanyId, run: RunId) -> AppResult<FactsRow> {
-        Ok(sqlx::query_as(
-            "SELECT definition.title, version.draft_revision, channel.name AS channel_name, \
-                    run.input, run.params \
-               FROM workflow_runs AS run \
-               JOIN workflow_versions AS version ON version.company_id = run.company_id \
-                AND version.id = run.version_id \
-               JOIN workflow_definitions AS definition ON definition.company_id = run.company_id \
-                AND definition.id = run.workflow_id \
-               LEFT JOIN channels AS channel ON channel.company_id = run.company_id \
-                AND channel.id = run.channel_id \
+        Ok(sqlx::query_as(&format!(
+            "SELECT definition.title, version.draft_revision, channel.name AS channel_name,
+                    run.input, run.params, ({HAS_CALENDAR_SELECTION}$3)) AS calendar_selected
+               FROM workflow_runs AS run
+               JOIN workflow_versions AS version ON version.company_id = run.company_id
+                AND version.id = run.version_id
+               JOIN workflow_definitions AS definition ON definition.company_id = run.company_id
+                AND definition.id = run.workflow_id
+               LEFT JOIN channels AS channel ON channel.company_id = run.company_id
+                AND channel.id = run.channel_id
               WHERE run.company_id = $1 AND run.id = $2",
-        )
+        ))
         .bind(company.as_uuid())
         .bind(run.as_uuid())
+        .bind(crate::application::integrations::manifests::CALENDAR_MCP_ENDPOINT)
         .fetch_one(self.pool())
         .await?)
     }
@@ -482,8 +499,8 @@ impl RunViews for PostgresPersistence {
                 .await?
                 .into_iter()
                 .next(),
-            input: facts.input,
-            params: facts.params,
+            input: visible_calendar_input(facts.input, facts.calendar_selected),
+            params: visible_calendar_input(facts.params, facts.calendar_selected),
             lineage,
             reruns,
             reruns_truncated,
@@ -520,14 +537,19 @@ impl RunViews for PostgresPersistence {
             run,
             viewer,
         } = scope;
-        let row: Option<StepRow> = sqlx::query_as(
-            "SELECT step_id, activation, created_at, activated_at, completed_at, frozen_inputs, \
-                    committed_output, frozen_choice, committed_route, route_target \
-               FROM workflow_executions WHERE company_id = $1 AND run_id = $2 AND id = $3",
-        )
+        let row: Option<StepRow> = sqlx::query_as(&format!(
+            "SELECT execution.step_id, execution.activation, execution.created_at,
+                    execution.activated_at, execution.completed_at, execution.frozen_inputs,
+                    execution.committed_output, execution.frozen_choice, execution.committed_route,
+                    execution.route_target, ({HAS_CALENDAR_SELECTION}$4)) AS calendar_selected
+               FROM workflow_executions AS execution
+               JOIN workflow_runs AS run ON run.company_id=execution.company_id AND run.id=execution.run_id
+               WHERE execution.company_id=$1 AND execution.run_id=$2 AND execution.id=$3",
+        ))
         .bind(company.as_uuid())
         .bind(run.as_uuid())
         .bind(execution)
+        .bind(crate::application::integrations::manifests::CALENDAR_MCP_ENDPOINT)
         .fetch_optional(self.pool())
         .await?;
         let Some(row) = row else {
@@ -599,7 +621,28 @@ impl RunViews for PostgresPersistence {
                 .calls
                 .iter()
                 .any(|entry| entry.arguments_truncated || entry.result_truncated);
+        let gmail = if initial_visibility.is_visible()
+            && row.committed_route.as_deref() == Some("success")
+        {
+            super::gmail_runtime::step_result(self.pool(), company, run, execution).await?
+        } else {
+            None
+        };
+        let calendar = if !initial_visibility.is_visible()
+            || !row
+                .frozen_inputs
+                .as_ref()
+                .is_some_and(|input| input["connection"] == "calendar")
+        {
+            None
+        } else if row.committed_route.as_deref() == Some("success") {
+            super::calendar_runtime::step_result(self.pool(), company, run, execution).await?
+        } else {
+            super::calendar_runtime::failure_result(self.pool(), company, run, execution).await?
+        };
         let mut view = StepView {
+            calendar,
+            gmail,
             agent,
             practices,
             skills,
@@ -611,7 +654,9 @@ impl RunViews for PostgresPersistence {
             created_at: row.created_at,
             activated_at: row.activated_at,
             completed_at: row.completed_at,
-            frozen_inputs: row.frozen_inputs,
+            frozen_inputs: row
+                .frozen_inputs
+                .map(|value| visible_calendar_input(value, row.calendar_selected)),
             committed_output: row.committed_output,
             frozen_choice: row.frozen_choice,
             committed_route: row.committed_route,

@@ -103,11 +103,14 @@ pub(in crate::adapters::persistence::workflow) async fn capture_on(
         let current = policy_for_capture_on(db, &connection, &tool, locks).await?;
         tool = current.tool;
         tool.contract.connection = Some(selection.slot.clone());
+        let google_evidence =
+            super::google_review::evidence_on(db, &connection, &tool, locks).await?;
         tools.push(tool);
         published.push(PublishedMcpSelection {
             slot: selection.slot.clone(),
             connection_id: connection.id,
             tool_name: selection.tool.clone(),
+            google_evidence,
         });
     }
     Ok((tools, published))

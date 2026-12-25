@@ -31,8 +31,14 @@ use secrecy::SecretString;
 use tower::ServiceExt;
 #[derive(Clone)]
 struct BrowserState {
+    sessions: Arc<crate::adapters::http::session::SessionAuthority>,
     gateway: Arc<dyn IntegrationGateway>,
     bindings: Arc<dyn IntegrationBindings>,
+}
+impl FromRef<BrowserState> for Arc<crate::adapters::http::session::SessionAuthority> {
+    fn from_ref(s: &BrowserState) -> Self {
+        s.sessions.clone()
+    }
 }
 impl FromRef<BrowserState> for Arc<dyn IntegrationGateway> {
     fn from_ref(s: &BrowserState) -> Self {
@@ -118,6 +124,7 @@ impl Fixture {
             .await
             .unwrap();
         let state = BrowserState {
+            sessions: sessions.clone(),
             gateway: vault.gateway(
                 bindings.clone(),
                 Arc::new(crate::application::integrations::unavailable::UnavailableIntegrations),
@@ -126,6 +133,10 @@ impl Fixture {
             bindings,
         };
         let app = router()
+            .route(
+                "/ui/profile/vault/{id}",
+                get(crate::adapters::http::routes::ui_vault::detail),
+            )
             .with_state(state)
             .layer(middleware::from_fn_with_state(sessions, auth::require_auth))
             .layer(middleware::from_fn_with_state(
@@ -312,6 +323,10 @@ async fn confirm_and_unbind(f: &Fixture, value: &str) {
         .await
         .unwrap();
     assert_eq!(saved.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        saved.headers()["Location"],
+        format!("/ui/profile/vault/{}", f.account.id.as_uuid())
+    );
     assert!(saved.headers().contains_key("hx-redirect"));
     let replay = f
         .app

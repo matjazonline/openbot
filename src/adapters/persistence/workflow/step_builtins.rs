@@ -27,6 +27,7 @@ impl PublicationDirectory for StepBuiltinPublicationDirectory {
 pub(super) fn dependencies(company: CompanyId) -> AppResult<PublicationDependencies> {
     Ok(PublicationDependencies {
         snapshots: publication::DependencySnapshots {
+            google_tools: vec![],
             tools: vec![
                 builtin_message_snapshot(company, MessageKind::Send)?,
                 builtin_message_snapshot(company, MessageKind::Reply)?,

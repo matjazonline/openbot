@@ -1,6 +1,6 @@
 use super::*;
 #[path = "mcp_gateway_support.rs"]
-mod execution_support;
+pub(in crate::adapters::persistence::workflow::tests) mod execution_support;
 use crate::application::{
     integrations::{private::CredentialStore, *},
     services::mcp_client::McpClient,
@@ -62,7 +62,7 @@ async fn vault_workflow_mcp_generation_change_during_catalog_closes_and_rebuilds
                 &f.vault,
                 &invocation,
                 &context,
-                google_payload(2, "new-mcp-access-sentinel"),
+                reusable_payload(2, "new-mcp-access-sentinel"),
             )
             .await
             .unwrap();

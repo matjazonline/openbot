@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "Value", into = "Value")]
 pub struct OperationArguments(Value);
 impl OperationArguments {
@@ -89,6 +89,8 @@ impl From<OperationArguments> for Value {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AuthorizedInvocation {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) calendar: Option<Box<super::calendar::CalendarEvidence>>,
     pub authorization: AuthorizationSnapshot,
     pub operation: OperationId,
     pub target: super::OperationTarget,

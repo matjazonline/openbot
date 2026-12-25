@@ -35,6 +35,66 @@ impl BindingKind {
         }
     }
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GoogleSetupPhase {
+    Pending,
+    Discovering,
+    Discovered,
+    Reviewed,
+    Active,
+}
+
+impl GoogleSetupPhase {
+    pub(crate) fn parse(value: &str) -> AppResult<Self> {
+        match value {
+            "pending" => Ok(Self::Pending),
+            "discovering" => Ok(Self::Discovering),
+            "discovered" => Ok(Self::Discovered),
+            "reviewed" => Ok(Self::Reviewed),
+            "active" => Ok(Self::Active),
+            _ => Err(crate::app_error::AppError::Internal(
+                "Invalid Google MCP setup phase".into(),
+            )),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GoogleConsent {
+    Discover,
+    Activate,
+}
+
+impl GoogleConsent {
+    pub(crate) fn parse(value: &str) -> AppResult<Self> {
+        match value {
+            "discover" => Ok(Self::Discover),
+            "activate" => Ok(Self::Activate),
+            _ => Err(crate::app_error::AppError::Internal(
+                "Invalid Google MCP consent purpose".into(),
+            )),
+        }
+    }
+
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Discover => "discover",
+            Self::Activate => "activate",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewedGoogleTool {
+    pub name: crate::entities::mcp::McpToolName,
+    pub version: Uuid,
+    pub policy_revision: u64,
+    pub approval_required: bool,
+}
+
 #[derive(Clone, Serialize)]
 pub struct BindingProposal {
     pub id: Uuid,
@@ -46,6 +106,10 @@ pub struct BindingProposal {
     pub app: AppId,
     pub app_policy: AppPolicyDigest,
     pub connection_revision: i64,
+    pub google_consent: Option<GoogleConsent>,
+    pub unit_name: Option<String>,
+    pub reviewed_tools: Vec<ReviewedGoogleTool>,
+    pub eligible_account: Option<AccountId>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -56,6 +120,20 @@ pub struct ProposeBinding {
     pub app: AppId,
     pub expected_revision: i64,
 }
+pub struct GoogleCardConfirmation {
+    pub owner: VerifiedOwner,
+    pub company: Uuid,
+    pub run: Uuid,
+    pub correlation: String,
+    pub proposal: Uuid,
+    pub card_session: Uuid,
+    pub app: AppId,
+    pub destination: ApprovedDestination,
+    pub account: AccountId,
+    pub authorization: AuthorizationRevision,
+    pub screening_acceptance: Option<AppPolicyDigest>,
+}
+
 #[async_trait]
 pub trait IntegrationBindings: Send + Sync {
     async fn source_info(&self, actor: Uuid, target: BindingTarget)
@@ -69,6 +147,27 @@ pub trait IntegrationBindings: Send + Sync {
         account: AccountId,
         authorization: AuthorizationRevision,
     ) -> AppResult<UseGrant>;
+    async fn confirm_screened(
+        &self,
+        owner: VerifiedOwner,
+        proposal: Uuid,
+        account: AccountId,
+        authorization: AuthorizationRevision,
+        screening_accepted: Option<AppPolicyDigest>,
+    ) -> AppResult<UseGrant>;
+    async fn reset_google(
+        &self,
+        actor: Uuid,
+        company: Uuid,
+        connection: Uuid,
+        expected_revision: i64,
+    ) -> AppResult<()>;
+    async fn confirm_google_card(
+        &self,
+        command: GoogleCardConfirmation,
+        notices: &crate::application::workflow::decisions::DecisionNotices,
+        app_domain: &str,
+    ) -> AppResult<bool>;
     /// Company-administrator revocation of all active vault use grants bound to a company
     /// connection, allowing any company admin to disable & revoke a connection without inspecting
     /// another user's private vault accounts.
@@ -92,6 +191,11 @@ pub struct BindingSourceInfo {
     pub destination: ApprovedDestination,
     pub revision: i64,
     pub source: CurrentCredentialSource,
+    pub google_setup: Option<GoogleSetupInfo>,
+}
+pub struct GoogleSetupInfo {
+    pub app: AppId,
+    pub phase: GoogleSetupPhase,
 }
 pub enum CurrentCredentialSource {
     Owned,

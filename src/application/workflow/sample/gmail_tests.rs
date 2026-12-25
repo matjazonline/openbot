@@ -1,80 +1,314 @@
 use super::*;
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-
-fn gmail_fixture(name: &str) -> Value {
-    serde_json::from_str(match name {
-        "read" => include_str!("../../../../samples/gmail-read-prepare.json"),
-        "send" => include_str!("../../../../samples/gmail-reviewed-send.json"),
-        _ => unreachable!(),
-    })
-    .unwrap()
-}
 
 #[test]
-fn vault_authoring_gmail_examples_compile_and_execute_only_scripted_effects() {
-    for name in ["read", "send"] {
-        let fixture = gmail_fixture(name);
-        let facts = if name == "read" {
-            let mut facts = Fixture::AutonomousResponse.snapshots(company());
-            facts.tools.clear();
-            facts
-        } else {
-            DependencySnapshots::default()
-        };
+fn vault_authoring_gmail_mcp_examples_use_reviewed_tools_and_stop_without_scripts() {
+    use crate::application::agent::{
+        ActionEffect, ActionRecovery, ApprovedActionPolicy, ModelSettings, ResolvedAgentDefinition,
+    };
+    use crate::application::workflow::{
+        gmail::PublishedTool,
+        publication::{AgentReference, ToolSnapshot},
+        registry::ToolContract,
+    };
+    use crate::domain::{
+        integrations::AppId,
+        workflow::{ResourceName, TypeName},
+    };
+    for (fixture, names) in [
+        (
+            include_str!("../../../../samples/gmail-mcp-read.json"),
+            &["search_threads"][..],
+        ),
+        (
+            include_str!("../../../../samples/gmail-mcp-thread.json"),
+            &["get_thread"][..],
+        ),
+        (
+            include_str!("../../../../samples/gmail-mcp-reply-draft.json"),
+            &["get_message", "create_draft"][..],
+        ),
+    ] {
+        let fixture: Value = serde_json::from_str(fixture).unwrap();
+        let mut sample = fixture["sample"].clone();
+        sample["agents"] = json!([]);
+        let mut sample: SampleRequest = serde_json::from_value(sample).unwrap();
+        let mut facts = DependencySnapshots::default();
+        for name in names {
+            let slot = ResourceName::parse("mail").unwrap();
+            let operation = TypeName::parse(*name).unwrap();
+            let entry = &fixture["reviewed_tools"][*name];
+            let effect = if *name == "create_draft" {
+                ActionEffect::Write
+            } else {
+                ActionEffect::Read
+            };
+            facts.tools.push(ToolSnapshot {
+                company_id: company(),
+                workflow: None,
+                contract: ToolContract {
+                    name: operation.clone(),
+                    connection: Some(slot.clone()),
+                    input_schema: entry["input_schema"].clone(),
+                    output_schema: entry["output_schema"].clone(),
+                },
+                policy: ApprovedActionPolicy {
+                    capability: TypeName::parse("mcp.approved").unwrap(),
+                    policy_revision: 1,
+                    effect,
+                    recovery: ActionRecovery::Reconcile,
+                },
+            });
+            facts.google_tools.push(PublishedTool {
+                app: AppId::parse("gmail_mcp-reply_draft").unwrap(),
+                slot,
+                name: operation,
+            });
+        }
+        if names.contains(&"create_draft") {
+            let definition: ResolvedAgentDefinition = serde_json::from_value(json!({
+                "company_id":company(),"agent_id":Uuid::from_u128(1),"key":"mail-preparer",
+                "instructions":"Write a plain-text reply.","native_permissions":crate::domain::local_agents::LocalPermissions::default(),
+                "tools":[],"skills":[],
+                "model":ModelSettings{provider:TypeName::parse("test").unwrap(),model:"sample".into(),max_output_tokens:1000},
+            })).unwrap();
+            facts.agents.push(AgentReference {
+                company_id: company(),
+                agent_id: definition.agent_id,
+                key: definition.key.clone(),
+                uses: vec![],
+            });
+            sample.agents.push(definition);
+        }
         let bundle = build(&fixture["source"], facts, vec![]);
-        let report = execute(
-            bundle.clone(),
-            serde_json::from_value(fixture["sample"].clone()).unwrap(),
+        let report = super::super::execute(
+            PreparedSample::new(bundle.clone(), sample.clone(), vec![]).unwrap(),
         )
         .unwrap();
         complete(&report);
-        assert_eq!(report.usage.model_calls, u32::from(name == "read"));
-        assert_eq!(report.effects.len(), 1);
-        let serialized = serde_json::to_string(&report).unwrap();
-        assert!(!serialized.contains("access_token") && !serialized.contains("refresh_token"));
-        if name == "read" {
-            assert!(
-                report
-                    .output
-                    .as_ref()
-                    .unwrap()
-                    .as_str()
-                    .unwrap()
-                    .contains("review")
-            );
-        } else {
+        assert_eq!(report.effects.len(), names.len());
+        if names.contains(&"search_threads") {
             assert_eq!(
-                report.output.as_ref().unwrap()["body"]["id"],
-                "sent-fixture"
+                report.effects[0].input["arguments"],
+                json!({
+                    "query":"subject:Thursday","pageSize":10,
+                    "includeTrash":false,"view":"THREAD_VIEW_MINIMAL"
+                })
             );
         }
-        let mut unscripted: SampleRequest =
-            serde_json::from_value(fixture["sample"].clone()).unwrap();
-        unscripted.scripts.clear();
-        assert_eq!(
-            execute(bundle, unscripted).unwrap().status,
-            SampleStatus::Stopped
-        );
+        if names.contains(&"create_draft") {
+            assert_eq!(
+                report.effects[1].input["arguments"],
+                json!({
+                    "replyToMessageId":"B","to":["ben@example.test"],"subject":"Re: Selected","body":"Thursday works for me."
+                })
+            );
+            assert_eq!(
+                report.output,
+                Some(json!({"draft_id":"draft-1","thread_id":"T"}))
+            );
+        }
+        sample.scripts.clear();
+        let report =
+            super::super::execute(PreparedSample::new(bundle, sample, vec![]).unwrap()).unwrap();
+        assert_eq!(report.status, SampleStatus::Stopped);
     }
 }
 
 #[test]
-fn vault_authoring_reviewed_mime_is_valid_base64url_and_keeps_reply_headers() {
-    let fixture = gmail_fixture("send");
-    let raw = fixture["sample"]["input"]["raw"].as_str().unwrap();
-    let bytes = URL_SAFE_NO_PAD.decode(raw).unwrap();
-    assert_eq!(URL_SAFE_NO_PAD.encode(&bytes), raw);
-    let mime = String::from_utf8(bytes).unwrap();
-    for header in [
-        "From: author@example.test\r\n",
-        "To: recipient@example.test\r\n",
-        "Subject: Re: Meeting\r\n",
-        "Message-ID: <reply-fixture@example.test>\r\n",
-        "In-Reply-To: <original-fixture@example.test>\r\n",
-        "References: <original-fixture@example.test>\r\n",
+fn calendar_mcp_availability_and_booking_samples_use_sealed_effects() {
+    use crate::application::{
+        agent::{ActionEffect, ActionRecovery, ApprovedActionPolicy},
+        workflow::{gmail::PublishedTool, publication::ToolSnapshot, registry::ToolContract},
+    };
+    use crate::domain::{
+        integrations::AppId,
+        workflow::{ResourceName, TypeName},
+    };
+    for (sample, app, writes, reads) in [
+        (
+            include_str!("../../../../samples/calendar-mcp-list.json"),
+            "calendar_mcp-read_only",
+            0,
+            1,
+        ),
+        (
+            include_str!("../../../../samples/calendar-mcp-availability.json"),
+            "calendar_mcp-read_only",
+            0,
+            1,
+        ),
+        (
+            include_str!("../../../../samples/calendar-mcp-create-event.json"),
+            "calendar_mcp-create_event",
+            1,
+            2,
+        ),
+        (
+            include_str!("../../../../samples/gmail-mcp-scheduling-reply.json"),
+            "calendar_mcp-read_only",
+            1,
+            2,
+        ),
     ] {
-        assert!(mime.contains(header));
+        let fixture: Value = serde_json::from_str(sample).unwrap();
+        let mut facts = DependencySnapshots::default();
+        for (name, entry) in fixture["reviewed_tools"].as_object().unwrap() {
+            let (app, slot) = if matches!(name.as_str(), "get_message" | "create_draft") {
+                ("gmail_mcp-reply_draft", "mail")
+            } else {
+                (app, "calendar")
+            };
+            let name = TypeName::parse(name).unwrap();
+            let slot = ResourceName::parse(slot).unwrap();
+            let effect = if matches!(name.as_str(), "create_event" | "create_draft") {
+                ActionEffect::Write
+            } else {
+                ActionEffect::Read
+            };
+            facts.tools.push(ToolSnapshot {
+                company_id: company(),
+                workflow: None,
+                contract: ToolContract {
+                    name: name.clone(),
+                    connection: Some(slot.clone()),
+                    input_schema: entry["input_schema"].clone(),
+                    output_schema: entry["output_schema"].clone(),
+                },
+                policy: ApprovedActionPolicy {
+                    capability: TypeName::parse(format!("mcp.{name}")).unwrap(),
+                    policy_revision: 1,
+                    effect,
+                    recovery: ActionRecovery::Reconcile,
+                },
+            });
+            facts.google_tools.push(PublishedTool {
+                app: AppId::parse(app).unwrap(),
+                slot,
+                name,
+            });
+        }
+        let bundle = build(&fixture["source"], facts, vec![]);
+        let mut sample: SampleRequest = serde_json::from_value(fixture["sample"].clone()).unwrap();
+        let report = super::super::execute(
+            PreparedSample::new(bundle.clone(), sample.clone(), vec![]).unwrap(),
+        )
+        .unwrap();
+        complete(&report);
+        assert_eq!(report.usage.model_calls, 0);
+        assert_eq!(
+            report
+                .effects
+                .iter()
+                .filter(|effect| effect.kind == SampleEffectKind::FixtureRead)
+                .count(),
+            reads
+        );
+        assert_eq!(
+            report
+                .effects
+                .iter()
+                .filter(|effect| effect.kind == SampleEffectKind::InterceptedWrite)
+                .count(),
+            writes
+        );
+        let args = &fixture["sample"]["input"]["arguments"];
+        let calendar_call = |tool: &str, arguments: &Value| json!({"connection":"calendar","tool":tool,"arguments":arguments});
+        let effect_inputs = report
+            .effects
+            .iter()
+            .map(|effect| effect.input.clone())
+            .collect::<Vec<_>>();
+        let output = report.output.as_ref().unwrap();
+        match fixture["title"].as_str().unwrap() {
+            "calendar-mcp-list" => {
+                assert_eq!(effect_inputs, [calendar_call("list_events", args)]);
+                let listed =
+                    crate::application::integrations::calendar::list_result(output, args).unwrap();
+                assert_eq!(listed["events"][0]["id"], "event-1");
+                assert_eq!(
+                    listed["events"][0]["range"][1]["local"],
+                    "2027-01-12T10:30:00"
+                );
+                assert_eq!(listed["next_page_token"], "continue-page");
+            }
+            "calendar-mcp-availability" => {
+                assert_eq!(effect_inputs, [calendar_call("suggest_time", args)]);
+                assert_eq!(
+                    output["_meta"]["openbot/calendarAvailability"],
+                    json!({
+                        "status":"verified", "time_zone":"Europe/Berlin",
+                        "slots":[{"start":"2027-01-12T10:00:00","end":"2027-01-12T10:30:00"}]
+                    })
+                );
+            }
+            "calendar-mcp-create-event" => {
+                assert_eq!(report.effects[1].operation.as_str(), "suggest_time");
+                assert_eq!(effect_inputs[0], calendar_call("suggest_time", args));
+                assert_eq!(effect_inputs[1], *args);
+                assert_eq!(effect_inputs[2]["connection"], "calendar");
+                assert_eq!(effect_inputs[2]["tool"], "create_event");
+                assert_eq!(
+                    effect_inputs[2]["arguments"],
+                    fixture["sample"]["input"]["event"]
+                );
+                assert_eq!(output["_meta"]["openbot/calendarEvent"]["id"], "event-1");
+                for mismatch in [false, true] {
+                    let mut rejected = sample.clone();
+                    let result = &mut rejected.scripts[1].responses[0].output;
+                    if mismatch {
+                        result["_meta"]["openbot/conditionalCheck"]["arguments"]["durationMinutes"] =
+                            json!(15);
+                    } else {
+                        result["_meta"]
+                            .as_object_mut()
+                            .unwrap()
+                            .remove("openbot/conditionalCheck");
+                    }
+                    let stopped = super::super::execute(
+                        PreparedSample::new(bundle.clone(), rejected, vec![]).unwrap(),
+                    )
+                    .unwrap();
+                    assert_eq!(stopped.status, SampleStatus::Stopped);
+                    assert_eq!(stopped.effects.len(), 1);
+                    assert_eq!(stopped.effects[0].kind, SampleEffectKind::FixtureRead);
+                }
+            }
+            "gmail-mcp-scheduling-reply" => {
+                assert_eq!(
+                    effect_inputs[0],
+                    json!({
+                        "connection":"mail","tool":"get_message",
+                        "arguments":{"messageId":"B","messageFormat":"PLAIN_TEXT"}
+                    })
+                );
+                assert_eq!(effect_inputs[1], calendar_call("suggest_time", args));
+                assert_eq!(effect_inputs[2]["connection"], "mail");
+                assert_eq!(effect_inputs[2]["tool"], "create_draft");
+                assert_eq!(
+                    effect_inputs[2]["arguments"],
+                    json!({
+                        "replyToMessageId":"B","to":["ben@example.test"],"subject":"Re: Selected",
+                        "body":"I can suggest these times (Europe/Berlin) for our meeting:\n- 2027-01-12T10:00:00 to 2027-01-12T10:30:00",
+                    })
+                );
+                assert_eq!(output, &json!({"draft_id":"draft-1","thread_id":"T"}));
+                let receipt = &report.effects[2].output;
+                assert_eq!(
+                    receipt,
+                    &fixture["sample"]["scripts"][2]["responses"][0]["output"]
+                );
+                assert_eq!(output["draft_id"], receipt["structuredContent"]["id"]);
+                assert_eq!(
+                    output["thread_id"],
+                    receipt["structuredContent"]["threadId"]
+                );
+            }
+            title => panic!("missing assertions for {title}"),
+        }
+        sample.scripts.clear();
+        let stopped =
+            super::super::execute(PreparedSample::new(bundle, sample, vec![]).unwrap()).unwrap();
+        assert_eq!(stopped.status, SampleStatus::Stopped);
+        assert!(stopped.effects.is_empty());
     }
-    assert!(mime.contains("\r\n\r\nThe meeting is confirmed.\r\n"));
-    assert_eq!(fixture["sample"]["input"]["thread_id"], "fixture-thread");
 }

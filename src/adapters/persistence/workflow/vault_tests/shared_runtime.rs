@@ -27,21 +27,21 @@ struct Shared {
 }
 impl Shared {
     async fn new() -> Self {
-        let setup = Box::pin(native_setup(Case::Google)).await;
+        let setup = Box::pin(native_setup(Case::Reusable)).await;
         sqlx::query("ALTER TABLE workflow_runs ENABLE TRIGGER workflow_run_snapshot_immutable")
             .execute(setup.fixture.persistence.pool())
             .await
             .unwrap();
         let token = TokenServer::new().await;
         let mut registry = static_registry();
-        registry.register(token.google_entry()).unwrap();
-        let mut fixture = token.google_entry();
-        fixture.app.id = AppId::parse("gmail-mcp-fixture").unwrap();
+        registry.register(token.reusable_http_entry()).unwrap();
+        let mut fixture = token.reusable_http_entry();
+        fixture.app.id = AppId::parse("reusable-oauth-mcp-fixture").unwrap();
         // A second app sharing the account has the account's capabilities: a narrower app may
         // not use a wider token (finding 02 #4).
         fixture.app.capabilities = vec![
-            Capability::parse("gmail.read").unwrap(),
-            Capability::parse("gmail.send").unwrap(),
+            Capability::parse("github.repo.read").unwrap(),
+            Capability::parse("github.issues.write").unwrap(),
         ];
         fixture.app.transport = AppTransportPolicy::McpEndpoint;
         fixture.app.destinations =
@@ -49,13 +49,19 @@ impl Shared {
         registry.register(fixture).unwrap();
         let vault =
             PostgresVault::with_registry(setup.fixture.persistence.clone(), Arc::new(registry));
-        let account = Box::pin(account_for(&setup, &vault, Case::Google)).await;
-        Box::pin(attach_source(&setup, &vault, &account, Case::Google.app())).await;
+        let account = Box::pin(account_for(&setup, &vault, Case::Reusable)).await;
+        Box::pin(attach_source(
+            &setup,
+            &vault,
+            &account,
+            Case::Reusable.app(),
+        ))
+        .await;
         let mcp = Box::pin(configured_setup(
             &setup.fixture,
             &vault,
             &account,
-            AppId::parse("gmail-mcp-fixture").unwrap(),
+            AppId::parse("reusable-oauth-mcp-fixture").unwrap(),
         ))
         .await;
         Self {
@@ -69,8 +75,8 @@ impl Shared {
 }
 async fn native_mcp(f: &Shared) -> (Server, Arc<PinnedFixture>) {
     let current = f.mcp.current().await;
-    let server=Server::business(SecretString::from(Case::Google.access()),current.discovered_tools,
-        json!({"content":[],"structuredContent":{"name":Case::Google.access(),"tier":1},"isError":false})).await;
+    let server=Server::business(SecretString::from(Case::Reusable.access()),current.discovered_tools,
+        json!({"content":[],"structuredContent":{"name":Case::Reusable.access(),"tier":1},"isError":false})).await;
     let native = client(&server);
     let client = Arc::new(PinnedFixture {
         native,
@@ -87,7 +93,7 @@ fn gateway(
     Arc::new(AuthenticatedExecution {
         registry: vault.registry.clone(),
         credentials: Arc::new(vault.clone()),
-        transports: business_peer::with_mcp(http.transports(Case::Google.destination()), mcp),
+        transports: business_peer::with_mcp(http.transports(Case::Reusable.destination()), mcp),
     })
 }
 
@@ -105,7 +111,7 @@ async fn vault_google_e2e_two_pools_http_mcp_share_one_refresh_and_cache_without
         assert!(log.contains(event));
     }
     for secret in [
-        Case::Google.access(),
+        Case::Reusable.access(),
         "refresh-sentinel",
         "old-access-sentinel",
     ] {
@@ -116,7 +122,7 @@ async fn shared_case() {
     let f = Box::pin(Shared::new()).await;
     let independent = Box::pin(renewal_support::independent_service(&f.vault)).await;
     let http = BusinessPeer::new(
-        CredentialExpectation::Bearer(SecretString::from(Case::Google.access())),
+        CredentialExpectation::Bearer(SecretString::from(Case::Reusable.access())),
         json!({"accepted":true}),
         None,
     )
@@ -155,7 +161,7 @@ async fn shared_case() {
     );
     let http_result = a.completed_result().unwrap();
     let result = b.completed_result().unwrap();
-    assert!(!result.to_string().contains(Case::Google.access()));
+    assert!(!result.to_string().contains(Case::Reusable.access()));
     assert_eq!(f.token.calls(), 1);
     assert_eq!(http.calls(), 1);
     assert_eq!(mcp.counts().calls, 1);

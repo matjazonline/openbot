@@ -144,6 +144,7 @@ async fn initialize_action_on_claim(
         scope.company,
         authority.bundle.compiled().graph().definition().version_id,
         DependencySnapshots {
+            google_tools: vec![],
             tools: vec![action.contract.clone()],
             ..Default::default()
         },

@@ -1,4 +1,6 @@
+use super::google_selection::{GoogleRerun, google_rerun_on, version_google_rerun_on};
 use super::*;
+use crate::application::workflow::{publication::PublishedBundle, reads::RunRerun};
 
 /// Locked external trigger row metadata carried into the same admission transaction for
 /// post-replay active-state and burst-quota checks.
@@ -65,7 +67,35 @@ struct RerunOriginal {
     principal_id: Option<Uuid>,
     thread_id: Option<Uuid>,
     workflow_id: Uuid,
+    version_id: Uuid,
     parent_run_id: Option<Uuid>,
+    has_google_pin: bool,
+}
+
+pub(super) async fn check_rerun_candidate(
+    db: &mut PgConnection,
+    bundle: &PublishedBundle,
+) -> AppResult<()> {
+    let version = bundle.compiled().graph().definition().version_id;
+    check_google_rerun(
+        google_rerun_on(
+            db,
+            bundle.company_id(),
+            version,
+            &bundle.snapshots().google_tools,
+            None,
+        )
+        .await?,
+    )
+}
+
+fn check_google_rerun(policy: GoogleRerun) -> AppResult<()> {
+    if policy.mode == RunRerun::Blocked {
+        return Err(AppError::Conflict(
+            RunRerun::blocked_reason(policy.is_write).into(),
+        ));
+    }
+    Ok(())
 }
 
 /// The only place the rerun original is checked (07-D1 §D1.7), also on replay. An original the
@@ -76,7 +106,8 @@ async fn rerun(tx: &mut Transaction<'_, Postgres>, command: &PreparedAdmission) 
         return Ok(());
     };
     let original = sqlx::query_as::<_, RerunOriginal>(
-        "SELECT channel_id, principal_id, thread_id, workflow_id, parent_run_id FROM workflow_runs \
+        "SELECT channel_id, principal_id, thread_id, workflow_id, version_id, parent_run_id, \
+                google_selection IS NOT NULL AS has_google_pin FROM workflow_runs \
          WHERE company_id = $1 AND id = $2 FOR SHARE",
     )
     .bind(command.company_id().as_uuid())
@@ -101,7 +132,16 @@ async fn rerun(tx: &mut Transaction<'_, Postgres>, command: &PreparedAdmission) 
             "A rerun must run the original's workflow".into(),
         ));
     }
-    Ok(())
+    check_google_rerun(
+        version_google_rerun_on(
+            tx,
+            command.company_id(),
+            VersionId::new(original.version_id),
+            Some(original.has_google_pin),
+        )
+        .await?,
+    )?;
+    check_rerun_candidate(tx, command.binding().bundle()).await
 }
 
 async fn message(

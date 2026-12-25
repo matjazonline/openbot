@@ -591,7 +591,7 @@ async fn destination_admits_on(
     let checked: AppResult<()> = async {
         management::authorize_association_on(tx, company, configuration.run_as(), association)
             .await?;
-        bindings::verify_selection(tx, configuration).await?;
+        bindings::verify_selection(tx, configuration, configuration.run_as()).await?;
         let reach = resources::association_reach_on(tx, company, association).await?;
         resources::check_readiness(
             tx,

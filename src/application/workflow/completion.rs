@@ -61,6 +61,7 @@ pub fn prepare_io(
     bundle: &PublishedBundle,
     activation: &ActivatedExecution,
     output: Value,
+    selected_thread: Option<&Value>,
 ) -> AppResult<PureCompletion> {
     let step = bundle
         .compiled()
@@ -74,6 +75,7 @@ pub fn prepare_io(
             "Workflow step is not an I/O completion".into(),
         ));
     }
+    super::gmail::check_result(bundle, activation, &output, selected_thread)?;
     let route = if step.step_type.as_str() == "decision.agent" {
         RouteSelection::Choice(
             ChoiceName::parse(
@@ -109,6 +111,7 @@ mod tests {
             company,
             VersionId::new(Uuid::new_v4()),
             DependencySnapshots {
+                google_tools: vec![],
                 agents: vec![AgentReference {
                     agent_id: crate::entities::agent_capability::AgentId::new(Uuid::from_u128(1)),
                     company_id: company,
@@ -134,6 +137,7 @@ mod tests {
             &bundle,
             &activation,
             json!({"choice":"continue","data":"accepted"}),
+            None,
         )
         .unwrap();
         assert_eq!(
@@ -147,7 +151,7 @@ mod tests {
             json!({"choice":"revise","data":"x"}),
             json!({"data":"x"}),
         ] {
-            assert!(prepare_io(&bundle, &activation, output).is_err());
+            assert!(prepare_io(&bundle, &activation, output, None).is_err());
         }
     }
 }

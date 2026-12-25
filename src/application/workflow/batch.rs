@@ -74,6 +74,7 @@ pub(crate) fn is_pure_kind(kind: &str) -> bool {
         kind,
         "data.map"
             | "data.url"
+            | "gmail.reply"
             | "decision.rule"
             | "channel.no_reply"
             | "channel.deny"
@@ -107,6 +108,10 @@ pub fn execute_pure(
         .get(&activation.step)
         .ok_or_else(invalid)?;
     let (output, route) = match definition.step_type.as_str() {
+        "gmail.reply" => (
+            super::gmail::project_reply(&activation.inputs)?,
+            RouteSelection::Success,
+        ),
         "data.url" => (
             super::data_url::build(&activation.inputs)?,
             RouteSelection::Success,

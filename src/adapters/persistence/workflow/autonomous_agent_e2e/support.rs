@@ -228,6 +228,7 @@ impl Journey {
         identity: &AdmissionIdentity,
     ) -> AdmitWorkflowRequest {
         AdmitWorkflowRequest {
+            selection: None,
             history_session: None,
             company_id: self.scope.company,
             actor: self.scope.actor,

@@ -12,7 +12,10 @@ async fn google_oauth_registered_url_state_pkce_and_private_metadata() {
     let pairs: std::collections::BTreeMap<_, _> = url.query_pairs().into_owned().collect();
     assert_eq!(pairs["access_type"], "offline");
     assert_eq!(pairs["code_challenge_method"], "S256");
-    assert!(pairs["scope"].contains("gmail.readonly") && pairs["scope"].contains("gmail.send"));
+    assert!(
+        pairs["scope"].contains("gmail.messages.readonly")
+            && pairs["scope"].contains("gmail.drafts.create")
+    );
     for key in [
         "client_secret",
         "refresh_token",
@@ -111,7 +114,7 @@ async fn refusal(case: Refusal, expected: ConnectStatus) {
     match case {
         Refusal::Partial => {
             f.script.token.lock().unwrap()["scope"] =
-                json!("openid email https://www.googleapis.com/auth/gmail.readonly")
+                json!("openid email https://www.googleapis.com/auth/gmail.messages.readonly")
         }
         Refusal::MissingRefresh => {
             f.script

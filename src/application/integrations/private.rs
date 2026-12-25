@@ -34,7 +34,28 @@ pub(crate) enum InjectionMethod {
 pub(crate) struct TypedInjection {
     pub method: InjectionMethod,
     pub value: SecretString,
+    pub calendar_owner: Option<Box<dyn CalendarOwnerProof>>,
 }
+
+/// Compares the session bearer to the identity frozen with this credential. A validated
+/// mismatch can invalidate the matching generation. Unavailable proof does not mutate it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CalendarOwnerMatch {
+    Current,
+    Drifted,
+}
+
+#[async_trait]
+pub(crate) trait CalendarOwnerProof: std::fmt::Debug + Send + Sync {
+    fn address(&self) -> &super::manifests::GoogleMailboxAddress;
+    fn subject(&self) -> &crate::domain::integrations::ExternalSubject;
+    async fn verify(
+        &self,
+        bearer: &SecretString,
+        work: &super::renewal::RenewalWork,
+    ) -> IntegrationResult<CalendarOwnerMatch>;
+}
+
 pub(crate) struct CredentialCacheUpdate<'a> {
     pub previous: &'a SecretString,
     pub replacement: &'a SecretString,

@@ -14,6 +14,27 @@ struct Resources {
     control: Control,
 }
 impl HttpMcpClient {
+    async fn http_client(&self, endpoint: &McpEndpoint) -> McpPreparationResult<reqwest::Client> {
+        #[cfg(test)]
+        if let Some(routes) = &self.scripted_http {
+            let target = routes.get(endpoint).ok_or(Failure::Denied)?;
+            self.policy
+                .validate(endpoint)
+                .map_err(|_| Failure::Denied)?;
+            let target =
+                McpEndpoint::try_from(target.as_str().to_owned()).map_err(|_| Failure::Denied)?;
+            return EndpointPolicy::new([target.as_str().to_owned()])
+                .map_err(|_| Failure::Denied)?
+                .client(&target)
+                .await
+                .map_err(|_| Failure::Unavailable);
+        }
+        self.policy
+            .client(endpoint)
+            .await
+            .map_err(|_| Failure::Unavailable)
+    }
+
     pub(super) async fn connect_control(
         &self,
         endpoint: &McpEndpoint,
@@ -28,13 +49,14 @@ impl HttpMcpClient {
             })
             .await?;
         let client = control
-            .run(async {
-                self.policy
-                    .client(endpoint)
-                    .await
-                    .map_err(|_| Failure::Unavailable)
-            })
+            .run(async { self.http_client(endpoint).await })
             .await?;
+        #[cfg(test)]
+        let scripted_target = self
+            .scripted_http
+            .as_ref()
+            .and_then(|routes| routes.get(endpoint))
+            .map(|url| url.as_str().to_owned());
         let mut workers = control.run(async { Ok(self.workers.lock().await) }).await?;
         while let Some(result) = workers.try_join_next() {
             if result.is_err() {
@@ -51,6 +73,7 @@ impl HttpMcpClient {
         let remaining = Arc::new(std::sync::atomic::AtomicUsize::new(MAX_MCP_DISCOVERY_BYTES));
         let (lifetime, finished) = preparation::lifetime();
         let cleanup = http::Cleanup {
+            screening_denied: Default::default(),
             client: client.clone(),
             endpoint: endpoint.as_str().to_owned(),
             token: token.clone(),
@@ -59,6 +82,8 @@ impl HttpMcpClient {
             gate: Default::default(),
             #[cfg(test)]
             registration_probe: self.registration_probe.clone(),
+            #[cfg(test)]
+            scripted_target,
         };
         let transport = StreamableHttpClientTransport::with_client(
             http::BoundedHttp {

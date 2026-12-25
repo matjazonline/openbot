@@ -897,6 +897,8 @@ async fn schedule_occurrence_schema_keeps_scope_identity_and_run() {
     let manual = manual::start(
         &admission(s.p()),
         StartRun {
+            selection: None,
+            expected_binding_revision: None,
             history_session: None,
             company_id: s.fixture.target.company,
             actor: s.fixture.target.actor,
@@ -1002,6 +1004,8 @@ async fn manual_start_returns_its_run_replays_its_key_and_links_a_rerun() {
     let s = Schedules::new().await;
     let service = admission(s.p());
     let start = |key: &str, input: Value, actor: Uuid, rerun_of: Option<RunId>| StartRun {
+        selection: None,
+        expected_binding_revision: None,
         history_session: None,
         company_id: s.fixture.target.company,
         actor: WorkflowActor::authenticated(actor).unwrap(),

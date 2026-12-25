@@ -219,6 +219,8 @@ async fn manual_claim(h: &HistoryThread) -> ClaimedWorkflow {
     let started = manual::start(
         &admission(h.s.p()),
         StartRun {
+            selection: None,
+            expected_binding_revision: None,
             company_id: h.s.fixture.target.company,
             actor: h.s.owner(),
             binding_id: h.binding,

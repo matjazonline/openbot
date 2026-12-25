@@ -305,6 +305,7 @@ pub(super) async fn check_readiness(
                 let connection = mcp::connection_on(tx, company, id)
                     .await?
                     .ok_or_else(missing)?;
+                mcp::check_selection_on(tx, &connection, definition.version_id, tool).await?;
                 mcp::policy_on(tx, &connection, tool).await?;
             }
             _ => return Err(missing()),

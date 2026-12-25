@@ -94,6 +94,7 @@ pub(super) async fn try_admit(
     let company = s.company();
     let admission = WorkflowService::new(p.clone(), p.clone(), p.clone(), p.clone(), Preflight)
         .admit(AdmitWorkflowRequest {
+            selection: None,
             history_session: None,
             company_id: company,
             actor: s.owner(),

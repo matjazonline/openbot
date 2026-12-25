@@ -72,27 +72,23 @@ impl Journey {
 }
 
 #[tokio::test]
-async fn vault_google_e2e_reviewed_supplied_mime_resumes_after_expiry_with_same_approval() {
-    let sample: Value = serde_json::from_str(include_str!(
-        "../../../../../samples/gmail-reviewed-send.json"
-    ))
-    .unwrap();
-    let reviewed = json!({"raw":sample["sample"]["input"]["raw"],"threadId":"portable-thread"});
+async fn vault_google_e2e_reviewed_http_body_resumes_after_expiry_with_same_approval() {
+    let reviewed = json!({"title":"Reviewed issue", "body":"Synthetic report"});
     let expires = Utc::now() + ChronoDuration::seconds(2);
     let setup = Box::pin(approval_tests::protected_customized(
-        Case::Google.destination().as_str(),
+        Case::Reusable.destination().as_str(),
         Entrance::Http,
         1,
         |source| {
             source["steps"]["start"]["with"]["method"] = json!({"literal":"POST"});
             source["steps"]["start"]["with"]["path"] =
-                json!({"literal":"/gmail/v1/users/me/messages/send"});
+                json!({"literal":"/repos/acme/portable/issues"});
             source["steps"]["start"]["with"]["body"] = json!({"literal":reviewed});
         },
     ))
     .await;
-    let payload = renewal_support::google_payload("portable-mailbox-subject", expires);
-    let f = Box::pin(Journey::assemble(setup, Case::Google, payload)).await;
+    let payload = renewal_support::reusable_payload("portable-mailbox-subject", expires);
+    let f = Box::pin(Journey::assemble(setup, Case::Reusable, payload)).await;
     let first = Box::pin(f.runtime.run(&f.setup.kind, &f.setup.claim)).await;
     let WorkflowHandlerOutcome::Suspended(wait) = first else {
         panic!("review required");
@@ -161,7 +157,7 @@ fn assert_reviewed_request(f: &Journey, reviewed: &Value) {
     let requests = f.peer.requests();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].0, axum::http::Method::POST);
-    assert_eq!(requests[0].1.path(), "/gmail/v1/users/me/messages/send");
+    assert_eq!(requests[0].1.path(), "/repos/acme/portable/issues");
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -183,7 +179,7 @@ async fn vault_google_e2e_stalled_refresh_rechecks_disconnect_membership_rebind_
     }
 }
 async fn stalled(mutation: Mutation) {
-    let mut f = Box::pin(Journey::new(Case::Google)).await;
+    let mut f = Box::pin(Journey::new(Case::Reusable)).await;
     if matches!(mutation, Mutation::Membership) {
         Box::pin(as_nonowner_admin(&mut f)).await;
     }
@@ -346,15 +342,17 @@ async fn mutate(
                 claim: f.setup.claim.clone(),
                 kind: f.setup.kind.clone(),
             };
-            Box::pin(attach_source(&setup, vault, account, Case::Google.app())).await;
+            Box::pin(attach_source(&setup, vault, account, Case::Reusable.app())).await;
         }
     }
 }
 
 async fn rebind_account(f: &Journey, vault: &PostgresVault) -> ConnectedAccount {
-    let entry = vault.registry.get(&Case::Google.app()).unwrap();
-    let payload =
-        renewal_support::google_payload("different-mailbox", Utc::now() + ChronoDuration::hours(1));
+    let entry = vault.registry.get(&Case::Reusable.app()).unwrap();
+    let payload = renewal_support::reusable_payload(
+        "different-mailbox",
+        Utc::now() + ChronoDuration::hours(1),
+    );
     vault
         .create(
             &f.account.owner,

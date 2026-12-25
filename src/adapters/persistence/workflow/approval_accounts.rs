@@ -86,6 +86,7 @@ pub(super) enum ActionApprovalAccounts {
     /// A decision or dispatch exists for the invocation. An approved `apply_blueprint` carries
     /// its approver, whose account joins the union before company ownership (p05 D1.4).
     Recorded(Option<PrincipalAccount>),
+    GoogleDecider(PrincipalAccount),
     Unavailable(Value),
     Pending {
         configuration: Value,
@@ -98,7 +99,9 @@ impl ActionApprovalAccounts {
     pub(super) fn users(&self) -> impl Iterator<Item = Uuid> + '_ {
         let mappings = match self {
             Self::Pending { mappings, .. } => mappings.as_slice(),
-            Self::Recorded(Some(approver)) => std::slice::from_ref(approver),
+            Self::Recorded(Some(approver)) | Self::GoogleDecider(approver) => {
+                std::slice::from_ref(approver)
+            }
             _ => &[],
         };
         mappings.iter().map(|mapping| mapping.user_id)
@@ -113,9 +116,7 @@ pub(super) async fn action_on(
     notices: Option<&DecisionNotices>,
 ) -> AppResult<ActionApprovalAccounts> {
     if decisions::approvals::already_recorded_on(db, request).await? {
-        return Ok(ActionApprovalAccounts::Recorded(
-            recorded_approver_on(db, request).await?,
-        ));
+        return recorded_approver_on(db, request).await;
     }
     if notices.is_none() {
         return Ok(ActionApprovalAccounts::NotApplicable);
@@ -156,26 +157,46 @@ pub(super) async fn action_on(
 async fn recorded_approver_on(
     db: &mut PgConnection,
     request: &crate::application::workflow::actions::ActionDispatchRequest,
-) -> AppResult<Option<PrincipalAccount>> {
+) -> AppResult<ActionApprovalAccounts> {
     let operation: Option<Value> = sqlx::query_scalar(
-        "SELECT operation FROM workflow_action_intents WHERE company_id=$1 AND id=$2",
+        "SELECT operation FROM workflow_action_intents WHERE company_id=$1 AND id=$2
+         AND run_id=$3 AND execution_id=$4 AND argument_digest=$5",
     )
     .bind(request.scope().company.as_uuid())
     .bind(request.subject.invocation.as_uuid())
+    .bind(request.scope().run.as_uuid())
+    .bind(request.scope().execution.as_uuid())
+    .bind(request.subject.argument_digest.as_str())
     .fetch_optional(&mut *db)
     .await?;
     let Some(operation) = operation else {
-        return Ok(None);
+        return Ok(ActionApprovalAccounts::Recorded(None));
     };
     let action = crate::application::workflow::actions::FrozenAction::restore(operation)?;
-    if !decisions::approvals::approves_as_actor(&action) {
-        return Ok(None);
+    let google = decisions::approvals::google_write(&action);
+    if !google && !decisions::approvals::approves_as_actor(&action) {
+        return Ok(ActionApprovalAccounts::Recorded(None));
     }
-    decisions::approvals::approver_on(
+    let approver = decisions::approvals::approver_on(
         db,
         request.scope(),
         &request.subject,
         action.operation_digest().as_str(),
     )
-    .await
+    .await?;
+    if google
+        && decisions::approvals::approved(
+            db,
+            request.fence.scope,
+            &request.subject,
+            action.operation_digest().as_str(),
+        )
+        .await?
+        .is_some()
+    {
+        return Ok(ActionApprovalAccounts::GoogleDecider(
+            approver.ok_or_else(missing)?,
+        ));
+    }
+    Ok(ActionApprovalAccounts::Recorded(approver))
 }

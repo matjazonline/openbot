@@ -193,6 +193,8 @@ async fn frozen_message_action(
         arguments,
         idempotency: None,
         context: ActionPolicyContext {
+            calendar: None,
+            gmail: None,
             integration: None,
             actor,
             capability_ceiling: vec![name],

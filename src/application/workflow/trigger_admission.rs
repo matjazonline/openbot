@@ -619,6 +619,7 @@ fn build_admit_request(
     )
     .map_err(|error| AppError::BadRequest(error.to_string()))?;
     Ok(AdmitWorkflowRequest {
+        selection: None,
         history_session: None,
         company_id: request.company_id,
         actor: context.run_as,

@@ -69,17 +69,26 @@ impl WorkflowAdmission for PostgresPersistence {
             tx.commit().await?;
             return Ok(result);
         }
+        if command.mode() == AdmissionMode::ReplayOnly {
+            tx.rollback().await?;
+            return Ok(AdmissionResult::Stale);
+        }
         if let Some(ext) = &external_trigger
             && ext.status != crate::domain::workflow::ExternalTriggerStatus::Active
         {
             tx.rollback().await?;
             return Err(missing());
         }
+        let predecessor = super::google_selection::predecessor_on(&mut tx, command).await?;
         if !verify_current(&mut tx, command).await? {
             // Nothing was written; the caller re-reads the binding and decides again.
             tx.rollback().await?;
             return Ok(AdmissionResult::Stale);
         }
+        if command.rerun_of().is_some() {
+            admission_source::check_rerun_candidate(&mut tx, command.binding().bundle()).await?;
+        }
+        super::google_selection::verify_on(&mut tx, command, predecessor).await?;
         authorize_token_reviewers(&mut tx, command).await?;
         let reach =
             resources::association_reach_on(&mut tx, command.company_id(), command.association())
@@ -460,7 +469,9 @@ async fn verify_current(
         return Ok(false);
     };
     let selected = command.binding();
-    if !within_association(current.association, command.association()) {
+    if (command.selection().is_some() && current.association != command.association())
+        || !within_association(current.association, command.association())
+    {
         return Err(conflict());
     }
     if !current.active
@@ -477,7 +488,7 @@ async fn verify_current(
     {
         return Ok(false);
     }
-    bindings::verify_selection(tx, selected).await?;
+    bindings::verify_selection(tx, selected, command.actor()).await?;
     Ok(true)
 }
 

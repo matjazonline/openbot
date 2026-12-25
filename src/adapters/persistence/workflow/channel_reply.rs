@@ -438,7 +438,7 @@ async fn selected_on(
             })?;
         }
     }
-    bindings::verify_selection(tx, configuration).await?;
+    bindings::verify_selection(tx, configuration, configuration.run_as()).await?;
     let reach = resources::association_reach_on(
         tx,
         request.company,

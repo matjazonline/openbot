@@ -76,6 +76,7 @@ fn resolved(
 }
 fn snapshots() -> DependencySnapshots {
     DependencySnapshots {
+        google_tools: vec![],
         agents: vec![agent()],
         ..Default::default()
     }
@@ -222,6 +223,7 @@ fn workflow_publication_runtime_agent_selection_uses_only_frozen_catalogue() {
 fn workflow_publication_mcp_contract_policy_and_resource_are_frozen_together() {
     let source = source("mcp.call");
     let facts = DependencySnapshots {
+        google_tools: vec![],
         tools: vec![tool_snapshot("mcp.call")],
         ..Default::default()
     };
@@ -337,6 +339,7 @@ fn workflow_publication_rejects_missing_duplicate_foreign_recursive_and_wrong_ch
 fn workflow_publication_rejects_deep_and_aggregate_schema_facts_before_copying() {
     let source = source("mcp.call");
     let mut facts = DependencySnapshots {
+        google_tools: vec![],
         tools: vec![tool_snapshot("mcp.call")],
         ..Default::default()
     };
@@ -425,6 +428,7 @@ fn workflow_publication_dependency_errors_name_the_problem_and_source_field() {
     assert_eq!(error.code, "publication.duplicate");
     assert!(error.message.contains("more than once"));
     let mut facts = DependencySnapshots {
+        google_tools: vec![],
         tools: vec![tool_snapshot("mcp.call")],
         ..Default::default()
     };
@@ -500,6 +504,7 @@ fn workflow_publication_freezes_workflow_tool_pins_like_children() {
             company(),
             VersionId::new(Uuid::from_u128(10)),
             DependencySnapshots {
+                google_tools: vec![],
                 agents: vec![agent],
                 tools: tool.into_iter().collect(),
             },
@@ -586,6 +591,7 @@ fn workflow_publication_mcp_key_checks_the_reviewed_connection_and_tool() {
         {"slot":read_slot.as_str(),"kind":"mcp"}
     ]);
     let facts = DependencySnapshots {
+        google_tools: vec![],
         tools: vec![read, write],
         ..Default::default()
     };

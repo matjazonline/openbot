@@ -333,7 +333,7 @@ pub struct IntegrationOAuthConfig {
 impl IntegrationOAuthConfig {
     /// Supported first-party OAuth vendor prefixes matching `ConnectorManifest.oauth.env_prefix`.
     pub const VENDOR_PREFIXES: &'static [&'static str] = &[
-        "GOOGLE",
+        "GOOGLE_MCP",
         "MICROSOFT",
         "HUBSPOT",
         "LINEAR",

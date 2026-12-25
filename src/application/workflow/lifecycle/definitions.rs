@@ -339,13 +339,29 @@ pub fn compile_bundle_with_policy(
     refused: RefusedStepKinds,
 ) -> LifecycleResult<PublishedBundle> {
     let identity_span = workflow_identity_span(&decoded);
+    let mut snapshots = captured.snapshots;
+    snapshots.google_tools = captured
+        .selections
+        .mcp
+        .iter()
+        .filter_map(|selection| {
+            let evidence = selection.google_evidence.as_ref()?;
+            Some(super::super::gmail::PublishedTool {
+                app: evidence.authorization.app.clone(),
+                slot: selection.slot.clone(),
+                name: selection.tool_name.clone(),
+            })
+        })
+        .collect();
     let bundle = publication::freeze(
         decoded,
         draft.company(),
         version,
-        captured.snapshots,
+        snapshots,
         captured.children,
     )?;
+    super::super::calendar::validate_graph(&bundle, &captured.selections.mcp)?;
+    super::super::gmail::validate_graph(&bundle, &captured.selections.mcp)?;
     if bundle.compiled().graph().definition().workflow_id != draft.workflow() {
         return Err(compiler::Diagnostic::at(
             "workflow.identity",

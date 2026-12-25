@@ -55,7 +55,12 @@ fn account_card(
     let replace = if account.auth_method == AuthMethod::StaticSecret {
         replacement_form(account)
     } else {
-        apps.iter().filter(|app|app.config==account.auth_config_id&&app.provider==account.provider_id).map(|app|format!("<form method=\"post\" action=\"/ui/profile/vault/apps/{}/connect\" hx-post=\"/ui/profile/vault/apps/{}/connect\" hx-sync=\"this:drop\" hx-disabled-elt=\"find button\"><input type=\"hidden\" name=\"account\" value=\"{id}\"><input type=\"hidden\" name=\"authorization\" value=\"{}\"><button class=\"btn btn-sm\" type=\"submit\">Reconnect {}</button><p>Company grants require fresh confirmation after reconnecting.</p></form>",escape_html_attr(app.id.as_str()),escape_html_attr(app.id.as_str()),account.authorization_revision.get(),escape_html_text(app.id.as_str()))).collect()
+        apps.iter()
+            .filter(|app| {
+                app.config == account.auth_config_id && app.provider == account.provider_id
+            })
+            .map(|app| oauth_form(app, Some(account)))
+            .collect()
     };
     let configured = match account.status {
         AccountStatus::Ready => "Configured",
@@ -93,8 +98,69 @@ fn replacement_form(account: &ConnectedAccount) -> String {
 }
 
 fn connect_apps(apps: &[crate::application::integrations::ConnectApp]) -> String {
-    let forms=apps.iter().map(|app|format!("<form method=\"post\" action=\"/ui/profile/vault/apps/{}/connect\" hx-post=\"/ui/profile/vault/apps/{}/connect\" hx-sync=\"this:drop\" hx-disabled-elt=\"find button\"><button class=\"btn btn-primary\" type=\"submit\">Connect {}</button></form>",escape_html_attr(app.id.as_str()),escape_html_attr(app.id.as_str()),escape_html_text(app.id.as_str()))).collect::<String>();
+    let forms = apps
+        .iter()
+        .map(|app| oauth_form(app, None))
+        .collect::<String>();
     format!(
         "<section class=\"mx-auto max-w-3xl p-6\"><h2>Connect an app</h2><p>App consent saves a private account. Company access requires a separate owner confirmation.</p>{forms}</section>"
     )
+}
+
+pub(crate) fn google_screening_acceptance(app: &crate::domain::integrations::AppId) -> String {
+    use crate::application::integrations::{manifests::is_google_mcp_app, screening};
+    if !is_google_mcp_app(app) {
+        return String::new();
+    }
+    format!(
+        r#"<fieldset class="space-y-2"><legend class="font-medium">Local screening</legend><p>{disclosure}</p><label class="block"><input class="checkbox" type="checkbox" name="screening_acceptance" value="{digest}" required autocomplete="off"> I accept the screening policy and its limitations</label></fieldset>"#,
+        disclosure = escape_html_text(screening::DISCLOSURE),
+        digest = screening::disclosure_digest(),
+    )
+}
+
+fn oauth_form(
+    app: &crate::application::integrations::ConnectApp,
+    reconnect: Option<&ConnectedAccount>,
+) -> String {
+    let path = format!(
+        "/ui/profile/vault/apps/{}/connect",
+        escape_html_attr(app.id.as_str())
+    );
+    let name = escape_html_text(match app.id.as_str() {
+        "gmail_mcp-read_only" => "Gmail (read only)",
+        "gmail_mcp-reply_draft" => "Gmail (reply drafts)",
+        "calendar_mcp-read_only" => "Google Calendar (read only)",
+        "calendar_mcp-create_event" => "Google Calendar (create event)",
+        _ => app.id.as_str(),
+    });
+    let permissions = escape_html_text(&app.requested_scopes.join(" "));
+    let accept = google_screening_acceptance(&app.id);
+    let (label, existing) = if let Some(account) = reconnect {
+        (
+            "Reconnect",
+            format!(
+                r#"<input type="hidden" name="account" value="{}"><input type="hidden" name="authorization" value="{}"><p>Company grants require fresh confirmation after reconnecting.</p>"#,
+                account.id.as_uuid(),
+                account.authorization_revision.get(),
+            ),
+        )
+    } else {
+        ("Connect", String::new())
+    };
+    format!(
+        r#"<form method="post" action="{path}" hx-post="{path}" hx-sync="this:drop" hx-disabled-elt="find button">{existing}<p>Requested permissions</p><p class="font-mono break-all">{permissions}</p>{accept}<button class="btn btn-primary" type="submit">{label} {name}</button></form>"#,
+    )
+}
+
+pub(in crate::adapters::http) fn google_tool_effect(
+    tool: Option<crate::application::integrations::manifests::GoogleMcpTool>,
+    approval_required: bool,
+) -> &'static str {
+    match (tool.map(|tool| tool.read_only()), approval_required) {
+        (Some(true), _) => "Read",
+        (Some(false), true) => "Write with approval",
+        (Some(false), false) => "Write without approval",
+        (None, _) => "Unavailable",
+    }
 }

@@ -312,7 +312,25 @@ pub(super) async fn candidate_on(
     if facts.step != claim.activation.step || facts.inputs != claim.activation.inputs {
         return Err(missing());
     }
-    let mut prepared = build(selection, &facts)?;
+    let prepared = build(selection, &facts)?;
+    let action = ActionScope {
+        company: claim.fence.scope.company,
+        run: claim.fence.scope.run,
+        execution: claim.fence.scope.execution,
+    };
+    if super::super::gmail_runtime::verify_agent_on(tx, action, &facts.bundle, &facts.inputs)
+        .await?
+    {
+        let prepared = prepared.for_google_mail()?;
+        let restored = restore_model_only_on(tx, claim.fence, prepared.clone()).await?;
+        let restored_model_only = restored.is_some();
+        return Ok(Candidate {
+            prepared: restored.unwrap_or(prepared),
+            context: None,
+            restored_model_only,
+        });
+    }
+    let mut prepared = prepared;
     // A run on a department-owned desk or room answers inside its department (01DEP-P03-D11).
     if facts.kind == ModelStep::AgentRun
         && let Some(channel) = facts.channel_id

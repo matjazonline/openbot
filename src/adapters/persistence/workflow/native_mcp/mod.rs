@@ -130,6 +130,7 @@ pub(in crate::adapters::persistence) async fn admit_on(
     admission_write::insert_run(
         db,
         &admission_write::RunRow {
+            google_selection: None,
             goal,
             knowledge: super::knowledge::stored_levels(
                 owner.ceiling.as_i16(),

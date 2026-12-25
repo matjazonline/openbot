@@ -114,6 +114,13 @@ fn values(name: &str) -> Value {
             json!({"agent":"reviewer","context":{"message":"hello"},"data_schema":schema})
         }
         "data.map" | "channel.no_reply" => json!({"value":"hello","output_schema":schema}),
+        "gmail.reply" => json!({
+            "selected":{"content":[],"isError":false,"structuredContent":{
+                "id":"example","threadId":"thread","sender":"sender@example.test",
+                "subject":"Update","plaintextBody":"The report is ready."
+            }},
+            "message_id":"example","reply":"Thank you."
+        }),
         "data.url" => json!({"origin":"https://example.test","segments":["c","canvas-a"]}),
         "channel.deny" => json!({"reason":"This desk does not handle refunds"}),
         "channel.hand_off" => json!({"run_id":"00000000-0000-0000-0000-000000000007"}),
@@ -135,8 +142,8 @@ fn values(name: &str) -> Value {
         }
         "integration.request_connect" => {
             json!({
-                "app": "gmail-read_only",
-                "destination": "https://gmail.googleapis.com",
+                "app": "gmail_mcp-read_only",
+                "destination": "https://gmailmcp.googleapis.com/mcp/v1self",
                 "recipient_user_id": "00000000-0000-4000-8000-000000000006",
                 "proposal_id": "00000000-0000-4000-8000-000000000007",
                 "deadline": deadline

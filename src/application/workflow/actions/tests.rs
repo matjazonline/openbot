@@ -33,6 +33,8 @@ pub(crate) fn request(scope: ActionScope) -> ActionRequest {
         arguments: json!({"value":1}),
         idempotency: None,
         context: ActionPolicyContext {
+            calendar: None,
+            gmail: None,
             integration: None,
             origin: crate::application::agent::ToolCallOrigin::Workflow,
             actor: Uuid::new_v4(),

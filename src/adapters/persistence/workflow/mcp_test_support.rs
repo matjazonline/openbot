@@ -498,13 +498,26 @@ pub(in crate::adapters::persistence::workflow) async fn configured_with(
     url: &str,
     effect: ActionEffect,
 ) -> (CompanyMcpConnection, Uuid) {
+    configured_operation(
+        fixture,
+        connection_write(url),
+        operation_with(fixture.target.company, effect),
+    )
+    .await
+}
+
+async fn configured_operation(
+    fixture: &Fixture,
+    write: McpConnectionWrite,
+    operation: McpOperation,
+) -> (CompanyMcpConnection, Uuid) {
     let p = &fixture.persistence;
     let company = fixture.target.company;
     let connection = p
         .create_mcp_connection(
             company.as_uuid(),
             p.test_root_unit(company.as_uuid()).await,
-            connection_write(url),
+            write,
         )
         .await
         .unwrap();
@@ -526,7 +539,7 @@ pub(in crate::adapters::persistence::workflow) async fn configured_with(
                 connection: connection.id,
                 catalog_revision: connection.revision,
                 expected_version: None,
-                operation: operation_with(company, effect),
+                operation,
             },
         )
         .await
@@ -594,6 +607,15 @@ pub(super) async fn bound(
     connection: Uuid,
     version: VersionId,
 ) -> BindingTarget {
+    bound_slot(fixture, connection, version, "service").await
+}
+
+pub(super) async fn bound_slot(
+    fixture: &Fixture,
+    connection: Uuid,
+    version: VersionId,
+    slot: &str,
+) -> BindingTarget {
     let p = &fixture.persistence;
     let target = BindingTarget {
         company: fixture.target.company,
@@ -610,7 +632,7 @@ pub(super) async fn bound(
             version,
             params: json!({}),
             resources: BTreeMap::from([(
-                ResourceName::parse("service").unwrap(),
+                ResourceName::parse(slot).unwrap(),
                 RuntimeResourceId::new(connection),
             )]),
             run_as: None,
@@ -641,8 +663,36 @@ pub(super) async fn admitted_with(
 ) -> ActivationRequest {
     let p = &setup.fixture.persistence;
     let company = setup.company();
+    let evidence = p
+        .google_binding_evidence(company, setup.actor(), setup.target.binding)
+        .await
+        .unwrap();
+    let mut revision = None;
+    let selection = evidence.map(|evidence| {
+        use crate::application::workflow::google_selection::GoogleSelection;
+        use crate::domain::integrations::AppPolicyDigest;
+        revision = BindingRevision::new(evidence.revision);
+        let accepted_policy_digest =
+            AppPolicyDigest::parse(evidence.screening_policy_digest).unwrap();
+        if evidence
+            .operations
+            .iter()
+            .any(|operation| operation == "search_threads")
+        {
+            GoogleSelection::Search {
+                accepted_policy_digest,
+                binding_digest: evidence.digest,
+            }
+        } else {
+            GoogleSelection::Direct {
+                accepted_policy_digest,
+                binding_digest: evidence.digest,
+            }
+        }
+    });
     let admission = WorkflowService::new(p.clone(), p.clone(), p.clone(), p.clone(), Preflight)
         .admit(AdmitWorkflowRequest {
+            selection,
             history_session: None,
             company_id: company,
             actor: setup.actor(),
@@ -659,7 +709,7 @@ pub(super) async fn admitted_with(
             input,
             rerun_of,
             delivery_policy: crate::application::workflow::DeliveryPolicy::Deliver,
-            expected_binding_revision: None,
+            expected_binding_revision: revision,
             admission_claim: None,
         })
         .await

@@ -25,6 +25,7 @@ impl AccountPrefix {
 enum Purpose<'a> {
     Effect,
     Reply,
+    CardReply([Uuid; 2]),
     Dispatch {
         request: &'a ActionDispatchRequest,
         notices: Option<&'a DecisionNotices>,
@@ -77,6 +78,7 @@ enum Source {
     Dispatch {
         approval: ActionApprovalAccounts,
         escalation: Option<super::super::escalations::CommandTarget>,
+        grant_owners: Vec<Uuid>,
         extra: Vec<Uuid>,
     },
     Message {
@@ -123,6 +125,10 @@ impl Source {
             Self::ChannelCall(hint) => hint.map(|hint| hint.run_as),
             _ => None,
         };
+        let grant_owners = match self {
+            Self::Dispatch { grant_owners, .. } => grant_owners.as_slice(),
+            _ => &[],
+        };
         let extra = match self {
             Self::Dispatch { extra, .. } => extra.as_slice(),
             _ => &[][..],
@@ -134,12 +140,33 @@ impl Source {
             .chain(reply.into_iter().flat_map(|hint| hint.users()))
             .chain(escalation)
             .chain(destination)
+            .chain(grant_owners.iter().copied())
             .chain(extra.iter().copied())
     }
 
     /// Accounts this source may lose without refusing the caller.
     fn optional(&self) -> bool {
         matches!(self, Self::ChannelCall(_))
+    }
+
+    fn required_google_accounts(&self) -> bool {
+        matches!(
+            self,
+            Self::Dispatch {
+                grant_owners,
+                ..
+            } if !grant_owners.is_empty()
+        )
+    }
+
+    fn has_google_decider(&self) -> bool {
+        matches!(
+            self,
+            Self::Dispatch {
+                approval: ActionApprovalAccounts::GoogleDecider(_),
+                ..
+            }
+        )
     }
 
     fn recorded(&self) -> bool {
@@ -194,6 +221,17 @@ pub(in crate::adapters::persistence::workflow) fn prelock_reply_on(
     )
 }
 
+pub(in crate::adapters::persistence::workflow) async fn prelock_card_reply_on(
+    db: &mut PgConnection,
+    scope: ActionScope,
+    users: [Uuid; 2],
+) -> AppResult<()> {
+    prelock(db, scope, None, Purpose::CardReply(users), RowLocks::Wait)
+        .await?
+        .ok_or_else(missing)?;
+    Ok(())
+}
+
 pub(in crate::adapters::persistence::workflow) fn prelock_message_on<'a>(
     db: &'a mut PgConnection,
     request: &'a ActionDispatchRequest,
@@ -218,10 +256,19 @@ pub(in crate::adapters::persistence::workflow) fn prelock_dispatch_on<'a>(
     request: &'a ActionDispatchRequest,
     notices: Option<&'a DecisionNotices>,
 ) -> impl std::future::Future<Output = AppResult<AccountPrefix>> + 'a {
+    prelock_dispatch_with_owner_on(db, request, notices, None)
+}
+
+pub(in crate::adapters::persistence::workflow) fn prelock_dispatch_with_owner_on<'a>(
+    db: &'a mut PgConnection,
+    request: &'a ActionDispatchRequest,
+    notices: Option<&'a DecisionNotices>,
+    owner: Option<WorkflowActor>,
+) -> impl std::future::Future<Output = AppResult<AccountPrefix>> + 'a {
     live_prefix(
         db,
         request.scope(),
-        None,
+        owner,
         Purpose::Dispatch { request, notices },
     )
 }
@@ -326,11 +373,12 @@ async fn source_on(
 ) -> AppResult<Source> {
     match purpose {
         Purpose::Effect => Ok(Source::NotApplicable),
-        Purpose::Reply => Ok(Source::Reply(
+        Purpose::Reply | Purpose::CardReply(_) => Ok(Source::Reply(
             super::super::approval_accounts::load_on(db, scope).await?,
         )),
         Purpose::Dispatch { request, notices } => {
             let approval = super::super::approval_accounts::action_on(db, request, notices).await?;
+            let grant_owners = google_grant_owners_on(db, request).await?;
             let escalation = if matches!(approval, ActionApprovalAccounts::Recorded(_)) {
                 None
             } else {
@@ -344,6 +392,7 @@ async fn source_on(
             Ok(Source::Dispatch {
                 approval,
                 escalation,
+                grant_owners,
                 extra,
             })
         }
@@ -366,6 +415,39 @@ async fn source_on(
             })
         }
     }
+}
+
+async fn google_grant_owners_on(
+    db: &mut PgConnection,
+    request: &ActionDispatchRequest,
+) -> AppResult<Vec<Uuid>> {
+    let scope = request.scope();
+    let grants: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT grant_id::uuid
+         FROM workflow_action_intents
+         CROSS JOIN LATERAL (VALUES
+             (operation #>> '{context,integration,grant}'),
+             (operation #>> '{context,gmail,source,authorization,grant}')) AS selected_grants(grant_id)
+         WHERE company_id=$1 AND run_id=$2 AND execution_id=$3 AND id=$4 AND argument_digest=$5
+           AND grant_id IS NOT NULL AND operation #>> '{context,integration,app}' IN
+             ('gmail_mcp-read_only','gmail_mcp-reply_draft','calendar_mcp-read_only','calendar_mcp-create_event')
+         ORDER BY grant_id::uuid",
+    ).bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(scope.execution.as_uuid())
+        .bind(request.subject.invocation.as_uuid()).bind(request.subject.argument_digest.as_str())
+        .fetch_all(&mut *db).await?;
+    let mut owners = Vec::new();
+    for grant in grants {
+        owners.push(
+            super::super::integration_authority::grant_owner_user(
+                db,
+                crate::domain::integrations::UseGrantId::new(grant),
+            )
+            .await?,
+        );
+    }
+    owners.sort_unstable();
+    owners.dedup();
+    Ok(owners)
 }
 
 async fn blueprint_run_as_hint_on(
@@ -524,9 +606,14 @@ async fn prelock_with_native(
         return Ok(None);
     };
     let mut source = source_on(db, scope, purpose).await?;
+    let extra = match purpose {
+        Purpose::CardReply(ref users) => users.as_slice(),
+        _ => &[],
+    };
     let mut accounts = hints
         .users()
         .chain(source.users())
+        .chain(extra.iter().copied())
         .chain(native.iter().flat_map(|native| native.users()))
         .collect();
     let locked =
@@ -536,7 +623,9 @@ async fn prelock_with_native(
         // retires. Observation needs no historical recipient; every live base account must
         // already be locked. Never acquire a replacement account after company ownership.
         source = source_on(db, scope, purpose).await?;
-        if !(source.recorded() || source.optional())
+        if !extra.is_empty()
+            || source.required_google_accounts()
+            || !(source.recorded() || source.optional())
             || !hints
                 .users()
                 .all(|user| locked.binary_search(&user).is_ok())
@@ -568,7 +657,18 @@ async fn prelock_with_native(
                 return Err(missing());
             }
             let current = source_on(db, scope, purpose).await?;
-            if source != current && !current.recorded() {
+            if source != current
+                && (!current.recorded()
+                    || source.required_google_accounts()
+                    || current.required_google_accounts())
+            {
+                return Err(conflict());
+            }
+            if current.has_google_decider()
+                && current
+                    .users()
+                    .any(|user| locked.binary_search(&user).is_err())
+            {
                 return Err(conflict());
             }
             Ok(Some(Prelocked {

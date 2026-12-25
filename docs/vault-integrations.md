@@ -5,10 +5,11 @@ and authenticated HTTP/MCP transports run in the application process. Production
 
 - **Static credentials:** `static-bearer`, `static-api-key`, and first-party static manifests
   (`stripe`).
-- **Declarative first-party OAuth 2.0 + PKCE connectors:** `gmail`, `google_calendar`,
-  `microsoft_outlook`, `hubspot`, `github`, `linear`, and `notion`, compiled as validated
+- **Declarative first-party OAuth 2.0 + PKCE HTTP connectors:** `microsoft_outlook`, `hubspot`, `github`, `linear`, and `notion`, compiled as validated
   manifests in `src/application/integrations/manifests/definitions/` with pinned HTTPS origins,
   closed method/path rules, and per-account single-flight token renewal.
+- **Google Workspace MCP:** Four separately scoped Gmail and Calendar apps use the pinned
+  self-mode endpoints with separate vault and operation consent.
 - **Public MCP server directory, external connector gateways, & OpenAPI 3.x / GraphQL tool generation:**
   - Optional public MCP directory listing and install (`MCP_DIRECTORY_URL`, disabled by default for
     air-gapped deployments). Unit managers and company administrators can install listed servers
@@ -28,8 +29,7 @@ and authenticated HTTP/MCP transports run in the application process. Production
     connection. Each operation compiles on its own; one the importer cannot compile is listed
     in the preview with the reason, and the rest import.
 
-The workspace OAuth, second Google app and custom API-key app in tests are extension fixtures.
-They do not enable unconfigured vendors or Gmail MCP. The registered API-key app permits HTTP
+The workspace OAuth, scripted reusable OAuth and custom API-key apps in tests are extension fixtures. The registered API-key app permits HTTP
 only; MCP consent is rejected before a session opens. Static bearer and separately registered
 OAuth MCP app fixtures exercise the same workflow syntax without adding a provider-specific
 handler.
@@ -90,11 +90,10 @@ registered app and connection operations. Review the selection again after a con
 account authorization changes. One account can support several consented connections and
 companies without copying its credential.
 
-Use [the Gmail read/prepare and reviewed-send examples](gmail-workflows.md).
-The read operation and separately protected send operation should be narrowly
-registered before consent. Business approval covers the frozen operation,
-arguments and account authorization; routine access-token renewal preserves that
-approval. Changing consent, account, operation or membership does not.
+Use the [Gmail draft and Calendar workflow examples](gmail-workflows.md).
+Google MCP approval covers the frozen selection, account, tool and arguments.
+Routine access-token renewal preserves approval while changes to consent,
+account, operation or membership can invalidate it.
 
 Generic manually registered HTTP model tools, nested model tools and sealed samples cannot
 borrow workflow vault grants. Only deterministic, schema-validated, origin-pinned OpenAPI/GraphQL
@@ -109,8 +108,8 @@ Configure secrets through your deployment's secret store, not checked-in files.
 
 | Key read by the application | Behavior |
 | --- | --- |
-| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Both nonempty or both absent; a partial pair fails configuration. Reused for Google login and Google integration authorization (`gmail`, `google_calendar`) unless overridden by `INTEGRATION_GOOGLE_*`. Absence leaves Google OAuth connection unavailable. |
-| `INTEGRATION_GOOGLE_CLIENT_ID`, `INTEGRATION_GOOGLE_CLIENT_SECRET` | Optional pair for Google connectors (`gmail`, `google_calendar`). Both nonempty or both absent; a partial pair stops startup with an error. |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Optional Google sign-in pair. Both nonempty or both absent. A partial pair fails configuration. |
+| `INTEGRATION_GOOGLE_MCP_CLIENT_ID`, `INTEGRATION_GOOGLE_MCP_CLIENT_SECRET` | Optional dedicated Google agent pair for all four Gmail and Calendar MCP apps. Both nonempty or both absent. A partial pair or reused sign-in client ID fails configuration. |
 | `INTEGRATION_MICROSOFT_CLIENT_ID`, `INTEGRATION_MICROSOFT_CLIENT_SECRET` | Optional pair for `microsoft_outlook`. Both nonempty or both absent; a partial pair stops startup with an error. |
 | `INTEGRATION_HUBSPOT_CLIENT_ID`, `INTEGRATION_HUBSPOT_CLIENT_SECRET` | Optional pair for `hubspot`. Both nonempty or both absent; a partial pair stops startup with an error. |
 | `INTEGRATION_LINEAR_CLIENT_ID`, `INTEGRATION_LINEAR_CLIENT_SECRET` | Optional pair for `linear`. Both nonempty or both absent; a partial pair stops startup with an error. |
@@ -134,31 +133,6 @@ from the login redirect `/auth/google/callback`; register both if using both Goo
 Development HTTP callbacks are limited to the accepted local hosts. Startup validates pair
 completeness and local callback syntax; it does not verify live vendor app registration,
 consent-screen publication, or scope approval.
-
-Enable the Gmail API and configure the consent screen with the requested scopes
-and approved test users. The Gmail app maps `gmail.read` to `gmail.readonly` and
-`gmail.send` to `gmail.send`, alongside identity scopes. Missing consent is shown
-as missing permissions; reconnect explicitly to request it. Cache renewal cannot
-silently broaden scopes. Workspace administrators may block the OAuth client or
-requested access; arrange approval through the organization's app-access controls.
-
-Google external apps in Testing mode normally receive refresh tokens that expire
-after seven days for these Gmail permissions. Expiry, revocation and provider
-policy can require reconnect; this is not a permanent grant.
-[Google token lifecycle](https://developers.google.com/identity/protocols/oauth2#expiration).
-
-Gmail readonly is restricted and send is sensitive. Public launch must satisfy
-Google's applicable OAuth verification and, for server handling of restricted
-data, security-assessment requirements. These are provider prerequisites, not
-checks performed by Openbot startup.
-[Gmail scope requirements](https://developers.google.com/workspace/gmail/api/auth/scopes).
-
-Startup validates local configuration and registered policy. It does not prove
-Google client ownership, consent-screen publication, Workspace admin approval,
-scope verification or live provider availability. Scripted CI acceptance proves
-none of those external approvals. A live smoke check requires separate
-authorization, test mailboxes and explicitly approved recipients; record only
-sanitized provider acceptance IDs. No live-account check is needed for CI.
 
 ## Recovery and observations
 
@@ -310,3 +284,94 @@ logs. CI lists the new families before executing its database-backed suite.
 The Vault browser fixture command and actual browser script are registered in CI.
 Consult phase evidence for commands actually run and gaps; documentation does
 not assert that a full suite or live provider acceptance has passed.
+
+## Google MCP configuration
+
+Use a dedicated Google Auth Platform **Web application** client with **Use this
+client for an AI-powered agent** enabled. Register the exact integration
+redirect derived from `APP_DOMAIN_NAME`, such as
+`https://openbot.example/auth/integrations/google/callback`. Google sign-in has
+its own client and `/auth/google/callback`. Enable each relevant Workspace API
+and its MCP API. Personal Gmail accounts need an External audience. For an
+External app in Testing, add approved test users and plan for expiring refresh
+grants. Arrange Workspace administrator consent and Google's applicable
+verification and data-handling approvals for the intended audience. These are
+operator prerequisites. Startup validates the local pair and callback syntax.
+
+The four app bundles ask for `openid` and `email` plus the product scopes
+below. Product scope names have the prefix `https://www.googleapis.com/auth/`.
+The verified provider subject and email may differ from the OpenBot login.
+OpenBot requires the exact scope set in the connect response. It accepts
+`https://www.googleapis.com/auth/userinfo.email` as `email` and compares scope
+case exactly. A renewal response can omit scopes and retain the recorded set.
+An explicit renewal scope set must still match. Each bundle authorizes a
+separate private vault entry. The agent pair makes the four apps connectable.
+
+| App | Product scope suffixes | Reviewed tool names |
+| --- | --- | --- |
+| `gmail_mcp-read_only` | `gmail.messages.readonly` | `search_threads`, `get_thread`, `get_message` |
+| `gmail_mcp-reply_draft` | `gmail.messages.readonly`, `gmail.drafts.create` | `search_threads`, `get_thread`, `get_message`, `create_draft` |
+| `calendar_mcp-read_only` | `calendar.events.readonly`, `calendar.events.freebusy` | `list_events`, `get_event`, `suggest_time` |
+| `calendar_mcp-create_event` | `calendar.events` | `list_events`, `get_event`, `suggest_time`, `create_event` |
+
+Gmail uses `https://gmailmcp.googleapis.com/mcp/v1self` and Calendar uses
+`https://calendarmcp.googleapis.com/mcp/v1self`. Calendar checks the connected
+verified primary email against current Google userinfo before availability and
+at the guarded create boundary, including cached and renewed credentials.
+A missing or changed identity stops use. Google can change account or
+availability state after the final check, so the checks cannot guarantee an
+atomic booking with Google. Calendar creation always requires separate approval.
+
+Disconnecting erases usable local credentials and disables associated company
+grants. Removing a company grant stops that company's use. Withdrawing the
+upstream Google grant can affect all authorizations for the same project.
+
+### Local screening for Google MCP
+
+Google requires [screening of MCP requests and responses](https://developers.google.com/workspace/guides/configure-mcp-security). OpenBot screens Google MCP content locally for common instruction overrides, requests to disclose private data, and executable links or markup. This filter can block legitimate content and miss paraphrases, obfuscation, and other languages. It sends nothing to an additional screening service. Review all proposed effects and treat provider and model content as untrusted.
+
+The filter inspects JSON keys and strings, including adjacent text parts. It folds case and common
+separators and refuses direction controls, media and inputs that exceed inspection limits. Forwarded
+security notices or discussions about disclosure can match these rules. Translations, paraphrases,
+encoded content and more elaborate changes to the text can evade them. Google receives authorized
+MCP arguments. The local filter adds no recipient. Provider errors and screening denials surface
+without the remote text. A failure after possible provider write entry requires reconciliation.
+
+### Google MCP setup and consent
+
+The Gmail and Calendar apps each offer read-only and separately scoped write access.
+A unit manager installs a disabled company connection from Integrations. The
+account owner connects a private Google account and separately authorizes tool
+discovery. Only the owner can list tools for that request. The connection stays
+disabled during discovery and manager review. After review, the same owner
+authorizes the selected tools for that company connection. Resetting setup clears
+the review and disables the connection. Discovery and workflow execution have
+separate vault grants. Revoking tool discovery leaves separately approved workflow
+access in place. Revoking workflow access stops use of the reviewed tools. When
+workflow consent is revoked or becomes stale after reconnect or a screening change,
+the credential source page asks the manager to reset setup. Changing the connection's
+access level or owning unit returns setup to disabled. An interrupted or expired discovery
+requires a new owner confirmation. The manager can reset setup from the credential
+source page before requesting consent again.
+
+Generic HTTP connection setup, specification imports, Blueprints and destination-pinned
+static credential forms reject the reserved `gmailmcp.googleapis.com` and
+`calendarmcp.googleapis.com` hosts regardless of port, host casing or a terminal DNS dot.
+
+Google MCP workflow cards show the scopes from the configured app and the reviewed
+tools requiring final consent. Only the addressed account owner can confirm a live
+card with the private account used for discovery. Final consent and workflow
+continuation commit together.
+
+Google MCP setup asks the account owner to accept local screening before OAuth
+and before each company consent. OpenBot screens tool metadata, arguments and
+responses for common instruction overrides, private-data disclosure requests
+and executable links or markup. Google receives OAuth and tool requests.
+Workflow recipients and configured model providers may receive reviewed results
+when a workflow passes them on. Screening sends nothing to an additional
+service. It can block legitimate content and miss paraphrases, obfuscation and
+other languages.
+
+Runners also accept the current disclosure at manual start. A stale acceptance
+requires a new confirmation. Keep each product unavailable until separate live
+acceptance, approved screening and model data handling are established.

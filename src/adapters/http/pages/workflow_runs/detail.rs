@@ -3,7 +3,13 @@
 //! its steps (each expanding to what it froze and produced), waits, actions and children.
 use super::*;
 use crate::application::workflow::RelatedAssociation;
-use crate::application::workflow::run_views::RunView;
+use crate::application::workflow::{
+    reads::{
+        GOOGLE_RERUN_SELECTION_CHANGED, GOOGLE_RERUN_TARGET_UNAVAILABLE, RunDetail, RunRerun,
+        RunRerunTarget,
+    },
+    run_views::RunView,
+};
 use chrono::{DateTime, Utc};
 
 /// The most JSON text one block shows; a longer value says it was cut.
@@ -138,7 +144,7 @@ pub fn run_pane(view: &RunPaneView<'_>) -> String {
         format!(r#"<div class="border-b border-base-300 px-4 pt-4 sm:px-6">{banner}</div>"#)
     };
     format!(
-        r#"<section id="run-pane" class="ui-pane-detail flex min-w-0 flex-1 flex-col bg-base-100"><input type="hidden" id="run-selected" name="run_id" value="{id}"><input type="hidden" id="run-epoch" name="epoch" value="{epoch}">{banner}{body}</section>"#,
+        r#"<section id="run-pane" hx-history="false" class="ui-pane-detail flex min-w-0 flex-1 flex-col bg-base-100"><input type="hidden" id="run-selected" name="run_id" value="{id}"><input type="hidden" id="run-epoch" name="epoch" value="{epoch}">{banner}{body}</section>"#,
         id = view.run.detail.summary.run.as_uuid(),
         epoch = view.epoch,
         body = run_body(view),
@@ -160,7 +166,7 @@ pub fn run_body(view: &RunPaneView<'_>) -> String {
     let summary = &run.detail.summary;
     let (company_id, id) = (view.company_id, summary.run.as_uuid());
     format!(
-        r##"<div id="run-body" class="flex min-h-0 flex-1 flex-col">
+        r##"<div id="run-body" hx-history="false" class="flex min-h-0 flex-1 flex-col">
             <span hidden hx-get="/ui/workflow-runs/{id}?company_id={company_id}&amp;part=body" hx-trigger="sse:run-{id}, sse:resync{tick}{child_wakes}"
                 hx-target="#run-body" hx-swap="outerHTML" hx-sync="#run-body:replace" hx-include="#run-epoch"></span>
             <div class="border-b border-base-300 px-4 py-4 sm:px-6">
@@ -404,10 +410,45 @@ fn controls(view: &RunPaneView<'_>) -> String {
                 .to_owned(),
         );
     }
-    if run_ended(&summary.state) {
+    let read_confirmation = match run.detail.rerun {
+        RunRerun::GoogleRead(_) => Some(
+            "Confirm the currently displayed mailbox and Gmail screening policy to rerun this read.",
+        ),
+        RunRerun::CalendarRead(_) => Some(
+            "Confirm the current Calendar account, input and screening policy to rerun this read.",
+        ),
+        RunRerun::Standard | RunRerun::Blocked | RunRerun::CalendarEventSelection => None,
+    };
+    if run_ended(&summary.state)
+        && !run.payload_restricted
+        && run.detail.rerun_target != RunRerunTarget::Ready
+    {
+        notes.push(GOOGLE_RERUN_TARGET_UNAVAILABLE.to_owned());
+    } else if run_ended(&summary.state)
+        && run.detail.rerun_target == RunRerunTarget::Ready
+        && let Some(message) = read_confirmation
+    {
+        if !run.payload_restricted {
+            buttons.push(form("rerun", "", "Rerun", "btn-outline", None));
+            notes.push(message.to_owned());
+        }
+    } else if run_ended(&summary.state)
+        && !run.payload_restricted
+        && run.detail.rerun_target == RunRerunTarget::Ready
+        && run.detail.rerun == RunRerun::CalendarEventSelection
+    {
+        notes.push("Open a Calendar list result and choose an event to inspect again.".to_owned());
+    } else if run_ended(&summary.state) && run.detail.rerun == RunRerun::Standard {
         buttons.push(form("rerun", "", "Rerun", "btn-outline", None));
         notes.push("Rerun starts a new run with this run's input and binding. Repeating this action after a lost answer opens the same rerun.".to_owned());
-        notes.push("The original and rerun can overlap. Matching MCP writes send the same provider key and depend on the provider to deduplicate them.".to_owned());
+        if run
+            .detail
+            .actions
+            .iter()
+            .any(|action| action.provider_key.is_some())
+        {
+            notes.push("The original and rerun can overlap. Matching MCP writes send the same provider key and depend on the provider to deduplicate them.".to_owned());
+        }
         if !run.reruns.is_empty() {
             buttons.push(format!(
                 r#"<a class="btn btn-ghost btn-sm" {}>Prepare another rerun</a>"#,
@@ -419,13 +460,20 @@ fn controls(view: &RunPaneView<'_>) -> String {
             );
         }
     }
-    if summary.state == "waiting" && summary.waiting_reason.as_deref() == Some("reconciliation") {
-        notes.push(
-            "This run waits on reconciliation. Recording what happened is an annotation: it never resumes the run. To recover, cancel it and rerun."
-                .to_owned(),
-        );
+    if run_ended(&summary.state)
+        && !run.payload_restricted
+        && run.detail.rerun_target == RunRerunTarget::Ready
+        && run.detail.rerun == RunRerun::Blocked
+    {
+        notes.push(RunRerun::blocked_reason(run.detail.rerun_blocked_write).to_owned());
     }
-    if !buttons.is_empty() {
+    if summary.state == "waiting" && summary.waiting_reason.as_deref() == Some("reconciliation") {
+        notes.push(format!(
+            "This run waits on reconciliation. Recording what happened is an annotation: it never resumes the run. {}",
+            reconciliation_recovery(&run.detail)
+        ));
+    }
+    if !buttons.is_empty() && read_confirmation.is_none() {
         notes.push(
             "If a request gets no answer, press it again: it repeats the same request, which is safe."
                 .to_owned(),
@@ -566,7 +614,9 @@ fn steps(view: &RunPaneView<'_>) -> String {
             };
             // A finished step no longer changes, so a reload keeps the one already shown; an
             // unfinished one is kept while the run has not moved since it was drawn.
-            let preserved = if execution.completed_at.is_some() {
+            let preserved = if view.run.payload_restricted {
+                String::new()
+            } else if execution.completed_at.is_some() {
                 format!(r#" id="run-step-{}" hx-preserve="true""#, execution.execution)
             } else {
                 format!(
@@ -690,6 +740,18 @@ fn actions(view: &RunPaneView<'_>) -> String {
     )
 }
 
+pub(crate) fn reconciliation_recovery(detail: &RunDetail) -> &'static str {
+    if detail.google_write {
+        "Check Gmail Drafts or Calendar before starting a fresh selection."
+    } else if detail.rerun_target != RunRerunTarget::Ready {
+        GOOGLE_RERUN_TARGET_UNAVAILABLE
+    } else if detail.rerun == RunRerun::Blocked {
+        GOOGLE_RERUN_SELECTION_CHANGED
+    } else {
+        "To recover, cancel it and rerun."
+    }
+}
+
 /// "Record what happened": the reconciliation annotation for one action (or one delivery of a
 /// message action). It records an unknown note; it never resumes the run (WF-C005).
 fn reconcile_form(
@@ -726,9 +788,10 @@ fn reconcile_form(
                 {target}
                 <label class="form-control w-full"><div class="label"><span class="text-xs">What you know about it (kept with the run)</span></div>
                     <textarea class="textarea w-full text-xs" name="note" rows="2" maxlength="2000" required></textarea></label>
-                <p class="text-xs opacity-80">This records the outcome as unknown. The run does not resume from it; to recover, cancel the run and rerun it.</p>
+                <p class="text-xs opacity-80">This records the outcome as unknown. The run does not resume from it. {recovery}</p>
                 <button type="submit" class="btn btn-sm btn-outline">Record</button>
             </form></details>"##,
+        recovery = escape_html_text(reconciliation_recovery(&view.run.detail)),
         execution = action.execution,
         invocation = action.invocation,
         digest = escape_html_attr(&action.argument_digest),

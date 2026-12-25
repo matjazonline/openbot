@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Local links, reset inventory and actual integration configuration/CI entry points."""
+import json
 from pathlib import Path
 import re
 import sys
@@ -37,6 +38,25 @@ for key in ['GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET', 'APP_DOMAIN_
     if key not in docs or f'"{key}"' not in sources: errors.append(f'configuration claim has no source: {key}')
 if 'RUST_LOG' not in docs or 'EnvFilter::try_from_default_env' not in sources:
     errors.append('RUST_LOG claim requires the tracing default environment filter')
+config = (root/'src/infra/config.rs').read_text()
+prefixes = config.split('const VENDOR_PREFIXES:', 1)[1].split('];', 1)[0]
+prefix = 'GOOGLE_MCP'
+if f'"{prefix}"' not in prefixes or '"GOOGLE"' in prefixes:
+    errors.append('OAuth prefixes must enable the dedicated Google MCP client only')
+google_docs = (root/'docs/deploy.md', root/'docs/vault-integrations.md', root/'.env.example')
+for part in ['ID', 'SECRET']:
+    key = f'INTEGRATION_{prefix}_CLIENT_{part}'
+    for file in google_docs:
+        if key not in file.read_text():
+            errors.append(f'{file.relative_to(root)}: missing {key}')
+for name in ['gmail_mcp', 'calendar_mcp-read_only', 'calendar_mcp-create_event']:
+    manifest = json.loads((root/f'src/application/integrations/manifests/definitions/{name}.json').read_text())
+    if manifest['oauth']['env_prefix'] != prefix:
+        errors.append(f'{name}: incorrect OAuth prefix')
+    for scopes in manifest['oauth']['capability_scopes'].values():
+        for scope in scopes:
+            if f'`{scope.rsplit("/", 1)[-1]}`' not in docs:
+                errors.append(f'{name}: undocumented scope {scope}')
 ci = (root/'.github/workflows/ci.yml').read_text()
 for path in ['scripts/tests/integration-boundary.py', 'scripts/integration-boundary.py',
              'scripts/tests/vault-authoring-browser.mjs']:

@@ -116,6 +116,7 @@ async fn workflow_admit_sql_message_alias_equivalence_and_independent_runs() {
             _: WorkflowBindingId,
             _: &IdempotencyKey,
             _: &TriggerRef,
+            _: AdmissionMode,
         ) -> AppResult<Option<AdmissionBinding>> {
             Ok(Some(AdmissionBinding {
                 binding: self.0.clone(),
