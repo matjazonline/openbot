@@ -1,0 +1,139 @@
+:root {
+  --ink: #282b20;
+  --lime: #d2ff00;
+  --space: clamp(14px, 1.18vw, 26px);
+  --unit: clamp(48px, 4.17vw, 80px);
+  color: var(--ink);
+  background: #fbfbf9;
+  font: bold 16px Arial, sans-serif;
+  text-transform: uppercase;
+}
+* { box-sizing: border-box }
+body { margin: 0; touch-action: none; user-select: none; overflow: hidden; overscroll-behavior: none }
+main, canvas, #intro { position: fixed; inset: 0; width: 100%; height: 100% }
+main { overflow: hidden }
+#fallback { position: absolute; left: 50%; transform: translateX(-50%); top: 11.5%; height: 97% }
+svg { display: block }
+svg:not([fill]) { fill: currentColor }
+.symbols { position: absolute }
+button, a {
+  font: inherit;
+  color: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+:focus-visible { outline: 3px solid #6253df; outline-offset: 3px }
+header {
+  position: fixed;
+  inset: var(--space) var(--space) auto;
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+header > :is(button, div) { pointer-events: auto }
+h1 { margin: 0 auto 0 0; width: calc(2.2 * var(--unit)) }
+h1 svg { width: 100% }
+.last { margin-top: 2.4% }
+h1 span, #touch { display: none }
+.mark { position: absolute; width: calc(.59 * var(--unit)); height: calc(.62 * var(--unit)); top: 10%; left: 50%; transform: translateX(-50%) }
+#menu, #touch svg { height: var(--unit); border-radius: calc(.16 * var(--unit)) }
+#menu { position: relative; width: var(--unit); border: 2px solid; transition: background .3s }
+#menu::before, #menu::after {
+  content: "";
+  position: absolute;
+  width: 27%;
+  height: 2px;
+  background: currentColor;
+  left: 46%;
+  top: 41%;
+  transition: transform .32s, left .32s, top .32s;
+}
+#menu::after { left: 27%; top: 56% }
+#menu:hover, #menu[aria-expanded=true] { background: var(--lime) }
+#menu:hover::before { left: 27% }
+#menu:hover::after { left: 46% }
+#menu[aria-expanded=true]::before, #menu[aria-expanded=true]::after { left: 36.5%; top: 48%; transform: rotate(45deg) scaleX(1.6) }
+#menu[aria-expanded=true]::after { transform: rotate(-45deg) scaleX(1.6) }
+#effects {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  padding: 4px 14px;
+  width: max(172px, 3.15 * var(--unit));
+  color: white;
+  background: var(--ink);
+  border-radius: 10px;
+}
+#effects button:not([hidden]) { display: flex; width: 100%; justify-content: space-between; align-items: center; padding: 15px 0; font-size: .8rem }
+#effects button + button { border-top: 1px solid #ffffff36 }
+#effects button::after { content: ''; width: 10px; height: 10px; border: 1px solid white; border-radius: 50% }
+#effects [aria-pressed=true]::after { background: var(--lime); border-color: var(--lime) }
+#effects button:hover { color: var(--lime) }
+.badge {
+  position: fixed;
+  left: var(--space);
+  bottom: var(--space);
+  width: clamp(80px, 6.94vw, 146px);
+  aspect-ratio: 100 / 205;
+  text-align: center;
+  font-size: clamp(7px, .59vw, 12px);
+  letter-spacing: -.025em;
+  color: #46473f;
+}
+.outline { position: absolute; inset: 0; pointer-events: none }
+.race { display: flex; flex-direction: column; height: 54%; padding-bottom: 6%; justify-content: space-between; perspective: 320px }
+.race span { text-align: left }
+.race svg { margin: auto; width: 75%; animation: circuit 12s linear infinite }
+@keyframes circuit {
+  from { transform: rotateX(56deg) rotateZ(0) }
+  to { transform: rotateX(56deg) rotateZ(360deg) }
+}
+.reveal { width: 80%; height: 45%; font-size: inherit; border-top: 1px solid; letter-spacing: inherit }
+.reveal svg { width: 98%; margin: 0 auto 10%; transition: transform .4s }
+.reveal:hover svg, .reveal[aria-pressed=true] svg { transform: scale(1.12) }
+.reveal[aria-pressed=true] { background: var(--lime) }
+#intro {
+  display: grid;
+  place-items: center;
+  background: var(--lime);
+  pointer-events: none;
+  transition: clip-path .66s cubic-bezier(.76, 0, .24, 1);
+  clip-path: ellipse(100% 100% at 50% 50%);
+}
+#intro svg { width: 64px; height: 68px; animation: build .77s cubic-bezier(.6,0,.2,1) both }
+#intro span { position: absolute; bottom: 3.3%; font-size: 13px; letter-spacing: -.035em; transform: scaleX(.79); -webkit-text-stroke: .04em }
+#intro.done { clip-path: ellipse(0 0 at 50% 50%) }
+@keyframes build {
+  0% { transform: scale(.2) rotate(-160deg); clip-path: inset(45%) }
+  100% { transform: none; clip-path: inset(0) }
+}
+@media (max-width: 768px) {
+  :root { --unit: 50px }
+  .mark { top: 98%; width: 27px; height: 29px }
+  h1 { position: absolute; top: 192%; left: 50%; transform: translateX(-50%); width: 174px; text-align: center; font-size: 0 }
+  h1 svg { display: inline-block; vertical-align: middle; width: 47% }
+  h1 .last { width: 52%; margin: 0 }
+  h1 span { display: block; font-size: 9px; margin-top: 11px; letter-spacing: -.03em }
+  .badge { display: none }
+  #touch { position: fixed; display: flex; align-items: center; bottom: var(--space); right: var(--space); gap: 12px; color: white; font-size: 9px; text-shadow: 0 1px 5px #222 }
+  #touch svg { width: 44px; height: 44px; padding: 9px; color: var(--ink); background: var(--lime) }
+  #touch[aria-pressed=true] svg { background: white }
+  #fallback { top: 25%; height: 84% }
+}
+@media (max-height: 660px) and (max-width: 768px) {
+  :root { --unit: 42px }
+  .mark { top: 0 }
+  h1 { top: 88%; width: 146px }
+  h1 span { display: none }
+}
+@media (max-height: 450px) { h1, .badge { display: none } }
+@media (prefers-reduced-motion: reduce) {
+  #intro { display: none }
+  * { transition: none !important }
+}
+.paused .race svg { animation-play-state: paused }

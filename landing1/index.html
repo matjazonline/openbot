@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="assets/bb.svg">
+  <title>Busy Bots — 27</title>
+  <link rel="stylesheet" href="hero.css">
+  <script defer src="assets/portrait.js"></script>
+  <script defer src="assets/helmet.js"></script>
+  <script defer src="assets/simplex.js"></script>
+  <script defer src="fluid.js"></script>
+  <script defer src="geometry.js"></script>
+  <script defer src="scene.js"></script>
+  <script defer src="renderer.js"></script>
+  <script defer src="hero.js"></script>
+</head>
+<body>
+  <svg width="0" height="0" class="symbols" aria-hidden="true">
+    <symbol id="monogram" viewBox="0 0 42 44">
+      <g transform="translate(7 3) skewX(-11)" fill-rule="evenodd">
+        <path id="letter-b" d="M0 0H14L17 3V13L14 16L17 19V29L14 32H0Z M6 6V13H11V6Z M6 19V26H11V19Z"/>
+        <use href="#letter-b" x="19" y="6"/>
+      </g>
+    </symbol>
+    <symbol id="sprig" viewBox="0 0 22 42">
+      <path fill="none" stroke="currentColor" d="M21 41Q-5 30 14 2"/>
+      <path d="M13 6Q13 1 18 0L13 6M10 10Q8 5 12 2L10 10Q11 5 17 5Q15 9 10 10M8 15Q4 12 7 6L8 15Q9 11 15 10Q13 14 8 15M6 20Q2 17 3 12L6 20Q8 15 13 15Q11 19 6 20M6 25Q1 23 0 18L6 25Q6 21 12 20Q10 24 6 25M8 30Q2 29 0 24L8 30Q7 25 12 24Q11 28 8 30M10 34Q4 35 1 30L10 34Q9 30 13 28Q14 32 10 34M14 38Q7 40 4 35L14 38Q12 33 16 32Q17 35 14 38M19 41Q14 38 11 42L19 41Q17 37 19 35Z"/>
+    </symbol>
+  </svg>
+
+  <main aria-label="Interactive Busy Bots portrait">
+    <img id="fallback" data-reveal-alt="Busy Bots racing helmet" alt="Smiling man with a salt-and-pepper beard, navy suit and blue tie">
+    <canvas aria-label="Move the pointer or swipe across the smiling man in a navy suit to reveal the Busy Bots helmet" role="img"></canvas>
+  </main>
+
+  <header>
+    <h1 aria-label="Busy Bots">
+      <svg class="first" viewBox="0 0 132 30" aria-hidden="true">
+        <path fill-rule="evenodd" d="M0 .5H15Q29 .5 29 7.5Q29 13 19 14Q31 15 31 22Q31 29.5 16 29.5H0L2.5 27V3Z M10 1.5V14H14Q21 14 21 7.5Q21 1.5 14 1.5Z M10 15V28.5H15Q23 28.5 23 22Q23 15 15 15Z"/>
+        <path d="M31 .5H44L41.5 3V18Q41.5 28 50 28Q60 28 60 17V6L56 .5H66L61.5 6V17Q61.5 30 49 30Q34 30 34 18V3Z"/>
+        <path d="M93 8H92Q87 1 80 1Q72 1 72 5Q72 8 82 11Q95 14 95 21Q95 30 81 30Q73 30 67 27V20H68Q72 29 81 29Q89 29 89 24Q89 21 78 18Q67 15 67 9Q67 0 80 0Q88 0 93 2Z"/>
+        <path d="M95 .5H110L107 3L115 16L123 5L120 .5H132L126 5L116 18V27L119 29.5H105L108 27V18L98 3Z"/>
+      </svg>
+      <svg class="last" viewBox="0 0 132 26" aria-hidden="true">
+        <path fill-rule="evenodd" d="M1 1H19Q30 1 30 7Q30 11 25 13Q31 14 31 19Q31 26 20 26H1Z M9 6V11H18Q22 11 22 8.5Q22 6 18 6Z M9 16V21H19Q23 21 23 18.5Q23 16 19 16Z"/>
+        <path fill-rule="evenodd" d="M49 0C60 0 65 5 65 13S60 26 49 26S33 21 33 13S38 0 49 0Z M49 6Q41 6 41 13Q41 20 49 20Q57 20 57 13Q57 6 49 6Z"/>
+        <path d="M66 1H97V7H86V26H77V7H66Z"/>
+        <path d="M99 18H107Q108 21 115 21Q122 21 122 19Q122 17 113 16Q100 15 100 8Q100 0 115 0Q129 0 130 8H122Q121 5 115 5Q108 5 108 7Q108 9 118 10Q131 11 131 18Q131 26 115 26Q100 26 99 18Z"/>
+      </svg>
+      <span>Apex GP since 2019</span>
+    </h1>
+    <svg class="mark" aria-hidden="true"><use href="#monogram"/></svg>
+    <button id="menu" aria-label="Effects menu" aria-controls="effects" aria-expanded="false"></button>
+    <div id="effects" hidden>
+      <button id="lock" aria-pressed="false">Helmet</button>
+      <button id="scan" aria-pressed="true">Wireframe</button>
+      <button id="motion" aria-pressed="true">Motion</button>
+    </div>
+  </header>
+
+  <aside class="badge" aria-label="Race information">
+    <svg class="outline" viewBox="0 0 100 205" aria-hidden="true">
+      <path d="M5 17H43C55 17 57 1 70 1H95Q99 1 99 5V200Q99 204 95 204H5Q1 204 1 200V21Q1 17 5 17Z" fill="none" stroke="currentColor" stroke-width=".75"/>
+    </svg>
+    <a class="race" href="https://landonorris.com/calendar" target="_blank" rel="noopener">
+      <span>Next Race</span>
+      <svg viewBox="0 0 80 50" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round" d="M3 32 37 6q3-2 5 0l32 21q4 3-2 3H44q-3 0-5-3l-2-4q-1-2-4 0L19 34q-3 3 1 3h18q4-1 7 1l5 4q2 2-2 2H8q-8 0-5-12Z"/></svg>
+      Sakhir &nbsp;GP
+    </a>
+    <button class="reveal" aria-label="Lock helmet" aria-pressed="false">
+      <svg viewBox="0 0 84 44" aria-hidden="true">
+        <use href="#sprig" width="22" height="42" y="1"/>
+        <use href="#sprig" width="22" height="42" y="1" transform="translate(84 0) scale(-1 1)"/>
+        <g fill="none" stroke="currentColor" stroke-width=".65">
+          <path d="M24 23C24-5 60-5 60 23L57 34Q42 47 27 34ZM25 20Q42 16 59 20L57 28Q42 31 27 28ZM27 15Q42 12 57 15M29 10Q42 7 55 10M27 33Q42 30 57 33M30 36Q42 34 54 36M31 18Q31 4 42 2Q53 4 53 18M37 18Q37 4 42 2Q47 4 47 18M26 18L52 6M30 7L58 18M25 21Q42 23 59 21"/>
+        </g>
+      </svg>
+      Apex GP<br>since 2019
+    </button>
+  </aside>
+
+  <button id="touch" aria-pressed="false"><span>Tap to lock</span>
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 21V4a2 2 0 014 0v12h1V9a2 2 0 014 0v7h1v-5a2 2 0 014 0v6h1v-3a2 2 0 014 0v7l-3 8H12L3 19q-1-4 3-3z"/></svg>
+  </button>
+  <div id="intro" aria-hidden="true"><svg><use href="#monogram"/></svg><span>Loading Busy Bots</span></div>
+</body>
+</html>
