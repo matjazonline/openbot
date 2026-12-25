@@ -9,9 +9,13 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use tokio::{
+    sync::oneshot,
+    time::{Instant, timeout},
+};
 use uuid::Uuid;
 
-use super::learning_fold_tests::FoldFixture;
+use super::learning_fold_tests::{FoldFixture, RUN_WATCH_LIMIT};
 use crate::{
     application::{
         agent::{AgentPublicationKey, AgentPublicationScope, AgentPublications, PublishAgent},
@@ -26,7 +30,7 @@ use crate::{
             agent::AgentPreparation,
             checkpoints::WorkflowCheckpointStore,
             decisions::*,
-            lease::{LeasePolicy, LeaseReleaseCause, WorkflowLeases},
+            lease::{LeasePolicy, LeaseReleaseCause, WorkflowLeases, WorkflowWorkerId},
             lifecycle::{
                 BindingTarget, ConfigureBinding, DefinitionTarget, DraftContent, PracticeMove,
                 PublishDraft, SaveDraft, SetBindingActivity,
@@ -49,8 +53,8 @@ use crate::{
         workflow::{DraftRevision, RunId, VersionId, WorkflowBindingId},
     },
     services::test_support::{
-        LlmTurn, SCRIPTED_MODEL, SCRIPTED_PROVIDER, ScriptedLlm, register_scripted_agent_base_url,
-        scripted_llm,
+        LlmTurn, SCRIPTED_MODEL, SCRIPTED_PROVIDER, ScriptedExchange, ScriptedLlm, ScriptedRequest,
+        ScriptedResponse, register_scripted_agent_base_url, scripted_llm, scripted_scenario,
     },
 };
 
@@ -2392,6 +2396,445 @@ async fn learning_e2e_mixed_pass_reviews_internal_citations_and_sourceless_retir
     assert!(overview.retired.items.iter().any(|row| row.id == target.id));
 }
 
+fn copied_gather() -> Value {
+    let mut copy = workflow(
+        "gather",
+        json!({
+            "gather": {"type": "learning.gather", "with": {"max_signals": {"literal": 25}},
+                "routes": {"success": "finish"}},
+            "finish": finish()
+        }),
+    );
+    copy["limits"]["max_context_bytes"] = json!(524288);
+    copy
+}
+
+fn copied_apply() -> Value {
+    let mut apply_copy = workflow(
+        "apply",
+        json!({"apply": {"type": "learning.apply",
+                        "with": {"changes": {"literal": []}, "handled": {"literal": []}},
+                        "routes": {"success": "$end"}}}),
+    );
+    apply_copy["output_schema"] = json!({"type": "object"});
+    apply_copy
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]
+struct PassClaim {
+    job_id: Uuid,
+    step_id: String,
+    worker_id: Uuid,
+    execution_generation: Uuid,
+    lock_expires_at: chrono::DateTime<chrono::Utc>,
+}
+
+async fn live_pass_claim(f: &FoldFixture, run: RunId) -> Result<Option<PassClaim>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT job.id AS job_id, execution.step_id, job.worker_id,
+                job.execution_generation, job.lock_expires_at
+         FROM background_tasks AS job
+         JOIN workflow_executions AS execution
+           ON job.company_id = execution.company_id AND job.workflow_execution_id = execution.id
+         WHERE execution.company_id = $1 AND execution.run_id = $2
+           AND job.status = 'processing' AND job.lock_expires_at > clock_timestamp()",
+    )
+    .bind(f.company.as_uuid())
+    .bind(run.as_uuid())
+    .fetch_optional(f.pool())
+    .await
+}
+
+#[tokio::test]
+async fn learning_e2e_concurrent_pass_worker_progress() {
+    Box::pin(concurrent_pass_worker_progress(PassOrder::CompletionFirst)).await;
+    Box::pin(concurrent_pass_worker_progress(PassOrder::WatcherFirst)).await;
+}
+
+async fn concurrent_pass_worker_progress(order: PassOrder) {
+    let f = Box::pin(FoldFixture::new()).await;
+    let (pass, llm) = Box::pin(prepare_competing_pass(&f, order, check_pass_request)).await;
+    let states = Box::pin(pass.drive(wait_for_proposal))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(states.iter().filter(|state| *state == "failed").count(), 1);
+    assert_eq!(
+        states.iter().filter(|state| *state == "completed").count(),
+        1
+    );
+    assert_eq!(llm.finish().await.unwrap(), 1);
+}
+
+fn check_pass_request(request: &ScriptedRequest) -> Result<(), &'static str> {
+    if request.method == "POST"
+        && request.path == "/chat/completions"
+        && request.body["model"] == SCRIPTED_MODEL
+    {
+        Ok(())
+    } else {
+        Err("expected analyst Chat Completions request")
+    }
+}
+
+async fn prepare_competing_pass(
+    f: &FoldFixture,
+    order: PassOrder,
+    check_request: fn(&ScriptedRequest) -> Result<(), &'static str>,
+) -> (CompetingPass<'_>, ScriptedLlm) {
+    let dept = f.create_dept("Concurrent pass", "concurrent", None).await;
+    f.set_dept_mode(f.owner, dept.id, LearningMode::Review)
+        .await;
+    let desk = f.pass_desk(dept.id).await;
+    let (_, analyst) = f.pass_binding_and_analyst(dept.id).await;
+    let (_, source) = f
+        .create_source_run(dept.id, desk, "concurrent-source")
+        .await;
+    let signal = f
+        .insert_signal(
+            dept.id,
+            desk,
+            source,
+            None,
+            None,
+            "Check the recipient.",
+            AccessLevel::PUBLIC,
+            "pending",
+            None,
+        )
+        .await;
+    let (_, _, gather) = f
+        .publish_and_bind(f.owner, dept.id, desk, copied_gather(), f.owner)
+        .await;
+    let managed = f.admit_pass(f.owner, dept.id, "concurrent-managed").await;
+    let (arrived, at_model) = oneshot::channel();
+    let (release_model, release) = oneshot::channel();
+    let turn = LlmTurn::text(
+        json!({
+            "choice": "nothing_to_change",
+            "data": {"changes": [], "folds": [], "handled": [signal], "notes": []}
+        })
+        .to_string(),
+    );
+    let mut response = ScriptedResponse::turn(turn, 0);
+    response.barrier = Some((arrived, release));
+    let llm = scripted_scenario(vec![ScriptedExchange::new(check_request, response)]).await;
+    register_scripted_agent_base_url(analyst, &llm.base_url);
+    (
+        CompetingPass {
+            fixture: f,
+            desk,
+            copy_binding: gather,
+            managed,
+            at_model,
+            release_model,
+            order,
+        },
+        llm,
+    )
+}
+
+async fn assert_no_copied_runs(f: &FoldFixture, binding: WorkflowBindingId) {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM workflow_runs WHERE company_id = $1 AND binding_id = $2",
+    )
+    .bind(f.company.as_uuid())
+    .bind(binding.as_uuid())
+    .fetch_one(f.pool())
+    .await
+    .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[tokio::test]
+async fn learning_e2e_concurrent_pass_worker_failed_watch_drains() {
+    let f = Box::pin(FoldFixture::new()).await;
+    let (pass, llm) = Box::pin(prepare_competing_pass(
+        &f,
+        PassOrder::CompletionFirst,
+        check_pass_request,
+    ))
+    .await;
+    let copy_binding = pass.copy_binding;
+    let result = timeout(
+        RUN_WATCH_LIMIT,
+        Box::pin(pass.drive(async |f, mut claim: PassClaim| {
+            wait_for_proposal(f, claim.clone()).await?;
+            // Simulate a first observer reading the wrong generation after the real model completes.
+            claim.execution_generation = Uuid::new_v4();
+            wait_for_proposal(f, claim).await
+        })),
+    )
+    .await
+    .expect("workers must drain after a failed proposal watch");
+    assert_eq!(result.unwrap_err(), sqlx::Error::RowNotFound.to_string());
+    assert_no_copied_runs(&f, copy_binding).await;
+    assert_eq!(llm.finish().await.unwrap(), 1);
+}
+
+#[tokio::test]
+async fn learning_e2e_concurrent_pass_worker_broken_barrier_drains() {
+    let f = Box::pin(FoldFixture::new()).await;
+    let (pass, llm) = Box::pin(prepare_competing_pass(
+        &f,
+        PassOrder::CompletionFirst,
+        |request| {
+            check_pass_request(request)?;
+            Err("injected model barrier failure")
+        },
+    ))
+    .await;
+    let copy_binding = pass.copy_binding;
+    let result = timeout(RUN_WATCH_LIMIT, Box::pin(pass.drive(wait_for_proposal)))
+        .await
+        .expect("workers must drain after the model barrier closes");
+    assert_eq!(result.unwrap_err(), "managed proposal model arrival closed");
+    assert_no_copied_runs(&f, copy_binding).await;
+    assert_eq!(
+        llm.finish().await.unwrap_err(),
+        "request mismatch: injected model barrier failure"
+    );
+}
+
+#[tokio::test]
+async fn learning_e2e_concurrent_pass_worker_missing_run_drains() {
+    let f = Box::pin(FoldFixture::new()).await;
+    let missing = RunId::new(Uuid::new_v4());
+    let result = timeout(
+        RUN_WATCH_LIMIT,
+        Box::pin(f.drive_run_watches(
+            [(
+                WorkflowWorkerId(Uuid::new_v4()),
+                f.wait_for_run(missing, &["failed"]),
+            )],
+            async { Ok(()) },
+        )),
+    )
+    .await
+    .expect("workers must drain after a run status read fails");
+    let error = result.unwrap_err();
+    assert!(error.contains(&missing.as_uuid().to_string()), "{error}");
+    assert!(
+        error.contains(&sqlx::Error::RowNotFound.to_string()),
+        "{error}"
+    );
+}
+
+#[derive(Debug)]
+enum PassOrder {
+    CompletionFirst,
+    WatcherFirst,
+}
+
+enum PassTarget {
+    CopiedRun(RunId),
+    Proposal(PassClaim),
+}
+
+struct PassWatch {
+    target: PassTarget,
+    confirmed: oneshot::Sender<()>,
+}
+
+impl PassTarget {
+    fn assign(self, watch: oneshot::Sender<PassWatch>) -> Result<oneshot::Receiver<()>, String> {
+        let (confirmed, completion) = oneshot::channel();
+        watch
+            .send(PassWatch {
+                target: self,
+                confirmed,
+            })
+            .map_err(|_| "pass watch closed before assignment".to_owned())?;
+        Ok(completion)
+    }
+}
+
+async fn wait_for_pass_watch(
+    confirmed: oneshot::Receiver<()>,
+    limit: Duration,
+    label: &str,
+) -> Result<(), String> {
+    timeout(limit, confirmed)
+        .await
+        .map_err(|_| format!("timed out waiting for {label}"))?
+        .map_err(|_| format!("{label} watch closed before confirmation"))
+}
+
+async fn wait_for_proposal(f: &FoldFixture, claim: PassClaim) -> Result<String, String> {
+    timeout(RUN_WATCH_LIMIT, async {
+        loop {
+            let status: String = sqlx::query_scalar(
+                "SELECT attempt.status
+                 FROM task_attempts AS attempt
+                 JOIN background_tasks AS job ON job.id = attempt.task_id
+                 WHERE job.company_id = $1 AND attempt.task_id = $2
+                   AND attempt.execution_generation = $3 AND attempt.worker_id = $4",
+            )
+            .bind(f.company.as_uuid())
+            .bind(claim.job_id)
+            .bind(claim.execution_generation)
+            .bind(claim.worker_id)
+            .fetch_one(f.pool())
+            .await
+            .map_err(|error| error.to_string())?;
+            match status.as_str() {
+                "completed" => return Ok(status),
+                "processing" => tokio::time::sleep(Duration::from_millis(20)).await,
+                _ => return Err(format!("managed proposal stopped with {status}")),
+            }
+        }
+    })
+    .await
+    .map_err(|_| {
+        format!(
+            "timed out waiting for managed proposal generation {}",
+            claim.execution_generation
+        )
+    })?
+}
+
+struct CompetingPass<'a> {
+    fixture: &'a FoldFixture,
+    desk: Uuid,
+    copy_binding: WorkflowBindingId,
+    managed: RunId,
+    at_model: oneshot::Receiver<()>,
+    release_model: oneshot::Sender<()>,
+    order: PassOrder,
+}
+
+impl CompetingPass<'_> {
+    async fn drive(
+        self,
+        watch_proposal: impl AsyncFn(&FoldFixture, PassClaim) -> Result<String, String>,
+    ) -> Result<Vec<String>, String> {
+        let f = self.fixture;
+        let managed = self.managed;
+        let start = Instant::now();
+        let workers = [(); 2].map(|()| WorkflowWorkerId(Uuid::new_v4()));
+        let [(target_a, watch_a), (target_b, watch_b)] = workers.map(|worker| {
+            let (send, target) = oneshot::channel::<PassWatch>();
+            let watch_proposal = &watch_proposal;
+            let watch = async move {
+                let PassWatch { target, confirmed } = target
+                    .await
+                    .map_err(|_| "pass watch target closed".to_owned())?;
+                let (subject, state) = match target {
+                    PassTarget::CopiedRun(run) => {
+                        (run.as_uuid(), f.wait_for_run(run, &["failed"]).await)
+                    }
+                    PassTarget::Proposal(claim) => {
+                        (claim.execution_generation, watch_proposal(f, claim).await)
+                    }
+                };
+                eprintln!(
+                    "{:?} worker {} settled {}: {}",
+                    start.elapsed(),
+                    worker.0,
+                    subject,
+                    state.as_deref().unwrap_or("error"),
+                );
+                let state = state?;
+                // In watcher-first order the schedule finishes after releasing the model.
+                let _ = confirmed.send(());
+                Ok(state)
+            };
+            (send, (worker, watch))
+        });
+        let states = Box::pin(f.drive_run_watches(
+            [watch_a, watch_b],
+            self.schedule(workers, [target_a, target_b], start),
+        ))
+        .await?;
+        eprintln!(
+            "{:?} final managed live claim: {:?}",
+            start.elapsed(),
+            live_pass_claim(f, managed).await
+        );
+        Ok(states)
+    }
+
+    async fn schedule(
+        self,
+        workers: [WorkflowWorkerId; 2],
+        [target_a, target_b]: [oneshot::Sender<PassWatch>; 2],
+        start: Instant,
+    ) -> Result<(), String> {
+        let f = self.fixture;
+        timeout(RUN_WATCH_LIMIT, self.at_model)
+            .await
+            .map_err(|_| "timed out waiting for managed proposal model arrival".to_owned())?
+            .map_err(|_| "managed proposal model arrival closed".to_owned())?;
+        let claim = live_pass_claim(f, self.managed)
+            .await
+            .map_err(|error| format!("reading managed proposal claim: {error}"))?
+            .ok_or("analyst has no committed claim")?;
+        eprintln!(
+            "{:?} managed {} claim {:?}, order={:?}",
+            start.elapsed(),
+            self.managed.as_uuid(),
+            claim,
+            self.order
+        );
+        if claim.step_id != "propose" {
+            return Err(format!("expected propose claim, got {}", claim.step_id));
+        }
+        let owner = WorkflowWorkerId(claim.worker_id);
+        let [copy_target, proposal_target] = match workers {
+            [first, _] if first == owner => [target_a, target_b],
+            [_, second] if second == owner => [target_b, target_a],
+            _ => {
+                return Err(format!(
+                    "claim owner {} is outside the worker group",
+                    owner.0
+                ));
+            }
+        };
+        let proposal_confirmed = PassTarget::Proposal(claim.clone()).assign(proposal_target)?;
+
+        let pending_release = match self.order {
+            PassOrder::CompletionFirst => {
+                self.release_model
+                    .send(())
+                    .map_err(|_| "model release barrier closed")?;
+                wait_for_pass_watch(proposal_confirmed, RUN_WATCH_LIMIT, "managed proposal")
+                    .await?;
+                None
+            }
+            PassOrder::WatcherFirst => Some(self.release_model),
+        };
+        let copied = f
+            .try_admit_binding(
+                f.owner,
+                self.copy_binding,
+                self.desk,
+                json!({}),
+                "concurrent-copy-gather",
+            )
+            .await?;
+        let copy_confirmed = PassTarget::CopiedRun(copied).assign(copy_target)?;
+        if let Some(release_model) = pending_release {
+            wait_for_pass_watch(copy_confirmed, Duration::from_secs(8), "copied gather").await?;
+            let held = live_pass_claim(f, self.managed)
+                .await
+                .map_err(|error| format!("checking held managed proposal claim: {error}"))?;
+            if held.as_ref() != Some(&claim) {
+                return Err(format!(
+                    "expected held claim {claim:?} before model release, got {held:?}"
+                ));
+            }
+            eprintln!(
+                "{:?} releasing model after owner {} observed copied gather",
+                start.elapsed(),
+                owner.0
+            );
+            release_model
+                .send(())
+                .map_err(|_| "model release barrier closed")?;
+        }
+        Ok(())
+    }
+}
+
 #[tokio::test]
 async fn learning_e2e_only_registered_pass_can_claim_the_department_queue() {
     let f = Box::pin(FoldFixture::new()).await;
@@ -2416,28 +2859,14 @@ async fn learning_e2e_only_registered_pass_can_claim_the_department_queue() {
             None,
         )
         .await;
-    let mut copy = workflow(
-        "gather",
-        json!({
-            "gather": {"type": "learning.gather", "with": {"max_signals": {"literal": 25}},
-                "routes": {"success": "finish"}},
-            "finish": finish()
-        }),
-    );
-    copy["limits"]["max_context_bytes"] = json!(524288);
+    let mut copy = copied_gather();
     let (copy_workflow, copy_version, copy_binding) = f
         .publish_and_bind(f.owner, dept.id, desk, copy.clone(), f.owner)
         .await;
     let copied = f
         .admit_binding(f.owner, copy_binding, desk, json!({}), "copied-pass")
         .await;
-    let mut apply_copy = workflow(
-        "apply",
-        json!({"apply": {"type": "learning.apply",
-                        "with": {"changes": {"literal": []}, "handled": {"literal": []}},
-                        "routes": {"success": "$end"}}}),
-    );
-    apply_copy["output_schema"] = json!({"type": "object"});
+    let apply_copy = copied_apply();
     let (_, _, binding) = f
         .publish_and_bind(f.owner, dept.id, desk, apply_copy, f.owner)
         .await;
@@ -2454,11 +2883,12 @@ async fn learning_e2e_only_registered_pass_can_claim_the_department_queue() {
     );
     let llm = scripted(analyst, vec![no_change]).await;
 
-    let (copied_state, copied_apply_state, managed_state) = tokio::join!(
-        f.drive_run_until(copied, &["failed"]),
-        f.drive_run_until(copied_apply, &["failed"]),
-        f.drive_run_until(managed, &["waiting"]),
-    );
+    let [copied_state, copied_apply_state, managed_state] = Box::pin(f.drive_runs_until([
+        (copied, &["failed"]),
+        (copied_apply, &["failed"]),
+        (managed, &["waiting"]),
+    ]))
+    .await;
     assert_eq!(
         (copied_state.as_str(), managed_state.as_str()),
         ("failed", "waiting")

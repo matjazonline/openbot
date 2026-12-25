@@ -981,14 +981,6 @@ async fn department_workspace_export_browser_fixtures() {
             support.id
         ),
         format!(
-            "company_id={company}&view=directory&q=Sup&department_id={}",
-            support.id
-        ),
-        format!(
-            "company_id={company}&view=directory&q=zzz&department_id={}",
-            support.id
-        ),
-        format!(
             "company_id={company}&view=directory&limit=2&department_id={}",
             support.id
         ),
@@ -998,6 +990,13 @@ async fn department_workspace_export_browser_fixtures() {
         ),
         format!("company_id={}", other.id),
     ];
+    // The browser can submit any prefix of Sup when the debounce expires between keys.
+    for query in ["S", "Su", "Sup", "zzz"] {
+        seeds.push(format!(
+            "company_id={company}&view=directory&q={query}&department_id={}",
+            support.id
+        ));
+    }
     for department in [&root, &ops, &support, &billing, &sales] {
         for view in ["map", "directory", "building"] {
             seeds.push(format!(

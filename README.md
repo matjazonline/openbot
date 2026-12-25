@@ -327,6 +327,12 @@ system Chrome.
 Set `DOOP_TEST_UI_CHROME` to that Chrome executable. `MEMORY_PG_BIN` can select the directory
 containing PostgreSQL 18's `pg_dump`, `pg_restore` and `psql` when it is not on `PATH`.
 
+The final Knowledge production image gate applies a CI policy of at least 12,500,000,000 bytes
+of Docker-reported daemon RAM before starting the build. Builder limits and competing workloads
+can reduce the memory available to the build, so the build and smoke test still have to pass.
+Two cold builds passed on a 12 GiB ARM64 Colima VM. The smaller observed margin between guest
+RAM and peak BuildKit memory was 1,770,598,400 bytes. The smoke test runs in a 2 GiB container.
+
 The Doop gate works under `TMPDIR` and runs its tools with only `PATH` and `HOME`. On macOS, set
 `TMPDIR` to a short directory that Docker shares, such as one under your home directory: the
 default is too long for the Unix sockets those tools open, and the storage fixture bind-mounts

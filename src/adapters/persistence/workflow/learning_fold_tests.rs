@@ -83,6 +83,8 @@ use crate::{
     },
 };
 
+pub(super) const RUN_WATCH_LIMIT: Duration = Duration::from_secs(20);
+
 pub(super) struct FoldFixture {
     pub(super) _db: OwnDatabase,
     pub(super) persistence: PostgresPersistence,
@@ -516,6 +518,19 @@ impl FoldFixture {
         input: Value,
         key: &str,
     ) -> RunId {
+        self.try_admit_binding(actor, binding, desk, input, key)
+            .await
+            .unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    pub(super) async fn try_admit_binding(
+        &self,
+        actor: Uuid,
+        binding: WorkflowBindingId,
+        desk: Uuid,
+        input: Value,
+        key: &str,
+    ) -> Result<RunId, String> {
         let res = self
             .engine
             .services()
@@ -530,10 +545,10 @@ impl FoldFixture {
                     TriggerId::new(Uuid::new_v4()),
                     TriggerSource::Manual,
                 )
-                .unwrap(),
+                .map_err(|error| error.to_string())?,
                 correlation_id: CorrelationId::new(),
                 binding_id: binding,
-                idempotency_key: IdempotencyKey::parse(key).unwrap(),
+                idempotency_key: IdempotencyKey::parse(key).map_err(|error| error.to_string())?,
                 input,
                 rerun_of: None,
                 history_session: None,
@@ -542,10 +557,12 @@ impl FoldFixture {
                 admission_claim: None,
             })
             .await
-            .unwrap();
+            .map_err(|error| error.to_string())?;
         match res {
-            AdmissionResult::Created(run) | AdmissionResult::Replayed(run) => run,
-            other => panic!("expected Created/Replayed admission, got {other:?}"),
+            AdmissionResult::Created(run) | AdmissionResult::Replayed(run) => Ok(run),
+            other => Err(format!(
+                "expected Created/Replayed admission, got {other:?}"
+            )),
         }
     }
 
@@ -668,13 +685,12 @@ impl FoldFixture {
         }
     }
 
-    pub(super) async fn run_state(&self, run: RunId) -> String {
+    async fn run_state(&self, run: RunId) -> Result<String, sqlx::Error> {
         sqlx::query_scalar("SELECT state FROM workflow_runs WHERE company_id = $1 AND id = $2")
             .bind(self.company.as_uuid())
             .bind(run.as_uuid())
             .fetch_one(self.pool())
             .await
-            .unwrap()
     }
 
     pub(super) async fn step_output(&self, run: RunId, step_id: &str) -> Option<Value> {
@@ -734,66 +750,129 @@ impl FoldFixture {
     }
 
     pub(super) async fn drive_run_until(&self, run: RunId, states: &[&str]) -> String {
+        let [state] = self.drive_runs_until([(run, states)]).await;
+        state
+    }
+
+    pub(super) async fn drive_runs_until<const N: usize>(
+        &self,
+        runs: [(RunId, &[&str]); N],
+    ) -> [String; N] {
+        let watches = runs.map(|(run, states)| {
+            (
+                WorkflowWorkerId(Uuid::new_v4()),
+                self.wait_for_run(run, states),
+            )
+        });
+        self.drive_run_watches(watches, async { Ok(()) })
+            .await
+            .unwrap_or_else(|error| panic!("{error}"))
+            .try_into()
+            .expect("one state per watched run")
+    }
+
+    pub(super) async fn drive_run_watches<F, const N: usize>(
+        &self,
+        watches: [(WorkflowWorkerId, F); N],
+        schedule: impl std::future::Future<Output = Result<(), String>>,
+    ) -> Result<Vec<String>, String>
+    where
+        F: std::future::Future<Output = Result<String, String>>,
+    {
+        let workers = watches.each_ref().map(|(worker, _)| *worker);
+        let watches = watches.map(|(_, watch)| watch);
+        let cancel = CancellationToken::new();
+        let wakeup = Notify::new();
+        // These workers poll every run in the database. A watcher reaching its
+        // target must not interrupt another run's in-flight claim.
+        let (_, states) = tokio::join!(
+            futures::future::join_all(
+                workers.map(|worker| Box::pin(self.run_worker(worker, &wakeup, &cancel)))
+            ),
+            async {
+                // Drop pending watches and the schedule's model sender on error,
+                // then cancel workers before returning the original error.
+                let result = tokio::try_join!(
+                    biased;
+                    futures::future::try_join_all(watches),
+                    schedule,
+                );
+                cancel.cancel();
+                result.map(|(states, ())| states)
+            }
+        );
+        states
+    }
+
+    async fn run_worker(
+        &self,
+        worker: WorkflowWorkerId,
+        wakeup: &Notify,
+        cancel: &CancellationToken,
+    ) {
         let notices = self.decision_notices();
         let worker = WorkflowWorker {
             port: &self.persistence,
             handler: self.engine.handler(),
             notices: Some(&notices),
-            worker: WorkflowWorkerId(Uuid::new_v4()),
+            worker,
             lease: LeasePolicy::new(Duration::from_secs(30)).unwrap(),
             poll: PollPolicy::new(Duration::from_millis(50), 8).unwrap(),
             active_jobs: None,
             monitoring: None,
         };
-        let wakeup = Notify::new();
-        let cancel = CancellationToken::new();
-        let mut final_state = String::new();
-        tokio::join!(worker.run(&wakeup, &cancel), async {
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
-            loop {
-                let s = self.run_state(run).await;
-                if states.contains(&s.as_str()) {
-                    final_state = s;
-                    cancel.cancel();
-                    return;
-                }
-                if matches!(s.as_str(), "succeeded" | "failed" | "cancelled") {
-                    let execs: Vec<(String, Option<Value>)> = sqlx::query_as(
-                        "SELECT step_id, committed_output FROM workflow_executions \
-                          WHERE company_id = $1 AND run_id = $2 \
-                          ORDER BY activation DESC LIMIT 8",
-                    )
-                    .bind(self.company.as_uuid())
-                    .bind(run.as_uuid())
-                    .fetch_all(self.pool())
-                    .await
-                    .unwrap();
-                    let failures: Vec<String> = sqlx::query_scalar(
-                        "SELECT text FROM learning_signals \
-                          WHERE company_id = $1 AND run_id = $2 AND kind = 'run_failure'",
-                    )
-                    .bind(self.company.as_uuid())
-                    .bind(run.as_uuid())
-                    .fetch_all(self.pool())
-                    .await
-                    .unwrap();
-                    cancel.cancel();
-                    panic!(
-                        "run {} reached unexpected terminal state '{s}' (expected {states:?}); execs = {execs:?}; failures = {failures:?}",
-                        run.as_uuid()
-                    );
-                }
-                assert!(
-                    tokio::time::Instant::now() < deadline,
-                    "timed out waiting for run {} to reach {:?}; current state = {s}",
-                    run.as_uuid(),
-                    states
-                );
-                wakeup.notify_one();
-                tokio::time::sleep(Duration::from_millis(20)).await;
+        Box::pin(worker.run(wakeup, cancel)).await;
+    }
+
+    pub(super) async fn wait_for_run(&self, run: RunId, states: &[&str]) -> Result<String, String> {
+        let deadline = tokio::time::Instant::now() + RUN_WATCH_LIMIT;
+        loop {
+            let state = self
+                .run_state(run)
+                .await
+                .map_err(|error| format!("reading run {}: {error}", run.as_uuid()))?;
+            if states.contains(&state.as_str()) {
+                return Ok(state);
             }
-        });
-        final_state
+            if matches!(state.as_str(), "succeeded" | "failed" | "cancelled") {
+                return Err(self.unexpected_run_state(run, states, &state).await);
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err(format!(
+                    "timed out waiting for run {} to reach {states:?}; current state = {state}",
+                    run.as_uuid()
+                ));
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    async fn unexpected_run_state(&self, run: RunId, states: &[&str], state: &str) -> String {
+        let execs = sqlx::query_as::<_, (String, Option<Value>)>(
+            "SELECT step_id, committed_output FROM workflow_executions
+              WHERE company_id = $1 AND run_id = $2
+              ORDER BY activation DESC LIMIT 8",
+        )
+        .bind(self.company.as_uuid())
+        .bind(run.as_uuid())
+        .fetch_all(self.pool())
+        .await
+        .map(|rows| format!("{rows:?}"))
+        .unwrap_or_else(|error| format!("read failed: {error}"));
+        let failures = sqlx::query_scalar::<_, String>(
+            "SELECT text FROM learning_signals
+              WHERE company_id = $1 AND run_id = $2 AND kind = 'run_failure'",
+        )
+        .bind(self.company.as_uuid())
+        .bind(run.as_uuid())
+        .fetch_all(self.pool())
+        .await
+        .map(|rows| format!("{rows:?}"))
+        .unwrap_or_else(|error| format!("read failed: {error}"));
+        format!(
+            "run {} reached unexpected terminal state '{state}' (expected {states:?}); execs = {execs}; failures = {failures}",
+            run.as_uuid()
+        )
     }
 }
 

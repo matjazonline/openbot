@@ -273,6 +273,39 @@ test('department_workspace_directory_search_sort_paging_and_history', async () =
   } finally {await f.close();}
 });
 
+test('department_workspace_directory_search_ordering', async () => {
+  const f = await setup(at('support', '&view=directory'), {clock: true});
+  const {page, state} = f;
+  try {
+    await expect.poll(() => timers(page)).toBe(1);
+    const search = page.getByLabel('Find a department');
+    await search.click();
+    state.hold = true;
+    await page.keyboard.type('S');
+    await page.clock.runFor(250);
+    await expect.poll(() => state.pending.length).toBe(1);
+    const prefix = state.pending.pop();
+    assert.equal(prefix.url.searchParams.get('q'), 'S');
+
+    // The debounce can expire between keystrokes, and that response can arrive before the next key.
+    const response = page.waitForResponse(reply => new URL(reply.url()).search === prefix.url.search);
+    state.hold = false;
+    prefix.release();
+    const served = await response;
+    await expect(page.locator('#department-workspace')).not.toHaveAttribute('aria-busy', 'true');
+    await page.keyboard.type('up');
+    await page.clock.runFor(250);
+    await expect.poll(() => new URL(page.url()).searchParams.get('q')).toBe('Sup');
+    await expect(page.locator('.dw-directory tbody tr')).toHaveCount(1);
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue('Sup');
+    assert.equal(served.status(), 200);
+    assert.deepEqual(state.reads.map(url => new URL(url).searchParams.get('q')), ['S', 'Sup']);
+    assert.equal(await timers(page), 1);
+    assert.deepEqual(f.errors, []);
+  } finally {await f.close();}
+});
+
 for (const noAbort of [false, true]) {
   test(`department_workspace_competing_selections_apply_only_the_newest${noAbort ? '_without_abort' : ''}`, async () => {
     const f = await setup(at('support'), {noAbort});
@@ -824,7 +857,10 @@ test('building_view_unreadable_desk_and_webgl_fallback', async () => {
   });
   try {
     await expect(member.page.locator('[data-dw-building]')).toBeVisible();
-    const st = await member.page.locator('[data-dw-building]').evaluate(el => JSON.parse(el.dataset.dwBuildingState || '{}'));
+    await expect.poll(async () => (await buildingStateOf(member.page)).mounted).toBe(true);
+    await expect(member.page.locator('[data-dw-building-fallback]')).toBeVisible();
+    const st = await buildingStateOf(member.page);
+    assert.equal(st.webgl, false);
     assert.ok(st.offices.length >= 1, 'plain member sees their offices');
     for (const desk of Object.values(st.desks)) {
       assert.equal(desk.open_total, null, 'plain member sees no desk work');

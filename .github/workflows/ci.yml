@@ -127,10 +127,6 @@ jobs:
         run: |
           python3 scripts/tests/doop-test.py
           node --test scripts/tests/doop-probe.mjs
-      - name: Knowledge model production image and early memory budget
-        run: |
-          docker build --tag openbot-knowledge-ci .
-          python3 scripts/check-knowledge-image.py --image openbot-knowledge-ci
       - name: Formatting
         run: cargo fmt --all -- --check
       - name: Patch whitespace
@@ -313,6 +309,21 @@ jobs:
       # costly kind's apply time per budget unit, uncontended, so a slower apply is a red build.
       - name: Blueprint hold budget
         run: scripts/test-network-isolation.sh scripts/blueprint-hold-budget.sh --offline
+      # Keep this mandatory gate last so a capacity failure cannot skip other checks.
+      - name: Knowledge model production image and early memory budget
+        run: |
+          docker_memory_bytes="$(docker info --format '{{.MemTotal}}')"
+          if [[ ! "$docker_memory_bytes" =~ ^(0|[1-9][0-9]*)$ ]]; then
+            echo "The Knowledge image CI check expected Docker to report total RAM as a nonnegative integer in bytes." >&2
+            exit 1
+          fi
+          minimum_docker_memory_bytes=12500000000
+          if (( docker_memory_bytes < minimum_docker_memory_bytes )); then
+            echo "CI policy requires at least $minimum_docker_memory_bytes bytes of reported Docker daemon RAM for the Knowledge image gate. Docker reported $docker_memory_bytes bytes." >&2
+            exit 1
+          fi
+          docker build --tag openbot-knowledge-ci .
+          python3 scripts/check-knowledge-image.py --image openbot-knowledge-ci
 
   doop-integration:
     runs-on: ubuntu-24.04
