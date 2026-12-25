@@ -243,6 +243,7 @@ const NO_BACKWARD_COMPATIBILITY_NOTES: &[&str] = &[
     "plan/gmail/03-read-and-draft.md",
     "plan/gmail/04-calendar.md",
     "plan/gmail/05-replacement-and-verification.md",
+    "plan/google-sheets/README.md",
     "plan/improve-scaling/README.md",
     "plan/.archive/fix-review-16-12-26/README.md",
     "plan/.archive/fix-review-16-12-26/COORDINATION.md",
