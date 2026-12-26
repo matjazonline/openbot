@@ -173,6 +173,7 @@ async fn vault_authority_host_port_denial_propagates() {
     let grant = grant(&account);
     let invocation = AuthorizedInvocation {
         calendar: None,
+        sheets: None,
         authorization: snapshot(&grant),
         operation: OperationId::parse("messages.read").unwrap(),
         target: OperationTarget::Http,

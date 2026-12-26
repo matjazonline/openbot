@@ -212,6 +212,15 @@ impl AuthenticatedTransports for Mapped {
     ) -> ResolutionResult<Box<dyn discovery::PreparedCatalog>> {
         Err(IntegrationError::Denied.into())
     }
+    async fn verify_google_spreadsheets(
+        &self,
+        _: &ApprovedDestination,
+        _: &[SpreadsheetId],
+        _: TypedInjection,
+        _: McpPreparation,
+    ) -> ResolutionResult<Vec<VerifiedSpreadsheet>> {
+        Err(IntegrationError::Denied.into())
+    }
 }
 struct NoMcp;
 #[async_trait]
@@ -291,5 +300,16 @@ impl AuthenticatedTransports for Combined {
         work: McpPreparation,
     ) -> ResolutionResult<Box<dyn discovery::PreparedCatalog>> {
         self.mcp.discover_mcp(c, injection, work).await
+    }
+    async fn verify_google_spreadsheets(
+        &self,
+        destination: &ApprovedDestination,
+        spreadsheet_ids: &[SpreadsheetId],
+        injection: TypedInjection,
+        work: McpPreparation,
+    ) -> ResolutionResult<Vec<VerifiedSpreadsheet>> {
+        self.mcp
+            .verify_google_spreadsheets(destination, spreadsheet_ids, injection, work)
+            .await
     }
 }

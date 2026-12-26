@@ -91,6 +91,8 @@ impl From<OperationArguments> for Value {
 pub struct AuthorizedInvocation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) calendar: Option<Box<super::calendar::CalendarEvidence>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) sheets: Option<Box<super::sheets::SheetsInvocationEvidence>>,
     pub authorization: AuthorizationSnapshot,
     pub operation: OperationId,
     pub target: super::OperationTarget,

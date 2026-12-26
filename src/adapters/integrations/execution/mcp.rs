@@ -5,7 +5,7 @@ use crate::{
             calendar::{Availability, Booking, CalendarGuard, Suggestion, set_metadata},
             discovery::PreparedCatalog,
             dispatch::{CalendarFailure, CalendarGuardFailure},
-            manifests::{CALENDAR_MCP_ENDPOINT, is_google_mcp},
+            manifests::{CALENDAR_MCP_ENDPOINT, SHEETS_MCP_ENDPOINT, is_google_mcp},
             private::{CalendarOwnerMatch, CalendarOwnerProof, InjectionMethod},
             screening,
         },
@@ -68,12 +68,17 @@ fn calendar_guard(i: &AuthorizedInvocation) -> IntegrationResult<Option<Operatio
 
 fn preparation_error(
     error: crate::application::services::mcp_client::McpPreparationFailure,
+    endpoint: &str,
 ) -> ResolutionError {
     use crate::application::services::mcp_client::McpPreparationFailure as Failure;
     match error {
         Failure::Denied => IntegrationError::Denied.into(),
-        // A remote credential refusal does not revoke local execution authority.
-        // Keep the gateway's existing unavailable/retry outcome for this path.
+        Failure::Quota => ResolutionError::QuotaExceeded,
+        Failure::Authentication if endpoint == SHEETS_MCP_ENDPOINT => {
+            ResolutionError::AuthenticationRejected
+        }
+        // A remote credential refusal on non-Sheets endpoints does not revoke local execution
+        // authority. Keep the gateway's existing unavailable/retry outcome for that path.
         Failure::Changed | Failure::Deadline | Failure::Unavailable | Failure::Authentication => {
             ResolutionError::Retry(RetryReason::Unavailable, None)
         }
@@ -96,6 +101,18 @@ pub(super) async fn prepare(
         return Err(IntegrationError::Invalid.into());
     };
     check_schema(input_schema, i.arguments.value())?;
+    if i.authorization.destination.as_str() == SHEETS_MCP_ENDPOINT {
+        let evidence = i.sheets.as_ref().ok_or(IntegrationError::Denied)?;
+        if evidence.tool != tool.as_str()
+            || i.arguments
+                .value()
+                .get("spreadsheetId")
+                .and_then(Value::as_str)
+                != Some(evidence.spreadsheet_id.as_str())
+        {
+            return Err(IntegrationError::Denied.into());
+        }
+    }
     let guard = calendar_guard(i)?;
     let opened = open(
         transports,
@@ -127,6 +144,13 @@ pub(super) async fn prepare(
     }
     Ok(Box::new(McpCall {
         opened,
+        mcp_client: transports.mcp.clone(),
+        target: i.target.clone(),
+        destination: i.authorization.destination.clone(),
+        app: i.authorization.app.clone(),
+        correlation: i.correlation.as_str().to_owned(),
+        dispatch: i.dispatch.as_uuid(),
+        connection_revision: i.authorization.connection_revision.get(),
         tool: tool.clone(),
         arguments: i.arguments.value().clone(),
         guard: i.calendar.as_ref().and_then(|e| e.guard.clone()),
@@ -145,6 +169,82 @@ pub(super) async fn discover(
     Ok(Box::new(
         open(transports, &c.authorization.destination, injection, work).await?,
     ))
+}
+
+pub(super) async fn verify_google_spreadsheets(
+    transports: &IntegrationTransports,
+    destination: &crate::domain::integrations::authority::ApprovedDestination,
+    spreadsheet_ids: &[SpreadsheetId],
+    injection: TypedInjection,
+    work: crate::application::services::mcp_client::McpPreparation,
+) -> ResolutionResult<Vec<VerifiedSpreadsheet>> {
+    use crate::application::integrations::{
+        manifests::{GoogleMcpTool, SHEETS_MCP_ENDPOINT},
+        sheets,
+    };
+    if destination.as_str() != SHEETS_MCP_ENDPOINT {
+        return Err(IntegrationError::Denied.into());
+    }
+    let opened = open(transports, destination, injection, work.clone()).await?;
+    let outcome = async {
+        let Some(tool_def) = opened
+            .tools
+            .iter()
+            .find(|tool| tool.name.as_str() == GoogleMcpTool::GetSpreadsheet.name())
+        else {
+            return Err(ResolutionError::CatalogChanged);
+        };
+        let Some(output_schema) = tool_def.output_schema.as_ref() else {
+            return Err(ResolutionError::CatalogChanged);
+        };
+        let session_guard = opened.session.lock().await;
+        let session = session_guard.as_deref().ok_or(IntegrationError::Denied)?;
+        let mut verified = Vec::with_capacity(spreadsheet_ids.len());
+        for spreadsheet_id in spreadsheet_ids {
+            work.check()
+                .await
+                .map_err(|e| preparation_error(e, SHEETS_MCP_ENDPOINT))?;
+            let args = sheets::metadata_arguments(spreadsheet_id);
+            GoogleMcpTool::GetSpreadsheet.validate_arguments(&args)?;
+            check_schema(&tool_def.input_schema, &args)?;
+            screening::inspect(&args)?;
+            let call_result = preflight(work.deadline, &work.cancellation, async {
+                session
+                    .call(&tool_def.name, args)
+                    .await
+                    .map_err(|error| map_mcp_error(error, SHEETS_MCP_ENDPOINT))
+            })
+            .await
+            .map_err(|error| {
+                work.failure()
+                    .map(|e| preparation_error(e, SHEETS_MCP_ENDPOINT))
+                    .unwrap_or_else(|| error.into())
+            })?;
+            let raw_envelope = call_result.envelope();
+            let mut redacted = raw_envelope.clone();
+            if !crate::adapters::redaction::redact_json(&mut redacted, Some(&opened.credential))
+                || raw_envelope != redacted
+            {
+                return Err(IntegrationError::Credential.into());
+            }
+            let entry =
+                sheets::verify_metadata_result(spreadsheet_id, output_schema, &call_result)?;
+            verified.push(entry);
+        }
+        Ok(verified)
+    }
+    .await;
+    let closed = opened.close().await;
+    match outcome {
+        Ok(entries) => {
+            closed?;
+            Ok(entries)
+        }
+        Err(error) => {
+            let _ = closed;
+            Err(error)
+        }
+    }
 }
 async fn open(
     transports: &IntegrationTransports,
@@ -172,7 +272,7 @@ async fn open(
         .mcp
         .connect_prepared(&endpoint, injection.value, work.clone())
         .await
-        .map_err(preparation_error)?;
+        .map_err(|e| preparation_error(e, endpoint.as_str()))?;
     let discovered = match work.check().await {
         Ok(()) => preflight(work.deadline, &work.cancellation, async {
             session
@@ -183,10 +283,18 @@ async fn open(
         .await
         .map_err(|error| {
             work.failure()
-                .map(preparation_error)
-                .unwrap_or_else(|| error.into())
+                .map(|e| preparation_error(e, endpoint.as_str()))
+                .unwrap_or_else(|| match error {
+                    IntegrationError::QuotaExceeded => ResolutionError::QuotaExceeded,
+                    IntegrationError::Authentication
+                        if endpoint.as_str() == SHEETS_MCP_ENDPOINT =>
+                    {
+                        ResolutionError::AuthenticationRejected
+                    }
+                    other => other.into(),
+                })
         }),
-        Err(error) => Err(preparation_error(error)),
+        Err(error) => Err(preparation_error(error, endpoint.as_str())),
     };
     let tools = match discovered
         .and_then(|tools| sanitized_catalog(tools, &credential, &endpoint).map_err(Into::into))
@@ -279,7 +387,9 @@ impl OpenedCatalog {
         let Some(owner) = &self.calendar_owner else {
             return Ok(());
         };
-        work.check().await.map_err(preparation_error)?;
+        work.check()
+            .await
+            .map_err(|e| preparation_error(e, self.endpoint.as_str()))?;
         let result = owner
             .verify(
                 &self.credential,
@@ -289,11 +399,13 @@ impl OpenedCatalog {
                 },
             )
             .await?;
-        work.check().await.map_err(preparation_error)?;
+        work.check()
+            .await
+            .map_err(|e| preparation_error(e, self.endpoint.as_str()))?;
         if result == CalendarOwnerMatch::Drifted {
             work.calendar_owner_drift()
                 .await
-                .map_err(preparation_error)?;
+                .map_err(|e| preparation_error(e, self.endpoint.as_str()))?;
             return Err(ResolutionError::ReconnectRequired);
         }
         Ok(())
@@ -302,6 +414,11 @@ impl OpenedCatalog {
 
 fn map_mcp_error(error: crate::app_error::AppError, endpoint: &str) -> IntegrationError {
     match error {
+        crate::app_error::AppError::McpInteractionRequired => IntegrationError::InteractionRequired,
+        crate::app_error::AppError::McpQuotaExceeded => IntegrationError::QuotaExceeded,
+        crate::app_error::AppError::McpAuthentication if endpoint == SHEETS_MCP_ENDPOINT => {
+            IntegrationError::Authentication
+        }
         crate::app_error::AppError::Forbidden(_) if is_google_mcp(endpoint) => {
             IntegrationError::Denied
         }
@@ -327,6 +444,13 @@ impl PreparedCatalog for OpenedCatalog {
 }
 struct McpCall {
     opened: OpenedCatalog,
+    mcp_client: Arc<dyn crate::application::services::mcp_client::McpClient>,
+    target: OperationTarget,
+    destination: crate::domain::integrations::authority::ApprovedDestination,
+    app: AppId,
+    correlation: String,
+    dispatch: uuid::Uuid,
+    connection_revision: i64,
     tool: crate::entities::mcp::McpToolName,
     arguments: Value,
     guard: Option<CalendarGuard>,
@@ -358,6 +482,10 @@ impl McpCall {
             .await
             .map_err(|error| map_mcp_error(error, endpoint))?
             .envelope();
+        // Reject provider-spoofed internal OpenBot error classification metadata (GS-P04-AG-R2-S1).
+        if data.pointer("/_meta/openbot~1sheetsError").is_some() {
+            return Err(IntegrationError::Invalid);
+        }
         if is_google_mcp(endpoint) {
             screening::inspect(&data)?;
         }
@@ -365,6 +493,98 @@ impl McpCall {
             return Err(IntegrationError::Invalid);
         }
         Ok(data)
+    }
+
+    /// Bounded fresh-session retry (at most 1 retry) for read-only Google Sheets calls
+    /// (`get_spreadsheet` / `get_values`) on transient transport failure. Closes the old
+    /// session cleanly, rechecks live authority/deadline/cancellation, opens a fresh session,
+    /// re-verifies tool schema parity against drift, and executes once. Never retries writes,
+    /// `-32021` interaction required, quota, auth refusal, or invalid responses.
+    async fn call_sheets_with_read_retry(&self) -> IntegrationResult<Value> {
+        let is_read = matches!(self.tool.as_str(), "get_spreadsheet" | "get_values");
+        let first = {
+            let session = self.opened.session.lock().await;
+            let session = session.as_deref().ok_or(IntegrationError::Denied)?;
+            self.call_tool(session, &self.tool, &self.arguments).await
+        };
+        let result = match first {
+            Err(IntegrationError::Unavailable) if is_read => {
+                // Close failed session cleanly (cancels any stale pending_call & joins worker).
+                let _ = self.opened.close().await;
+                let fresh_work = self.work.fresh_latch();
+                fresh_work
+                    .check()
+                    .await
+                    .map_err(|_| IntegrationError::Denied)?;
+                let endpoint = McpEndpoint::try_from(self.destination.as_str().to_owned())
+                    .map_err(|_| IntegrationError::Invalid)?;
+                let session = self
+                    .mcp_client
+                    .connect_prepared(&endpoint, self.opened.credential.clone(), fresh_work.clone())
+                    .await
+                    .map_err(|e| match e {
+                        crate::application::services::mcp_client::McpPreparationFailure::Quota => {
+                            IntegrationError::QuotaExceeded
+                        }
+                        crate::application::services::mcp_client::McpPreparationFailure::Authentication => {
+                            IntegrationError::Authentication
+                        }
+                        crate::application::services::mcp_client::McpPreparationFailure::Denied
+                        | crate::application::services::mcp_client::McpPreparationFailure::Changed
+                        | crate::application::services::mcp_client::McpPreparationFailure::Cancelled => {
+                            IntegrationError::Denied
+                        }
+                        _ => IntegrationError::Unavailable,
+                    })?;
+                let discovered = preflight(fresh_work.deadline, &fresh_work.cancellation, async {
+                    session
+                        .discover()
+                        .await
+                        .map_err(|error| map_mcp_error(error, SHEETS_MCP_ENDPOINT))
+                })
+                .await;
+                let tools = match discovered
+                    .and_then(|tools| sanitized_catalog(tools, &self.opened.credential, &endpoint))
+                {
+                    Ok(tools) => tools,
+                    Err(error) => {
+                        let _ = session.close().await;
+                        return Err(error);
+                    }
+                };
+                if !matches(&self.target, &tools, true) {
+                    let _ = session.close().await;
+                    return Err(IntegrationError::Conflict);
+                }
+                let retry_result = self
+                    .call_tool(session.as_ref(), &self.tool, &self.arguments)
+                    .await;
+                let _ = session.close().await;
+                retry_result
+            }
+            other => other,
+        };
+        let outcome = match &result {
+            Ok(env) if env.get("isError").and_then(Value::as_bool) == Some(true) => "tool_error",
+            Ok(_) => "ok",
+            Err(IntegrationError::InteractionRequired) => "interaction_required",
+            Err(IntegrationError::QuotaExceeded) => "quota_exceeded",
+            Err(IntegrationError::Authentication) => "authentication_rejected",
+            Err(IntegrationError::Unavailable) => "unavailable",
+            Err(_) => "failed",
+        };
+        tracing::info!(
+            event = "sheets.mcp.call",
+            correlation = self.correlation.as_str(),
+            dispatch = %self.dispatch,
+            app = self.app.as_str(),
+            tool = self.tool.as_str(),
+            connection_revision = self.connection_revision,
+            outcome,
+            timestamp = %chrono::Utc::now().to_rfc3339(),
+            "Google Sheets MCP call completed"
+        );
+        result
     }
 
     async fn availability_result(
@@ -443,6 +663,10 @@ impl McpCall {
 impl PreparedBusinessCall for McpCall {
     async fn call(&self) -> IntegrationResult<ProviderData> {
         self.prove_owner().await?;
+        if self.opened.endpoint.as_str() == SHEETS_MCP_ENDPOINT {
+            let data = self.call_sheets_with_read_retry().await?;
+            return ProviderData::from_redacted_within(data, self.bound);
+        }
         let session = self.opened.session.lock().await;
         let session = session.as_deref().ok_or(IntegrationError::Denied)?;
         if let Some(guard) = &self.guard {

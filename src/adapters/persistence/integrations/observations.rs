@@ -40,6 +40,8 @@ impl Event {
                     ResolutionError::Configuration => "configuration",
                     ResolutionError::CatalogChanged => "catalog_changed",
                     ResolutionError::ReconnectRequired => "reconnect",
+                    ResolutionError::AuthenticationRejected => "authentication_rejected",
+                    ResolutionError::QuotaExceeded => "quota_exceeded",
                     ResolutionError::Integration(_) => "denied_or_unavailable",
                     ResolutionError::Retry(reason, _) => match reason {
                         RetryReason::LockBusy => "lock_busy",

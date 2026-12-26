@@ -842,3 +842,38 @@ observation with no eligible roots reports zero. The
 blocker on the root or any descendant, once per tree. A learning signal still claimed by a
 pass protects that pass's tree. Historical learning source snapshots remain available after
 the source runs retire.
+
+## Google Sheets operations and recovery
+
+Named Google Sheets (`google-sheets-v1`) actions record sanitized run, execution, invocation, tool,
+connection revision, outcome, and timestamp telemetry without logging raw spreadsheet rows or OAuth
+credentials. OpenBot approval and Google's own sharing/confirmation policy are evaluated
+independently; use the run step diagnostics panel (`/ui/workflow-runs/{run_id}`) to classify and
+recover from failures:
+
+- **Deleted file or renamed tab (`mcp.tool_error`):** definitive provider tool errors end the call
+  with zero retries. Verify the file and tab name in Google Sheets, update the workflow's literal
+  A1 range or spreadsheet ID, publish a new version, and grant any replacement file on the
+  department's `sheets_mcp` connection.
+- **Revoked or disconnected Google account (`mcp.authentication_rejected`):** pre-dispatch
+  authorization checks fail closed with zero provider calls. Reconnect the owner's personal Google
+  account in Vault, verify selected files via Google Picker, and reset/reconfirm the department
+  connection.
+- **Interactive confirmation required (`mcp.interaction_required` / JSON-RPC `-32021`):** Google
+  reported `MissingRequiredClientCapability`. OpenBot stops cleanly without retrying,
+  auto-accepting, or switching endpoints, and does not park the run in write reconciliation.
+  Inspect the file's Google sharing list and permissions in Google Drive or Google Sheets
+  (private owner-only files typically run unattended, while files shared with other accounts can
+  trigger interactive Google policy prompts).
+- **Quota or rate limit (`mcp.quota_exceeded` / HTTP `429` / `-32029`):** wait before starting a
+  new run; OpenBot stops cleanly without auto-reappending.
+- **Schema drift (`mcp.integration_catalog_changed`):** Google's offered tool schema no longer
+  matches the reviewed contract. Refresh discovery and re-review the connection's tools and sheet
+  grants before starting a new run.
+- **Uncertain append or update (`waiting (reconciliation)` / `mcp.unresolved`):** when a response
+  is lost after a write could have reached Google, OpenBot enters the reconciliation flow and
+  never automatically reappends. Inspect the target Google Sheet using your stable business
+  reference (such as `lead_id`), record a reconciliation note if needed, and verify whether the
+  row already exists before starting any fresh run so rows are not duplicated. Read-only
+  `google-sheets-v1` runs remain eligible for standard reruns, while write runs stay blocked from
+  blind reruns.

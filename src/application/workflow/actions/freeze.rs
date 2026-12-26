@@ -43,6 +43,10 @@ pub(super) fn freeze(mut request: ActionRequest) -> AppResult<FrozenAction> {
         operation["calendar"] = json!(calendar);
         operation["calendar_authorization"] = json!(request.context.integration);
     }
+    if let Some(sheets) = &request.context.sheets {
+        operation["sheets"] = json!(sheets);
+        operation["sheets_authorization"] = json!(request.context.integration);
+    }
     let operation = canonical(&operation, MAX_OPERATION_BYTES)?;
     let operation_digest = digest(&operation)?;
     let saved = canonical(

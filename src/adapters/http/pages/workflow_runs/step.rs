@@ -364,6 +364,9 @@ fn unrestricted_step_body(view: &StepBodyView<'_>) -> String {
         parts.push(format!(
             r#"<details><summary class="cursor-pointer text-xs font-semibold">Diagnostics: worker attempts</summary><div class="overflow-x-auto"><table class="table table-xs"><thead class="text-base-content"><tr><th>Attempt</th><th>Status</th><th>Stop</th><th>Failure</th><th>Retry safety</th><th>Started</th><th>Finished</th></tr></thead><tbody>{rows}</tbody></table></div></details>"#
         ));
+        if let Some(guidance) = mcp_failure_guidance(&step.attempts) {
+            parts.push(guidance);
+        }
     }
     if step.truncated {
         parts.push(truncation_footer(step));
@@ -540,4 +543,92 @@ fn section(title: &str, body: String) -> String {
         r#"<div class="space-y-1"><p class="text-xs font-semibold">{}</p>{body}</div>"#,
         escape_html_text(title)
     )
+}
+
+fn mcp_failure_guidance(
+    attempts: &[crate::application::workflow::run_views::Attempt],
+) -> Option<String> {
+    let latest = attempts.last()?;
+    if latest.status != "failed" {
+        return None;
+    }
+    let code = latest.failure_code.as_deref()?;
+    let (title, body) = match code {
+        "mcp.interaction_required" => (
+            "Google requested interactive confirmation",
+            "Google reported MissingRequiredClientCapability and stopped the operation. OpenBot did not retry, auto-accept, or switch endpoints. Inspect the target spreadsheet's Google sharing list and permissions in Google Drive or Google Sheets (private owner-only files typically run unattended, while shared files can require interactive prompts).",
+        ),
+        "mcp.authentication_rejected" => (
+            "MCP authorization rejected",
+            "The connected account or company MCP grant was rejected before execution. Reconnect the account in Vault (and re-verify selected files and department grants if using Google Sheets) before starting a new run.",
+        ),
+        "mcp.quota_exceeded" => (
+            "MCP provider quota or rate limit reached",
+            "The provider rejected the call due to quota or rate limits. Wait briefly before starting a new run; OpenBot did not automatically replay writes.",
+        ),
+        "mcp.tool_error" => (
+            "Provider tool error",
+            "The MCP server returned a definitive tool error (for example, a missing or renamed resource, invalid tab or range, or rejected arguments). Verify the target and inputs, then publish a corrected workflow version if needed.",
+        ),
+        "mcp.integration_catalog_changed" => (
+            "Reviewed MCP tool contract changed",
+            "The provider's tool schema drifted from the reviewed contract. Refresh discovery on the company MCP connection and re-review the approved tools (and sheet grants if applicable) before starting a new run.",
+        ),
+        "mcp.unresolved" => (
+            "Outcome uncertain — reconciliation required",
+            "The remote effect may have reached the provider before the response was lost. Check the external destination (such as Gmail Drafts, Calendar, or the target Google Sheet using a stable business reference like lead_id) before recording a reconciliation note or starting a fresh run so effects are not duplicated.",
+        ),
+        _ => return None,
+    };
+    Some(format!(
+        r#"<div class="alert alert-warning text-xs" data-mcp-failure-guidance="{code}"><div class="space-y-1"><p class="font-semibold">{title}</p><p>{body}</p></div></div>"#,
+        code = escape_html_attr(code),
+        title = escape_html_text(title),
+        body = escape_html_text(body),
+    ))
+}
+
+#[cfg(test)]
+mod guidance_tests {
+    use super::*;
+    use crate::application::workflow::run_views::Attempt;
+    use chrono::Utc;
+
+    fn attempt(number: i32, status: &str, code: Option<&str>) -> Attempt {
+        Attempt {
+            number,
+            status: status.into(),
+            stop_reason: None,
+            failure_class: code.map(|_| "terminal".into()),
+            failure_code: code.map(str::to_owned),
+            retry_safety: Some("safe".into()),
+            started_at: Utc::now(),
+            finished_at: Some(Utc::now()),
+        }
+    }
+
+    #[test]
+    fn mcp_failure_guidance_ignores_prior_failures_after_succeeded_retry() {
+        let attempts = vec![
+            attempt(1, "failed", Some("mcp.quota_exceeded")),
+            attempt(2, "completed", None),
+        ];
+        assert!(
+            mcp_failure_guidance(&attempts).is_none(),
+            "a succeeded retry must not display stale failure guidance"
+        );
+    }
+
+    #[test]
+    fn mcp_failure_guidance_renders_interaction_and_connector_neutral_mcp_copy() {
+        let inter = mcp_failure_guidance(&[attempt(1, "failed", Some("mcp.interaction_required"))])
+            .expect("interaction_required guidance");
+        assert!(inter.contains("MissingRequiredClientCapability"));
+        assert!(inter.contains("sharing"));
+
+        let tool_err = mcp_failure_guidance(&[attempt(1, "failed", Some("mcp.tool_error"))])
+            .expect("tool_error guidance");
+        assert!(tool_err.contains("The MCP server returned a definitive tool error"));
+        assert!(!tool_err.contains("Google Sheets returned"));
+    }
 }

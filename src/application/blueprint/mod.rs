@@ -98,6 +98,24 @@ impl BlueprintUseCases {
         Ok((yaml, blueprint.omitted))
     }
 
+    /// 06A.2 + Google Sheets literal-ID review warning: export YAML, omissions, and a structural
+    /// count of literal Google spreadsheet IDs declared across exported procedures.
+    pub async fn export_for_page_with_sheets(
+        &self,
+        actor: Uuid,
+        company: Uuid,
+        unit: DepartmentId,
+        decoder: &impl crate::application::workflow::compiler::SourceDecoder,
+    ) -> AppResult<(String, Vec<document::Omission>, usize)> {
+        let blueprint = self.exported(actor, company, unit).await?;
+        let declared_spreadsheets = count_unit_spreadsheets(&blueprint.unit, decoder);
+        let yaml =
+            String::from_utf8(export::encode(&blueprint, Encoding::Yaml)?).map_err(|_| {
+                crate::app_error::AppError::Internal("blueprint YAML is not UTF-8".into())
+            })?;
+        Ok((yaml, blueprint.omitted, declared_spreadsheets))
+    }
+
     async fn exported(
         &self,
         actor: Uuid,
@@ -259,4 +277,22 @@ impl BlueprintUseCases {
             })
             .await
     }
+}
+
+pub fn count_unit_spreadsheets(
+    unit: &document::UnitSpec,
+    decoder: &impl crate::application::workflow::compiler::SourceDecoder,
+) -> usize {
+    let mut total: usize = unit
+        .procedures
+        .iter()
+        .map(|proc| {
+            crate::application::workflow::authoring::declared_spreadsheets(decoder, &proc.source)
+                .len()
+        })
+        .sum();
+    for child in &unit.units {
+        total = total.saturating_add(count_unit_spreadsheets(child, decoder));
+    }
+    total
 }

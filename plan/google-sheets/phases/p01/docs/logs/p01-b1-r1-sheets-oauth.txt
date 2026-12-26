@@ -1,0 +1,18 @@
+   Compiling open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/gmail)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 34s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 5 tests
+test adapters::http::routes::ui_vault_connect::tests::sheets_mcp::sheets_oauth_manifest_and_endpoint_policy ... ok
+test adapters::http::routes::ui_vault_connect::tests::sheets_mcp::sheets_oauth_configuration_pairs_and_absence ... ok
+test adapters::http::routes::ui_vault_connect::tests::sheets_mcp::sheets_oauth_connect_overlap_scopes_and_wrong_account ... ok
+test adapters::http::routes::ui_vault_connect::tests::sheets_mcp::sheets_oauth_competing_refresh_and_revocation ... ok
+test adapters::http::routes::ui_vault_connect::tests::sheets_mcp::sheets_oauth_picker_verification_and_csp ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 6465 filtered out; finished in 3.20s
+

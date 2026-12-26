@@ -224,7 +224,16 @@ where
                 if mcp_result_is_error(&receipt.result) {
                     // The receipt keeps the bounded error result; a tool error never proves
                     // that the effect was not applied, so no new call is ever made for it.
-                    fail(Outcome::ToolError)
+                    match receipt
+                        .result
+                        .pointer("/_meta/openbot~1sheetsError/kind")
+                        .and_then(Value::as_str)
+                    {
+                        Some("interaction_required") => fail(Outcome::InteractionRequired),
+                        Some("quota_exceeded") => fail(Outcome::QuotaExceeded),
+                        Some("read_unavailable") => fail(Outcome::ReadUnavailable),
+                        _ => fail(Outcome::ToolError),
+                    }
                 } else {
                     // Keep the original receipt for reconciliation. Workflow field
                     // bindings must never extract typed binary bytes into model text.

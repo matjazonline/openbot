@@ -981,7 +981,8 @@ Limits:
 
 OAuth connector credentials use dedicated per-vendor pairs read from the environment.
 
-- `INTEGRATION_GOOGLE_MCP_CLIENT_ID` / `INTEGRATION_GOOGLE_MCP_CLIENT_SECRET` (Gmail and Calendar MCP)
+- `INTEGRATION_GOOGLE_MCP_CLIENT_ID` / `INTEGRATION_GOOGLE_MCP_CLIENT_SECRET` (Gmail, Calendar, and Sheets MCP; dedicated Google Auth Platform Web application client with **Use this client for an AI-powered agent** enabled and redirect URI `https://<APP_DOMAIN_NAME>/auth/integrations/google/callback`; enable Gmail/Calendar/Google Sheets/Google Drive APIs and their MCP APIs in the Google Cloud project; `sheets_mcp` uses `openid`, `email`, and per-file `https://www.googleapis.com/auth/drive.file`)
+- `INTEGRATION_GOOGLE_PICKER_APP_ID` / `INTEGRATION_GOOGLE_PICKER_API_KEY` (optional Google Cloud numeric project number and HTTP-referrer-restricted browser API key for Google Picker spreadsheet selection with Google Picker API enabled; requires the Google MCP OAuth pair; only the restricted Picker API key and project number are sent to the browser, while `INTEGRATION_GOOGLE_MCP_CLIENT_SECRET` and vault tokens remain server-side)
 - `INTEGRATION_MICROSOFT_CLIENT_ID` / `INTEGRATION_MICROSOFT_CLIENT_SECRET` (`microsoft_outlook`)
 - `INTEGRATION_HUBSPOT_CLIENT_ID` / `INTEGRATION_HUBSPOT_CLIENT_SECRET` (`hubspot`)
 - `INTEGRATION_LINEAR_CLIENT_ID` / `INTEGRATION_LINEAR_CLIENT_SECRET` (`linear`)

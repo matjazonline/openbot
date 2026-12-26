@@ -504,6 +504,7 @@ mod tests {
             slot: ResourceName::parse("reviewer").unwrap(),
             kind: TypeName::parse("agent").unwrap(),
             contract: Some(TypeName::parse("review.v1").unwrap()),
+            spreadsheets: std::collections::BTreeMap::new(),
         });
         let validated = validate(graph).unwrap();
         assert!(validated.definition().output_schema.is_some());

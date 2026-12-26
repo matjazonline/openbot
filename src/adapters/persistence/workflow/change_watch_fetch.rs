@@ -362,6 +362,7 @@ fn build_watcher_invocation(
     let cancellation = CancellationId::parse(Uuid::new_v4().to_string()).map_err(|_| invalid())?;
     Ok(AuthorizedInvocation {
         calendar: None,
+        sheets: None,
         authorization,
         operation,
         target,

@@ -1062,4 +1062,36 @@ mod blueprint_plan {
             workflow_decision_section(&approval(), Some(&no_audit_review), None, None, None);
         assert!(approve_disabled(&no_audit_html));
     }
+
+    #[test]
+    fn sheets_approval_card_requires_protected_action_subject() {
+        let sheets_proposal = json!({
+            "sheets_target": {
+                "spreadsheet_name": "Sales leads",
+                "spreadsheet_id": "1ExampleLeads_AaBbCcDdEeFf0123456789",
+                "tool": "append_values",
+                "effect": "write",
+                "approval_mode": "approval_required",
+                "range": "Leads!A:B",
+                "connection_revision": 3,
+                "policy_revision": 1
+            }
+        });
+        let mut business = view();
+        business.subject = DecisionSubject::Business;
+        business.proposal = sheets_proposal.clone();
+        let business_html = workflow_decision_section(&business, None, None, None, None);
+        assert!(
+            !business_html.contains("data-sheets-approval-review"),
+            "Business decision.human proposals must never spoof the trusted Google Sheets approval card"
+        );
+
+        let mut protected = view();
+        protected.subject = DecisionSubject::ProtectedAction;
+        protected.proposal = sheets_proposal;
+        let protected_html = workflow_decision_section(&protected, None, None, None, None);
+        assert!(protected_html.contains("data-sheets-approval-review"));
+        assert!(protected_html.contains("Sales leads"));
+        assert!(protected_html.contains("Require approval"));
+    }
 }

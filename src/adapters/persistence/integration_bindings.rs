@@ -86,6 +86,9 @@ struct ProposalRow {
     google_consent: Option<String>,
     google_unit_id: Option<Uuid>,
     google_reviewed_tools: serde_json::Value,
+    google_reviewed_sheets: serde_json::Value,
+    google_policy_digest: Option<String>,
+    connection_proposal_id: Option<Uuid>,
     unit_name: Option<String>,
     eligible_account: Option<Uuid>,
     intended_owner: Option<Uuid>,
@@ -115,6 +118,13 @@ impl ProposalRow {
             eligible_account: self.eligible_account.map(AccountId::new),
             reviewed_tools: serde_json::from_value(self.google_reviewed_tools.clone())
                 .map_err(|_| denied())?,
+            reviewed_sheets: serde_json::from_value(self.google_reviewed_sheets.clone())
+                .map_err(|_| denied())?,
+            policy_digest: self
+                .google_policy_digest
+                .clone()
+                .map(AppPolicyDigest::parse)
+                .transpose()?,
         })
     }
 }
@@ -125,7 +135,7 @@ async fn proposal_on(
     id: Uuid,
     confirmed_by: Option<Uuid>,
 ) -> AppResult<ProposalRow> {
-    sqlx::query_as::<_,ProposalRow>("SELECT proposal.id,proposal.company_id,company.name AS company_name,proposal.connection_id,proposal.kind,proposal.administrator_id,proposal.connection_revision,proposal.app_id,proposal.app_policy,proposal.destination,proposal.google_consent,proposal.google_unit_id,proposal.google_reviewed_tools,unit.name AS unit_name,
+    sqlx::query_as::<_,ProposalRow>("SELECT proposal.id,proposal.company_id,company.name AS company_name,proposal.connection_id,proposal.kind,proposal.administrator_id,proposal.connection_revision,proposal.app_id,proposal.app_policy,proposal.destination,proposal.google_consent,proposal.google_unit_id,proposal.google_reviewed_tools,proposal.google_reviewed_sheets,proposal.google_policy_digest,connection.google_proposal_id AS connection_proposal_id,unit.name AS unit_name,
         CASE WHEN proposal.google_consent='activate' THEN connection.integration_account_id END AS eligible_account,
         CASE WHEN proposal.google_consent='activate' THEN coalesce(proposal.confirmed_by,discovery.confirmed_by) END AS intended_owner
         FROM integration_binding_proposals AS proposal
@@ -229,13 +239,21 @@ impl IntegrationBindings for PostgresIntegrationBindings {
         if google.is_none() && !current.enabled {
             return Err(denied());
         }
-        let (purpose, unit, reviewed_tools) = match &google {
-            Some((purpose, tools)) => (
+        let (purpose, unit, reviewed_tools, reviewed_sheets, policy_digest) = match &google {
+            Some((purpose, tools, sheets, digest)) => (
                 Some(purpose.as_str()),
                 current.unit_id,
                 serde_json::to_value(tools).map_err(|_| denied())?,
+                serde_json::to_value(sheets).map_err(|_| denied())?,
+                digest.as_ref().map(|d| d.as_str().to_owned()),
             ),
-            None => (None, None, serde_json::json!([])),
+            None => (
+                None,
+                None,
+                serde_json::json!([]),
+                serde_json::json!([]),
+                None,
+            ),
         };
         let destination = ApprovedDestination::parse(current.destination)?;
         sqlx::query("DELETE FROM integration_binding_proposals WHERE company_id=$1 AND connection_id=$2 AND kind=$3 AND (expires_at<=clock_timestamp() OR consumed)
@@ -251,8 +269,8 @@ impl IntegrationBindings for PostgresIntegrationBindings {
             return Err(IntegrationError::Limit.into());
         }
         let id = Uuid::new_v4();
-        sqlx::query("INSERT INTO integration_binding_proposals(id,company_id,connection_id,kind,administrator_id,connection_revision,app_id,destination,app_policy,expires_at,google_consent,google_unit_id,google_reviewed_tools) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,clock_timestamp()+interval '10 minutes',$10,$11,$12)")
-            .bind(id).bind(c.company).bind(c.connection).bind(c.kind.as_str()).bind(actor).bind(c.expected_revision).bind(c.app.as_str()).bind(destination.as_str()).bind(app_policy.as_str()).bind(purpose).bind(unit).bind(reviewed_tools).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO integration_binding_proposals(id,company_id,connection_id,kind,administrator_id,connection_revision,app_id,destination,app_policy,expires_at,google_consent,google_unit_id,google_reviewed_tools,google_reviewed_sheets,google_policy_digest) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,clock_timestamp()+interval '10 minutes',$10,$11,$12,$13,$14)")
+            .bind(id).bind(c.company).bind(c.connection).bind(c.kind.as_str()).bind(actor).bind(c.expected_revision).bind(c.app.as_str()).bind(destination.as_str()).bind(app_policy.as_str()).bind(purpose).bind(unit).bind(reviewed_tools).bind(reviewed_sheets).bind(policy_digest).execute(&mut *tx).await?;
         let result = proposal_on(&mut tx, id, None).await?.metadata()?;
         tx.commit().await?;
         Ok(result)
@@ -262,7 +280,11 @@ impl IntegrationBindings for PostgresIntegrationBindings {
         let mut tx = self.persistence.pool().begin().await?;
         let proposal = proposal_on(&mut tx, id, Some(user)).await?;
         member_on(&mut tx, proposal.company_id, user).await?;
+        let open_sheets_reconfirm = proposal.app_id == "sheets_mcp"
+            && proposal.connection_proposal_id.is_none()
+            && proposal.intended_owner.is_none();
         if proposal.google_consent.as_deref() == Some("activate")
+            && !open_sheets_reconfirm
             && proposal.intended_owner != Some(user)
         {
             return Err(denied());
@@ -289,10 +311,36 @@ impl IntegrationBindings for PostgresIntegrationBindings {
         authorization: AuthorizationRevision,
         screening_accepted: Option<AppPolicyDigest>,
     ) -> AppResult<UseGrant> {
+        self.confirm_screened_with_digest(
+            owner,
+            id,
+            account,
+            authorization,
+            screening_accepted,
+            None,
+        )
+        .await
+    }
+    async fn confirm_screened_with_digest(
+        &self,
+        owner: VerifiedOwner,
+        id: Uuid,
+        account: AccountId,
+        authorization: AuthorizationRevision,
+        screening_accepted: Option<AppPolicyDigest>,
+        policy_digest: Option<AppPolicyDigest>,
+    ) -> AppResult<UseGrant> {
         let proposal = self.proposal(&owner, id).await?;
         if proposal.google_consent.is_some() {
             return self
-                .confirm_google(owner, proposal, account, authorization, screening_accepted)
+                .confirm_google(
+                    owner,
+                    proposal,
+                    account,
+                    authorization,
+                    screening_accepted,
+                    policy_digest,
+                )
                 .await;
         }
         let command = OwnerConfirmation {
@@ -311,6 +359,70 @@ impl IntegrationBindings for PostgresIntegrationBindings {
             authority: Arc::new(self.clone()),
         };
         Ok(service.create_use_grant(command).await?)
+    }
+    async fn owner_grant_summaries(
+        &self,
+        owner: &VerifiedOwner,
+        grants: &[UseGrant],
+    ) -> AppResult<std::collections::BTreeMap<UseGrantId, OwnerGrantSummary>> {
+        let mut result = std::collections::BTreeMap::new();
+        let mut tx = self.persistence.pool().begin().await?;
+        for grant in grants {
+            if grant.owner != *owner.owner() || !grant.enabled {
+                continue;
+            }
+            let raw = grant.binding.as_str();
+            let rest = raw
+                .strip_prefix("mcp/")
+                .or_else(|| raw.strip_prefix("mcp-discovery/"));
+            let Some((company_str, conn_str)) = rest.and_then(|s| s.split_once('/')) else {
+                continue;
+            };
+            let (Ok(company_id), Ok(conn_id)) =
+                (Uuid::parse_str(company_str), Uuid::parse_str(conn_str))
+            else {
+                continue;
+            };
+            let row: Option<(String, String, Option<String>)> = sqlx::query_as(
+                "SELECT company.name, connection.slug, unit.name
+                 FROM company_mcp_connections AS connection
+                 JOIN companies AS company ON company.id = connection.company_id
+                 LEFT JOIN departments AS unit
+                   ON unit.company_id = connection.company_id AND unit.id = connection.unit_id
+                 WHERE connection.company_id = $1 AND connection.id = $2
+                   AND connection.deleted_at IS NULL
+                   AND connection.integration_grant_id = $3
+                   AND connection.integration_account_id = $4
+                   AND connection.integration_grant_revision = $5",
+            )
+            .bind(company_id)
+            .bind(conn_id)
+            .bind(grant.id.as_uuid())
+            .bind(grant.account.as_uuid())
+            .bind(grant.revision.get())
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some((company_name, connection_slug, unit_name)) = row {
+                let reviewed_sheets = if raw.starts_with("mcp/")
+                    && crate::application::integrations::manifests::is_sheets_mcp_app(&grant.app)
+                {
+                    super::mcp::google_setup::sheet_grants_on(&mut tx, company_id, conn_id).await?
+                } else {
+                    Vec::new()
+                };
+                result.insert(
+                    grant.id,
+                    OwnerGrantSummary {
+                        company_name,
+                        connection_slug,
+                        unit_name,
+                        reviewed_sheets,
+                    },
+                );
+            }
+        }
+        tx.rollback().await?;
+        Ok(result)
     }
     async fn reset_google(
         &self,

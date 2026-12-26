@@ -760,5 +760,88 @@ async fn company_templates_ui_foreign_ids_reach_nothing() {
     assert_eq!(theirs_stored, (0, 1), "nothing made in the other company");
 }
 
+#[tokio::test]
+async fn sheets_publication_compare_and_company_template_warning_routes() {
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let workflow = Uuid::new_v4();
+    let v1_source = format!(
+        r#"format_version: 1
+workflow_id: {workflow}
+input_schema: {{type: object, additionalProperties: false}}
+parameter_schema: {{type: object, additionalProperties: false}}
+output_schema: true
+resources:
+  - slot: sales
+    kind: mcp
+    contract: google-sheets-v1
+    spreadsheets:
+      "Sales leads": "1ExampleLeads_AaBbCcDdEeFf0123456789"
+entry: start
+steps:
+  start:
+    type: data.map
+    with:
+      value: {{literal: "ok"}}
+      output_schema: {{literal: {{type: string}}}}
+    routes: {{success: $end}}
+limits: {{max_steps: 4, max_context_bytes: 65536}}
+"#
+    );
+    let version = f.published(workflow, "Sheets workflow", &v1_source).await;
+
+    // 1. Production company_template_form route inspects version.source structurally and renders warning!
+    let tpl_html = f.template_form(f.owner, version).await.unwrap();
+    assert!(
+        tpl_html.contains("id=\"company-template-sheets-id-warning\""),
+        "company_template_form must warn on literal Google spreadsheet IDs: {tpl_html}"
+    );
+    assert!(tpl_html.contains("1 literal Google spreadsheet ID"));
+
+    // 2. Save draft with switched spreadsheet ID under the SAME local name "Sales leads",
+    //    then call production versions::compare route -> highlights target ID change!
+    let v2_source = v1_source.replace(
+        "1ExampleLeads_AaBbCcDdEeFf0123456789",
+        "1SwitchedLeads_ZzYyXx9876543210",
+    );
+    let defs = f.engine.definitions(vec![], vec![]);
+    defs.save(crate::application::workflow::lifecycle::SaveDraft {
+        target: crate::application::workflow::lifecycle::DefinitionTarget {
+            company: CompanyId::new(f.company),
+            actor: WorkflowActor::authenticated(f.owner).unwrap(),
+            workflow: WorkflowId::new(workflow),
+        },
+        expected: Some(crate::domain::workflow::DraftRevision::new(1).unwrap()),
+        content: crate::application::workflow::lifecycle::DraftContent {
+            title: "Sheets workflow".into(),
+            description: String::new(),
+            source: v2_source,
+        },
+    })
+    .await
+    .unwrap();
+
+    let cmp_html = compare(
+        f.ui(f.owner),
+        Path(workflow),
+        Query(CompareQuery {
+            company_id: f.company,
+            from: version.to_string(),
+            to: "draft".into(),
+        }),
+    )
+    .await
+    .unwrap()
+    .0;
+    assert!(
+        cmp_html.contains("id=\"workflow-compare-sheet-targets\""),
+        "compare route must highlight switched Google Sheets target ID: {cmp_html}"
+    );
+    assert!(cmp_html.contains("spreadsheet ID changed under the same local name"));
+    assert!(cmp_html.contains("1ExampleLeads_AaBbCcDdEeFf0123456789"));
+    assert!(cmp_html.contains("1SwitchedLeads_ZzYyXx9876543210"));
+}
+
 #[path = "company_template_e2e_tests.rs"]
 mod company_template_e2e_tests;

@@ -148,6 +148,46 @@ uuid_type!(ToolCallId);
 uuid_type!(ReplyProposalId);
 uuid_type!(ChannelReplyId);
 
+/// Author-declared local spreadsheet name in a `google-sheets-v1` MCP slot:
+/// 1..=80 UTF-8 bytes, no control characters, no leading or trailing whitespace,
+/// compared exactly and case-sensitively.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct SpreadsheetName(String);
+
+impl SpreadsheetName {
+    pub const MAX_BYTES: usize = 80;
+
+    pub fn parse(raw: impl AsRef<str>) -> Result<Self, NameError> {
+        let s = raw.as_ref();
+        if s.is_empty()
+            || s.len() > Self::MAX_BYTES
+            || s.trim() != s
+            || s.chars().any(char::is_control)
+        {
+            return Err(NameError::Invalid);
+        }
+        Ok(Self(s.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for SpreadsheetName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for SpreadsheetName {
+    fn deserialize<D: serde::Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(decoder)?;
+        Self::parse(raw).map_err(serde::de::Error::custom)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

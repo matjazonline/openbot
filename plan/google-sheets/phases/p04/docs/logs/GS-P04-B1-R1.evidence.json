@@ -1,0 +1,156 @@
+{
+  "version": 1,
+  "round": "GS-P04-B1-R1",
+  "artifact": "80eeb87a58f26612805c03bc09cf9822f62c063887ca320b66d86f7b7e6425d2",
+  "checks": [
+    {
+      "criteria": [
+        "P4-AC1",
+        "P4-AC2",
+        "P4-AC3",
+        "P4-AC4"
+      ],
+      "command": "git diff --check && python3 scripts/integration-boundary.py && bash scripts/transport-boundary-check.sh && python3 scripts/check-integration-docs.py",
+      "fixture": "local repo working tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/boundary_gates.txt",
+          "sha256": "a7b5102243b5d751800c5c62d351d00efde1e717fda9660b2608980903486d25"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P4-AC1",
+        "P4-AC4"
+      ],
+      "command": "cargo test --locked --offline --test source_modules",
+      "fixture": "local Cargo source_modules integration test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/source_modules.txt",
+          "sha256": "67e561c51a50db844406e5e5e37b37e733c16f71e83f3d469016220ee3cd9c83"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P4-AC2"
+      ],
+      "command": "cargo test --locked --offline --lib sheets_validate_tool_result_enforces_schema_scalars_and_write_proof",
+      "fixture": "unit test (no external services)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/sheets_unit.txt",
+          "sha256": "a8c20e8e3ede685e68fdfe483874e40f37cccb5c4aac381c42dfe685554dff3a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P4-AC1",
+        "P4-AC2",
+        "P4-AC3",
+        "P4-AC4"
+      ],
+      "command": "cargo test --locked --offline --lib sheets_dispatch_ -- --nocapture",
+      "fixture": "isolated Postgres openbot_p04_dispatch + loopback OAuth & Sheets Streamable HTTP MCP server",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/sheets_dispatch_.txt",
+          "sha256": "2b4d541d9b973ad41ec7b5d6bd6127e7873cd0c5f6d05c9e0f9a29fdd1c7b373"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P4-AC3"
+      ],
+      "command": "cargo test --locked --offline --lib doop_connection_authentication_after_entry_stays_unknown_and_never_reissues -- --nocapture",
+      "fixture": "isolated Postgres openbot_p04_verify + loopback MCP server",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/doop_connection_authentication_after_entry_stays_unknown_and_never_reissues.txt",
+          "sha256": "30eb5f5a2d981d4b97e7c1ee247b7aa6fea1f3fd9cb59507d4b2ff736a69fa0d"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P4-AC4"
+      ],
+      "command": "cargo test --locked --offline --lib workflow_action_reconciliation_ -- --nocapture",
+      "fixture": "isolated Postgres openbot_p04_verify",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/workflow_action_reconciliation_.txt",
+          "sha256": "9183a1731cc7e1fa76c191665ec3af5ea6df69770736b124951ebd29f17d1137"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P4-AC1",
+        "P4-AC3",
+        "P4-AC4"
+      ],
+      "command": "cargo test --locked --offline --lib integration_service_contract_ -- --nocapture",
+      "fixture": "isolated Postgres openbot_p04_verify",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/integration_service_contract_.txt",
+          "sha256": "09f6a8ebc50cb95591548eab03fe459c8dd26d162ada6cc073120153063e1e4c"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P4-AC2"
+      ],
+      "command": "cargo test --locked --offline --lib sheets_grant_ -- --nocapture",
+      "fixture": "isolated Postgres openbot_p04_verify + loopback OAuth & Sheets MCP server",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/sheets_grant_.txt",
+          "sha256": "4136bcd872c70c9d821bb37bb4bed96c7c22c8009152386d4473b81185f390ad"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P4-AC2"
+      ],
+      "command": "cargo test --locked --offline --lib sheets_publication_ -- --nocapture",
+      "fixture": "isolated Postgres openbot_p04_verify + loopback OAuth & Sheets MCP server",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/sheets_publication_.txt",
+          "sha256": "4ca4fde3ad883e112cc400098c448894225e3a329f8910a0f547f54a60a7020f"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P4-AC4"
+      ],
+      "command": "cargo test --locked --offline --lib vault_google_e2e_mcp_fix_gmail_ -- --nocapture",
+      "fixture": "isolated Postgres openbot_p04_dispatch + loopback OAuth & Gmail MCP server",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/vault_google_e2e_mcp_fix_gmail_.txt",
+          "sha256": "8d5968616e97e3b13a5d567642d1925e57731791a730c19fe8135cbf138fbc95"
+        }
+      ]
+    }
+  ]
+}

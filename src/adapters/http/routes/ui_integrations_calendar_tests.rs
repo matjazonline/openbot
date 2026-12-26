@@ -91,6 +91,7 @@ async fn activate_review(
                         expected_version: None,
                     })
                     .collect(),
+                sheet_grants: Vec::new(),
             },
         )
         .await

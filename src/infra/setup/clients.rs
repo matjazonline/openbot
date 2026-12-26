@@ -17,6 +17,7 @@ pub(super) struct Clients {
     >,
     pub(super) card_app_catalog:
         Arc<dyn crate::application::workflow::decisions::IntegrationCardAppCatalog>,
+    pub(super) google_picker: Option<crate::infra::config::GooglePickerClientConfig>,
     pub(super) mcp: Arc<dyn crate::services::mcp_client::McpClient>,
     pub(super) mcp_use_cases: Arc<crate::use_cases::mcp::McpUseCases>,
     pub(super) resend: Arc<CompanyResendApiClients>,
@@ -65,6 +66,7 @@ pub(super) fn build(
         mcp_directory_configured: services.mcp_directory_configured,
         external_gateways: services.external_gateways,
         card_app_catalog: services.card_app_catalog,
+        google_picker: services.google_picker,
         mcp,
         mcp_use_cases,
         resend,

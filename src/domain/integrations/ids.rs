@@ -59,9 +59,44 @@ text_id!(ConnectSessionReference, 128);
 text_id!(BrowserBinding, 64);
 text_id!(ConnectNonce, 64);
 
+/// Case-sensitive opaque Google spreadsheet identifier (1..=256 ASCII `[A-Za-z0-9_-]`).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct SpreadsheetId(String);
+impl SpreadsheetId {
+    pub fn parse(value: impl Into<String>) -> IntegrationResult<Self> {
+        let value = value.into();
+        if value.is_empty()
+            || value.len() > 256
+            || !value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        {
+            return Err(IntegrationError::Invalid);
+        }
+        Ok(Self(value))
+    }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+impl TryFrom<String> for SpreadsheetId {
+    type Error = IntegrationError;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::parse(value)
+    }
+}
+impl From<SpreadsheetId> for String {
+    fn from(value: SpreadsheetId) -> Self {
+        value.0
+    }
+}
+
 macro_rules! uuid_id {
     ($name:ident) => {
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        #[derive(
+            Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+        )]
         #[serde(transparent)]
         pub struct $name(Uuid);
         impl $name {

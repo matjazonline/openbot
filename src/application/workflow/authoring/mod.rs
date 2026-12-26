@@ -11,7 +11,10 @@ mod params;
 mod practice_moves;
 
 pub use catalogue::{CatalogueEntry, catalogue_reference};
-pub use diff::{DiffLine, LineDiff, MAX_DIFF_CELLS, line_diff};
+pub use diff::{
+    DeclaredSpreadsheet, DiffLine, LineDiff, MAX_DIFF_CELLS, SheetTargetChange,
+    declared_spreadsheets, line_diff, sheet_target_changes,
+};
 pub use graph::{END_NODE, GraphEdge, GraphEdgeKind, GraphNode, WorkflowGraph, workflow_graph};
 pub use needs::{McpNeed, PublicationNeeds, ToolNeed, publication_needs};
 pub use params::{

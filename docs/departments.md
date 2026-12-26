@@ -619,6 +619,15 @@ sharing means moving it up:
   resolves only among the connections the run's desk reaches, so another department's identical
   operation neither substitutes nor makes it ambiguous. Any run whose desk reaches a connection may
   use it, provided the person it runs as is still a company member.
+- **Google Sheets MCP connections.** A `sheets_mcp` connection belongs to one department and grants
+  an explicit list of `(spreadsheet_id, tool)` pairs (at most 32 files and 128 pairs per connection)
+  to that department and its descendants. Sibling departments never share a connection unless a
+  shared ancestor holds it; separate sibling connections can hold disjoint files and tool rights
+  (for example, Sales appending to Leads while Finance reads Leads and appends to Reports) and
+  revoking one sibling's grant leaves the other intact. Moving a `sheets_mcp` connection or moving a
+  desk rechecks live department reach before dispatch and requires re-review when connection
+  ownership changes. Direct agent or non-workflow calls to `sheets_mcp` are refused; only compiled
+  `google-sheets-v1` workflow steps may invoke granted Sheets tools.
 - **Models.** Each provider is configured once per company, by the department that owns it. A
   department may mark one of its own model connections as its default; an agent created without a
   model pins the nearest default from its department up to the root (the root's for an agent in

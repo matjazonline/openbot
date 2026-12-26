@@ -1,0 +1,164 @@
+    Checking open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/gmail)
+error[E0004]: non-exhaustive patterns: `Err(domain::integrations::IntegrationError::Authentication)`, `Err(domain::integrations::IntegrationError::InteractionRequired)` and `Err(domain::integrations::IntegrationError::QuotaExceeded)` not covered
+   --> src/adapters/workflow_change_watch.rs:217:26
+    |
+217 |             return match observed {
+    |                          ^^^^^^^^ patterns `Err(domain::integrations::IntegrationError::Authentication)`, `Err(domain::integrations::IntegrationError::InteractionRequired)` and `Err(domain::integrations::IntegrationError::QuotaExceeded)` not covered
+    |
+note: `std::result::Result<JsonValue, domain::integrations::IntegrationError>` defined here
+   --> /rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library/core/src/result.rs:558:0
+   ::: /rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library/core/src/result.rs:567:4
+    |
+    = note: not covered
+    = note: the matched value is of type `std::result::Result<JsonValue, domain::integrations::IntegrationError>`
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern, a match arm with multiple or-patterns as shown, or multiple match arms
+    |
+240 ~                 )),
+241 ~                 Err(domain::integrations::IntegrationError::Authentication) | Err(domain::integrations::IntegrationError::InteractionRequired) | Err(domain::integrations::IntegrationError::QuotaExceeded) => todo!(),
+    |
+
+error[E0004]: non-exhaustive patterns: `Ok(application::integrations::execution::ExecutionOutcome::PreDispatch { failure: application::integrations::operation::PreDispatchFailure::QuotaExceeded })` and `Ok(application::integrations::execution::ExecutionOutcome::PreDispatch { failure: application::integrations::operation::PreDispatchFailure::AuthenticationRejected })` not covered
+   --> src/adapters/workflow_change_watch.rs:250:15
+    |
+250 |         match outcome {
+    |               ^^^^^^^ patterns `Ok(application::integrations::execution::ExecutionOutcome::PreDispatch { failure: application::integrations::operation::PreDispatchFailure::QuotaExceeded })` and `Ok(application::integrations::execution::ExecutionOutcome::PreDispatch { failure: application::integrations::operation::PreDispatchFailure::AuthenticationRejected })` not covered
+    |
+note: `std::result::Result<application::integrations::execution::ExecutionOutcome, domain::integrations::IntegrationError>` defined here
+   --> /rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library/core/src/result.rs:558:0
+   ::: /rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library/core/src/result.rs:562:4
+    |
+    = note: not covered
+    = note: the matched value is of type `std::result::Result<application::integrations::execution::ExecutionOutcome, domain::integrations::IntegrationError>`
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern, a match arm with multiple or-patterns as shown, or multiple match arms
+    |
+294 ~             )),
+295 ~             Ok(application::integrations::execution::ExecutionOutcome::PreDispatch { failure: application::integrations::operation::PreDispatchFailure::QuotaExceeded }) | Ok(application::integrations::execution::ExecutionOutcome::PreDispatch { failure: application::integrations::operation::PreDispatchFailure::AuthenticationRejected }) => todo!(),
+    |
+
+error[E0004]: non-exhaustive patterns: `&application::app_error::AppError::McpInteractionRequired` and `&application::app_error::AppError::McpQuotaExceeded` not covered
+   --> src/adapters/persistence/agent_publication/commands.rs:109:11
+    |
+109 |     match error {
+    |           ^^^^^ patterns `&application::app_error::AppError::McpInteractionRequired` and `&application::app_error::AppError::McpQuotaExceeded` not covered
+    |
+note: `application::app_error::AppError` defined here
+   --> src/application/app_error.rs:6:10
+    |
+  6 | pub enum AppError {
+    |          ^^^^^^^^
+...
+ 91 |     McpInteractionRequired,
+    |     ---------------------- not covered
+...
+ 94 |     McpQuotaExceeded,
+    |     ---------------- not covered
+    = note: the matched value is of type `&application::app_error::AppError`
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern, a match arm with multiple or-patterns as shown, or multiple match arms
+    |
+136 ~         AppError::Internal(_) => "internal",
+137 ~         &application::app_error::AppError::McpInteractionRequired | &application::app_error::AppError::McpQuotaExceeded => todo!(),
+    |
+
+error[E0004]: non-exhaustive patterns: `application::integrations::renewal::ResolutionError::QuotaExceeded` and `application::integrations::renewal::ResolutionError::AuthenticationRejected` not covered
+  --> src/adapters/persistence/integrations/observations.rs:38:23
+   |
+38 |                 match error {
+   |                       ^^^^^ patterns `application::integrations::renewal::ResolutionError::QuotaExceeded` and `application::integrations::renewal::ResolutionError::AuthenticationRejected` not covered
+   |
+note: `application::integrations::renewal::ResolutionError` defined here
+  --> src/application/integrations/renewal.rs:20:17
+   |
+20 | pub(crate) enum ResolutionError {
+   |                 ^^^^^^^^^^^^^^^
+...
+32 |     QuotaExceeded,
+   |     ------------- not covered
+33 |     #[error("Provider rejected the credential")]
+34 |     AuthenticationRejected,
+   |     ---------------------- not covered
+   = note: the matched value is of type `application::integrations::renewal::ResolutionError`
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern, a match arm with multiple or-patterns as shown, or multiple match arms
+   |
+51 ~                     },
+52 ~                     application::integrations::renewal::ResolutionError::QuotaExceeded | application::integrations::renewal::ResolutionError::AuthenticationRejected => todo!(),
+   |
+
+error[E0004]: non-exhaustive patterns: `application::integrations::renewal::ResolutionError::QuotaExceeded` and `application::integrations::renewal::ResolutionError::AuthenticationRejected` not covered
+   --> src/application/integrations/execute.rs:475:11
+    |
+475 |     match error {
+    |           ^^^^^ patterns `application::integrations::renewal::ResolutionError::QuotaExceeded` and `application::integrations::renewal::ResolutionError::AuthenticationRejected` not covered
+    |
+note: `application::integrations::renewal::ResolutionError` defined here
+   --> src/application/integrations/renewal.rs:20:17
+    |
+ 20 | pub(crate) enum ResolutionError {
+    |                 ^^^^^^^^^^^^^^^
+...
+ 32 |     QuotaExceeded,
+    |     ------------- not covered
+ 33 |     #[error("Provider rejected the credential")]
+ 34 |     AuthenticationRejected,
+    |     ---------------------- not covered
+    = note: the matched value is of type `application::integrations::renewal::ResolutionError`
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern, a match arm with multiple or-patterns as shown, or multiple match arms
+    |
+481 ~         ResolutionError::Cancelled => IntegrationError::Denied,
+482 ~         application::integrations::renewal::ResolutionError::QuotaExceeded | application::integrations::renewal::ResolutionError::AuthenticationRejected => todo!(),
+    |
+
+error[E0004]: non-exhaustive patterns: `domain::integrations::IntegrationError::Authentication`, `domain::integrations::IntegrationError::InteractionRequired` and `domain::integrations::IntegrationError::QuotaExceeded` not covered
+  --> src/application/integrations/wire/reply.rs:22:15
+   |
+22 |         match error {
+   |               ^^^^^ patterns `domain::integrations::IntegrationError::Authentication`, `domain::integrations::IntegrationError::InteractionRequired` and `domain::integrations::IntegrationError::QuotaExceeded` not covered
+   |
+note: `domain::integrations::IntegrationError` defined here
+  --> src/domain/integrations/mod.rs:18:10
+   |
+18 | pub enum IntegrationError {
+   |          ^^^^^^^^^^^^^^^^
+...
+36 |     Authentication,
+   |     -------------- not covered
+37 |     #[error("Integration operation requires interactive confirmation")]
+38 |     InteractionRequired,
+   |     ------------------- not covered
+39 |     #[error("Integration provider quota exceeded")]
+40 |     QuotaExceeded,
+   |     ------------- not covered
+   = note: the matched value is of type `domain::integrations::IntegrationError`
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern, a match arm with multiple or-patterns as shown, or multiple match arms
+   |
+31 ~             IntegrationError::UpstreamHttp { .. } => Self::Unavailable,
+32 ~             domain::integrations::IntegrationError::Authentication | domain::integrations::IntegrationError::InteractionRequired | domain::integrations::IntegrationError::QuotaExceeded => todo!(),
+   |
+
+error[E0004]: non-exhaustive patterns: `&application::app_error::AppError::McpInteractionRequired` and `&application::app_error::AppError::McpQuotaExceeded` not covered
+   --> src/application/services/inbound_event_worker.rs:840:11
+    |
+840 |     match error {
+    |           ^^^^^ patterns `&application::app_error::AppError::McpInteractionRequired` and `&application::app_error::AppError::McpQuotaExceeded` not covered
+    |
+note: `application::app_error::AppError` defined here
+   --> src/application/app_error.rs:6:10
+    |
+  6 | pub enum AppError {
+    |          ^^^^^^^^
+...
+ 91 |     McpInteractionRequired,
+    |     ---------------------- not covered
+...
+ 94 |     McpQuotaExceeded,
+    |     ---------------- not covered
+    = note: the matched value is of type `&application::app_error::AppError`
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern, a match arm with multiple or-patterns as shown, or multiple match arms
+    |
+869 ~         | AppError::InvalidCredentials => (InboundEventErrorClass::Internal, false),
+870 ~         &application::app_error::AppError::McpInteractionRequired | &application::app_error::AppError::McpQuotaExceeded => todo!(),
+    |
+
+For more information about this error, try `rustc --explain E0004`.
+error: could not compile `open_bots` (lib) due to 7 previous errors
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `open_bots` (lib test) due to 7 previous errors

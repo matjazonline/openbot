@@ -43,6 +43,13 @@ pub(crate) trait AuthenticatedTransports: Send + Sync {
         injection: TypedInjection,
         work: crate::application::services::mcp_client::McpPreparation,
     ) -> ResolutionResult<Box<dyn PreparedBusinessCall>>;
+    async fn verify_google_spreadsheets(
+        &self,
+        destination: &crate::domain::integrations::authority::ApprovedDestination,
+        spreadsheet_ids: &[SpreadsheetId],
+        injection: TypedInjection,
+        work: crate::application::services::mcp_client::McpPreparation,
+    ) -> ResolutionResult<Vec<VerifiedSpreadsheet>>;
 }
 
 pub(crate) struct AuthenticatedExecution {
@@ -70,6 +77,32 @@ impl AuthenticatedExecution {
             .manifest(&i.authorization.app)
             .and_then(|entry| entry.mcp.as_ref());
         let reserved = super::manifests::reserved_google_mcp(i.authorization.destination.as_str());
+        let is_sheets = super::manifests::is_sheets_mcp_app(&i.authorization.app)
+            || i.authorization.destination.as_str() == super::manifests::SHEETS_MCP_ENDPOINT;
+        if is_sheets {
+            if !super::manifests::is_sheets_mcp_app(&i.authorization.app)
+                || i.authorization.destination.as_str() != super::manifests::SHEETS_MCP_ENDPOINT
+            {
+                return Err(IntegrationError::Denied);
+            }
+            let Some(evidence) = i.sheets.as_ref() else {
+                return Err(IntegrationError::Denied);
+            };
+            let OperationTarget::Mcp { tool, .. } = &i.target else {
+                return Err(IntegrationError::Denied);
+            };
+            if evidence.tool != tool.as_str()
+                || i.arguments
+                    .value()
+                    .get("spreadsheetId")
+                    .and_then(serde_json::Value::as_str)
+                    != Some(evidence.spreadsheet_id.as_str())
+            {
+                return Err(IntegrationError::Denied);
+            }
+        } else if i.sheets.is_some() {
+            return Err(IntegrationError::Denied);
+        }
         super::calendar::validate_invocation(i)?;
         if let Some(policy) = manifest {
             if policy.endpoint()?.as_str() != i.authorization.destination.as_str()
@@ -216,6 +249,14 @@ fn preparation_failure(error: ResolutionError) -> PreDispatchFailure {
         ResolutionError::ReconnectRequired => PreDispatchFailure::ReconnectRequired,
         ResolutionError::Configuration => PreDispatchFailure::Configuration,
         ResolutionError::CatalogChanged => PreDispatchFailure::CatalogChanged,
+        ResolutionError::QuotaExceeded
+        | ResolutionError::Integration(IntegrationError::QuotaExceeded) => {
+            PreDispatchFailure::QuotaExceeded
+        }
+        ResolutionError::AuthenticationRejected
+        | ResolutionError::Integration(IntegrationError::Authentication) => {
+            PreDispatchFailure::AuthenticationRejected
+        }
         ResolutionError::Cancelled => PreDispatchFailure::Cancelled,
         ResolutionError::Retry(_, _) => PreDispatchFailure::Retry,
         ResolutionError::Integration(IntegrationError::Invalid | IntegrationError::Limit) => {
@@ -262,6 +303,18 @@ impl PreparedBusinessCall for GuardedCall {
 impl ExecutionGateway for AuthenticatedExecution {
     async fn discover_mcp(&self, c: OwnerDiscoveryContext) -> IntegrationResult<DiscoveredCatalog> {
         let entry = self.registry.get(&c.authorization.app)?;
+        if (super::manifests::is_sheets_mcp_app(&c.authorization.app)
+            || c.authorization.destination.as_str() == super::manifests::SHEETS_MCP_ENDPOINT)
+            && (!super::manifests::is_sheets_mcp_app(&c.authorization.app)
+                || c.authorization.destination.as_str() != super::manifests::SHEETS_MCP_ENDPOINT
+                || !c
+                    .authorization
+                    .binding
+                    .as_str()
+                    .starts_with("mcp-discovery/"))
+        {
+            return Err(IntegrationError::Denied);
+        }
         if self.registry.policy(&c.authorization.app)? != c.authorization.app_policy
             || !entry.app.destinations.is_empty()
                 && !entry
@@ -341,12 +394,87 @@ impl ExecutionGateway for AuthenticatedExecution {
         }
         Ok(self.execute(i, c).await)
     }
+    async fn verify_google_spreadsheets(
+        &self,
+        owner: &VerifiedOwner,
+        account: AccountId,
+        expected: AuthorizationRevision,
+        spreadsheet_ids: Vec<SpreadsheetId>,
+        work: ConnectWork,
+    ) -> IntegrationResult<Vec<VerifiedSpreadsheet>> {
+        if spreadsheet_ids.is_empty() || spreadsheet_ids.len() > MAX_VERIFY_SPREADSHEETS_PER_REQUEST
+        {
+            return Err(IntegrationError::Invalid);
+        }
+        if work.cancellation.is_cancelled() || work.deadline <= chrono::Utc::now() {
+            return Err(IntegrationError::Denied);
+        }
+        let mut unique = Vec::with_capacity(spreadsheet_ids.len());
+        let mut seen = std::collections::BTreeSet::new();
+        for id in spreadsheet_ids {
+            if seen.insert(id.clone()) {
+                unique.push(id);
+            }
+        }
+        let app = AppId::parse("sheets_mcp")?;
+        let entry = self.registry.get(&app)?;
+        entry.app.transport.mcp()?;
+        let destination = crate::domain::integrations::authority::ApprovedDestination::parse(
+            super::manifests::SHEETS_MCP_ENDPOINT,
+        )?;
+        if !entry.app.destinations.contains(&destination) {
+            return Err(IntegrationError::Denied);
+        }
+        self.transports.mcp_destination(&destination)?;
+        for _ in 0..2 {
+            let credential = self
+                .credentials
+                .resolve_owner_sheets_credential(owner, account, expected, &work)
+                .await
+                .map_err(discovery_error)?;
+            let generation = credential.generation;
+            let verified = self
+                .transports
+                .verify_google_spreadsheets(
+                    &destination,
+                    &unique,
+                    credential.injection,
+                    super::preparation::owner_sheets(
+                        self.credentials.clone(),
+                        owner,
+                        account,
+                        expected,
+                        &work,
+                        generation,
+                    ),
+                )
+                .await
+                .map_err(discovery_error)?;
+            match self
+                .credentials
+                .check_owner_sheets_generation(owner, account, expected, generation)
+                .await
+            {
+                Ok(()) => {
+                    return self
+                        .credentials
+                        .save_verified_spreadsheets(owner, account, expected, generation, &verified)
+                        .await;
+                }
+                Err(IntegrationError::Conflict) => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Err(IntegrationError::Conflict)
+    }
 }
 
 fn discovery_error(error: ResolutionError) -> IntegrationError {
     match error {
         ResolutionError::Integration(error) => error,
         ResolutionError::ReconnectRequired => IntegrationError::Credential,
+        ResolutionError::AuthenticationRejected => IntegrationError::Authentication,
+        ResolutionError::QuotaExceeded => IntegrationError::QuotaExceeded,
         ResolutionError::CatalogChanged
         | ResolutionError::Configuration
         | ResolutionError::Retry(_, _) => IntegrationError::Unavailable,

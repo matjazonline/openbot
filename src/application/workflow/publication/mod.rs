@@ -161,11 +161,13 @@ pub fn freeze(
     })?;
     preflight::validate(&snapshots, &children, &parsed)?;
     let child_facts = dependencies::capture(company_id, &parsed, children, &snapshots.tools)?;
-    if child_facts
-        .children
-        .values()
-        .any(|child| !child.snapshots().google_tools.is_empty())
-    {
+    if child_facts.children.values().any(|child| {
+        child
+            .snapshots()
+            .google_tools
+            .iter()
+            .any(|tool| !crate::application::integrations::manifests::is_sheets_mcp_app(&tool.app))
+    }) {
         return Err(Diagnostic::at(
             "publication.google_mcp_child",
             "A Google MCP workflow must start from a manual selection",
@@ -236,6 +238,7 @@ fn manifest(
         "version_id":version_id, "compiled_hash":compiled.content_hash(),
         "dependencies":dependencies, "dependency_hashes":dependency_hashes,
         "roles":compiled.role_references(),
+        "sheet_targets":compiled.sheet_targets(),
         "child_hashes":child_hashes,
         "resources":compiled.representation()["definition"]["resources"],
     });

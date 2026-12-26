@@ -109,7 +109,18 @@ pub struct BindingProposal {
     pub google_consent: Option<GoogleConsent>,
     pub unit_name: Option<String>,
     pub reviewed_tools: Vec<ReviewedGoogleTool>,
+    pub reviewed_sheets: Vec<crate::application::integrations::sheets::GoogleSheetGrant>,
+    pub policy_digest: Option<AppPolicyDigest>,
     pub eligible_account: Option<AccountId>,
+}
+
+/// Owner-visible summary of a company grant across connections (no ungranted files or secrets).
+#[derive(Debug, Clone, Serialize)]
+pub struct OwnerGrantSummary {
+    pub company_name: String,
+    pub connection_slug: String,
+    pub unit_name: Option<String>,
+    pub reviewed_sheets: Vec<crate::application::integrations::sheets::GoogleSheetGrant>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -155,6 +166,20 @@ pub trait IntegrationBindings: Send + Sync {
         authorization: AuthorizationRevision,
         screening_accepted: Option<AppPolicyDigest>,
     ) -> AppResult<UseGrant>;
+    async fn confirm_screened_with_digest(
+        &self,
+        owner: VerifiedOwner,
+        proposal: Uuid,
+        account: AccountId,
+        authorization: AuthorizationRevision,
+        screening_accepted: Option<AppPolicyDigest>,
+        policy_digest: Option<AppPolicyDigest>,
+    ) -> AppResult<UseGrant>;
+    async fn owner_grant_summaries(
+        &self,
+        owner: &VerifiedOwner,
+        grants: &[UseGrant],
+    ) -> AppResult<std::collections::BTreeMap<UseGrantId, OwnerGrantSummary>>;
     async fn reset_google(
         &self,
         actor: Uuid,
@@ -196,6 +221,8 @@ pub struct BindingSourceInfo {
 pub struct GoogleSetupInfo {
     pub app: AppId,
     pub phase: GoogleSetupPhase,
+    pub reconfirm_pending: bool,
+    pub reviewed_sheets: Vec<crate::application::integrations::sheets::GoogleSheetGrant>,
 }
 pub enum CurrentCredentialSource {
     Owned,

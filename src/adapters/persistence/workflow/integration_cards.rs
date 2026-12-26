@@ -192,7 +192,9 @@ fn parse_card_step(
         "integration.request_connect" => {
             let raw_app = inputs.get("app").and_then(Value::as_str).ok_or(())?;
             let app_id = AppId::parse(raw_app).map_err(|_| ())?;
-            if is_google_mcp_app(&app_id) != reserved {
+            if is_google_mcp_app(&app_id) != reserved
+                || crate::application::integrations::manifests::is_sheets_mcp_app(&app_id)
+            {
                 return Err(());
             }
             let app_display_name = notices.resolve_connect_app(app_id.as_str()).ok_or(())?;

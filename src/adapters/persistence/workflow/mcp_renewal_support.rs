@@ -302,6 +302,7 @@ async fn configure_google(
                 expected_version: None,
                 approval_required: false,
             }],
+            sheet_grants: Vec::new(),
         },
     )
     .await

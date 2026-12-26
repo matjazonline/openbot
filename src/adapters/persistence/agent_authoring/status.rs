@@ -15,7 +15,7 @@ SELECT binding.id,
     CASE
         WHEN binding.kind='http' AND (http_connection.id IS NULL OR NOT http_connection.enabled)
             THEN 'connection_unavailable'
-        WHEN binding.kind='mcp' AND (mcp_connection.id IS NULL OR NOT mcp_connection.enabled OR mcp_connection.deleted_at IS NOT NULL)
+        WHEN binding.kind='mcp' AND (mcp_connection.id IS NULL OR NOT mcp_connection.enabled OR mcp_connection.deleted_at IS NOT NULL OR mcp_connection.google_app_id IS NOT NULL)
             THEN 'connection_unavailable'
         WHEN binding.kind='mcp' AND (mcp_grant.tool_name IS NULL OR mcp_grant.revoked_at IS NOT NULL)
             THEN 'grant_required'

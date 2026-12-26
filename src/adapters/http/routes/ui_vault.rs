@@ -25,6 +25,7 @@ pub fn router() -> Router<AppState> {
         .merge(super::ui_vault_bindings::router())
         .merge(super::ui_vault_connect::router())
         .merge(super::ui_vault_cards::router())
+        .merge(sheets::router())
         .route("/ui/profile/vault", get(page))
         .route("/ui/profile/vault/{entry_id}", get(detail))
 }
@@ -120,6 +121,9 @@ pub(super) struct GrantQuery {
 }
 pub(super) async fn detail(
     State(gateway): State<Arc<dyn IntegrationGateway>>,
+    State(bindings): State<
+        Arc<dyn crate::application::use_cases::integration_binding::IntegrationBindings>,
+    >,
     user: AuthenticatedUser,
     Path(id): Path<Uuid>,
     Query(query): Query<GrantQuery>,
@@ -128,6 +132,10 @@ pub(super) async fn detail(
     let grants = gateway
         .inspect_grants(&owner, AccountId::new(id), query.after.map(UseGrantId::new))
         .await?;
+    let summaries = bindings
+        .owner_grant_summaries(&owner, &grants.grants)
+        .await
+        .unwrap_or_default();
     let account = gateway.get_account(&owner, AccountId::new(id)).await?;
     let mut html = pages::vault::vault_content(
         &AccountPage {
@@ -140,6 +148,7 @@ pub(super) async fn detail(
     html.push_str(&super::ui_vault_bindings::grant_content(
         AccountId::new(id),
         &grants,
+        &summaries,
     ));
     Ok(Html(pages::base_layout("Vault account", &html)))
 }
@@ -197,5 +206,6 @@ async fn disconnect(
         .await?;
     fragment(gateway.as_ref(), &owner, Some("Account disconnected")).await
 }
+pub(super) mod sheets;
 #[cfg(test)]
 mod tests;

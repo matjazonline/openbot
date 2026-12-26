@@ -32,25 +32,40 @@ pub(super) async fn review(
     let setup = google_setup::on(&mut tx, company.as_uuid(), connection.id)
         .await?
         .ok_or_else(missing)?;
-    if !matches!(
+    let is_sheets = crate::application::integrations::manifests::is_sheets_mcp_app(&setup.app);
+    let post_active_edit = is_sheets
+        && (setup.phase == GoogleSetupPhase::Active
+            || (setup.phase == GoogleSetupPhase::Reviewed && setup.proposal.is_none()));
+    if post_active_edit {
+        // Post-active Sheets policy edit: atomically invalidate active consent, revoke the
+        // superseded use grant, keep discovery_json, and transition to reviewed (proposal NULL)
+        // so the owner must confirm the new revision & digest before re-enabling.
+    } else if !matches!(
         setup.phase,
         GoogleSetupPhase::Discovered | GoogleSetupPhase::Reviewed
     ) || connection.enabled
     {
         return Err(conflict());
     }
-    let deadline = google_setup::discovery_deadline_on(
-        &mut tx,
-        company.as_uuid(),
-        connection.id,
-        setup.proposal,
-    )
-    .await?;
+    let deadline = if post_active_edit {
+        None
+    } else {
+        Some(
+            google_setup::discovery_deadline_on(
+                &mut tx,
+                company.as_uuid(),
+                connection.id,
+                setup.proposal,
+            )
+            .await?,
+        )
+    };
     let prepared = prepare(company, &connection, &setup.app, review.tools)?;
     let names = prepared
         .iter()
         .map(|(item, _)| item.name.clone())
         .collect::<Vec<_>>();
+    let sheet_grants = prepare_sheet_grants(is_sheets, &names, review.sheet_grants)?;
     replace_grants(&mut tx, company.as_uuid(), connection.id, &names).await?;
     for (item, operation) in prepared {
         register_on(
@@ -62,21 +77,88 @@ pub(super) async fn review(
         )
         .await?;
     }
-    let saved = sqlx::query(
-        "UPDATE company_mcp_connections SET google_setup_phase='reviewed',revision=revision+1
-         WHERE company_id=$1 AND id=$2 AND revision=$3 AND $4>clock_timestamp()",
-    )
-    .bind(company.as_uuid())
-    .bind(connection.id)
-    .bind(connection.revision)
-    .bind(deadline)
-    .execute(&mut *tx)
-    .await?;
+    if is_sheets {
+        google_setup::replace_sheet_grants_on(
+            &mut tx,
+            company.as_uuid(),
+            connection.id,
+            &sheet_grants,
+        )
+        .await?;
+    }
+    let saved = if post_active_edit {
+        crate::adapters::persistence::integrations::PostgresVault::revoke_binding_grant_on(
+            &mut tx,
+            company.as_uuid(),
+            connection.id,
+        )
+        .await?;
+        sqlx::query(
+            "UPDATE company_mcp_connections
+             SET google_setup_phase='reviewed', google_proposal_id=NULL, enabled=false,
+                 auth_type='none', integration_account_id=NULL, integration_grant_id=NULL,
+                 integration_authorization=NULL, integration_grant_revision=NULL,
+                 revision=revision+1, credential_revision=credential_revision+1
+             WHERE company_id=$1 AND id=$2 AND revision=$3",
+        )
+        .bind(company.as_uuid())
+        .bind(connection.id)
+        .bind(connection.revision)
+        .execute(&mut *tx)
+        .await?
+    } else {
+        sqlx::query(
+            "UPDATE company_mcp_connections SET google_setup_phase='reviewed',revision=revision+1
+             WHERE company_id=$1 AND id=$2 AND revision=$3 AND $4>clock_timestamp()",
+        )
+        .bind(company.as_uuid())
+        .bind(connection.id)
+        .bind(connection.revision)
+        .bind(deadline.expect("discovery deadline required"))
+        .execute(&mut *tx)
+        .await?
+    };
     if saved.rows_affected() != 1 {
         return Err(conflict());
     }
     tx.commit().await?;
     Ok(())
+}
+
+fn prepare_sheet_grants(
+    is_sheets: bool,
+    allowed_tools: &[McpToolName],
+    mut grants: Vec<crate::application::integrations::sheets::GoogleSheetGrant>,
+) -> AppResult<Vec<crate::application::integrations::sheets::GoogleSheetGrant>> {
+    use crate::application::integrations::sheets::{
+        MAX_SHEETS_FILES_PER_CONNECTION, MAX_SHEETS_GRANTS_PER_CONNECTION,
+    };
+    if !is_sheets {
+        if !grants.is_empty() {
+            return Err(invalid());
+        }
+        return Ok(Vec::new());
+    }
+    if grants.is_empty() || grants.len() > MAX_SHEETS_GRANTS_PER_CONNECTION {
+        return Err(invalid());
+    }
+    grants.sort();
+    if grants.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err(invalid());
+    }
+    let distinct_files: std::collections::BTreeSet<&str> = grants
+        .iter()
+        .map(|grant| grant.spreadsheet_id.as_str())
+        .collect();
+    if distinct_files.len() > MAX_SHEETS_FILES_PER_CONNECTION {
+        return Err(invalid());
+    }
+    for grant in &grants {
+        if !allowed_tools.iter().any(|name| name == &grant.tool) {
+            return Err(invalid());
+        }
+    }
+    Ok(grants)
 }
 
 fn prepare(
@@ -206,21 +288,28 @@ pub(in crate::adapters::persistence::workflow) async fn check_run_selection_on(
             .fetch_one(&mut **tx)
             .await?;
     if reserved_google_mcp(connection.endpoint.as_str()) {
-        let source: Option<String> = sqlx::query_scalar(
-            "SELECT source_key FROM workflow_admissions WHERE company_id=$1 AND run_id=$2",
-        )
-        .bind(request.scope.company.as_uuid())
-        .bind(request.scope.run.as_uuid())
-        .fetch_optional(&mut **tx)
-        .await?;
         if !matches!(
             request.context.origin,
             crate::application::agent::ToolCallOrigin::Workflow
-        ) || !source
-            .as_deref()
-            .is_some_and(super::super::admission_binding::SourceKey::is_manual)
-        {
+        ) {
             return Err(missing());
+        }
+        let is_sheets = connection.endpoint.as_str()
+            == crate::application::integrations::manifests::SHEETS_MCP_ENDPOINT;
+        if !is_sheets {
+            let source: Option<String> = sqlx::query_scalar(
+                "SELECT source_key FROM workflow_admissions WHERE company_id=$1 AND run_id=$2",
+            )
+            .bind(request.scope.company.as_uuid())
+            .bind(request.scope.run.as_uuid())
+            .fetch_optional(&mut **tx)
+            .await?;
+            if !source
+                .as_deref()
+                .is_some_and(super::super::admission_binding::SourceKey::is_manual)
+            {
+                return Err(missing());
+            }
         }
     }
     check_selection_on(tx, connection, VersionId::new(version), &request.contract).await

@@ -87,6 +87,12 @@ pub enum AppError {
     #[error("MCP service rejected the configured credentials")]
     McpAuthentication,
 
+    #[error("MCP service requires interactive user confirmation")]
+    McpInteractionRequired,
+
+    #[error("MCP service quota exceeded")]
+    McpQuotaExceeded,
+
     #[error("Service unavailable: {0}")]
     ServiceUnavailable(String),
 

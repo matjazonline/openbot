@@ -3870,15 +3870,17 @@ CREATE TABLE public.company_mcp_connections (
         CHECK (NOT google_discovery_started OR google_setup_phase IS NOT DISTINCT FROM 'discovering'),
     CONSTRAINT company_mcp_google_setup_check CHECK (
         (google_app_id IS NULL AND google_setup_phase IS NULL AND google_proposal_id IS NULL
-            AND endpoint_url NOT IN ('https://gmailmcp.googleapis.com/mcp/v1self', 'https://calendarmcp.googleapis.com/mcp/v1self'))
+            AND endpoint_url NOT IN ('https://gmailmcp.googleapis.com/mcp/v1self', 'https://calendarmcp.googleapis.com/mcp/v1self', 'https://sheetsmcp.googleapis.com/mcp/v1self'))
         OR (google_app_id IS NOT NULL AND google_setup_phase IS NOT NULL
             AND (
                 (google_app_id IN ('gmail_mcp-read_only', 'gmail_mcp-reply_draft') AND endpoint_url='https://gmailmcp.googleapis.com/mcp/v1self')
                 OR (google_app_id IN ('calendar_mcp-read_only', 'calendar_mcp-create_event') AND endpoint_url='https://calendarmcp.googleapis.com/mcp/v1self')
+                OR (google_app_id='sheets_mcp' AND endpoint_url='https://sheetsmcp.googleapis.com/mcp/v1self')
             )
             AND (
                 (google_setup_phase='pending' AND google_proposal_id IS NULL AND NOT enabled AND auth_type='none' AND discovery_json='[]'::jsonb)
                 OR (google_setup_phase IN ('discovering','discovered','reviewed') AND google_proposal_id IS NOT NULL AND NOT enabled AND auth_type='integration')
+                OR (google_app_id='sheets_mcp' AND google_setup_phase='reviewed' AND google_proposal_id IS NULL AND NOT enabled AND auth_type='none' AND jsonb_array_length(discovery_json)>0)
                 OR (google_setup_phase='active' AND google_proposal_id IS NOT NULL AND enabled AND auth_type='integration')
             ))
     ),
@@ -16311,6 +16313,52 @@ CREATE INDEX integration_teardown_due ON public.integration_teardown_intents(ava
 
 -- Owner consent is module-owned. Host identities remain opaque, with no host FK.
 ALTER TABLE public.integration_accounts ADD UNIQUE (owner_namespace,owner_subject,id);
+
+-- Owner-verified Google Sheets files selected via Picker and proven through get_spreadsheet.
+CREATE TABLE public.integration_account_sheets (
+    owner_namespace text NOT NULL,
+    owner_subject text NOT NULL,
+    account_id uuid NOT NULL,
+    account_authorization bigint NOT NULL CHECK (account_authorization > 0),
+    spreadsheet_id text NOT NULL CHECK (octet_length(spreadsheet_id) BETWEEN 1 AND 256 AND spreadsheet_id ~ '^[A-Za-z0-9_-]+$'),
+    title text NOT NULL CHECK (octet_length(title) BETWEEN 1 AND 256 AND btrim(title) <> ''),
+    verified_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (account_id, spreadsheet_id),
+    FOREIGN KEY (owner_namespace, owner_subject, account_id)
+        REFERENCES public.integration_accounts(owner_namespace, owner_subject, id) ON DELETE CASCADE
+);
+CREATE FUNCTION public.guard_integration_account_sheets() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    owner_retired boolean;
+    account_config text;
+    account_auth bigint;
+    account_status text;
+BEGIN
+    SELECT retired INTO owner_retired FROM public.integration_owner_states
+        WHERE owner_namespace = NEW.owner_namespace AND owner_subject = NEW.owner_subject FOR SHARE;
+    IF owner_retired IS DISTINCT FROM false THEN
+        RAISE EXCEPTION USING ERRCODE = '23514', CONSTRAINT = 'integration_owner_retired', MESSAGE = 'Integration owner retired';
+    END IF;
+    SELECT auth_config_id, authorization_revision, status INTO account_config, account_auth, account_status
+        FROM public.integration_accounts
+        WHERE owner_namespace = NEW.owner_namespace AND owner_subject = NEW.owner_subject AND id = NEW.account_id
+        FOR UPDATE;
+    IF account_config IS DISTINCT FROM 'sheets_mcp' OR account_status IS DISTINCT FROM 'ready'
+        OR account_auth IS DISTINCT FROM NEW.account_authorization THEN
+        RAISE EXCEPTION USING ERRCODE = '23514', CONSTRAINT = 'integration_account_sheets_authorization', MESSAGE = 'Stale or ineligible Sheets account';
+    END IF;
+    IF TG_OP = 'INSERT' AND NOT EXISTS (
+        SELECT 1 FROM public.integration_account_sheets
+        WHERE account_id = NEW.account_id AND spreadsheet_id = NEW.spreadsheet_id
+    ) AND (
+        SELECT count(*) FROM public.integration_account_sheets WHERE account_id = NEW.account_id
+    ) >= 256 THEN
+        RAISE EXCEPTION USING ERRCODE = '23514', CONSTRAINT = 'integration_account_sheets_cap', MESSAGE = 'Verified spreadsheets limit';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER integration_account_sheets_guard BEFORE INSERT OR UPDATE ON public.integration_account_sheets
+    FOR EACH ROW EXECUTE FUNCTION public.guard_integration_account_sheets();
 CREATE TABLE public.integration_use_grants (
     id uuid PRIMARY KEY,
     account_id uuid NOT NULL,
@@ -16434,6 +16482,11 @@ CREATE TABLE public.integration_binding_proposals (
     google_unit_id uuid,
     google_card_wait uuid UNIQUE CHECK (google_card_wait IS NULL OR google_consent IS NOT DISTINCT FROM 'activate'),
     google_reviewed_tools jsonb NOT NULL DEFAULT '[]'::jsonb,
+    google_reviewed_sheets jsonb NOT NULL DEFAULT '[]'::jsonb
+        CHECK (jsonb_typeof(google_reviewed_sheets) = 'array'
+            AND jsonb_array_length(google_reviewed_sheets) <= 128
+            AND octet_length(google_reviewed_sheets::text) <= 65536),
+    google_policy_digest text CHECK (google_policy_digest IS NULL OR google_policy_digest ~ '^[0-9a-f]{64}$'),
     google_screening_digest text CHECK (google_screening_digest ~ '^[0-9a-f]{64}$'),
     google_session_id uuid,
     google_authorization bigint CHECK (google_authorization > 0),
@@ -16464,11 +16517,11 @@ BEGIN
         IF (OLD.google_consent IS NOT NULL OR NEW.google_consent IS NOT NULL) AND
             (ROW(NEW.id, NEW.company_id, NEW.connection_id, NEW.kind, NEW.administrator_id,
                 NEW.google_unit_id, NEW.google_consent, NEW.connection_revision, NEW.app_id, NEW.destination,
-                NEW.app_policy, NEW.google_reviewed_tools)
+                NEW.app_policy, NEW.google_reviewed_tools, NEW.google_reviewed_sheets, NEW.google_policy_digest)
              IS DISTINCT FROM
              ROW(OLD.id, OLD.company_id, OLD.connection_id, OLD.kind, OLD.administrator_id,
                 OLD.google_unit_id, OLD.google_consent, OLD.connection_revision, OLD.app_id, OLD.destination,
-                OLD.app_policy, OLD.google_reviewed_tools)
+                OLD.app_policy, OLD.google_reviewed_tools, OLD.google_reviewed_sheets, OLD.google_policy_digest)
              OR (OLD.consumed AND ROW(NEW.consumed, NEW.confirmed_by, NEW.confirmed_account_id,
                     NEW.google_authorization, NEW.google_session_id, NEW.google_screening_digest)
                   IS DISTINCT FROM ROW(OLD.consumed, OLD.confirmed_by, OLD.confirmed_account_id,
@@ -16477,7 +16530,7 @@ BEGIN
             RAISE EXCEPTION 'Google proposal identity changed' USING ERRCODE = '23514';
         END IF;
         IF OLD.google_card_wait IS NULL AND NEW.google_card_wait IS NOT NULL AND (
-            NEW.consumed OR NOT EXISTS (
+            NEW.consumed OR NEW.app_id = 'sheets_mcp' OR NOT EXISTS (
                 SELECT 1 FROM public.company_mcp_connections AS connection
                 WHERE connection.company_id=NEW.company_id AND connection.id=NEW.connection_id
                   AND connection.unit_id=NEW.google_unit_id AND connection.google_setup_phase='reviewed'
@@ -16487,7 +16540,12 @@ BEGIN
             RAISE EXCEPTION 'Google card proposal is stale' USING ERRCODE = '23514';
         END IF;
     ELSIF NEW.google_consent IS NOT NULL AND (
-        NEW.consumed OR NEW.google_card_wait IS NOT NULL OR NOT EXISTS (
+        NEW.consumed OR NEW.google_card_wait IS NOT NULL
+        OR ((NEW.app_id <> 'sheets_mcp' OR NEW.google_consent = 'discover')
+            AND (NEW.google_reviewed_sheets <> '[]'::jsonb OR NEW.google_policy_digest IS NOT NULL))
+        OR (NEW.app_id = 'sheets_mcp' AND NEW.google_consent = 'activate'
+            AND (jsonb_array_length(NEW.google_reviewed_sheets) < 1 OR NEW.google_policy_digest IS NULL))
+        OR NOT EXISTS (
             SELECT 1 FROM public.company_mcp_connections AS connection
             WHERE connection.company_id=NEW.company_id AND connection.id=NEW.connection_id
               AND connection.unit_id=NEW.google_unit_id AND connection.google_app_id=NEW.app_id
@@ -16505,9 +16563,92 @@ CREATE TRIGGER google_proposal_identity
 BEFORE INSERT OR UPDATE ON public.integration_binding_proposals
 FOR EACH ROW EXECUTE FUNCTION public.check_google_proposal_identity();
 
+-- Per-connection (spreadsheet_id, tool_name) grants for Google Sheets MCP connections.
+CREATE TABLE public.company_mcp_sheet_grants (
+    company_id uuid NOT NULL,
+    connection_id uuid NOT NULL,
+    spreadsheet_id text NOT NULL CHECK (octet_length(spreadsheet_id) BETWEEN 1 AND 256 AND spreadsheet_id ~ '^[A-Za-z0-9_-]+$'),
+    tool_name text NOT NULL CHECK (tool_name IN ('get_spreadsheet', 'get_values', 'append_values', 'update_values')),
+    PRIMARY KEY (company_id, connection_id, spreadsheet_id, tool_name),
+    FOREIGN KEY (company_id, connection_id)
+        REFERENCES public.company_mcp_connections (company_id, id) ON DELETE CASCADE
+);
+
+CREATE FUNCTION public.guard_company_mcp_sheet_grants() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    pair_count integer;
+    sheet_count integer;
+BEGIN
+    IF TG_OP = 'UPDATE' THEN
+        RAISE EXCEPTION USING ERRCODE = '23514', CONSTRAINT = 'company_mcp_sheet_grants_immutable',
+            MESSAGE = 'Sheet grants are immutable; delete and insert instead';
+    END IF;
+    PERFORM 1 FROM public.company_mcp_connections
+    WHERE company_id = NEW.company_id AND id = NEW.connection_id
+      AND deleted_at IS NULL AND google_app_id = 'sheets_mcp'
+      AND endpoint_url = 'https://sheetsmcp.googleapis.com/mcp/v1self'
+    FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION USING ERRCODE = '23514', CONSTRAINT = 'company_mcp_sheet_grants_connection',
+            MESSAGE = 'Sheet grants require a live Google Sheets MCP connection';
+    END IF;
+    PERFORM 1 FROM public.company_mcp_tool_grants
+    WHERE company_id = NEW.company_id AND connection_id = NEW.connection_id
+      AND tool_name = NEW.tool_name AND revoked_at IS NULL
+    FOR SHARE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION USING ERRCODE = '23514', CONSTRAINT = 'company_mcp_sheet_grants_tool',
+            MESSAGE = 'Sheet grant requires an active tool grant on the same connection';
+    END IF;
+    IF TG_OP = 'INSERT' AND NOT EXISTS (
+        SELECT 1 FROM public.company_mcp_sheet_grants
+        WHERE company_id = NEW.company_id AND connection_id = NEW.connection_id
+          AND spreadsheet_id = NEW.spreadsheet_id AND tool_name = NEW.tool_name
+    ) THEN
+        SELECT count(*), count(DISTINCT spreadsheet_id)
+        INTO pair_count, sheet_count
+        FROM public.company_mcp_sheet_grants
+        WHERE company_id = NEW.company_id AND connection_id = NEW.connection_id;
+        IF pair_count >= 128 THEN
+            RAISE EXCEPTION USING ERRCODE = '23514', CONSTRAINT = 'company_mcp_sheet_grants_cap',
+                MESSAGE = 'Maximum 128 (spreadsheet, tool) grants per connection';
+        END IF;
+        IF sheet_count >= 32 AND NOT EXISTS (
+            SELECT 1 FROM public.company_mcp_sheet_grants
+            WHERE company_id = NEW.company_id AND connection_id = NEW.connection_id
+              AND spreadsheet_id = NEW.spreadsheet_id
+        ) THEN
+            RAISE EXCEPTION USING ERRCODE = '23514', CONSTRAINT = 'company_mcp_sheet_grants_files_cap',
+                MESSAGE = 'Maximum 32 distinct spreadsheets per connection';
+        END IF;
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER company_mcp_sheet_grants_guard
+BEFORE INSERT OR UPDATE ON public.company_mcp_sheet_grants
+FOR EACH ROW EXECUTE FUNCTION public.guard_company_mcp_sheet_grants();
+
+CREATE FUNCTION public.cascade_revoke_mcp_sheet_grants() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.revoked_at IS NOT NULL THEN
+        DELETE FROM public.company_mcp_sheet_grants
+        WHERE company_id = NEW.company_id
+          AND connection_id = NEW.connection_id
+          AND tool_name = NEW.tool_name;
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER company_mcp_tool_grant_sheet_cascade
+AFTER UPDATE OF revoked_at ON public.company_mcp_tool_grants
+FOR EACH ROW EXECUTE FUNCTION public.cascade_revoke_mcp_sheet_grants();
+
 CREATE FUNCTION public.check_installed_google_proposal() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     -- Discovery and review retain the proposal which authorized the original list.
+    -- Sheets connections may also transition active -> reviewed (clearing google_proposal_id)
+    -- on an atomic policy edit and reviewed (NULL) -> active upon fresh owner confirmation.
     IF TG_OP='UPDATE' AND NEW.google_proposal_id IS NOT NULL
        AND NEW.google_proposal_id IS DISTINCT FROM OLD.google_proposal_id
        AND (
@@ -22101,6 +22242,7 @@ CREATE FUNCTION public.native_mcp_tool_source_live(tenant uuid, tool jsonb) RETU
         JOIN public.company_mcp_tool_grants AS permission ON permission.company_id=connection.company_id AND permission.connection_id=connection.id
         WHERE connection.company_id=tenant AND connection.id=(tool#>>'{binding,source,connection}')::uuid
             AND connection.enabled AND connection.deleted_at IS NULL
+            AND connection.google_app_id IS NULL
             AND ((connection.auth_type IN ('none','bearer') AND connection.integration_grant_id IS NULL
                     AND (connection.auth_type='none' OR EXISTS(SELECT 1 FROM public.company_mcp_credentials WHERE company_id=tenant AND connection_id=connection.id)))
                 OR (connection.auth_type='integration' AND public.integration_mcp_reference_ready(

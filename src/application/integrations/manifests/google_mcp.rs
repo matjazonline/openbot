@@ -7,6 +7,7 @@ use super::*;
 pub(crate) const GOOGLE_MCP_PREFIX: &str = "GOOGLE_MCP";
 pub(crate) const GMAIL_MCP_ENDPOINT: &str = "https://gmailmcp.googleapis.com/mcp/v1self";
 pub(crate) const CALENDAR_MCP_ENDPOINT: &str = "https://calendarmcp.googleapis.com/mcp/v1self";
+pub(crate) const SHEETS_MCP_ENDPOINT: &str = "https://sheetsmcp.googleapis.com/mcp/v1self";
 pub(crate) const GOOGLE_USERINFO_ENDPOINT: &str =
     "https://openidconnect.googleapis.com/v1/userinfo";
 pub(crate) const GOOGLE_MCP_ARGUMENT_POLICY_VERSION: u8 = 2;
@@ -69,7 +70,10 @@ pub(crate) fn reply_subject(mut subject: &str) -> String {
 }
 
 pub(crate) fn is_google_mcp(endpoint: &str) -> bool {
-    matches!(endpoint, GMAIL_MCP_ENDPOINT | CALENDAR_MCP_ENDPOINT)
+    matches!(
+        endpoint,
+        GMAIL_MCP_ENDPOINT | CALENDAR_MCP_ENDPOINT | SHEETS_MCP_ENDPOINT
+    )
 }
 
 pub(crate) fn is_google_mcp_app(app: &AppId) -> bool {
@@ -79,10 +83,15 @@ pub(crate) fn is_google_mcp_app(app: &AppId) -> bool {
             | "gmail_mcp-reply_draft"
             | "calendar_mcp-read_only"
             | "calendar_mcp-create_event"
+            | "sheets_mcp"
     )
 }
 
-/// These hosts serve the two first-party products. Reserve the host so aliases
+pub(crate) fn is_sheets_mcp_app(app: &AppId) -> bool {
+    app.as_str() == "sheets_mcp"
+}
+
+/// These hosts serve the first-party Google MCP products. Reserve the host so aliases
 /// cannot opt out by changing the port, path, case or terminal DNS dot.
 pub(crate) fn reserved_google_mcp(raw: &str) -> bool {
     url::Url::parse(raw)
@@ -94,7 +103,9 @@ pub(crate) fn reserved_google_mcp(raw: &str) -> bool {
         .is_some_and(|host| {
             matches!(
                 host.as_str(),
-                "gmailmcp.googleapis.com" | "calendarmcp.googleapis.com"
+                "gmailmcp.googleapis.com"
+                    | "calendarmcp.googleapis.com"
+                    | "sheetsmcp.googleapis.com"
             )
         })
 }
@@ -159,6 +170,10 @@ pub(crate) enum GoogleMcpTool {
     GetEvent,
     SuggestTime,
     CreateEvent,
+    GetSpreadsheet,
+    GetValues,
+    AppendValues,
+    UpdateValues,
 }
 
 impl GoogleMcpTool {
@@ -179,12 +194,19 @@ impl GoogleMcpTool {
                 Ok(SuggestTime)
             }
             ("calendar_mcp-create_event", "create_event") => Ok(CreateEvent),
+            ("sheets_mcp", "get_spreadsheet") => Ok(GetSpreadsheet),
+            ("sheets_mcp", "get_values") => Ok(GetValues),
+            ("sheets_mcp", "append_values") => Ok(AppendValues),
+            ("sheets_mcp", "update_values") => Ok(UpdateValues),
             _ => Err(IntegrationError::Denied),
         }
     }
 
     pub(crate) fn permits_approval(self, approval: bool) -> bool {
-        self == Self::CreateDraft || approval == self.approval_required()
+        matches!(
+            self,
+            Self::CreateDraft | Self::AppendValues | Self::UpdateValues
+        ) || approval == self.approval_required()
     }
 
     pub(crate) fn name(self) -> &'static str {
@@ -197,6 +219,10 @@ impl GoogleMcpTool {
             Self::GetEvent => "get_event",
             Self::SuggestTime => "suggest_time",
             Self::CreateEvent => "create_event",
+            Self::GetSpreadsheet => "get_spreadsheet",
+            Self::GetValues => "get_values",
+            Self::AppendValues => "append_values",
+            Self::UpdateValues => "update_values",
         }
     }
 
@@ -206,6 +232,8 @@ impl GoogleMcpTool {
             Self::SearchThreads | Self::GetThread | Self::GetMessage => "gmail.read",
             Self::ListEvents | Self::GetEvent | Self::SuggestTime => "calendar.read",
             Self::CreateEvent => "calendar.create",
+            Self::GetSpreadsheet | Self::GetValues => "sheets.read",
+            Self::AppendValues | Self::UpdateValues => "sheets.write",
         }
     }
 
@@ -217,11 +245,17 @@ impl GoogleMcpTool {
             Self::ListEvents | Self::GetEvent | Self::SuggestTime | Self::CreateEvent => {
                 CALENDAR_MCP_ENDPOINT
             }
+            Self::GetSpreadsheet | Self::GetValues | Self::AppendValues | Self::UpdateValues => {
+                SHEETS_MCP_ENDPOINT
+            }
         }
     }
 
     pub(crate) fn read_only(self) -> bool {
-        !matches!(self, Self::CreateDraft | Self::CreateEvent)
+        !matches!(
+            self,
+            Self::CreateDraft | Self::CreateEvent | Self::AppendValues | Self::UpdateValues
+        )
     }
 
     pub(crate) fn approval_required(self) -> bool {
@@ -233,6 +267,12 @@ impl GoogleMcpTool {
             Self::ListEvents | Self::GetEvent | Self::SuggestTime | Self::CreateEvent
         ) {
             return crate::application::integrations::calendar::validate_arguments(self, arguments);
+        }
+        if matches!(
+            self,
+            Self::GetSpreadsheet | Self::GetValues | Self::AppendValues | Self::UpdateValues
+        ) {
+            return crate::application::integrations::sheets::validate_arguments(self, arguments);
         }
         if self == Self::SearchThreads {
             return GmailSearchArguments::validate(arguments);
@@ -286,7 +326,11 @@ impl GoogleMcpTool {
             | Self::ListEvents
             | Self::GetEvent
             | Self::SuggestTime
-            | Self::CreateEvent => false,
+            | Self::CreateEvent
+            | Self::GetSpreadsheet
+            | Self::GetValues
+            | Self::AppendValues
+            | Self::UpdateValues => false,
         };
         if !valid {
             return Err(IntegrationError::Denied);
@@ -326,6 +370,10 @@ impl GoogleMcpManifest {
             ),
             CALENDAR_MCP_ENDPOINT => {
                 self.validate_calendar_bundle(manifest)?;
+                true
+            }
+            SHEETS_MCP_ENDPOINT => {
+                self.validate_sheets_bundle(manifest)?;
                 true
             }
             _ => false,
@@ -400,6 +448,9 @@ impl GoogleMcpManifest {
                 (CALENDAR_MCP_ENDPOINT, "calendar.read" | "calendar.create") => {
                     &["https://www.googleapis.com/auth/calendar.events"]
                 }
+                (SHEETS_MCP_ENDPOINT, "sheets.read" | "sheets.write") => {
+                    &["https://www.googleapis.com/auth/drive.file"]
+                }
                 _ => return Err(IntegrationError::Invalid),
             };
             if oauth
@@ -460,6 +511,19 @@ impl GoogleMcpManifest {
             _ => return Err(IntegrationError::Invalid),
         };
         if manifest.capabilities != capabilities
+            || !manifest.capability_bundles.is_empty()
+            || self.tools.iter().copied().collect::<BTreeSet<_>>() != tools
+        {
+            return Err(IntegrationError::Invalid);
+        }
+        Ok(())
+    }
+
+    fn validate_sheets_bundle(&self, manifest: &ConnectorManifest) -> IntegrationResult<()> {
+        use GoogleMcpTool::*;
+        let tools = BTreeSet::from([GetSpreadsheet, GetValues, AppendValues, UpdateValues]);
+        if manifest.id != "sheets_mcp"
+            || manifest.capabilities != ["sheets.read", "sheets.write"]
             || !manifest.capability_bundles.is_empty()
             || self.tools.iter().copied().collect::<BTreeSet<_>>() != tools
         {

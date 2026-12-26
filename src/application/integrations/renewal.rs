@@ -28,6 +28,10 @@ pub(crate) enum ResolutionError {
     Configuration,
     #[error("The reviewed provider catalogue changed")]
     CatalogChanged,
+    #[error("Provider quota exceeded")]
+    QuotaExceeded,
+    #[error("Provider rejected the credential")]
+    AuthenticationRejected,
     #[error("Credential resolution cancelled")]
     Cancelled,
 }
@@ -143,6 +147,28 @@ pub(crate) trait ExecutionCredentials: CredentialResolver {
         context: &ExecutionContext,
         generation: CredentialGeneration,
     ) -> IntegrationResult<()>;
+    async fn resolve_owner_sheets_credential(
+        &self,
+        owner: &super::VerifiedOwner,
+        account: AccountId,
+        expected: AuthorizationRevision,
+        work: &super::ConnectWork,
+    ) -> ResolutionResult<super::private::ResolvedOwnerCredential>;
+    async fn check_owner_sheets_generation(
+        &self,
+        owner: &super::VerifiedOwner,
+        account: AccountId,
+        expected: AuthorizationRevision,
+        generation: CredentialGeneration,
+    ) -> IntegrationResult<()>;
+    async fn save_verified_spreadsheets(
+        &self,
+        owner: &super::VerifiedOwner,
+        account: AccountId,
+        expected: AuthorizationRevision,
+        generation: CredentialGeneration,
+        verified: &[VerifiedSpreadsheet],
+    ) -> IntegrationResult<Vec<VerifiedSpreadsheet>>;
 }
 
 impl RenewalStrategy {

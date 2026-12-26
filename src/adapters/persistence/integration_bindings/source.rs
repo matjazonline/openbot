@@ -89,12 +89,31 @@ impl PostgresIntegrationBindings {
             },
         };
         let google_setup = if target.kind == BindingKind::Mcp {
-            super::super::mcp::google_setup::on(&mut tx, target.company, target.connection)
-                .await?
-                .map(|setup| GoogleSetupInfo {
+            if let Some(setup) =
+                super::super::mcp::google_setup::on(&mut tx, target.company, target.connection)
+                    .await?
+            {
+                let reviewed_sheets =
+                    if crate::application::integrations::manifests::is_sheets_mcp_app(&setup.app) {
+                        super::super::mcp::google_setup::sheet_grants_on(
+                            &mut tx,
+                            target.company,
+                            target.connection,
+                        )
+                        .await?
+                    } else {
+                        Vec::new()
+                    };
+                Some(GoogleSetupInfo {
+                    reconfirm_pending: setup.phase == GoogleSetupPhase::Reviewed
+                        && setup.proposal.is_none(),
                     app: setup.app,
                     phase: setup.phase,
+                    reviewed_sheets,
                 })
+            } else {
+                None
+            }
         } else {
             None
         };

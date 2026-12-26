@@ -355,9 +355,13 @@ pub(super) fn ui_over(persistence: &PostgresPersistence, engine: &Engine, user: 
         departments: reads.0,
         attention: reads.1,
         learning: Some(Arc::new(
-            crate::application::learning::LearningUseCases::new(shared),
+            crate::application::learning::LearningUseCases::new(shared.clone()),
         )),
-        skills: None,
+        skills: Some(Arc::new(crate::use_cases::skill::SkillUseCases::new(
+            shared.clone(),
+            shared.clone(),
+            shared,
+        ))),
         config: crate::adapters::http::routes::ui::stream_tests::test_config(),
         user,
     }

@@ -440,6 +440,7 @@ pub(in crate::adapters::persistence) async fn available_on(
          FROM company_mcp_connections AS connection \
          JOIN departments AS unit ON unit.company_id=connection.company_id AND unit.id=connection.unit_id \
          WHERE connection.company_id=$1 AND connection.enabled AND connection.deleted_at IS NULL \
+           AND connection.google_app_id IS NULL \
            AND connection.unit_id = ANY($2) ORDER BY connection.slug LIMIT $3",
     )
     .bind(company)

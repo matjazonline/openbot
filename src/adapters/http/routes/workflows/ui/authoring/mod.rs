@@ -34,6 +34,7 @@ mod editor;
 mod library;
 mod reviewer_picker;
 mod sample;
+mod sheets_picker;
 mod tools;
 mod versions;
 
@@ -69,6 +70,26 @@ pub(super) async fn sample_for_fixture(
 ) -> WorkflowResult<Html<String>> {
     sample::sample(ui, path, query, body).await
 }
+
+#[cfg(test)]
+pub(in crate::adapters::http::routes::workflows::ui) async fn sheets_picker_for_fixture(
+    ui: Ui,
+    path: Path<Uuid>,
+    query: Query<CompanyQuery>,
+    form: axum::Form<sheets_picker::SheetsPickerForm>,
+) -> WorkflowResult<Html<String>> {
+    sheets_picker::picker(ui, path, query, form).await
+}
+
+#[cfg(test)]
+pub(in crate::adapters::http::routes::workflows::ui) async fn sheets_apply_for_fixture(
+    ui: Ui,
+    path: Path<Uuid>,
+    query: Query<CompanyQuery>,
+    form: axum::Form<sheets_picker::SheetsApplyForm>,
+) -> WorkflowResult<Html<String>> {
+    sheets_picker::apply(ui, path, query, form).await
+}
 use sample::*;
 use tools::*;
 use versions::*;
@@ -91,7 +112,7 @@ const COMPANY_TEMPLATE_DELETE_ROUTE: &str = "/ui/workflows/company-templates/{te
 const COMPANY_TEMPLATE_COPY_ROUTE: &str = "/ui/workflows/company-templates/{template_id}/copy";
 /// Every write this workspace registers; the CSRF test routes these same patterns.
 #[cfg(test)]
-const WRITE_ROUTES: [&str; 20] = [
+const WRITE_ROUTES: [&str; 22] = [
     NEW_ROUTE,
     COPY_ROUTE,
     SAVE_ROUTE,
@@ -112,12 +133,15 @@ const WRITE_ROUTES: [&str; 20] = [
     agent_picker::APPLY_ROUTE,
     reviewer_picker::PICKER_ROUTE,
     reviewer_picker::APPLY_ROUTE,
+    sheets_picker::PICKER_ROUTE,
+    sheets_picker::APPLY_ROUTE,
 ];
 
 pub(super) fn router() -> Router<AppState> {
     Router::new()
         .merge(agent_picker::router())
         .merge(reviewer_picker::router())
+        .merge(sheets_picker::router())
         .route("/ui/workflows", get(workspace))
         .route(
             "/ui/workflow-bindings/{binding_id}",

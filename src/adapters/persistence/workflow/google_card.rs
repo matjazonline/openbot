@@ -62,6 +62,11 @@ pub(super) async fn pin_on(
         app,
         destination,
     } = request;
+    if app == "sheets_mcp"
+        || destination == crate::application::integrations::manifests::SHEETS_MCP_ENDPOINT
+    {
+        return Ok(None);
+    }
     waits::lock_event_ingress_on(tx, scope.company, scope.run).await?;
     let competing: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM workflow_wait_events

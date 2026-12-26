@@ -52,6 +52,18 @@ pub(crate) trait AccountRepository: Send + Sync {
         id: AccountId,
         expected: AuthorizationRevision,
     ) -> IntegrationResult<()>;
+    async fn list_verified_spreadsheets(
+        &self,
+        owner: &AccountOwner,
+        account: AccountId,
+    ) -> IntegrationResult<Vec<VerifiedSpreadsheet>>;
+    async fn remove_verified_spreadsheet(
+        &self,
+        owner: &AccountOwner,
+        account: AccountId,
+        expected: AuthorizationRevision,
+        spreadsheet_id: &SpreadsheetId,
+    ) -> IntegrationResult<()>;
 }
 pub struct VaultManagement {
     repository: Arc<dyn AccountRepository>,
@@ -176,5 +188,25 @@ impl ManagementGateway for VaultManagement {
         after: Option<UseGrantId>,
     ) -> IntegrationResult<GrantInspection> {
         self.repository.grants(owner.owner(), id, after).await
+    }
+    async fn list_verified_spreadsheets(
+        &self,
+        owner: &VerifiedOwner,
+        id: AccountId,
+    ) -> IntegrationResult<Vec<VerifiedSpreadsheet>> {
+        self.repository
+            .list_verified_spreadsheets(owner.owner(), id)
+            .await
+    }
+    async fn remove_verified_spreadsheet(
+        &self,
+        owner: &VerifiedOwner,
+        id: AccountId,
+        expected: AuthorizationRevision,
+        spreadsheet_id: &SpreadsheetId,
+    ) -> IntegrationResult<()> {
+        self.repository
+            .remove_verified_spreadsheet(owner.owner(), id, expected, spreadsheet_id)
+            .await
     }
 }

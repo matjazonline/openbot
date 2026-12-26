@@ -77,6 +77,7 @@ pub(crate) mod decisions;
 pub(in crate::adapters::persistence) mod definitions;
 mod gmail_runtime;
 pub(crate) mod google_selection;
+mod sheets_runtime;
 pub(crate) mod triggers_admin;
 pub(in crate::adapters::persistence) use definitions::selectable_version_on;
 pub(in crate::adapters::persistence) use integration_cards::fail_recipient_card_waits_on;

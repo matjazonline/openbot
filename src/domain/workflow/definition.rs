@@ -1,8 +1,13 @@
 use super::{
-    Binding, ChoiceName, ResourceName, StepId, TransitionTarget, TypeName, VersionId, WorkflowId,
+    Binding, ChoiceName, ResourceName, SpreadsheetName, StepId, TransitionTarget, TypeName,
+    VersionId, WorkflowId,
 };
+use crate::domain::integrations::SpreadsheetId;
 use serde_json::Value;
 use std::collections::BTreeMap;
+
+pub const GOOGLE_SHEETS_CONTRACT: &str = "google-sheets-v1";
+pub const MAX_SLOT_SPREADSHEETS: usize = 32;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct WorkflowDefinition {
@@ -30,6 +35,30 @@ pub struct ResourceRequirement {
     pub slot: ResourceName,
     pub kind: TypeName,
     pub contract: Option<TypeName>,
+    /// Named Google Sheets declarations for `kind: mcp` + `contract: google-sheets-v1`.
+    /// Empty for all other resources.
+    pub spreadsheets: BTreeMap<SpreadsheetName, SpreadsheetId>,
+}
+
+impl ResourceRequirement {
+    /// Whether two resource declarations describe the same slot, kind, and contract,
+    /// independent of per-workflow local spreadsheet declarations (pinned children keep
+    /// their own `spreadsheets` declarations).
+    pub fn matches_slot_contract(&self, other: &Self) -> bool {
+        self.slot == other.slot && self.kind == other.kind && self.contract == other.contract
+    }
+}
+
+/// Immutable compiled resolution of one `google-sheets-v1` `mcp.call` step.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ResolvedSheetTarget {
+    pub step: StepId,
+    pub slot: ResourceName,
+    pub spreadsheet_name: SpreadsheetName,
+    pub spreadsheet_id: SpreadsheetId,
+    pub tool: TypeName,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<String>,
 }
 
 pub const MAX_EXECUTION_STEPS: u32 = 100_000;

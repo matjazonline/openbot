@@ -140,11 +140,13 @@ fn workflow_tool(
         .compiled
         .validate_params(&pin.params)
         .map_err(|_| fail("its parameters do not satisfy the pinned workflow"))?;
-    if definition
-        .resources
-        .iter()
-        .any(|slot| !parsed.definition.resources.contains(slot))
-    {
+    if definition.resources.iter().any(|slot| {
+        !parsed
+            .definition
+            .resources
+            .iter()
+            .any(|p| p.matches_slot_contract(slot))
+    }) {
         return Err(fail(
             "declare each of the pinned workflow's resource slots with the same kind and contract",
         ));

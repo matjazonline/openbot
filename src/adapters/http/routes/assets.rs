@@ -20,6 +20,7 @@ const LOGO_LIGHT_PNG: &[u8] = include_bytes!("../../../../assets/busybots-logo-l
 const APP_CSS: &[u8] = include_bytes!("../../../../assets/app.css");
 const HTMX_JS: &[u8] = include_bytes!("../../../../assets/htmx-2.0.4.min.js");
 const HTMX_SSE_JS: &[u8] = include_bytes!("../../../../assets/htmx-ext-sse-2.2.3.js");
+const GOOGLE_SHEETS_PICKER_JS: &[u8] = include_bytes!("../../../../assets/google-sheets-picker.js");
 
 /// Immutable because the URL changes whenever the asset does — a vendored file carries its version
 /// in the name, and the first-party bundles carry [`fingerprint`] of their bytes in the query.
@@ -61,6 +62,12 @@ static THEME_INIT_JS_URL: LazyLock<String> = LazyLock::new(|| {
         fingerprint(&[crate::adapters::http::pages::theme_init_javascript().as_bytes()])
     )
 });
+static GOOGLE_SHEETS_PICKER_JS_URL: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "/assets/google-sheets-picker.js?v={}",
+        fingerprint(&[GOOGLE_SHEETS_PICKER_JS])
+    )
+});
 
 /// The `<link>`/`<script>` URLs the page shells must use, fingerprinted so a rebuild invalidates.
 pub fn app_css_url() -> &'static str {
@@ -77,6 +84,10 @@ pub fn app_js_url() -> &'static str {
 
 pub fn theme_init_js_url() -> &'static str {
     &THEME_INIT_JS_URL
+}
+
+pub fn google_sheets_picker_js_url() -> &'static str {
+    &GOOGLE_SHEETS_PICKER_JS_URL
 }
 
 pub fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
@@ -103,6 +114,10 @@ pub fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
         )
         .route("/assets/app.js", get(app_javascript))
         .route("/assets/theme-init.js", get(theme_init_javascript))
+        .route(
+            "/assets/google-sheets-picker.js",
+            get(|| asset("text/javascript; charset=utf-8", GOOGLE_SHEETS_PICKER_JS)),
+        )
         .merge(super::building_assets::router())
 }
 

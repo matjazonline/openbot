@@ -1,0 +1,208 @@
+{
+  "version": 1,
+  "round": "GS-P03-B1-R2",
+  "artifact": "30467fb3fc9e8366b95eee35409c2b8279403652b181afb504e479d8b502cd1b",
+  "checks": [
+    {
+      "criteria": [
+        "P3-AC1",
+        "P3-AC2",
+        "P3-AC4"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib sheets_yaml_",
+      "fixture": "in-process YAML decoder, compiler, publication freeze/restore, authoring diff/rebase, count_unit_spreadsheets",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p03-b1-r2-sheets-yaml.txt",
+          "sha256": "0368183a20dfb0024f023f1a6f97e686db31db618b6216c4fa852120ddc41f48"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P3-AC2",
+        "P3-AC3",
+        "P3-AC4"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib sheets_publication_",
+      "fixture": "fresh isolated postgres database + scripted loopback OAuth and Sheets MCP servers + compare/company_template_form routes",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p03-b1-r2-sheets-publication.txt",
+          "sha256": "2743077754e42646f8628056c2252df6a1ddfa4e34f4ee8319ad801013b2baea"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P3-AC3",
+        "P3-AC4"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib sheets_grant_",
+      "fixture": "fresh isolated postgres database + scripted loopback OAuth and Sheets MCP servers",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p03-b1-r2-sheets-grant.txt",
+          "sha256": "31c75d7df4f9ef7b68e2d3fe4cf53cd25e0e5611dbdeb327ead1d24d7fef25e1"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P3-AC4"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib workflow_fixtures_",
+      "fixture": "in-process generic MCP fixture compile/freeze tests",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p03-b1-r2-workflow-fixtures.txt",
+          "sha256": "732fc518b6ce2462a66244c65766a1de27676f618fca5d2f18532c2534a915a7"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P3-AC4"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib application::workflow::sample::",
+      "fixture": "in-process workflow sample compile/freeze tests",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p03-b1-r2-workflow-samples.txt",
+          "sha256": "88208de975513ca95cbcf1b0486a1bfb0fcdfc84840c8b7ebd8a73fea5987863"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P3-AC4"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib workflow_registry_",
+      "fixture": "in-process workflow registry and generic MCP tests",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p03-b1-r2-workflow-registry.txt",
+          "sha256": "7054a7551ec01ba8566b0484361d290741d4dfc8be0c642cd4c42647e48a4fb1"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P3-AC4"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib workflow_publication_",
+      "fixture": "in-process workflow publication and generic MCP freeze tests",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p03-b1-r2-workflow-publication.txt",
+          "sha256": "c807d5df4c904e845819bec3c0456fd5f130634bbbc9d90700d78516a2c66edb"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P3-AC2"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib channel_reply_terminal_contract_roundtrip_and_identity",
+      "fixture": "in-process semantic revision and contract revision test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p03-b1-r2-contract-rev.txt",
+          "sha256": "bbb086a9072cf239fcde9388edd8c0003a871816ccef5e1827df87f038c5ba05"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P3-AC4"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib blueprint_page_",
+      "fixture": "in-process blueprint export page tests",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p03-b1-r2-blueprint-page.txt",
+          "sha256": "61f76333ca18eaa07f6b9dd72eb91203ed4ca4ecf2ed5cda4463feb2a1444dfd"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P3-AC4"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --test source_modules",
+      "fixture": "source tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p03-b1-r2-source-modules.txt",
+          "sha256": "6067e327141ed0eb60241d2c3f69a04e786da4c10fe32d32f884595ea928b0e8"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P3-AC4"
+      ],
+      "command": "python3 scripts/integration-boundary.py",
+      "fixture": "source tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p03-b1-r2-integration-boundary.txt",
+          "sha256": "9f55dabd846b9377bfba6441b555d4ae8090f5b38d967ea08d6c338e9346f00a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P3-AC4"
+      ],
+      "command": "python3 scripts/workflow-sample-boundary.py",
+      "fixture": "source tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p03-b1-r2-workflow-sample-boundary.txt",
+          "sha256": "228c0f0f23407594379b257a3e3684550f2f3eb1741d27acbc9be312e22e6d2d"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P3-AC4"
+      ],
+      "command": "scripts/transport-boundary-check.sh",
+      "fixture": "source tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p03-b1-r2-transport-boundary.txt",
+          "sha256": "c923ead8c556a6ed82fc4c192c87b3e0b8e00568630d34a849de155536ef1789"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P3-AC4"
+      ],
+      "command": "python3 scripts/check-integration-docs.py",
+      "fixture": "source tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p03-b1-r2-integration-docs.txt",
+          "sha256": "0711b10573ddb366ea657c06e6cfc10cddb0935c2837347910273750f39ebeea"
+        }
+      ]
+    }
+  ]
+}

@@ -315,6 +315,7 @@ async fn relay_level_integration_channel_call_and_relay_apply_the_same_allowance
                 idempotency: None,
                 context: ActionPolicyContext {
                     calendar: None,
+                    sheets: None,
                     gmail: None,
                     integration: None,
                     actor: s.owner().user_id(),

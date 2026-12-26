@@ -28,8 +28,8 @@ use crate::{
     },
     domain::integrations::*,
     infra::config::{
-        AppConfig, ExternalGatewaysConfig, GoogleOAuthConfig, IntegrationOAuthConfig,
-        McpDirectoryConfig,
+        AppConfig, ExternalGatewaysConfig, GoogleOAuthConfig, GooglePickerClientConfig,
+        GooglePickerConfig, IntegrationOAuthConfig, McpDirectoryConfig,
     },
 };
 #[cfg(test)]
@@ -60,6 +60,7 @@ pub(crate) struct IntegrationServices {
     pub external_gateways: Arc<BTreeMap<ExternalGatewayKind, Arc<ExternalConnectorGateway>>>,
     pub card_app_catalog:
         Arc<dyn crate::application::workflow::decisions::IntegrationCardAppCatalog>,
+    pub google_picker: Option<GooglePickerClientConfig>,
 }
 pub(super) fn gateway(
     p: &PostgresPersistence,
@@ -78,6 +79,7 @@ pub(super) fn gateway(
             gateways_config: ExternalGatewaysConfig::from_env()?,
             login_client_id: login.as_ref().map(|login| login.client_id.as_str()),
             oauth: IntegrationOAuthConfig::from_env()?,
+            google_picker: GooglePickerConfig::from_env()?,
             #[cfg(test)]
             scripted_oauth: None,
         },
@@ -90,6 +92,7 @@ struct GatewayConfig<'a> {
     gateways_config: ExternalGatewaysConfig,
     login_client_id: Option<&'a str>,
     oauth: IntegrationOAuthConfig,
+    google_picker: Option<GooglePickerConfig>,
     #[cfg(test)]
     scripted_oauth: Option<Arc<OAuthHttpClient>>,
 }
@@ -101,13 +104,19 @@ fn gateway_with_config(
     memory_url: Option<&str>,
     setup: GatewayConfig<'_>,
 ) -> anyhow::Result<IntegrationServices> {
-    if let (Some(agent), Some(login)) = (
-        setup.oauth.for_prefix(GOOGLE_MCP_PREFIX),
-        setup.login_client_id,
-    ) && agent.client_id == login
+    let google_mcp_client_id = setup
+        .oauth
+        .for_prefix(GOOGLE_MCP_PREFIX)
+        .map(|creds| creds.client_id.as_str());
+    if let (Some(agent), Some(login)) = (google_mcp_client_id, setup.login_client_id)
+        && agent == login
     {
         anyhow::bail!("INTEGRATION_GOOGLE_MCP_CLIENT_ID must differ from GOOGLE_OAUTH_CLIENT_ID");
     }
+    let google_picker = setup
+        .google_picker
+        .map(|picker| picker.bind_to_google_mcp(google_mcp_client_id))
+        .transpose()?;
     // No integration call may reach the memory service either (phase 05 E5).
     let http = match memory_url {
         Some(url) => HttpDestinationPolicy::default().reserving(url)?,
@@ -222,6 +231,7 @@ fn gateway_with_config(
         mcp_directory_configured,
         external_gateways: Arc::new(external_gateways),
         card_app_catalog,
+        google_picker,
     })
 }
 
@@ -388,6 +398,7 @@ mod tests {
                 "gmail_mcp-reply_draft",
                 "calendar_mcp-read_only",
                 "calendar_mcp-create_event",
+                "sheets_mcp",
             ] {
                 assert_eq!(
                     registry.get(&AppId::parse(app).unwrap()).is_ok(),
@@ -724,6 +735,7 @@ mod google_mcp_tests {
                     "gmail_mcp-reply_draft",
                     "calendar_mcp-read_only",
                     "calendar_mcp-create_event",
+                    "sheets_mcp",
                 ]
                 .into_iter()
                 .collect()

@@ -74,9 +74,18 @@ pub(in crate::adapters::persistence) async fn mcp_snapshot(
         let current = mcp_configuration_snapshot(db, connection)
             .await?
             .ok_or_else(missing)?;
+        use crate::application::integrations::sheets::{GoogleSheetGrant, sheets_policy_digest};
         use crate::application::use_cases::integration_binding::ReviewedGoogleTool;
-        let reviewed: Option<sqlx::types::Json<Vec<ReviewedGoogleTool>>> = sqlx::query_scalar(
-            "SELECT proposal.google_reviewed_tools FROM integration_binding_proposals AS proposal
+        type ReviewedProposalRow = (
+            sqlx::types::Json<Vec<ReviewedGoogleTool>>,
+            sqlx::types::Json<Vec<GoogleSheetGrant>>,
+            Option<String>,
+            i64,
+        );
+        let reviewed: Option<ReviewedProposalRow> = sqlx::query_as(
+            "SELECT proposal.google_reviewed_tools, proposal.google_reviewed_sheets,
+                    proposal.google_policy_digest, proposal.connection_revision
+             FROM integration_binding_proposals AS proposal
              WHERE proposal.id=$1 AND proposal.company_id=$2 AND proposal.connection_id=$3
                AND proposal.google_consent='activate' AND proposal.consumed AND proposal.connection_revision+1=$4
                AND proposal.confirmed_account_id=$5 AND proposal.google_authorization=$6 AND proposal.app_policy=$7
@@ -85,8 +94,13 @@ pub(in crate::adapters::persistence) async fn mcp_snapshot(
             .bind(current.account.as_uuid()).bind(current.account_authorization.get()).bind(current.app_policy.as_str())
             .bind(crate::application::integrations::screening::disclosure_digest())
             .bind(connection.unit_id).fetch_optional(&mut *db).await?;
-        let reviewed = reviewed.ok_or_else(missing)?;
-        if reviewed.0
+        let (
+            sqlx::types::Json(reviewed_tools),
+            sqlx::types::Json(reviewed_sheets),
+            stored_policy_digest,
+            proposal_rev,
+        ) = reviewed.ok_or_else(missing)?;
+        if reviewed_tools
             != crate::adapters::persistence::mcp::google_setup::review_summary_on(
                 db, connection, &setup.app,
             )
@@ -95,6 +109,43 @@ pub(in crate::adapters::persistence) async fn mcp_snapshot(
             || !PostgresVault::google_account_current_on(db, &current).await?
         {
             return Err(missing());
+        }
+        if crate::application::integrations::manifests::is_sheets_mcp_app(&setup.app) {
+            let live_sheets = crate::adapters::persistence::mcp::google_setup::sheet_grants_on(
+                db,
+                connection.company_id,
+                connection.id,
+            )
+            .await?;
+            let unit_id = connection.unit_id.ok_or_else(missing)?;
+            let recomputed = sheets_policy_digest(
+                connection.company_id,
+                connection.id,
+                setup.app.as_str(),
+                current.app_policy.as_str(),
+                connection.endpoint.as_str(),
+                unit_id,
+                proposal_rev,
+                &reviewed_tools,
+                &reviewed_sheets,
+            )?;
+            let sheet_ids: Vec<_> = live_sheets
+                .iter()
+                .map(|grant| grant.spreadsheet_id.clone())
+                .collect();
+            if live_sheets.is_empty()
+                || live_sheets != reviewed_sheets
+                || stored_policy_digest.as_deref() != Some(recomputed.as_str())
+                || !PostgresVault::account_has_verified_sheets_on(
+                    db,
+                    current.account,
+                    current.account_authorization,
+                    &sheet_ids,
+                )
+                .await?
+            {
+                return Err(missing());
+            }
         }
         let owner = grant_owner_user(db, current.grant).await?;
         let member: bool = sqlx::query_scalar(
@@ -366,6 +417,7 @@ impl DispatchAuthority for HostDispatchAuthority {
             || expected_wire_args != *invocation.arguments.value()
             || current.request().operation_key.as_str() != invocation.operation.as_str()
             || current.request().context.integration.as_ref() != Some(&invocation.authorization)
+            || current.request().context.sheets != invocation.sheets
             || operation_target(&current, self.kind, &expected_wire_args).map_err(host_error)?
                 != invocation.target
         {
@@ -475,6 +527,7 @@ impl PostgresPersistence {
         let target = operation_target(&action, kind, &wire_args)?;
         let invocation = AuthorizedInvocation {
             calendar: action.request().context.calendar.clone(),
+            sheets: action.request().context.sheets.clone(),
             authorization,
             operation: integration::OperationId::parse(action.operation_key().as_str())?,
             target,

@@ -377,6 +377,85 @@ impl IntegrationOAuthConfig {
     }
 }
 
+/// Optional Google Picker configuration for owner-side Google Sheets file selection.
+/// https://developers.google.com/workspace/drive/picker/guides/web-picker
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GooglePickerConfig {
+    /// Numeric Google Cloud project number (`INTEGRATION_GOOGLE_PICKER_APP_ID`).
+    pub app_id: String,
+    /// Browser API key restricted to Picker and approved web origins (`INTEGRATION_GOOGLE_PICKER_API_KEY`).
+    pub api_key: String,
+}
+
+/// Public browser parameters passed to Google Identity Services & Google Picker.
+/// Never carries `INTEGRATION_GOOGLE_MCP_CLIENT_SECRET` or any vault token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GooglePickerClientConfig {
+    pub app_id: String,
+    pub api_key: String,
+    pub client_id: String,
+}
+
+impl GooglePickerConfig {
+    pub fn from_env() -> anyhow::Result<Option<Self>> {
+        Self::from_lookup(non_empty_var)
+    }
+
+    pub(crate) fn from_lookup(
+        lookup: impl Fn(&str) -> Option<String>,
+    ) -> anyhow::Result<Option<Self>> {
+        let app_key = "INTEGRATION_GOOGLE_PICKER_APP_ID";
+        let api_key_var = "INTEGRATION_GOOGLE_PICKER_API_KEY";
+        match (lookup(app_key), lookup(api_key_var)) {
+            (None, None) => Ok(None),
+            (Some(app_id), Some(api_key)) => {
+                if app_id.is_empty()
+                    || app_id.len() > 32
+                    || !app_id.bytes().all(|b| b.is_ascii_digit())
+                {
+                    anyhow::bail!("{app_key} must be a numeric Google Cloud project number");
+                }
+                if api_key.is_empty()
+                    || api_key.len() > 256
+                    || api_key.bytes().any(|b| !(33..=126).contains(&b))
+                {
+                    anyhow::bail!("{api_key_var} must be a non-empty printable ASCII key");
+                }
+                Ok(Some(Self { app_id, api_key }))
+            }
+            _ => anyhow::bail!(
+                "{app_key} and {api_key_var} must either both be set or both be absent"
+            ),
+        }
+    }
+
+    pub(crate) fn bind_to_google_mcp(
+        self,
+        google_mcp_client_id: Option<&str>,
+    ) -> anyhow::Result<GooglePickerClientConfig> {
+        let Some(client_id) = google_mcp_client_id else {
+            anyhow::bail!(
+                "INTEGRATION_GOOGLE_PICKER_APP_ID and INTEGRATION_GOOGLE_PICKER_API_KEY require INTEGRATION_GOOGLE_MCP_CLIENT_ID and INTEGRATION_GOOGLE_MCP_CLIENT_SECRET"
+            );
+        };
+        if let Some((prefix, suffix)) = client_id.split_once('-')
+            && suffix.ends_with(".apps.googleusercontent.com")
+            && !prefix.is_empty()
+            && prefix.bytes().all(|b| b.is_ascii_digit())
+            && prefix != self.app_id
+        {
+            anyhow::bail!(
+                "INTEGRATION_GOOGLE_PICKER_APP_ID must match the Google Cloud project number in INTEGRATION_GOOGLE_MCP_CLIENT_ID"
+            );
+        }
+        Ok(GooglePickerClientConfig {
+            app_id: self.app_id,
+            api_key: self.api_key,
+            client_id: client_id.to_owned(),
+        })
+    }
+}
+
 /// Optional public MCP server directory URL (`MCP_DIRECTORY_URL`).
 ///
 /// Air-gapped and self-hosted deployments omit this variable; the catalog starts with an empty

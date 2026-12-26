@@ -37,6 +37,12 @@ pub(crate) struct TypedInjection {
     pub calendar_owner: Option<Box<dyn CalendarOwnerProof>>,
 }
 
+#[derive(Debug)]
+pub(crate) struct ResolvedOwnerCredential {
+    pub injection: TypedInjection,
+    pub generation: CredentialGeneration,
+}
+
 /// Compares the session bearer to the identity frozen with this credential. A validated
 /// mismatch can invalidate the matching generation. Unavailable proof does not mutate it.
 #[derive(Clone, Copy, PartialEq, Eq)]

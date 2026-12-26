@@ -1264,6 +1264,42 @@ pub(crate) fn fixture_browser_routes(
                 },
             ),
         )
+        .route(
+            "/ui/workflows/{workflow_id}/sheets-picker",
+            post(
+                |State((persistence, engine)): State<FixtureState>,
+                 user: AuthenticatedUser,
+                 path,
+                 query,
+                 form| async move {
+                    super::authoring::sheets_picker_for_fixture(
+                        tests::ui_over(&persistence, &engine, user.id),
+                        path,
+                        query,
+                        form,
+                    )
+                    .await
+                },
+            ),
+        )
+        .route(
+            "/ui/workflows/{workflow_id}/sheets-apply",
+            post(
+                |State((persistence, engine)): State<FixtureState>,
+                 user: AuthenticatedUser,
+                 path,
+                 query,
+                 form| async move {
+                    super::authoring::sheets_apply_for_fixture(
+                        tests::ui_over(&persistence, &engine, user.id),
+                        path,
+                        query,
+                        form,
+                    )
+                    .await
+                },
+            ),
+        )
         .with_state((persistence, engine.clone()))
         .merge(
             Router::new()

@@ -97,6 +97,9 @@ impl McpActionPreparation for PostgresPersistence {
         current_on(&mut tx, &result).await?;
         result.context.calendar =
             super::super::calendar_runtime::prove_on(&mut tx, &connection, &result).await?;
+        result.context.sheets =
+            super::super::sheets_runtime::prove_on(&mut tx, &facts.bundle, &connection, &result)
+                .await?;
         result.context.gmail =
             super::super::gmail_runtime::prove_on(&mut tx, &facts.bundle, &result).await?;
         tx.commit().await?;
@@ -137,13 +140,14 @@ impl McpActionPreparation for PostgresPersistence {
                 result
             }
         };
-        if matches!(
-            connection_on(&mut tx, scope.company, mcp_target(&result.target)?)
-                .await?
-                .ok_or_else(missing)?
-                .auth,
-            crate::entities::mcp::McpAuth::Integration(_)
-        ) {
+        let conn = connection_on(&mut tx, scope.company, mcp_target(&result.target)?)
+            .await?
+            .ok_or_else(missing)?;
+        if matches!(conn.auth, crate::entities::mcp::McpAuth::Integration(_))
+            || crate::application::integrations::manifests::reserved_google_mcp(
+                conn.endpoint.as_str(),
+            )
+        {
             return Err(missing());
         }
         current_on(&mut tx, &result).await?;

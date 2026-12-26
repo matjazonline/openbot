@@ -1420,6 +1420,16 @@ impl AuthenticatedTransports for ScriptedIntegrationTransport {
         Err(integration::IntegrationError::Denied.into())
     }
 
+    async fn verify_google_spreadsheets(
+        &self,
+        _: &integration::authority::ApprovedDestination,
+        _: &[integration::SpreadsheetId],
+        _: TypedInjection,
+        _: crate::application::services::mcp_client::McpPreparation,
+    ) -> ResolutionResult<Vec<integration::VerifiedSpreadsheet>> {
+        Err(integration::IntegrationError::Denied.into())
+    }
+
     fn http_url(&self, i: &AuthorizedInvocation) -> integration::IntegrationResult<url::Url> {
         let origin = crate::application::workflow::http::HttpOrigin::parse(
             i.authorization.destination.as_str(),

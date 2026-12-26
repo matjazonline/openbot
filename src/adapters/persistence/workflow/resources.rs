@@ -326,9 +326,116 @@ pub(super) async fn check_readiness(
         let status = inspect_on(tx, configuration.company, id)
             .await?
             .ok_or_else(missing)?;
+        if status.kind.as_str() == "mcp"
+            && status
+                .supported_contracts
+                .iter()
+                .any(|c| c.as_str() == super::sheets_runtime::GOOGLE_SHEETS_CONTRACT)
+            && requirement.contract.as_ref().map(|c| c.as_str())
+                != Some(super::sheets_runtime::GOOGLE_SHEETS_CONTRACT)
+        {
+            return Err(AppError::BadRequest(format!(
+                "Resource slot {} must declare contract {}",
+                requirement.slot,
+                super::sheets_runtime::GOOGLE_SHEETS_CONTRACT
+            )));
+        }
         validate_resource(configuration.company, id, requirement, &status)?;
     }
+    check_pinned_children_and_sheets_on(tx, &configuration).await?;
     jev_binding_models(tx, &configuration).await
+}
+
+/// Validates root AND every pinned child bundle's slotted MCP tool selections/policies
+/// and `google-sheets-v1` declared files + step `(spreadsheet_id, tool)` grants against
+/// the bound connections. Pinned children use their own `spreadsheets` declarations on
+/// the parent's bound connection for each slot.
+async fn check_pinned_children_and_sheets_on(
+    tx: &mut Transaction<'_, Postgres>,
+    configuration: &ReadinessSelection<'_>,
+) -> AppResult<()> {
+    let company = configuration.company;
+    let root_version = configuration
+        .bundle
+        .compiled()
+        .graph()
+        .definition()
+        .version_id;
+    let mut visited = std::collections::BTreeSet::new();
+    let mut pending = vec![configuration.bundle];
+    while let Some(bundle) = pending.pop() {
+        let definition = bundle.compiled().graph().definition();
+        if !visited.insert(definition.version_id) {
+            continue;
+        }
+        // Check slotted MCP tool selections & policies on pinned children (root's tools were
+        // already checked above).
+        if definition.version_id != root_version {
+            for tool in &bundle.snapshots().tools {
+                let ToolKind::Slot(slot) = tool.kind() else {
+                    continue;
+                };
+                if slot_kind(definition, slot) == Some("mcp") {
+                    let id = configuration
+                        .resources
+                        .get(slot)
+                        .ok_or_else(missing)?
+                        .as_uuid();
+                    let connection = mcp::connection_on(tx, company, id)
+                        .await?
+                        .ok_or_else(missing)?;
+                    mcp::check_selection_on(tx, &connection, definition.version_id, tool).await?;
+                    mcp::policy_on(tx, &connection, tool).await?;
+                }
+            }
+        }
+        // For every `google-sheets-v1` resource slot in root or pinned child, verify every
+        // declared file AND every step `(spreadsheet_id, tool)` pair against the bound connection.
+        for requirement in &definition.resources {
+            if requirement.kind.as_str() != "mcp"
+                || requirement.contract.as_ref().map(|c| c.as_str())
+                    != Some(super::sheets_runtime::GOOGLE_SHEETS_CONTRACT)
+            {
+                continue;
+            }
+            let id = configuration
+                .resources
+                .get(&requirement.slot)
+                .ok_or_else(missing)?
+                .as_uuid();
+            let connection = mcp::connection_on(tx, company, id)
+                .await?
+                .ok_or_else(missing)?;
+            let declared_ids: std::collections::BTreeSet<_> =
+                requirement.spreadsheets.values().cloned().collect();
+            let required_pairs: std::collections::BTreeSet<_> = bundle
+                .compiled()
+                .sheet_targets()
+                .iter()
+                .filter(|target| target.slot == requirement.slot)
+                .map(|target| {
+                    Ok(crate::application::integrations::sheets::GoogleSheetGrant {
+                        spreadsheet_id: target.spreadsheet_id.clone(),
+                        tool: crate::entities::mcp::McpToolName::try_from(
+                            target.tool.as_str().to_owned(),
+                        )
+                        .map_err(|_| missing())?,
+                    })
+                })
+                .collect::<AppResult<_>>()?;
+            super::sheets_runtime::check_slot_grants_on(
+                tx,
+                company,
+                &connection,
+                &declared_ids,
+                &required_pairs,
+                super::CaptureLockMode::ForShare,
+            )
+            .await?;
+        }
+        pending.extend(bundle.children().values().map(AsRef::as_ref));
+    }
+    Ok(())
 }
 
 async fn jev_binding_models(

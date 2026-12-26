@@ -239,11 +239,14 @@ pub const WORKFLOW_AGENT_PICKER_SCRIPT: &str = r#"
 var workflowAgentRequests = new WeakMap();
 document.addEventListener('htmx:beforeRequest', function (event) {
     var element = event.detail.elt;
-    var picker = element.closest('[data-workflow-agent-picker],[data-workflow-reviewer-picker]');
+    var picker = element.closest('[data-workflow-agent-picker],[data-workflow-reviewer-picker],[data-workflow-sheets-picker]');
     if (!picker) return;
     var source = document.getElementById('workflow-source');
     if (!source) return;
-    var context = { field: source, value: source.value, status: picker.id === 'workflow-reviewer-picker' ? 'workflow-reviewer-result' : 'workflow-agent-reference-result' };
+    var statusId = picker.id === 'workflow-reviewer-picker'
+        ? 'workflow-reviewer-result'
+        : (picker.id === 'workflow-sheets-picker' ? 'workflow-sheets-result' : 'workflow-agent-reference-result');
+    var context = { field: source, value: source.value, status: statusId };
     var request = event.detail.xhr;
     workflowAgentRequests.set(request, context);
     element.addEventListener('htmx:beforeOnLoad', function (answer) {

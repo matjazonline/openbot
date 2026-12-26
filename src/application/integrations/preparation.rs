@@ -4,17 +4,27 @@ use crate::application::services::mcp_client::{
     CalendarDriftReporter, McpPreparation, McpPreparationFailure as Failure, McpPreparationResult,
     McpRequestAuthority,
 };
-use crate::domain::integrations::{CredentialGeneration, IntegrationError, IntegrationResult};
+use crate::domain::integrations::{
+    AccountId, AuthorizationRevision, CredentialGeneration, IntegrationError, IntegrationResult,
+};
 use async_trait::async_trait;
 use std::sync::Arc;
 
 enum Subject {
     Business(Box<BusinessSubject>),
     Configuration(Box<OwnerDiscoveryContext>),
+    OwnerSheets(Box<OwnerSheetsSubject>),
 }
 struct BusinessSubject {
     invocation: AuthorizedInvocation,
     context: ExecutionContext,
+}
+struct OwnerSheetsSubject {
+    owner: VerifiedOwner,
+    account: AccountId,
+    expected: AuthorizationRevision,
+    deadline: chrono::DateTime<chrono::Utc>,
+    cancellation: tokio_util::sync::CancellationToken,
 }
 struct Authority {
     credentials: Arc<dyn ExecutionCredentials>,
@@ -73,6 +83,30 @@ pub(super) fn configuration(
         }),
     )
 }
+pub(super) fn owner_sheets(
+    credentials: Arc<dyn ExecutionCredentials>,
+    owner: &VerifiedOwner,
+    account: AccountId,
+    expected: AuthorizationRevision,
+    work: &ConnectWork,
+    generation: CredentialGeneration,
+) -> McpPreparation {
+    McpPreparation::new(
+        work.deadline,
+        work.cancellation.clone(),
+        Arc::new(Authority {
+            credentials,
+            subject: Subject::OwnerSheets(Box::new(OwnerSheetsSubject {
+                owner: owner.clone(),
+                account,
+                expected,
+                deadline: work.deadline,
+                cancellation: work.cancellation.clone(),
+            })),
+            generation,
+        }),
+    )
+}
 #[async_trait]
 impl CalendarDriftReporter for Authority {
     async fn record_drift(&self) -> McpPreparationResult<()> {
@@ -103,6 +137,20 @@ impl McpRequestAuthority for Authority {
                 self.credentials
                     .check_configuration(c, self.generation)
                     .await
+            }
+            Subject::OwnerSheets(subject) => {
+                if subject.cancellation.is_cancelled() || subject.deadline <= chrono::Utc::now() {
+                    Err(IntegrationError::Denied)
+                } else {
+                    self.credentials
+                        .check_owner_sheets_generation(
+                            &subject.owner,
+                            subject.account,
+                            subject.expected,
+                            self.generation,
+                        )
+                        .await
+                }
             }
         };
         result.map_err(|error| match error {

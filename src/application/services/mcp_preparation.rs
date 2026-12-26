@@ -21,6 +21,8 @@ pub enum McpPreparationFailure {
     Unavailable,
     #[error("MCP provider rejected the credential")]
     Authentication,
+    #[error("MCP provider quota exceeded")]
+    Quota,
 }
 pub type McpPreparationResult<T> = Result<T, McpPreparationFailure>;
 
@@ -87,6 +89,18 @@ impl McpPreparation {
             .await
     }
 
+    /// Returns a fresh preparation handle sharing the same deadline, cancellation token,
+    /// and live authority check, with a zeroed failure latch (for a bounded read-only retry).
+    pub fn fresh_latch(&self) -> Self {
+        Self {
+            deadline: self.deadline,
+            cancellation: self.cancellation.clone(),
+            authority: self.authority.clone(),
+            calendar_drift: self.calendar_drift.clone(),
+            failure: Arc::new(AtomicU8::new(0)),
+        }
+    }
+
     pub fn failure(&self) -> Option<McpPreparationFailure> {
         match self.failure.load(Ordering::Acquire) {
             1 => Some(McpPreparationFailure::Denied),
@@ -95,6 +109,7 @@ impl McpPreparation {
             4 => Some(McpPreparationFailure::Deadline),
             5 => Some(McpPreparationFailure::Unavailable),
             6 => Some(McpPreparationFailure::Authentication),
+            7 => Some(McpPreparationFailure::Quota),
             _ => None,
         }
     }
@@ -106,6 +121,7 @@ impl McpPreparation {
             McpPreparationFailure::Deadline => 4,
             McpPreparationFailure::Unavailable => 5,
             McpPreparationFailure::Authentication => 6,
+            McpPreparationFailure::Quota => 7,
         };
         let _ = self
             .failure

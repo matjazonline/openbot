@@ -477,6 +477,7 @@ fn final_action(
         idempotency: None,
         context: ActionPolicyContext {
             calendar: None,
+            sheets: None,
             gmail: None,
             integration: None,
             actor: root.actor_id,

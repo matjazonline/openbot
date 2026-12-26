@@ -80,6 +80,7 @@ async fn approve_gmail_tools(
                         expected_version: None,
                     })
                     .collect(),
+                sheet_grants: Vec::new(),
             },
         )
         .await
@@ -3709,6 +3710,7 @@ async fn vault_google_e2e_mcp_gmail_mcp_selection_g01_rebind_and_saved_replay() 
                     expected_version: None,
                     approval_required: false,
                 }],
+                sheet_grants: Vec::new(),
             },
         )
         .await

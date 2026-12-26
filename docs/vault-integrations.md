@@ -8,7 +8,7 @@ and authenticated HTTP/MCP transports run in the application process. Production
 - **Declarative first-party OAuth 2.0 + PKCE HTTP connectors:** `microsoft_outlook`, `hubspot`, `github`, `linear`, and `notion`, compiled as validated
   manifests in `src/application/integrations/manifests/definitions/` with pinned HTTPS origins,
   closed method/path rules, and per-account single-flight token renewal.
-- **Google Workspace MCP:** Four separately scoped Gmail and Calendar apps use the pinned
+- **Google Workspace MCP:** Separately scoped Gmail, Calendar, and Sheets apps use the pinned
   self-mode endpoints with separate vault and operation consent.
 - **Public MCP server directory, external connector gateways, & OpenAPI 3.x / GraphQL tool generation:**
   - Optional public MCP directory listing and install (`MCP_DIRECTORY_URL`, disabled by default for
@@ -109,7 +109,8 @@ Configure secrets through your deployment's secret store, not checked-in files.
 | Key read by the application | Behavior |
 | --- | --- |
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Optional Google sign-in pair. Both nonempty or both absent. A partial pair fails configuration. |
-| `INTEGRATION_GOOGLE_MCP_CLIENT_ID`, `INTEGRATION_GOOGLE_MCP_CLIENT_SECRET` | Optional dedicated Google agent pair for all four Gmail and Calendar MCP apps. Both nonempty or both absent. A partial pair or reused sign-in client ID fails configuration. |
+| `INTEGRATION_GOOGLE_MCP_CLIENT_ID`, `INTEGRATION_GOOGLE_MCP_CLIENT_SECRET` | Optional dedicated Google agent pair for the Gmail, Calendar, and Sheets MCP apps. Both nonempty or both absent. A partial pair or reused sign-in client ID fails configuration. |
+| `INTEGRATION_GOOGLE_PICKER_APP_ID`, `INTEGRATION_GOOGLE_PICKER_API_KEY` | Optional Google Cloud project number and origin-restricted browser API key for owner-side Google Picker spreadsheet selection. Both nonempty or both absent; a partial pair, missing Google MCP pair, or project-number mismatch with `INTEGRATION_GOOGLE_MCP_CLIENT_ID` fails startup. |
 | `INTEGRATION_MICROSOFT_CLIENT_ID`, `INTEGRATION_MICROSOFT_CLIENT_SECRET` | Optional pair for `microsoft_outlook`. Both nonempty or both absent; a partial pair stops startup with an error. |
 | `INTEGRATION_HUBSPOT_CLIENT_ID`, `INTEGRATION_HUBSPOT_CLIENT_SECRET` | Optional pair for `hubspot`. Both nonempty or both absent; a partial pair stops startup with an error. |
 | `INTEGRATION_LINEAR_CLIENT_ID`, `INTEGRATION_LINEAR_CLIENT_SECRET` | Optional pair for `linear`. Both nonempty or both absent; a partial pair stops startup with an error. |
@@ -298,14 +299,23 @@ grants. Arrange Workspace administrator consent and Google's applicable
 verification and data-handling approvals for the intended audience. These are
 operator prerequisites. Startup validates the local pair and callback syntax.
 
-The four app bundles ask for `openid` and `email` plus the product scopes
-below. Product scope names have the prefix `https://www.googleapis.com/auth/`.
+The five Google MCP apps below (four Gmail and Calendar bundles plus
+`sheets_mcp`) ask for `openid` and `email` plus their product scopes. Product
+scope names have the prefix `https://www.googleapis.com/auth/`.
 The verified provider subject and email may differ from the OpenBot login.
 OpenBot requires the exact scope set in the connect response. It accepts
 `https://www.googleapis.com/auth/userinfo.email` as `email` and compares scope
 case exactly. A renewal response can omit scopes and retain the recorded set.
-An explicit renewal scope set must still match. Each bundle authorizes a
-separate private vault entry. The agent pair makes the four apps connectable.
+An explicit renewal scope set must still match. Each app authorizes a separate
+private vault entry. The agent pair makes all five apps connectable in Vault.
+For `sheets_mcp`, the account owner connects a personal Google account and
+verifies selected spreadsheet IDs via Google Picker
+(`/ui/profile/vault/{entry_id}/sheets-picker`), and unit managers can install
+a disabled Google Sheets connection in Integrations, review the four supported
+tools and per-file `(spreadsheet_id, tool)` grants (writes defaulting to
+**Require approval**), and request revisioned owner consent carrying an
+immutable policy digest. Business calls require an explicit `google-sheets-v1`
+workflow selection and live department reach.
 
 | App | Product scope suffixes | Reviewed tool names |
 | --- | --- | --- |
@@ -313,9 +323,11 @@ separate private vault entry. The agent pair makes the four apps connectable.
 | `gmail_mcp-reply_draft` | `gmail.messages.readonly`, `gmail.drafts.create` | `search_threads`, `get_thread`, `get_message`, `create_draft` |
 | `calendar_mcp-read_only` | `calendar.events.readonly`, `calendar.events.freebusy` | `list_events`, `get_event`, `suggest_time` |
 | `calendar_mcp-create_event` | `calendar.events` | `list_events`, `get_event`, `suggest_time`, `create_event` |
+| `sheets_mcp` | `drive.file` | `get_spreadsheet`, `get_values`, `append_values`, `update_values` |
 
-Gmail uses `https://gmailmcp.googleapis.com/mcp/v1self` and Calendar uses
-`https://calendarmcp.googleapis.com/mcp/v1self`. Calendar checks the connected
+Gmail uses `https://gmailmcp.googleapis.com/mcp/v1self`, Calendar uses
+`https://calendarmcp.googleapis.com/mcp/v1self`, and Sheets uses
+`https://sheetsmcp.googleapis.com/mcp/v1self`. Calendar checks the connected
 verified primary email against current Google userinfo before availability and
 at the guarded create boundary, including cached and renewed credentials.
 A missing or changed identity stops use. Google can change account or
@@ -355,8 +367,9 @@ requires a new owner confirmation. The manager can reset setup from the credenti
 source page before requesting consent again.
 
 Generic HTTP connection setup, specification imports, Blueprints and destination-pinned
-static credential forms reject the reserved `gmailmcp.googleapis.com` and
-`calendarmcp.googleapis.com` hosts regardless of port, host casing or a terminal DNS dot.
+static credential forms reject the reserved `gmailmcp.googleapis.com`,
+`calendarmcp.googleapis.com`, and `sheetsmcp.googleapis.com` hosts regardless of port,
+host casing or a terminal DNS dot.
 
 Google MCP workflow cards show the scopes from the configured app and the reviewed
 tools requiring final consent. Only the addressed account owner can confirm a live
@@ -375,3 +388,20 @@ other languages.
 Runners also accept the current disclosure at manual start. A stale acceptance
 requires a new confirmation. Keep each product unavailable until separate live
 acceptance, approved screening and model data handling are established.
+
+### Google Sheets: four separate decisions and recovery
+
+Google Sheets access separates four independent decisions so personal files are never broadly exposed to a company:
+
+1. **Personal account connection (Vault):** the account owner connects a personal Google account to `sheets_mcp` (`openid`, `email`, `drive.file`, with `include_granted_scopes=false`). This is independent of Gmail and Calendar connections.
+2. **Owner file selection (Vault Picker):** the owner selects and verifies individual spreadsheet IDs via Google Picker (`/ui/profile/vault/{entry_id}/sheets-picker`). OpenBot verifies metadata with `get_spreadsheet` (`includeGridData: false`) and stores only `(spreadsheet_id, title)` in vault custody.
+3. **Department grant (Integrations):** a unit manager installs a department-scoped `sheets_mcp` connection, selects which verified spreadsheets and supported tools (`get_spreadsheet`, `get_values`, `append_values`, `update_values`, up to 32 files / 128 `(spreadsheet_id, tool)` pairs; writes default to **Require approval**) that department may use, and the account owner confirms the exact policy digest. Editing grants later requires fresh owner confirmation and atomically invalidates the prior policy revision.
+4. **Workflow binding (Workflows):** an authorized author binds a published `google-sheets-v1` workflow slot to a reachable active connection. Workflow drafts and company templates carry no grants; inaccessible files are reported without revealing another owner's private metadata.
+
+**Common Google Sheets recovery steps:**
+
+- **Deleted file or removed Drive access:** Google returns a tool error (`mcp.tool_error`) or authorization failure; verify the file in Google Drive, remove or replace the spreadsheet ID in the workflow, publish a new version, and re-grant the replacement file if needed.
+- **Renamed tab or invalid range:** `get_values`, `append_values`, and `update_values` fail with terminal `mcp.tool_error` and zero retries. Update the literal A1 range in the workflow draft and publish a new version.
+- **Revoked or disconnected account:** pre-dispatch checks fail closed with `mcp.authentication_rejected` and zero provider calls. Reconnect the personal Google account in Vault, re-verify selected files if authorization revision changed, and reset/reconfirm the company connection.
+- **Google interactive confirmation required (`-32021` / `mcp.interaction_required`):** Google reported `MissingRequiredClientCapability`. OpenBot stops without retrying, auto-accepting, or switching endpoints. OpenBot approval and Google's own sharing/confirmation policy are independent: private owner-only edits typically run unattended, while files shared with other Google accounts can trigger interactive prompts. Inspect the file's Google sharing list and access in Google Drive/Sheets before trying again.
+- **Uncertain append (`waiting (reconciliation)` / `mcp.unresolved`):** if a response is lost after a write could have reached Google, OpenBot enters reconciliation and never automatically reappends. Inspect the target Google Sheet (using the stable business reference such as `lead_id`) before recording a reconciliation note or starting a fresh run so rows are not duplicated.

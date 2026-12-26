@@ -853,6 +853,8 @@ fn classify_commit_error(error: &AppError) -> (InboundEventErrorClass, bool) {
         | AppError::RequestAboveLevel { .. }
         | AppError::Execution(_)
         | AppError::McpAuthentication
+        | AppError::McpInteractionRequired
+        | AppError::McpQuotaExceeded
         | AppError::BadRequest(_)
         | AppError::NativeMcpNotAdmitted
         | AppError::NotFound(_)

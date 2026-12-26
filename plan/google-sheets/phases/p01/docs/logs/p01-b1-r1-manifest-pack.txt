@@ -1,0 +1,13 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.22s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 1 test
+test adapters::persistence::workflow::tests::http_tests::vault_tests::manifest_pack_tests::manifest_pack_validates_all_first_party_manifests_and_rejects_malformed_definitions ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6469 filtered out; finished in 0.04s
+

@@ -214,6 +214,7 @@ struct TemplateForm<'a> {
     replace: Option<Uuid>,
     banner: Option<&'a str>,
     error: Option<&'a str>,
+    declared_spreadsheet_count: usize,
 }
 
 impl Ui {
@@ -233,6 +234,7 @@ impl Ui {
                 replace: form.replace,
                 banner: form.banner,
                 error: form.error,
+                declared_spreadsheet_count: form.declared_spreadsheet_count,
             },
         ))
     }
@@ -254,6 +256,12 @@ pub(super) async fn company_template_form(
             VersionId::new(query.version_id),
         )
         .await?;
+    let declared_spreadsheet_count =
+        crate::application::workflow::authoring::declared_spreadsheets(
+            &WorkflowSourceDecoder,
+            &version.source,
+        )
+        .len();
     Ok(Html(
         ui.company_template_form_html(
             company,
@@ -264,6 +272,7 @@ pub(super) async fn company_template_form(
                 replace: None,
                 banner: None,
                 error: None,
+                declared_spreadsheet_count,
             },
         )
         .await?,
@@ -353,6 +362,23 @@ pub(super) async fn save_company_template_form(
             target.map(|(template, _)| template),
         ),
     };
+    let declared_spreadsheet_count = ui
+        .engine
+        .company_templates()
+        .saveable_version(
+            super::company(company),
+            ui.actor()?,
+            VersionId::new(version),
+        )
+        .await
+        .map(|saved| {
+            crate::application::workflow::authoring::declared_spreadsheets(
+                &WorkflowSourceDecoder,
+                &saved.source,
+            )
+            .len()
+        })
+        .unwrap_or(0);
     Ok(Html(
         ui.company_template_form_html(
             company,
@@ -363,6 +389,7 @@ pub(super) async fn save_company_template_form(
                 replace,
                 banner: banner.as_deref(),
                 error: error.as_deref(),
+                declared_spreadsheet_count,
             },
         )
         .await?,

@@ -61,6 +61,15 @@ impl AuthenticatedTransports for ScriptedTransport {
     ) -> ResolutionResult<Box<dyn discovery::PreparedCatalog>> {
         Err(integration::IntegrationError::Denied.into())
     }
+    async fn verify_google_spreadsheets(
+        &self,
+        _: &ApprovedDestination,
+        _: &[integration::SpreadsheetId],
+        _: TypedInjection,
+        _: crate::application::services::mcp_client::McpPreparation,
+    ) -> ResolutionResult<Vec<integration::VerifiedSpreadsheet>> {
+        Err(integration::IntegrationError::Denied.into())
+    }
     fn http_url(&self, i: &AuthorizedInvocation) -> integration::IntegrationResult<url::Url> {
         let origin = HttpOrigin::parse(i.authorization.destination.as_str())
             .map_err(|_| integration::IntegrationError::Invalid)?;

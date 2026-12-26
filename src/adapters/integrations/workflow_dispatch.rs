@@ -117,6 +117,8 @@ impl<A: SqlActionAuthority + 'static, L: SqlLocalAction + 'static> ActionDispatc
             Err(IntegrationError::Denied | IntegrationError::NotFound) => {
                 PreDispatchFailure::Denied
             }
+            Err(IntegrationError::QuotaExceeded) => PreDispatchFailure::QuotaExceeded,
+            Err(IntegrationError::Authentication) => PreDispatchFailure::AuthenticationRejected,
             Err(IntegrationError::Invalid | IntegrationError::Limit) => PreDispatchFailure::Invalid,
             _ => PreDispatchFailure::Retry,
         };
@@ -213,7 +215,10 @@ impl RemoteAction for NativeCall<'_> {
     }
     async fn invoke(&self, action: &FrozenAction, _: &ProviderInvocation) -> AppResult<Value> {
         use crate::application::{
-            integrations::manifests::{GMAIL_MCP_ENDPOINT, GoogleMcpTool},
+            integrations::{
+                manifests::{GMAIL_MCP_ENDPOINT, GoogleMcpTool, SHEETS_MCP_ENDPOINT},
+                sheets,
+            },
             workflow::{gmail, mcp::mcp_result_is_error},
         };
         let result = self.call.call().await;
@@ -225,7 +230,124 @@ impl RemoteAction for NativeCall<'_> {
                 .record_calendar_failure(self.request, failure)
                 .await?;
         }
-        let result = result?.value().clone();
+        let is_sheets = request
+            .context
+            .integration
+            .as_ref()
+            .is_some_and(|auth| auth.destination.as_str() == SHEETS_MCP_ENDPOINT);
+        let result = match result {
+            Ok(data) => data.value().clone(),
+            Err(error) if is_sheets => {
+                let is_read = matches!(
+                    request.operation_key.as_str(),
+                    "get_spreadsheet" | "get_values"
+                );
+                let conn_rev = request
+                    .context
+                    .integration
+                    .as_ref()
+                    .map(|a| a.connection_revision.get())
+                    .unwrap_or(0);
+                let scope = self.request.scope();
+                let (kind, text) = match error {
+                    IntegrationError::InteractionRequired => (
+                        Some("interaction_required"),
+                        "Google Sheets requires interactive user confirmation (MissingRequiredClientCapability). OpenBot stopped without retrying, auto-accepting, or switching endpoints. Inspect the spreadsheet's Google sharing and access settings before trying again.",
+                    ),
+                    IntegrationError::QuotaExceeded => (
+                        Some("quota_exceeded"),
+                        "Google Sheets rejected the request due to quota or rate limits. OpenBot stopped without retrying.",
+                    ),
+                    IntegrationError::Unavailable if is_read => (
+                        Some("read_unavailable"),
+                        "Google Sheets read failed after bounded transient retry.",
+                    ),
+                    _ => (None, ""),
+                };
+                if let Some(kind) = kind {
+                    tracing::warn!(
+                        event = "workflow.sheets.action",
+                        run_id = %scope.run.as_uuid(),
+                        execution_id = %scope.execution.as_uuid(),
+                        invocation_id = %self.request.subject.invocation.as_uuid(),
+                        tool = request.operation_key.as_str(),
+                        connection_revision = conn_rev,
+                        outcome = kind,
+                        timestamp = %Utc::now().to_rfc3339(),
+                        "Google Sheets action settled with structured error receipt"
+                    );
+                    return Ok(serde_json::json!({
+                        "content": [{"type": "text", "text": text}],
+                        "isError": true,
+                        "_meta": {
+                            "openbot/sheetsError": {
+                                "kind": kind
+                            }
+                        }
+                    }));
+                }
+                tracing::warn!(
+                    event = "workflow.sheets.action",
+                    run_id = %scope.run.as_uuid(),
+                    execution_id = %scope.execution.as_uuid(),
+                    invocation_id = %self.request.subject.invocation.as_uuid(),
+                    tool = request.operation_key.as_str(),
+                    connection_revision = conn_rev,
+                    outcome = "uncertain",
+                    timestamp = %Utc::now().to_rfc3339(),
+                    "Google Sheets action outcome uncertain; entering reconciliation"
+                );
+                return Err(error.into());
+            }
+            Err(error) => return Err(error.into()),
+        };
+        if is_sheets {
+            let conn_rev = request
+                .context
+                .integration
+                .as_ref()
+                .map(|a| a.connection_revision.get())
+                .unwrap_or(0);
+            let scope = self.request.scope();
+            if !mcp_result_is_error(&result) {
+                let auth = request
+                    .context
+                    .integration
+                    .as_ref()
+                    .ok_or(IntegrationError::Denied)?;
+                let tool = GoogleMcpTool::for_app(&auth.app, request.operation_key.as_str())?;
+                if let Err(err) = sheets::validate_tool_result(
+                    tool,
+                    &request.arguments,
+                    &request.contract.contract.output_schema,
+                    &result,
+                ) {
+                    tracing::warn!(
+                        event = "workflow.sheets.action",
+                        run_id = %scope.run.as_uuid(),
+                        execution_id = %scope.execution.as_uuid(),
+                        invocation_id = %self.request.subject.invocation.as_uuid(),
+                        tool = request.operation_key.as_str(),
+                        connection_revision = conn_rev,
+                        outcome = "invalid_result",
+                        timestamp = %Utc::now().to_rfc3339(),
+                        "Google Sheets tool result failed reviewed schema or write-proof validation"
+                    );
+                    return Err(err.into());
+                }
+            }
+            tracing::info!(
+                event = "workflow.sheets.action",
+                run_id = %scope.run.as_uuid(),
+                execution_id = %scope.execution.as_uuid(),
+                invocation_id = %self.request.subject.invocation.as_uuid(),
+                tool = request.operation_key.as_str(),
+                connection_revision = conn_rev,
+                outcome = if mcp_result_is_error(&result) { "tool_error" } else { "committed" },
+                timestamp = %Utc::now().to_rfc3339(),
+                "Google Sheets action completed"
+            );
+        }
         if request.context.calendar.is_some()
             && let Err(error) = validate_calendar_read(request, &result)
         {

@@ -1,0 +1,44 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.53s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 32 tests
+test adapters::http::routes::ui_integrations::tests::google_tests::calendar_tests::vault_google_e2e_mcp_g06_identity_calendar_mcp_availability_g06_identity ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::calendar_tests::combined_tests::vault_google_e2e_mcp_calendar_mcp_combined_account_labels_when_calendar_connected_first ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::calendar_tests::vault_google_e2e_mcp_calendar_mcp_booking_reject_and_guestless_none ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::integrated_fix_gmail_tests::vault_google_e2e_mcp_fix_gmail_uncertain_draft_and_reconciliation ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::calendar_tests::vault_google_e2e_mcp_calendar_mcp_availability_calendar_only_worker ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::calendar_tests::vault_google_e2e_mcp_calendar_mcp_booking_g04_guests ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::integrated_fix_gmail_tests::vault_google_e2e_mcp_fix_gmail_signed_draft_and_fresh_read_rerun ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::vault_google_e2e_mcp_gmail_mcp_selection_g01_rebind_and_saved_replay ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::repair_tests::vault_google_e2e_mcp_retired_http_binding_is_unavailable ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::integrated_fix_gmail_tests::vault_google_e2e_mcp_fix_gmail_uncertain_draft_expired_lease_recovery ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::vault_google_e2e_mcp_gmail_mcp_reply_g02_rerun_after_applied_write_and_lost_response ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::calendar_tests::vault_google_e2e_mcp_g07_screen_calendar_mcp_booking_g07_screen_guard_and_create ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::repair_tests::vault_google_e2e_mcp_review_races_gmail_mcp_consent_g03_timeout_before_custody ... ok
+test adapters::http::routes::ui_vault_connect::tests::gmail_mcp::vault_google_e2e_mcp_retired_and_unknown_oauth_routes ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::vault_google_e2e_mcp_g07_screen_gmail_mcp_reply_g07_screen_blocked_mail_or_model ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::vault_gmail::zero_effect::vault_google_e2e_direct_nested_model_and_sealed_sample_never_resolve_private_credentials ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::vault_gmail::vault_google_e2e_private_http_account_reads_issue_and_passes_selected_data_to_model ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::calendar_tests::vault_google_e2e_mcp_calendar_mcp_booking_g05_decider ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::execution::native_portability::native_journeys::lifecycle::vault_google_e2e_company_teardown_restart_preserves_other_company_then_account_delete_denies_new_run ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::execution::native_portability::native_journeys::lifecycle::vault_google_e2e_stale_key_rotation_cas_cannot_overwrite_native_google_refresh ... ok
+test infra::integrations::google_mcp_tests::vault_google_e2e_mcp_production_registry ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::vault_google_e2e_mcp_gmail_mcp_reply_middle_message_through_worker ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::execution::native_portability::native_journeys::recovery::vault_google_e2e_strict_native_backend_crash_after_response_preserves_pending_on_restart ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::execution::native_portability::native_journeys::vault_google_e2e_reviewed_http_body_resumes_after_expiry_with_same_approval ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::calendar_tests::connection_tests::vault_google_e2e_mcp_calendar_mcp_oauth_exact_grants_in_both_connection_orders ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::execution::native_portability::shared_runtime::vault_google_e2e_two_pools_http_mcp_share_one_refresh_and_cache_without_sharing_a_session ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::execution::native_portability::vault_google_e2e_owner_consent_reuses_one_private_secret_in_two_native_workflows ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::execution::native_portability::native_journeys::lifecycle::vault_google_e2e_all_vault_kinds_survive_key_rotation_retirement_and_native_renewal ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::execution::native_portability::native_journeys::vault_google_e2e_stalled_refresh_rechecks_disconnect_membership_rebind_and_operation ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::execution::native_portability::native_journeys::recovery::vault_google_e2e_native_cancel_releases_lock_and_never_retries_an_uncertain_business_send ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::vault_google_e2e_mcp_review_races_gmail_mcp_consent_g03_card_race ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::calendar_tests::combined_tests::vault_google_e2e_mcp_g07_screen_calendar_mcp_combined_g07_screen ... ok
+
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 6438 filtered out; finished in 50.99s
+

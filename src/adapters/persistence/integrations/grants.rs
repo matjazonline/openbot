@@ -107,8 +107,56 @@ pub(super) async fn invalidate_account(
     id: AccountId,
 ) -> IntegrationResult<()> {
     sqlx::query("UPDATE integration_use_grants SET enabled=false,revision=revision+1 WHERE account_id=$1 AND enabled")
-        .bind(id.as_uuid()).execute(db).await.map_err(storage_error)?;
+        .bind(id.as_uuid()).execute(&mut *db).await.map_err(storage_error)?;
+    sqlx::query("DELETE FROM integration_account_sheets WHERE account_id=$1")
+        .bind(id.as_uuid())
+        .execute(db)
+        .await
+        .map_err(storage_error)?;
     Ok(())
+}
+
+impl PostgresVault {
+    /// Atomically revokes any active `integration_use_grants` row bound to a company MCP
+    /// connection inside the caller's transaction (acquiring the owner lock first, preserving
+    /// host-before-module lock order). Used when an active Sheets policy edit invalidates prior consent.
+    pub(crate) async fn revoke_binding_grant_on(
+        tx: &mut Transaction<'_, Postgres>,
+        company: Uuid,
+        connection: Uuid,
+    ) -> IntegrationResult<()> {
+        let scope = format!("company/{company}");
+        let binding = format!("mcp/{company}/{connection}");
+        let owners: Vec<(String, String)> = sqlx::query_as(
+            "SELECT DISTINCT owner_namespace, owner_subject
+             FROM integration_use_grants
+             WHERE host_scope = $1 AND host_binding = $2 AND enabled
+             ORDER BY owner_namespace, owner_subject",
+        )
+        .bind(&scope)
+        .bind(&binding)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(storage_error)?;
+        for (ns, sub) in owners {
+            let owner = AccountOwner {
+                namespace: OwnerNamespace::parse(ns)?,
+                subject: OwnerSubject::parse(sub)?,
+            };
+            lock_owner(tx, &owner).await?;
+        }
+        sqlx::query(
+            "UPDATE integration_use_grants
+             SET enabled = false, revision = revision + 1
+             WHERE host_scope = $1 AND host_binding = $2 AND enabled",
+        )
+        .bind(&scope)
+        .bind(&binding)
+        .execute(&mut **tx)
+        .await
+        .map_err(storage_error)?;
+        Ok(())
+    }
 }
 pub(super) async fn pending(
     db: &mut PgConnection,
@@ -611,6 +659,42 @@ impl crate::application::integrations::renewal::ExecutionCredentials for Postgre
         self.dispatch_guard(invocation, context, GenerationCheck::Exact(generation))
             .await
     }
+
+    async fn resolve_owner_sheets_credential(
+        &self,
+        owner: &VerifiedOwner,
+        account: AccountId,
+        expected: AuthorizationRevision,
+        work: &ConnectWork,
+    ) -> crate::application::integrations::renewal::ResolutionResult<
+        crate::application::integrations::private::ResolvedOwnerCredential,
+    > {
+        self.resolve_owner_sheets_credential_inner(owner, account, expected, work)
+            .await
+    }
+
+    async fn check_owner_sheets_generation(
+        &self,
+        owner: &VerifiedOwner,
+        account: AccountId,
+        expected: AuthorizationRevision,
+        generation: CredentialGeneration,
+    ) -> IntegrationResult<()> {
+        self.owner_sheets_guard(owner.owner(), account, expected, Some(generation))
+            .await
+    }
+
+    async fn save_verified_spreadsheets(
+        &self,
+        owner: &VerifiedOwner,
+        account: AccountId,
+        expected: AuthorizationRevision,
+        generation: CredentialGeneration,
+        verified: &[VerifiedSpreadsheet],
+    ) -> IntegrationResult<Vec<VerifiedSpreadsheet>> {
+        self.save_verified_spreadsheets_inner(owner, account, expected, generation, verified)
+            .await
+    }
 }
 #[async_trait]
 impl CredentialDispatchGate for CurrentGate<'_> {
@@ -643,7 +727,7 @@ impl CredentialDispatchGate for CurrentGate<'_> {
                 &mut tx,
                 &invocation.authorization,
                 self.generation,
-                dispatch::ModuleAuthority::Business(host),
+                dispatch::ModuleAuthority::Business(host, invocation.sheets.as_deref()),
             )
             .await?;
         tx.commit().await.map_err(storage_error)?;

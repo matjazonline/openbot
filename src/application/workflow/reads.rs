@@ -239,7 +239,7 @@ impl ActionSummary {
     }
 }
 
-pub(crate) const GOOGLE_RERUN_REFUSAL: &str = "Google draft and booking workflows require a fresh selection. Check the original effect before starting again";
+pub(crate) const GOOGLE_RERUN_REFUSAL: &str = "Google draft, booking, and spreadsheet write workflows require a fresh selection. Check the original effect before starting again so rows or actions are not duplicated";
 
 /// How to start another run through the current binding, given the original version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -598,6 +598,16 @@ pub struct ReviewerChoices {
     pub next: Option<crate::entities::transport::PrincipalId>,
 }
 
+/// One spreadsheet granted on an active Google Sheets MCP connection reachable by the workflow.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthorizedSheetChoice {
+    pub spreadsheet_id: String,
+    pub connection_slug: String,
+    pub tools: Vec<String>,
+    /// True only when the current viewer confirmed the underlying personal Google connection.
+    pub owned_by_viewer: bool,
+}
+
 /// The definition whose authoring unit decides which connections it may select (Plan07).
 #[derive(Debug, Clone, Copy)]
 pub struct PublicationReach {
@@ -640,6 +650,13 @@ pub trait AuthoringReads: Send + Sync {
         mcp_tools: &[String],
         http_tools: &[String],
     ) -> AppResult<PublicationOptions>;
+    /// Spreadsheets granted on active Google Sheets MCP connections reachable from this workflow's
+    /// managing department. Never reveals another owner's private account metadata.
+    async fn authorized_sheets_for_workflow(
+        &self,
+        company: CompanyId,
+        reach: PublicationReach,
+    ) -> AppResult<Vec<AuthorizedSheetChoice>>;
     /// One binding of the company with what it reaches, whatever the listings' bounds.
     async fn binding_use(&self, company: CompanyId, binding: Uuid)
     -> AppResult<Option<BindingUse>>;

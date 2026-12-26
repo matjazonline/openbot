@@ -1,7 +1,10 @@
 use super::*;
 
 pub(super) enum ModuleAuthority<'a> {
-    Business(HostAuthorityFacts),
+    Business(
+        HostAuthorityFacts,
+        Option<&'a crate::application::integrations::sheets::SheetsInvocationEvidence>,
+    ),
     Configuration(&'a AccountOwner, ConfigurationAuthorityFacts),
 }
 impl PostgresVault {
@@ -41,8 +44,21 @@ impl PostgresVault {
         let grant = grant_on(tx, grant.id).await?;
         pending(tx, &account.owner, &grant.host_scope).await?;
         match authority {
-            ModuleAuthority::Business(host) => {
-                authorize_dispatch(&account, &grant, expected, host)?
+            ModuleAuthority::Business(host, sheets_evidence) => {
+                authorize_dispatch(&account, &grant, expected, host)?;
+                if crate::application::integrations::manifests::is_sheets_mcp_app(&grant.app) {
+                    let evidence = sheets_evidence.ok_or(IntegrationError::Denied)?;
+                    if !Self::account_has_verified_sheets_on(
+                        &mut *tx,
+                        account.id,
+                        account.authorization_revision,
+                        std::slice::from_ref(&evidence.spreadsheet_id),
+                    )
+                    .await?
+                    {
+                        return Err(IntegrationError::Denied);
+                    }
+                }
             }
             ModuleAuthority::Configuration(owner, facts) => {
                 authorize_configuration(&account, &grant, expected, owner, facts)?

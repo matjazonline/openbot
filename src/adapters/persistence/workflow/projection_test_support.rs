@@ -21,4 +21,14 @@ impl ExecutionGateway for NoExecution {
     async fn discover_mcp(&self, _: OwnerDiscoveryContext) -> IntegrationResult<DiscoveredCatalog> {
         panic!("invalid projection reached credential discovery")
     }
+    async fn verify_google_spreadsheets(
+        &self,
+        _: &VerifiedOwner,
+        _: crate::domain::integrations::AccountId,
+        _: crate::domain::integrations::AuthorizationRevision,
+        _: Vec<crate::domain::integrations::SpreadsheetId>,
+        _: ConnectWork,
+    ) -> IntegrationResult<Vec<crate::domain::integrations::VerifiedSpreadsheet>> {
+        panic!("invalid projection reached spreadsheet verification")
+    }
 }

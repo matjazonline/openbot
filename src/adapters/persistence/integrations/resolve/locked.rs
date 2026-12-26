@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::integrations::authority::{UseGrant, authorize_credential};
+use crate::domain::integrations::authority::{InvocationKind, authorize_credential};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct PendingRenewal {
@@ -44,7 +44,8 @@ pub(super) struct Locked {
     pub payload: SecretString,
     pub envelope: String,
     pub pending: Option<PendingRenewal>,
-    pub grant: UseGrant,
+    pub app: AppId,
+    pub purpose: InvocationKind,
 }
 pub(super) async fn begin(vault: &PostgresVault, work: &RenewalWork) -> ResolutionResult<Tx> {
     let mut tx = vault.persistence.pool().begin().await.map_err(db_error)?;
@@ -64,8 +65,12 @@ pub(super) async fn lock(
     i: &CredentialUse<'_>,
     work: &RenewalWork,
 ) -> ResolutionResult<Locked> {
+    if let Some((owner, account_id, expected_authorization)) = i.owner_sheets_target() {
+        return lock_owner_sheets(vault, i, owner, account_id, expected_authorization, work).await;
+    }
+    let authorization = i.authorization().ok_or(IntegrationError::Denied)?;
     let mut tx = begin(vault, work).await?;
-    let grant = super::super::grants::grant_on(&mut tx, i.authorization.grant).await?;
+    let grant = super::super::grants::grant_on(&mut tx, authorization.grant).await?;
     if i.configuration_owner()
         .is_some_and(|owner| owner != &grant.owner)
     {
@@ -74,15 +79,15 @@ pub(super) async fn lock(
     lock_owner(&mut tx, &grant.owner).await?;
     crate::adapters::integrations::renewal_lock::acquire_pg_advisory_xact_lock(
         &mut tx,
-        i.authorization.account,
+        authorization.account,
     )
     .await
     .map_err(db_error)?;
-    let row = load_account(&mut tx, &grant.owner, i.authorization.account).await?;
+    let row = load_account(&mut tx, &grant.owner, authorization.account).await?;
     let generation = CredentialGeneration::new(row.credential_generation)?;
     let account = row.decode()?;
     let grant = super::super::grants::grant_on(&mut tx, grant.id).await?;
-    authorize_credential(&account, &grant, i.authorization, grant.purpose)?;
+    authorize_credential(&account, &grant, authorization, grant.purpose)?;
     super::super::grants::pending(&mut tx, &account.owner, &grant.host_scope).await?;
     if vault.registry.policy(&grant.app)? != grant.app_policy {
         return Err(IntegrationError::Denied.into());
@@ -129,7 +134,77 @@ pub(super) async fn lock(
         payload,
         envelope,
         pending,
-        grant,
+        app: grant.app,
+        purpose: grant.purpose,
+    })
+}
+
+async fn lock_owner_sheets(
+    vault: &PostgresVault,
+    i: &CredentialUse<'_>,
+    owner: &AccountOwner,
+    account_id: AccountId,
+    expected_authorization: AuthorizationRevision,
+    work: &RenewalWork,
+) -> ResolutionResult<Locked> {
+    let mut tx = begin(vault, work).await?;
+    lock_owner(&mut tx, owner).await?;
+    crate::adapters::integrations::renewal_lock::acquire_pg_advisory_xact_lock(&mut tx, account_id)
+        .await
+        .map_err(db_error)?;
+    let row = load_account(&mut tx, owner, account_id).await?;
+    let generation = CredentialGeneration::new(row.credential_generation)?;
+    let account = row.decode()?;
+    super::super::sheets::pending_owner_teardown(&mut tx, owner).await?;
+    if account.status != AccountStatus::Ready {
+        return Err(IntegrationError::Credential.into());
+    }
+    if account.authorization_revision != expected_authorization {
+        return Err(IntegrationError::Conflict.into());
+    }
+    let app = AppId::parse("sheets_mcp")?;
+    let entry = vault.registry.get(&app)?;
+    if account.provider_id != entry.provider.id
+        || account.auth_config_id != entry.config.id
+        || account.auth_method != entry.provider.method
+        || account.credential_schema != entry.provider.schema
+    {
+        return Err(IntegrationError::Denied.into());
+    }
+    vault
+        .require_screening_acceptance(&mut tx, account.id, &app)
+        .await?;
+    let private = private_row(&mut tx, account.id).await?;
+    let pending = private.pending()?;
+    let envelope = private.envelope.ok_or(IntegrationError::Credential)?;
+    if envelope.len() > 23000 {
+        return Err(IntegrationError::Credential.into());
+    }
+    let payload = vault
+        .persistence
+        .credential_cipher()
+        .map_err(|_| IntegrationError::Credential)?
+        .open_envelope(&CredentialContext::integration_account(&account), &envelope)
+        .map_err(|_| IntegrationError::Credential)?;
+    if entry.adapter.validate(&payload)? != account.external_identity {
+        return Err(IntegrationError::Denied.into());
+    }
+    entry.adapter.validate_use(&payload, &entry.app)?;
+    live(&mut tx, i, work).await?;
+    let versions = CredentialVersions {
+        revision: account.revision,
+        authorization: account.authorization_revision,
+        generation,
+    };
+    Ok(Locked {
+        tx,
+        account,
+        versions,
+        payload,
+        envelope,
+        pending,
+        app,
+        purpose: InvocationKind::DeterministicMcp,
     })
 }
 pub(super) async fn live(

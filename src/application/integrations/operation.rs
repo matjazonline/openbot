@@ -51,4 +51,6 @@ pub enum PreDispatchFailure {
     Configuration,
     CatalogChanged,
     Cancelled,
+    QuotaExceeded,
+    AuthenticationRejected,
 }

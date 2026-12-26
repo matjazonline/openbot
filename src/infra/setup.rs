@@ -309,6 +309,7 @@ fn http_state(f: foundation::Foundation, c: HttpComponents) -> anyhow::Result<Ap
         mcp_directory_installer: c.clients.mcp_directory_installer,
         mcp_directory_configured: c.clients.mcp_directory_configured,
         external_gateways: c.clients.external_gateways,
+        google_picker: c.clients.google_picker,
         knowledge: f.knowledge,
         learning_use_cases: Arc::new(crate::application::learning::LearningUseCases::new(
             p.clone(),

@@ -191,6 +191,7 @@ pub struct GoogleCatalogReview {
     pub connection: Uuid,
     pub catalog_revision: i64,
     pub tools: Vec<GoogleToolReview>,
+    pub sheet_grants: Vec<crate::application::integrations::sheets::GoogleSheetGrant>,
 }
 
 #[async_trait]

@@ -74,16 +74,38 @@ pub(super) async fn status_on(
     if names.len() > MAX_MCP_OPERATIONS {
         return Err(invalid());
     }
-    let supported_contracts = names
+    let is_sheets = connection.endpoint.as_str()
+        == crate::application::integrations::manifests::SHEETS_MCP_ENDPOINT;
+    let mut supported_contracts = names
         .into_iter()
         .map(|name| TypeName::parse(name).map_err(|_| invalid()))
         .collect::<AppResult<BTreeSet<_>>>()?;
+    let has_sheet_grants = if is_sheets {
+        supported_contracts.insert(
+            TypeName::parse(super::sheets_runtime::GOOGLE_SHEETS_CONTRACT)
+                .map_err(|_| invalid())?,
+        );
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM company_mcp_sheet_grants WHERE company_id=$1 AND connection_id=$2",
+        )
+        .bind(connection.company_id)
+        .bind(connection.id)
+        .fetch_one(&mut *db)
+        .await?;
+        if count == 0 {
+            supported_contracts.clear();
+        }
+        count > 0
+    } else {
+        true
+    };
     Ok(ResourceStatus {
         id: RuntimeResourceId::new(connection.id),
         company_id: CompanyId::new(connection.company_id),
         kind: TypeName::parse("mcp").map_err(|_| invalid())?,
         authorized: true,
-        readiness: if !connection.enabled || connection.tool_grants.is_empty() {
+        readiness: if !connection.enabled || connection.tool_grants.is_empty() || !has_sheet_grants
+        {
             ResourceReadiness::Revoked
         } else if connection.auth == McpAuth::Bearer && !connection.secret_set {
             ResourceReadiness::Unavailable
@@ -250,6 +272,17 @@ impl action_dispatch::SqlActionAuthority for McpActionAuthority {
         let calendar = super::calendar_runtime::prove_on(tx, &connection, request).await?;
         if calendar != request.context.calendar {
             return Err(missing());
+        }
+        if connection.endpoint.as_str()
+            == crate::application::integrations::manifests::SHEETS_MCP_ENDPOINT
+            || request.context.sheets.is_some()
+        {
+            let facts = super::http::runtime::facts(tx, request.scope).await?;
+            let sheets =
+                super::sheets_runtime::prove_on(tx, &facts.bundle, &connection, request).await?;
+            if sheets != request.context.sheets {
+                return Err(missing());
+            }
         }
         Ok(action_dispatch::LockedActionAuthority {
             resource: status_on(tx, &connection).await?,

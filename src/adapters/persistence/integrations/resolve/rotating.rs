@@ -29,7 +29,7 @@ pub(super) async fn execute(
     pending: &PendingRenewal,
     i: &CredentialUse<'_>,
     work: &RenewalWork,
-) -> ResolutionResult<ResolvedCredential> {
+) -> ResolutionResult<ResolvedPayload> {
     i.check(vault).await?;
     let mut s = locked::lock(vault, i, work).await?;
     if s.pending.as_ref() != Some(pending) || s.versions.generation != pending.generation {

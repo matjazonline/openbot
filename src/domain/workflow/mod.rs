@@ -36,7 +36,8 @@ pub use context::{
     validate_context_value,
 };
 pub use definition::{
-    ExecutionLimits, ResourceRequirement, Routes, StepDefinition, WorkflowDefinition,
+    ExecutionLimits, GOOGLE_SHEETS_CONTRACT, MAX_SLOT_SPREADSHEETS, ResolvedSheetTarget,
+    ResourceRequirement, Routes, StepDefinition, WorkflowDefinition,
 };
 pub use evidence::*;
 pub use graph::{GraphError, ValidatedWorkflow, validate};
@@ -45,8 +46,9 @@ pub use ids::{
     ActionRemoteEntryId, ActionRemoteMarkerId, BindingRevision, BindingStateRevision,
     ChangeWatchPollId, ChangeWatcherId, ChoiceName, CompanyId, CompanyTemplateId, DraftRevision,
     ExecutionId, FailureCode, NameError, ResourceName, RunId, RuntimeResourceId, ScheduleId,
-    ScheduleOccurrenceId, StepId, TemplateId, TemplateRevision, ToolCallId, TriggerId, TypeName,
-    VersionId, WaitId, WebhookDeliveryId, WebhookTriggerId, WorkflowBindingId, WorkflowId,
+    ScheduleOccurrenceId, SpreadsheetName, StepId, TemplateId, TemplateRevision, ToolCallId,
+    TriggerId, TypeName, VersionId, WaitId, WebhookDeliveryId, WebhookTriggerId, WorkflowBindingId,
+    WorkflowId,
 };
 pub use ids::{ChannelReplyId, ReplyProposalId};
 pub use outcome::{

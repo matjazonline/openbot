@@ -91,6 +91,31 @@ pub struct ExternalIdentity {
     pub authorization_key: AuthorizationKey,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifiedSpreadsheet {
+    pub spreadsheet_id: SpreadsheetId,
+    pub title: String,
+    pub verified_at: DateTime<Utc>,
+}
+impl VerifiedSpreadsheet {
+    pub fn new(
+        spreadsheet_id: SpreadsheetId,
+        title: String,
+        verified_at: DateTime<Utc>,
+    ) -> IntegrationResult<Self> {
+        let trimmed = title.trim();
+        if trimmed.is_empty() || trimmed.len() > 256 || trimmed.chars().any(char::is_control) {
+            return Err(IntegrationError::Invalid);
+        }
+        Ok(Self {
+            spreadsheet_id,
+            title: trimmed.to_owned(),
+            verified_at,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConnectedAccount {

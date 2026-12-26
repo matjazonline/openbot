@@ -1,0 +1,151 @@
+{
+  "version": 1,
+  "round": "GS-P05-B1-R2",
+  "artifact": "50d0a3fdf0a9ee9f18f4636de1109025997e50cbfe3db9dcbdac112061190b53",
+  "checks": [
+    {
+      "criteria": [
+        "P5-AC1",
+        "P5-AC4"
+      ],
+      "command": "python3 scripts/workflow-sample-boundary.py && python3 scripts/integration-boundary.py && python3 scripts/check-integration-docs.py && bash scripts/transport-boundary-check.sh && npm run check:css",
+      "fixture": "local repo working tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/r2_workflow_sample_boundary.txt",
+          "sha256": "228c0f0f23407594379b257a3e3684550f2f3eb1741d27acbc9be312e22e6d2d"
+        },
+        {
+          "path": "logs/r2_integration_boundary.txt",
+          "sha256": "9f55dabd846b9377bfba6441b555d4ae8090f5b38d967ea08d6c338e9346f00a"
+        },
+        {
+          "path": "logs/r2_check_integration_docs.txt",
+          "sha256": "0711b10573ddb366ea657c06e6cfc10cddb0935c2837347910273750f39ebeea"
+        },
+        {
+          "path": "logs/r2_transport_boundary.txt",
+          "sha256": "c923ead8c556a6ed82fc4c192c87b3e0b8e00568630d34a849de155536ef1789"
+        },
+        {
+          "path": "logs/r2_check_css.txt",
+          "sha256": "46048ebee7fd3dcdb08c0323b36cf34dc6a7c5d7a63fd01e6c55c9facc42cd3e"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P5-AC1",
+        "P5-AC4"
+      ],
+      "command": "cargo test --locked --offline --test source_modules",
+      "fixture": "local Cargo source_modules integration test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/r2_source_modules.txt",
+          "sha256": "9e8a635057cbb6d4d9fa560067b0295f6613ef1580da7704b52e66eec9fc70d4"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P5-AC2"
+      ],
+      "command": "cargo test --locked --offline --lib sheets_approval_card_requires_protected_action_subject && cargo test --locked --offline --lib mcp_failure_guidance_",
+      "fixture": "unit tests for D1 (ProtectedAction guard) and D2 (latest failed attempt & connector-accurate MCP copy)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/r2_decision_unit.txt",
+          "sha256": "7f05ca325f77a294916551eb1b3099dfbed83f38ea1321dcbb533da02d307799"
+        },
+        {
+          "path": "logs/r2_guidance_unit.txt",
+          "sha256": "7a84cc0096871fa3cdd69126a0e5c5003824679ef9d1d8c12d4f8b1b79347eff"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P5-AC1"
+      ],
+      "command": "cargo test --locked --offline --lib sheets_edit_",
+      "fixture": "unit test (no external services)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/r2_sheets_edit.txt",
+          "sha256": "86b4f0cba8cebfb7907cf87d8d4c2bc16cca460bf842a9bf6a47dce3d5c34ca8"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P5-AC1",
+        "P5-AC2",
+        "P5-AC3"
+      ],
+      "command": "cargo test --locked --offline --lib sheets_journey_ -- --nocapture",
+      "fixture": "isolated Postgres openbot_p05_r2 + loopback OAuth & Sheets Streamable HTTP MCP server (includes D3 immediate DOM refresh, authorized_spreadsheet_id, two-slot step isolation, and S2 terminal failed check)",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/r2_sheets_journey_.txt",
+          "sha256": "c43a279faadca97898c829b8fc9d91260787fdcd9cab3fdb09f8699e8b3ccec4"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P5-AC1"
+      ],
+      "command": "cargo test --locked --offline --lib every_workspace_write_refuses_a_cross_origin_cookie_post -- --nocapture",
+      "fixture": "isolated Postgres openbot_p05_r2",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/r2_every_workspace_write_refuses_a_cross_origin_cookie_post.txt",
+          "sha256": "6f24a0172f216ac558443496a9e7bbe0977c15a53285297dcfb881944ae2bdb8"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P5-AC4"
+      ],
+      "command": "node --test scripts/tests/vault-authoring-browser.mjs scripts/tests/workflow-agent-picker-browser.mjs",
+      "fixture": "fresh fixtures in Chromium dark & light themes",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/r2_vault_authoring_picker_is_owner_scoped_and_only_exposes_approved_metadata.txt",
+          "sha256": "ffd5f888f959043df3272e154f5db6a8cba4841d4f18deb82714c578f074ce71"
+        },
+        {
+          "path": "logs/r2_vault_authoring_owner_forms_and_reconnect_states_emit_real_browser_markup.txt",
+          "sha256": "2fd30d1c515b5197109bed5126c9eb4aa1ca92ed2bf9b4d97bddf40fe279fc27"
+        },
+        {
+          "path": "logs/r2_workflow_agent_fixture.txt",
+          "sha256": "9415618be1842a1fe1d15a8fd93e5893837f74d7c81df65c8ec4b6b348312bf5"
+        },
+        {
+          "path": "logs/r2_browser_harnesses.txt",
+          "sha256": "3dedefc5c740755cc2b64d10ba7edf721455bc05c7d930452efd4984a3b93f72"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P5-AC5"
+      ],
+      "command": "Live disposable personal Google account E2E (Picker, read, append, update, read-back, sharing inspection, renewal)",
+      "fixture": "disposable personal Google account outside CI",
+      "status": "NOT EXERCISED",
+      "reason": "No live disposable personal Google OAuth or Google Picker API credentials available in this automated environment; explicitly reported as pending per plan/google-sheets/README.md \u00a75.",
+      "files": []
+    }
+  ]
+}

@@ -53,6 +53,7 @@ pub struct AppState {
             Arc<crate::adapters::integrations::gateways::ExternalConnectorGateway>,
         >,
     >,
+    pub google_picker: Option<crate::infra::config::GooglePickerClientConfig>,
     pub knowledge: Arc<crate::application::knowledge::KnowledgeLibrary>,
     pub learning_use_cases: Arc<crate::application::learning::LearningUseCases>,
     pub auth_admission: Arc<AuthAdmission>,
@@ -169,6 +170,12 @@ impl FromRef<AppState> for PgPool {
 impl FromRef<AppState> for Arc<AppConfig> {
     fn from_ref(app_state: &AppState) -> Self {
         app_state.config.clone()
+    }
+}
+
+impl FromRef<AppState> for Option<crate::infra::config::GooglePickerClientConfig> {
+    fn from_ref(app_state: &AppState) -> Self {
+        app_state.google_picker.clone()
     }
 }
 

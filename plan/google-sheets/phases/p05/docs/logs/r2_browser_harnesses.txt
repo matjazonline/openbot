@@ -1,0 +1,20 @@
+✔ vault dark: native picker progress, escaped private metadata and recoverable consent (2274.233791ms)
+✔ vault light: native picker progress, escaped private metadata and recoverable consent (555.80025ms)
+✔ vault dark: owner secrets start blank and reconnect failures remain recoverable (455.76225ms)
+✔ vault light: owner secrets start blank and reconnect failures remain recoverable (453.69025ms)
+✔ Google MCP gmail_mcp-read_only dark: disabled install, setup navigation and exact review (1840.795208ms)
+✔ Google MCP gmail_mcp-read_only light: disabled install, setup navigation and exact review (1763.080334ms)
+✔ Google MCP calendar_mcp-read_only dark: disabled install, setup navigation and exact review (1766.033459ms)
+✔ Google MCP calendar_mcp-read_only light: disabled install, setup navigation and exact review (1670.552792ms)
+✔ Google MCP calendar_mcp-create_event dark: disabled install, setup navigation and exact review (1846.287125ms)
+✔ Google MCP calendar_mcp-create_event light: disabled install, setup navigation and exact review (1786.827167ms)
+✔ workflow agent choices preserve source and ignore transformations after editing or navigation (2683.326084ms)
+✔ reviewer roles and people update unsaved source with visible progress and stale-response protection (1145.256791ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 15525.32775

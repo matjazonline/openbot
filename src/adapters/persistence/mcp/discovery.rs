@@ -193,6 +193,13 @@ fn filter_google_tools(
             if tool.output_schema.is_none() {
                 return Err(denied());
             }
+            if policy.endpoint() == crate::application::integrations::manifests::SHEETS_MCP_ENDPOINT
+            {
+                crate::application::integrations::sheets::validate_discovered_tool_schema(
+                    policy, &tool,
+                )
+                .map_err(|_| denied())?;
+            }
             let effect = if policy.read_only() {
                 ActionEffect::Read
             } else {

@@ -1,0 +1,154 @@
+{
+  "version": 1,
+  "round": "GS-P01-B1-R1",
+  "artifact": "6858ca32e73a46ce48e3331d9be102aae7c367895664ce77760b7cfe8ae2f772",
+  "checks": [
+    {
+      "criteria": [
+        "P1-AC1",
+        "P1-AC2",
+        "P1-AC3",
+        "P1-AC4"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib sheets_oauth_",
+      "fixture": "fresh isolated postgres database + scripted loopback OAuth and Sheets MCP servers",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-b1-r1-sheets-oauth.txt",
+          "sha256": "ba52adb4d25692845eb53190392b877c5380963a453a2e4cc7dcb9c3abf96c56"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P1-AC1",
+        "P1-AC2",
+        "P1-AC3"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib vault_google_e2e_",
+      "fixture": "fresh isolated postgres database + scripted loopback OAuth and MCP servers",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-b1-r1-vault-google-e2e.txt",
+          "sha256": "a525e7075358d50ce9b47b2810f102b0e821fa4da74b25daef4738f9375d77d6"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P1-AC1",
+        "P1-AC2"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib manifest_pack_validates_all_first_party_manifests_and_rejects_malformed_definitions",
+      "fixture": "in-process unit test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-b1-r1-manifest-pack.txt",
+          "sha256": "1edf6113770b8e94a2db46f5715e3af9c924e8a7aa071defd8097e9649293144"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P1-AC1",
+        "P1-AC3"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib oauth_engine_google_mcp_does_not_merge_incremental_grants",
+      "fixture": "in-process unit test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-b1-r1-incremental.txt",
+          "sha256": "2146b99e09fddf294767225c94016f57ae3fc6c161fbad9016457ce5787487dc"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P1-AC1",
+        "P1-AC2"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib integration_portability_production_composition_registers_no_test_provider_or_app",
+      "fixture": "in-process unit test",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-b1-r1-portability.txt",
+          "sha256": "1d247f20072806ddac47825c2b072f52521348118dc46d3cb0fe737883caf49d"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P1-AC5"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --test source_modules",
+      "fixture": "source tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-b1-r1-source-modules.txt",
+          "sha256": "b5ebe4dbb8a3e06ec30d6176c4d9d35df0c7ca2c217a3e6896608adaf431e125"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P1-AC5"
+      ],
+      "command": "python3 scripts/integration-boundary.py && python3 scripts/tests/integration-boundary.py",
+      "fixture": "source tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-b1-r1-integration-boundary.txt",
+          "sha256": "9f55dabd846b9377bfba6441b555d4ae8090f5b38d967ea08d6c338e9346f00a"
+        },
+        {
+          "path": "logs/p01-b1-r1-integration-boundary-tests.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P1-AC5"
+      ],
+      "command": "scripts/transport-boundary-check.sh",
+      "fixture": "source tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-b1-r1-transport-boundary.txt",
+          "sha256": "c923ead8c556a6ed82fc4c192c87b3e0b8e00568630d34a849de155536ef1789"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P1-AC5"
+      ],
+      "command": "python3 scripts/check-integration-docs.py",
+      "fixture": "source tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-b1-r1-integration-docs.txt",
+          "sha256": "0711b10573ddb366ea657c06e6cfc10cddb0935c2837347910273750f39ebeea"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P1-AC6"
+      ],
+      "command": "live Google Cloud project + disposable personal Google account Picker and renewal verification",
+      "fixture": "unavailable in automated local/CI environment (no live personal Google credentials)",
+      "status": "NOT EXERCISED",
+      "reason": "Live Google Cloud OAuth/Picker credentials and a disposable personal Google account are not available in this automated environment; all protocol, scope, Picker, CSP, renewal, and revocation paths are proven with local loopback fixtures."
+    }
+  ]
+}

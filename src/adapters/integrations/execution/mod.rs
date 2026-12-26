@@ -91,4 +91,13 @@ impl AuthenticatedTransports for IntegrationTransports {
     ) -> ResolutionResult<Box<dyn PreparedBusinessCall>> {
         mcp::prepare(self, i, c, injection, work).await
     }
+    async fn verify_google_spreadsheets(
+        &self,
+        destination: &crate::domain::integrations::authority::ApprovedDestination,
+        spreadsheet_ids: &[SpreadsheetId],
+        injection: TypedInjection,
+        work: crate::application::services::mcp_client::McpPreparation,
+    ) -> ResolutionResult<Vec<VerifiedSpreadsheet>> {
+        mcp::verify_google_spreadsheets(self, destination, spreadsheet_ids, injection, work).await
+    }
 }

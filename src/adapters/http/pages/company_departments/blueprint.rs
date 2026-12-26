@@ -59,6 +59,7 @@ pub fn blueprint_export_panel(
     unit: DepartmentId,
     yaml: &str,
     omitted: &[Omission],
+    declared_spreadsheets: usize,
 ) -> String {
     let omitted = if omitted.is_empty() {
         r#"<p class="text-sm opacity-70">Nothing this department holds is left out of the document, apart from conversations, memory and knowledge documents.</p>"#.to_owned()
@@ -71,8 +72,22 @@ pub fn blueprint_export_panel(
             r#"<div id="blueprint-omitted" class="space-y-1"><p class="text-sm font-medium">A setup recreated from this document will lack:</p><ul class="text-sm list-disc pl-5">{items}</ul></div>"#
         )
     };
+    let sheets_warning = if declared_spreadsheets > 0 {
+        format!(
+            r#"<div id="blueprint-sheets-id-warning" class="alert alert-warning text-sm" role="status">Review before sharing: exported workflows contain {} literal Google spreadsheet {}. Exporting source never includes Google grants or credentials; applying this document in another company requires selecting a fresh authorized Google Sheets connection there.</div>"#,
+            declared_spreadsheets,
+            if declared_spreadsheets == 1 {
+                "ID"
+            } else {
+                "IDs"
+            },
+        )
+    } else {
+        String::new()
+    };
     format!(
         r##"<div id="blueprint-export" class="space-y-3">
+            {sheets_warning}
             {omitted}
             <div class="flex flex-wrap gap-2">
                 <button type="button" class="btn btn-sm" data-action="copy-text" data-copy-from="blueprint-export-text" data-copied-label="Copied">Copy</button>
@@ -814,7 +829,7 @@ mod tests {
                 &preview,
             ),
             blueprint_import_panel(Uuid::nil(), unit, HOSTILE, None, Some(HOSTILE)),
-            blueprint_export_panel(Uuid::nil(), unit, HOSTILE, &[]),
+            blueprint_export_panel(Uuid::nil(), unit, HOSTILE, &[], 0),
             blueprint_history_panel(&[AppliedDocument {
                 applied_at: chrono::Utc::now(),
                 actor_label: HOSTILE.into(),
@@ -871,6 +886,7 @@ mod tests {
                 },
                 Omission::ArchivedUnit { unit },
             ],
+            0,
         );
         assert!(html.contains("A setup recreated from this document will lack"));
         assert!(html.contains("3 knowledge documents of ops"));

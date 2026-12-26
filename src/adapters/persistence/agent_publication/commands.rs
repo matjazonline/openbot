@@ -121,6 +121,8 @@ fn publication_failure(error: &AppError) -> &'static str {
         AppError::NotFound(_) => "missing",
         AppError::ServiceUnavailable(_) => "unavailable",
         AppError::McpAuthentication => "mcp_authentication_rejected",
+        AppError::McpInteractionRequired => "mcp_interaction_required",
+        AppError::McpQuotaExceeded => "mcp_quota_exceeded",
         AppError::Database(_) | AppError::DatabaseTimeout(_) => "database",
         AppError::Timeout(_) => "timeout",
         AppError::Execution(_)

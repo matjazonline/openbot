@@ -742,7 +742,7 @@ fn actions(view: &RunPaneView<'_>) -> String {
 
 pub(crate) fn reconciliation_recovery(detail: &RunDetail) -> &'static str {
     if detail.google_write {
-        "Check Gmail Drafts or Calendar before starting a fresh selection."
+        "Check Gmail Drafts, Calendar, or the target Google Sheet before starting a fresh selection."
     } else if detail.rerun_target != RunRerunTarget::Ready {
         GOOGLE_RERUN_TARGET_UNAVAILABLE
     } else if detail.rerun == RunRerun::Blocked {

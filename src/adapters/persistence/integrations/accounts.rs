@@ -423,6 +423,23 @@ impl AccountRepository for PostgresVault {
         tx.commit().await.map_err(storage_error)?;
         Ok(())
     }
+    async fn list_verified_spreadsheets(
+        &self,
+        owner: &AccountOwner,
+        account: AccountId,
+    ) -> IntegrationResult<Vec<VerifiedSpreadsheet>> {
+        self.list_verified_spreadsheets_inner(owner, account).await
+    }
+    async fn remove_verified_spreadsheet(
+        &self,
+        owner: &AccountOwner,
+        account: AccountId,
+        expected: AuthorizationRevision,
+        spreadsheet_id: &SpreadsheetId,
+    ) -> IntegrationResult<()> {
+        self.remove_verified_spreadsheet_inner(owner, account, expected, spreadsheet_id)
+            .await
+    }
 }
 #[async_trait]
 impl CredentialStore for PostgresVault {

@@ -139,6 +139,7 @@ pub(super) async fn request_on(
         idempotency: None,
         context: ActionPolicyContext {
             calendar: None,
+            sheets: None,
             gmail: None,
             integration: None,
             origin: ToolCallOrigin::Agent(origin),

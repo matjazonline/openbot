@@ -1,0 +1,23 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.22s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 11 tests
+test adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::repair_tests::lifecycle_repair_tests::rerun_classification_tests::workflow_rerun_classification_runtime_role ... ignored, requires an isolated PostgreSQL cluster with separately granted runtime access
+test adapters::persistence::workflow::reads::tests::workflow_rerun_classification_missing_binding_preserves_mode ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::repair_tests::lifecycle_repair_tests::rerun_classification_tests::workflow_rerun_classification_plain_child_and_google_child_refusal ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::repair_tests::lifecycle_repair_tests::rerun_classification_tests::workflow_rerun_classification_historical_write_with_read_and_plain_heads ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::repair_tests::lifecycle_repair_tests::rerun_classification_tests::workflow_rerun_classification_review_and_pin_integrity ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::repair_tests::lifecycle_repair_tests::rerun_classification_tests::workflow_rerun_classification_same_key_and_replacement_race ... ok
+test adapters::persistence::workflow::tests::workflow_rerun_classification_projection_schema_and_restore_agreement ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::repair_tests::lifecycle_repair_tests::rerun_classification_tests::workflow_rerun_classification_read_plain_contract ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::repair_tests::lifecycle_repair_tests::rerun_classification_tests::workflow_rerun_classification_head_identity ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::repair_tests::lifecycle_repair_tests::rerun_classification_tests::workflow_rerun_classification_rejects_positional_historical_projection ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::repair_tests::lifecycle_repair_tests::rerun_classification_tests::workflow_rerun_classification_saved_form_after_rebind ... ok
+
+test result: ok. 10 passed; 0 failed; 1 ignored; 0 measured; 6478 filtered out; finished in 13.52s
+

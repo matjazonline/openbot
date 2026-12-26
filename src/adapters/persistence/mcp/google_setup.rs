@@ -56,6 +56,7 @@ pub(crate) async fn reset_expired_on(
     let expired: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM company_mcp_connections AS connection
          WHERE company_id=$1 AND id=$2 AND google_setup_phase IN ('discovering','discovered','reviewed')
+           AND google_proposal_id IS NOT NULL
            AND NOT EXISTS(SELECT 1 FROM integration_binding_proposals AS proposal
                WHERE proposal.id=connection.google_proposal_id AND proposal.expires_at>clock_timestamp()))",
     ).bind(company).bind(connection).fetch_one(&mut *db).await?;
@@ -101,7 +102,65 @@ pub(crate) async fn reset_on(
     .bind(connection)
     .execute(&mut *db)
     .await?;
+    sqlx::query("DELETE FROM company_mcp_sheet_grants WHERE company_id=$1 AND connection_id=$2")
+        .bind(company)
+        .bind(connection)
+        .execute(&mut *db)
+        .await?;
     replace_grants(db, company, connection, &[]).await
+}
+
+pub(crate) async fn sheet_grants_on(
+    db: &mut PgConnection,
+    company: Uuid,
+    connection: Uuid,
+) -> AppResult<Vec<crate::application::integrations::sheets::GoogleSheetGrant>> {
+    use crate::application::integrations::sheets::GoogleSheetGrant;
+    use crate::domain::integrations::SpreadsheetId;
+    use crate::entities::mcp::McpToolName;
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT spreadsheet_id, tool_name FROM company_mcp_sheet_grants
+         WHERE company_id=$1 AND connection_id=$2
+         ORDER BY spreadsheet_id, tool_name",
+    )
+    .bind(company)
+    .bind(connection)
+    .fetch_all(db)
+    .await?;
+    rows.into_iter()
+        .map(|(id, tool)| {
+            Ok(GoogleSheetGrant {
+                spreadsheet_id: SpreadsheetId::parse(id)?,
+                tool: McpToolName::try_from(tool).map_err(|_| conflict())?,
+            })
+        })
+        .collect()
+}
+
+pub(crate) async fn replace_sheet_grants_on(
+    db: &mut PgConnection,
+    company: Uuid,
+    connection: Uuid,
+    grants: &[crate::application::integrations::sheets::GoogleSheetGrant],
+) -> AppResult<()> {
+    sqlx::query("DELETE FROM company_mcp_sheet_grants WHERE company_id=$1 AND connection_id=$2")
+        .bind(company)
+        .bind(connection)
+        .execute(&mut *db)
+        .await?;
+    for grant in grants {
+        sqlx::query(
+            "INSERT INTO company_mcp_sheet_grants (company_id, connection_id, spreadsheet_id, tool_name)
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(company)
+        .bind(connection)
+        .bind(grant.spreadsheet_id.as_str())
+        .bind(grant.tool.as_str())
+        .execute(&mut *db)
+        .await?;
+    }
+    Ok(())
 }
 
 pub(crate) async fn review_summary_on(

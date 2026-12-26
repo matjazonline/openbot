@@ -46,6 +46,7 @@ pub struct CompileFacts<'a> {
 
 pub struct CompiledWorkflow {
     roles: Vec<crate::application::workflow::publication::RoleReference>,
+    sheet_targets: Vec<crate::domain::workflow::ResolvedSheetTarget>,
     source: String,
     representation: Value,
     source_map: BTreeMap<String, SourceSpan>,
@@ -73,6 +74,9 @@ impl PreparedInputs {
 impl CompiledWorkflow {
     pub fn role_references(&self) -> &[crate::application::workflow::publication::RoleReference] {
         &self.roles
+    }
+    pub fn sheet_targets(&self) -> &[crate::domain::workflow::ResolvedSheetTarget] {
+        &self.sheet_targets
     }
     pub fn source(&self) -> &str {
         &self.source
@@ -175,6 +179,9 @@ impl CompiledWorkflow {
                 })?;
         }
         super::roles::validate_inputs(&self.roles, step, &value, &root, self.span(&root))?;
+        if let Some(target) = self.sheet_targets.iter().find(|t| &t.step == step) {
+            super::sheets::validate_prepared_inputs(target, &value, &root, &self.source_map)?;
+        }
         Ok(PreparedInputs { value })
     }
 
@@ -718,6 +725,7 @@ pub(crate) fn compile_resolved(
         "descriptors": steps.facts,
         "dependencies": dependencies,
         "roles": roles,
+        "sheet_targets": parsed.sheet_targets,
         "root_budget": {
             "activations": parsed.definition.limits.root_budget.limit(crate::domain::workflow::BudgetResource::Activation),
             "model_calls": parsed.definition.limits.root_budget.limit(crate::domain::workflow::BudgetResource::ModelCall),
@@ -730,6 +738,7 @@ pub(crate) fn compile_resolved(
     let content_hash = identity(&decoded.source, &representation);
     Ok(CompiledWorkflow {
         roles,
+        sheet_targets: parsed.sheet_targets,
         source: decoded.source,
         representation,
         source_map: parsed.locations,

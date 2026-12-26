@@ -193,6 +193,58 @@ fn selected_connections(view: &PreviewView<'_>) -> String {
     )
 }
 
+fn sheets_targets(view: &PreviewView<'_>) -> String {
+    let targets = view.bundle.compiled().sheet_targets();
+    if targets.is_empty() {
+        return String::new();
+    }
+    let rows: String = targets
+        .iter()
+        .map(|target| {
+            let effect = match target.tool.as_str() {
+                "get_spreadsheet" | "get_values" => "Read",
+                _ => "Write",
+            };
+            let selected_conn = view
+                .selections
+                .mcp
+                .get(&McpSelectionKey {
+                    slot: target.slot.clone(),
+                    tool: target.tool.clone(),
+                })
+                .copied();
+            let approval_mode = selected_conn
+                .and_then(|conn| {
+                    view.options.mcp.iter().find(|opt| {
+                        opt.connection == conn && opt.name == target.tool.as_str()
+                    })
+                })
+                .map(|opt| {
+                    if opt.approval_required {
+                        "Require approval"
+                    } else {
+                        "Auto-allow"
+                    }
+                })
+                .unwrap_or("Reviewed policy");
+            format!(
+                r#"<tr><td class="font-mono">{step}</td><td class="font-mono">{slot}</td><td>{name}</td><td class="font-mono text-xs break-all">{id}</td><td class="font-mono text-xs">{range}</td><td class="font-mono">{tool} ({effect})</td><td>{approval}</td></tr>"#,
+                step = escape_html_text(target.step.as_str()),
+                slot = escape_html_text(target.slot.as_str()),
+                name = escape_html_text(target.spreadsheet_name.as_str()),
+                id = escape_html_text(target.spreadsheet_id.as_str()),
+                range = escape_html_text(target.range.as_deref().unwrap_or("-")),
+                tool = escape_html_text(target.tool.as_str()),
+                effect = effect,
+                approval = approval_mode,
+            )
+        })
+        .collect();
+    format!(
+        r#"<div class="space-y-2" data-preview-sheets-targets><h4 class="font-semibold">Google Sheets targets</h4><div class="overflow-x-auto"><table class="table table-xs"><thead class="text-base-content"><tr><th>Step</th><th>Slot</th><th>Spreadsheet name</th><th>Spreadsheet ID</th><th>Tab &amp; range</th><th>Tool &amp; effect</th><th>Approval mode</th></tr></thead><tbody>{rows}</tbody></table></div><p class="text-xs opacity-70">Publishing freezes each spreadsheet ID alongside its local name. Google title changes do not change the ID; switching the ID requires publishing a new version.</p></div>"#
+    )
+}
+
 fn frozen_tools(bundle: &PublishedBundle) -> String {
     let rows: String = bundle
         .snapshots()
@@ -355,6 +407,7 @@ pub fn workflow_preview(view: &PreviewView<'_>) -> String {
             <div class="space-y-2"><h4 class="font-semibold">Steps</h4>
                 <div class="overflow-x-auto"><table class="table table-xs"><thead class="text-base-content"><tr><th>Step</th><th>Type</th><th>Routes</th><th>After retries</th></tr></thead><tbody>{steps}</tbody></table></div></div>
             <div class="space-y-2"><h4 class="font-semibold">Resource slots</h4>{resources}</div>
+            {sheets}
             <div class="space-y-1"><h4 class="font-semibold">Schemas</h4>{input}{params}{output}</div>
             {capabilities}
             {connections}
@@ -371,6 +424,7 @@ pub fn workflow_preview(view: &PreviewView<'_>) -> String {
         input = schema_section("Input", definition.input_schema.as_ref()),
         params = schema_section("Binding parameters", definition.parameter_schema.as_ref()),
         output = schema_section("Output", definition.output_schema.as_ref()),
+        sheets = sheets_targets(view),
         capabilities = capabilities(view),
         connections = selected_connections(view),
         tools = frozen_tools(view.bundle),

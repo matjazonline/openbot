@@ -11,10 +11,10 @@ import re
 import sys
 
 TOKEN = re.compile(r'''//[^\n]*|/\*[\s\S]*?\*/|(?:br|r)(?P<h>\#*)"[\s\S]*?"(?P=h)|b?"(?:\\[\s\S]|[^"\\])*"|b?'(?:\\[^\n]|[^'\\\n])'|\b[A-Za-z_][A-Za-z_0-9]*\b|::|[^\s]''')
-PRIVATE = {'CredentialRecord', 'TypedInjection', 'ResolvedCredential', 'SecretString',
+PRIVATE = {'CredentialRecord', 'TypedInjection', 'ResolvedCredential', 'ResolvedOwnerCredential', 'SecretString',
            'VerifiedOwner', 'OwnerConfirmation', 'ExecutionContext', 'OwnerDiscoveryContext',
            'ConnectWork', 'ConnectBrowser', 'DispatchAuthority', 'CredentialDispatchGate'}
-TABLE = re.compile(r'\bintegration_(?:accounts|use_grants|owner_states|connect_attempts|teardown_intents)\b', re.I)
+TABLE = re.compile(r'\bintegration_(?:accounts|account_sheets|use_grants|owner_states|connect_attempts|teardown_intents)\b', re.I)
 HOST = re.compile(r'\b(?:sqlx|PostgresPersistence|PgPool|PgConnection|Session|SessionId|WorkflowFence|ClaimedWorkflow)\b|(?:application|domain)::workflow\b|(?:adapters::persistence|entities::session)\b')
 
 

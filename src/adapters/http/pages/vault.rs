@@ -67,9 +67,19 @@ fn account_card(
         AccountStatus::ReconnectRequired => "Reconnect required",
         AccountStatus::Disconnected => "Not configured",
     };
+    let sheets_picker = if account.provider_id.as_str() == "google"
+        && account.auth_config_id.as_str() == "sheets_mcp"
+        && account.status == AccountStatus::Ready
+    {
+        format!(
+            r##"<p class="text-xs"><a class="link" href="/ui/profile/vault/{id}/sheets-picker">Select Google Sheets files</a></p>"##
+        )
+    } else {
+        String::new()
+    };
     format!(
         r##"<section class="rounded-box border border-base-300 p-5"><h2 class="text-lg font-semibold">{label}</h2><p class="font-mono text-xs">{key}</p><p>{configured}</p><p>{description}</p>
-        <p class="text-xs opacity-70"><a class="link" href="/ui/profile/vault/{id}">Inspect company grants</a></p>{replace}
+        <p class="text-xs opacity-70"><a class="link" href="/ui/profile/vault/{id}">Inspect company grants</a></p>{sheets_picker}{replace}
         <form hx-post="/ui/profile/vault/{id}/disconnect" hx-target="#vault-content" hx-swap="outerHTML" hx-sync="this:drop">
         <input type="hidden" name="expected_revision" value="{revision}"><button class="btn btn-sm" type="submit">Disconnect locally</button></form>
         <form hx-delete="/ui/profile/vault/{id}" hx-target="#vault-content" hx-swap="outerHTML" hx-sync="this:drop">
@@ -132,6 +142,7 @@ fn oauth_form(
         "gmail_mcp-reply_draft" => "Gmail (reply drafts)",
         "calendar_mcp-read_only" => "Google Calendar (read only)",
         "calendar_mcp-create_event" => "Google Calendar (create event)",
+        "sheets_mcp" => "Google Sheets",
         _ => app.id.as_str(),
     });
     let permissions = escape_html_text(&app.requested_scopes.join(" "));

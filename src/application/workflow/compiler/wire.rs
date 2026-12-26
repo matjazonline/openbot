@@ -3,13 +3,15 @@ use super::{
     DecodedSource, Diagnostic, LocatedNode, NodeValue, SourceSpan, fields, json_value,
     parse_binding, required, scalar_string, sequence,
 };
+use crate::domain::integrations::SpreadsheetId;
 use crate::domain::workflow::{
-    BudgetResource, ChoiceName, ExecutionLimits, OrderedRule, ResourceName, ResourceRequirement,
-    RootBudgetLimits, Routes, RuleCase, StepDefinition, StepId, TokenAllowance, TransitionTarget,
-    TypeName, VersionId, WorkflowDefinition, WorkflowId,
+    BudgetResource, ChoiceName, ExecutionLimits, GOOGLE_SHEETS_CONTRACT, MAX_SLOT_SPREADSHEETS,
+    OrderedRule, ResolvedSheetTarget, ResourceName, ResourceRequirement, RootBudgetLimits, Routes,
+    RuleCase, SpreadsheetName, StepDefinition, StepId, TokenAllowance, TransitionTarget, TypeName,
+    VersionId, WorkflowDefinition, WorkflowId,
 };
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 pub(crate) struct ParsedWorkflow {
@@ -17,6 +19,7 @@ pub(crate) struct ParsedWorkflow {
     pub controls: BTreeMap<StepId, StepControl>,
     pub rules: BTreeMap<StepId, OrderedRule>,
     pub locations: BTreeMap<String, SourceSpan>,
+    pub sheet_targets: Vec<ResolvedSheetTarget>,
 }
 
 #[derive(Debug, Clone)]
@@ -276,18 +279,88 @@ fn steps(node: &LocatedNode, path: &str) -> Result<ParsedSteps, Diagnostic> {
     })
 }
 
+fn parse_spreadsheets(
+    node: &LocatedNode,
+    path: &str,
+) -> Result<BTreeMap<SpreadsheetName, SpreadsheetId>, Diagnostic> {
+    let NodeValue::Mapping(entries) = &node.value else {
+        return Err(Diagnostic::at(
+            "syntax.mapping",
+            "Expected a spreadsheets mapping of local names to Google spreadsheet IDs",
+            path,
+            node.span,
+        ));
+    };
+    if entries.is_empty() || entries.len() > MAX_SLOT_SPREADSHEETS {
+        return Err(Diagnostic::at(
+            "sheets.declaration_count",
+            "A google-sheets-v1 slot must declare between 1 and 32 spreadsheets",
+            path,
+            node.span,
+        ));
+    }
+    let mut result = BTreeMap::new();
+    let mut seen_ids = BTreeSet::new();
+    for (key_node, val_node) in entries {
+        let key_raw = scalar_string(key_node, path)?;
+        let entry_path = child(path, key_raw);
+        let name = SpreadsheetName::parse(key_raw).map_err(|_| {
+            Diagnostic::at(
+                "sheets.invalid_name",
+                "Spreadsheet name must be 1–80 UTF-8 bytes with no control characters or surrounding whitespace",
+                &entry_path,
+                key_node.span,
+            )
+        })?;
+        if result.contains_key(&name) {
+            return Err(Diagnostic::at(
+                "syntax.duplicate",
+                "Duplicate spreadsheet name in slot",
+                &entry_path,
+                key_node.span,
+            ));
+        }
+        let id_raw = scalar_string(val_node, &entry_path)?;
+        let id = SpreadsheetId::parse(id_raw).map_err(|_| {
+            Diagnostic::at(
+                "sheets.invalid_id",
+                "Spreadsheet ID must be 1–256 ASCII letters, digits, underscores, or hyphens (not a URL or gid)",
+                &entry_path,
+                val_node.span,
+            )
+        })?;
+        if !seen_ids.insert(id.clone()) {
+            return Err(Diagnostic::at(
+                "sheets.duplicate_id",
+                "Duplicate spreadsheet ID within the same slot",
+                &entry_path,
+                val_node.span,
+            ));
+        }
+        result.insert(name, id);
+    }
+    Ok(result)
+}
+
 fn resources(node: &LocatedNode, path: &str) -> Result<Vec<ResourceRequirement>, Diagnostic> {
+    let mut seen_slots = BTreeSet::new();
     sequence(node, path)?
         .iter()
         .enumerate()
         .map(|(i, item)| {
             let at = child(path, &i.to_string());
-            let map = fields(item, &at, &["slot", "kind", "contract"])?;
-            let slot = name(
-                required(&map, "slot", &at, item)?,
-                &child(&at, "slot"),
-                |s| ResourceName::parse(s).ok(),
-            )?;
+            let map = fields(item, &at, &["slot", "kind", "contract", "spreadsheets"])?;
+            let slot_node = required(&map, "slot", &at, item)?;
+            let slot_path = child(&at, "slot");
+            let slot = name(slot_node, &slot_path, |s| ResourceName::parse(s).ok())?;
+            if !seen_slots.insert(slot.clone()) {
+                return Err(Diagnostic::at(
+                    "resource.duplicate_slot",
+                    "Duplicate resource slot name",
+                    &slot_path,
+                    slot_node.span,
+                ));
+            }
             let kind = name(
                 required(&map, "kind", &at, item)?,
                 &child(&at, "kind"),
@@ -297,10 +370,34 @@ fn resources(node: &LocatedNode, path: &str) -> Result<Vec<ResourceRequirement>,
                 .get("contract")
                 .map(|node| name(node, &child(&at, "contract"), |s| TypeName::parse(s).ok()))
                 .transpose()?;
+            let is_sheets = kind.as_str() == "mcp"
+                && contract.as_ref().map(TypeName::as_str) == Some(GOOGLE_SHEETS_CONTRACT);
+            let sheets_path = child(&at, "spreadsheets");
+            let spreadsheets = match (is_sheets, map.get("spreadsheets")) {
+                (true, Some(sheets_node)) => parse_spreadsheets(sheets_node, &sheets_path)?,
+                (true, None) => {
+                    return Err(Diagnostic::at(
+                        "sheets.declaration_required",
+                        "A google-sheets-v1 MCP resource must declare a non-empty spreadsheets map",
+                        &at,
+                        item.span,
+                    ));
+                }
+                (false, Some(sheets_node)) => {
+                    return Err(Diagnostic::at(
+                        "sheets.unexpected_declaration",
+                        "spreadsheets declarations are only permitted on kind: mcp with contract: google-sheets-v1",
+                        &sheets_path,
+                        sheets_node.span,
+                    ));
+                }
+                (false, None) => BTreeMap::new(),
+            };
             Ok(ResourceRequirement {
                 slot,
                 kind,
                 contract,
+                spreadsheets,
             })
         })
         .collect()
@@ -373,7 +470,7 @@ pub(crate) fn parse_workflow(
     let limits = execution_limits(limits_node)?;
     let mut spans = BTreeMap::new();
     locations(root, "", &mut spans);
-    Ok(ParsedWorkflow {
+    let mut parsed = ParsedWorkflow {
         definition: WorkflowDefinition {
             format_version: 1,
             workflow_id,
@@ -389,7 +486,10 @@ pub(crate) fn parse_workflow(
         controls: parsed_steps.controls,
         rules: parsed_steps.rules,
         locations: spans,
-    })
+        sheet_targets: Vec::new(),
+    };
+    parsed.sheet_targets = super::sheets::resolve_and_lower(&mut parsed)?;
+    Ok(parsed)
 }
 
 fn execution_limits(limits_node: &LocatedNode) -> Result<ExecutionLimits, Diagnostic> {

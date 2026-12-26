@@ -84,6 +84,7 @@ fn request(
 pub(in crate::adapters::persistence::workflow) fn context(facts: &RunFacts) -> ActionPolicyContext {
     ActionPolicyContext {
         calendar: None,
+        sheets: None,
         gmail: None,
         integration: None,
         origin: crate::application::agent::ToolCallOrigin::Workflow,

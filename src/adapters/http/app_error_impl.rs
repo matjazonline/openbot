@@ -28,6 +28,8 @@ impl IntoResponse for AppError {
             AppError::WorkflowGuard(_) => "workflow_guard",
             AppError::InvalidCredentials => "invalid_credentials",
             AppError::McpAuthentication => "mcp_authentication",
+            AppError::McpInteractionRequired => "mcp_interaction_required",
+            AppError::McpQuotaExceeded => "mcp_quota_exceeded",
             AppError::ServiceUnavailable(_) => "service_unavailable",
             AppError::BadRequest(_) => "bad_request",
             AppError::NativeMcpNotAdmitted => "native_mcp_not_admitted",
@@ -127,6 +129,16 @@ impl IntoResponse for AppError {
             AppError::McpAuthentication => (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "MCP service rejected the configured credentials",
+            )
+                .into_response(),
+            AppError::McpInteractionRequired => (
+                StatusCode::CONFLICT,
+                "MCP service requires interactive user confirmation",
+            )
+                .into_response(),
+            AppError::McpQuotaExceeded => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "MCP service quota exceeded",
             )
                 .into_response(),
             AppError::ServiceUnavailable(_) => (

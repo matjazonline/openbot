@@ -59,4 +59,39 @@ impl ExecutionCredentials for CountedCredentials {
     ) -> IntegrationResult<()> {
         self.vault.check_generation(i, c, g).await
     }
+    async fn resolve_owner_sheets_credential(
+        &self,
+        owner: &VerifiedOwner,
+        account: AccountId,
+        expected: AuthorizationRevision,
+        work: &ConnectWork,
+    ) -> ResolutionResult<crate::application::integrations::private::ResolvedOwnerCredential> {
+        self.resolutions.fetch_add(1, Ordering::SeqCst);
+        self.vault
+            .resolve_owner_sheets_credential(owner, account, expected, work)
+            .await
+    }
+    async fn check_owner_sheets_generation(
+        &self,
+        owner: &VerifiedOwner,
+        account: AccountId,
+        expected: AuthorizationRevision,
+        generation: CredentialGeneration,
+    ) -> IntegrationResult<()> {
+        self.vault
+            .check_owner_sheets_generation(owner, account, expected, generation)
+            .await
+    }
+    async fn save_verified_spreadsheets(
+        &self,
+        owner: &VerifiedOwner,
+        account: AccountId,
+        expected: AuthorizationRevision,
+        generation: CredentialGeneration,
+        verified: &[VerifiedSpreadsheet],
+    ) -> IntegrationResult<Vec<VerifiedSpreadsheet>> {
+        self.vault
+            .save_verified_spreadsheets(owner, account, expected, generation, verified)
+            .await
+    }
 }

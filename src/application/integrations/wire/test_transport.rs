@@ -244,4 +244,16 @@ impl ExecutionGateway for SerializationGateway {
             _ => Err(IntegrationError::Invalid),
         }
     }
+    async fn verify_google_spreadsheets(
+        &self,
+        owner: &VerifiedOwner,
+        account: AccountId,
+        expected: AuthorizationRevision,
+        spreadsheet_ids: Vec<SpreadsheetId>,
+        work: ConnectWork,
+    ) -> IntegrationResult<Vec<VerifiedSpreadsheet>> {
+        self.inner
+            .verify_google_spreadsheets(owner, account, expected, spreadsheet_ids, work)
+            .await
+    }
 }

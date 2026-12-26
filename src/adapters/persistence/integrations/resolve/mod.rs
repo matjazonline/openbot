@@ -38,20 +38,26 @@ fn provider(
         RenewalStrategy::NoRenewal => Err(IntegrationError::Unavailable.into()),
     }
 }
+pub(super) struct ResolvedPayload {
+    pub injection: crate::application::integrations::private::TypedInjection,
+    pub generation: CredentialGeneration,
+    pub expires_at: Option<DateTime<Utc>>,
+    pub session_policy: SessionPolicy,
+}
+
 fn resolved(
     vault: &PostgresVault,
     s: &Locked,
     payload: &SecretString,
     generation: CredentialGeneration,
     expires_at: Option<DateTime<Utc>>,
-    i: &CredentialUse<'_>,
-) -> ResolutionResult<ResolvedCredential> {
+) -> ResolutionResult<ResolvedPayload> {
     use crate::application::integrations::private::InjectionMethod;
     use crate::domain::integrations::authority::InvocationKind;
     use secrecy::ExposeSecret;
-    let entry = vault.registry.get(&s.grant.app)?;
+    let entry = vault.registry.get(&s.app)?;
     let injection = entry.adapter.injection(payload)?;
-    let max = match s.grant.purpose {
+    let max = match s.purpose {
         InvocationKind::DeterministicHttp => crate::application::workflow::http::MAX_HTTP_SECRET,
         InvocationKind::DeterministicMcp if matches!(injection.method, InjectionMethod::Bearer) => {
             crate::domain::entities::mcp::MAX_MCP_SECRET_BYTES
@@ -62,9 +68,8 @@ fn resolved(
         return Err(IntegrationError::Credential.into());
     }
     let session_policy = entry.renewal.session_policy();
-    Ok(ResolvedCredential {
+    Ok(ResolvedPayload {
         injection,
-        authorization: (*i.authorization).clone(),
         generation,
         expires_at,
         session_policy,
@@ -74,9 +79,9 @@ async fn under_lock(
     vault: &PostgresVault,
     i: &CredentialUse<'_>,
     work: &RenewalWork,
-) -> ResolutionResult<ResolvedCredential> {
+) -> ResolutionResult<ResolvedPayload> {
     let mut s = locked::lock(vault, i, work).await?;
-    let entry = vault.registry.get(&s.grant.app)?;
+    let entry = vault.registry.get(&s.app)?;
     if let Some(pending) = &s.pending {
         if !matches!(entry.renewal, RenewalStrategy::StrictRotating(_)) {
             return Err(IntegrationError::Credential.into());
@@ -100,7 +105,7 @@ async fn under_lock(
             if entry.adapter.expired(&s.payload, Utc::now())? {
                 return write::reconnect(vault, s, work).await;
             }
-            let result = resolved(vault, &s, &s.payload, s.versions.generation, None, i)?;
+            let result = resolved(vault, &s, &s.payload, s.versions.generation, None)?;
             s.tx.rollback().await.map_err(db_error)?;
             super::observations::Event::CacheHit.emit();
             return Ok(result);
@@ -115,7 +120,6 @@ async fn under_lock(
                 &s.payload,
                 s.versions.generation,
                 Some(expires_at),
-                i,
             )?;
             s.tx.rollback().await.map_err(db_error)?;
             super::observations::Event::CacheHit.emit();
@@ -149,6 +153,24 @@ impl PostgresVault {
         context: &crate::application::integrations::OwnerDiscoveryContext,
     ) -> ResolutionResult<ResolvedCredential> {
         Box::pin(self.resolve_credential(&CredentialUse::configuration(context))).await
+    }
+    pub(crate) async fn resolve_owner_sheets_credential_inner(
+        &self,
+        owner: &crate::application::integrations::VerifiedOwner,
+        account: AccountId,
+        expected: AuthorizationRevision,
+        work: &crate::application::integrations::ConnectWork,
+    ) -> ResolutionResult<crate::application::integrations::private::ResolvedOwnerCredential> {
+        let resolved = Box::pin(
+            self.resolve_payload(&CredentialUse::owner_sheets(owner, account, expected, work)),
+        )
+        .await?;
+        Ok(
+            crate::application::integrations::private::ResolvedOwnerCredential {
+                injection: resolved.injection,
+                generation: resolved.generation,
+            },
+        )
     }
     pub(crate) async fn record_calendar_owner_drift(
         &self,
@@ -190,6 +212,18 @@ impl PostgresVault {
         &self,
         i: &CredentialUse<'_>,
     ) -> ResolutionResult<ResolvedCredential> {
+        let authorization = i.authorization().ok_or(IntegrationError::Denied)?.clone();
+        let resolved = Box::pin(self.resolve_payload(i)).await?;
+        Ok(ResolvedCredential {
+            injection: resolved.injection,
+            authorization,
+            generation: resolved.generation,
+            expires_at: resolved.expires_at,
+            session_policy: resolved.session_policy,
+        })
+    }
+
+    async fn resolve_payload(&self, i: &CredentialUse<'_>) -> ResolutionResult<ResolvedPayload> {
         let deadline = i.deadline.min(Utc::now() + chrono::Duration::seconds(30));
         let remaining = (deadline - Utc::now())
             .to_std()
@@ -205,7 +239,7 @@ impl PostgresVault {
             result=async {
                 let _single_flight = self
                     .renewal_locks
-                    .acquire(i.authorization.account, cancellation)
+                    .acquire(i.account(), cancellation)
                     .await
                     .ok_or(ResolutionError::Cancelled)?;
                 i.check(self).await?;

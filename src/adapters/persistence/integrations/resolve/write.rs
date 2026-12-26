@@ -13,8 +13,8 @@ pub(super) async fn cache(
     change: CacheWrite,
     i: &CredentialUse<'_>,
     work: &RenewalWork,
-) -> ResolutionResult<ResolvedCredential> {
-    let entry = vault.registry.get(&s.grant.app)?;
+) -> ResolutionResult<ResolvedPayload> {
+    let entry = vault.registry.get(&s.app)?;
     entry.adapter.validate_cache_update(CredentialCacheUpdate {
         previous: &s.payload,
         replacement: &payload,
@@ -28,7 +28,7 @@ pub(super) async fn cache(
         CacheWrite::Cooldown => CredentialChange::RenewalState,
     };
     let next = s.versions.changed(transition)?;
-    let provider = provider(vault, &s.grant.app)?;
+    let provider = provider(vault, &s.app)?;
     let decision = provider.assess(&payload, next.generation, Utc::now())?;
     let expires = match (&change, decision) {
         (CacheWrite::Renewed, RenewalDecision::Cached { expires_at }) => Some(expires_at),
@@ -69,7 +69,7 @@ pub(super) async fn cache(
         pending: None,
     };
     let result = match change {
-        CacheWrite::Renewed => Some(resolved(vault, &s, &payload, next.generation, expires, i)?),
+        CacheWrite::Renewed => Some(resolved(vault, &s, &payload, next.generation, expires)?),
         CacheWrite::Cooldown => None,
     };
     commit::commit(vault, s.tx, &expected, work).await?;
@@ -84,7 +84,7 @@ pub(super) async fn reconnect(
     vault: &PostgresVault,
     mut s: Locked,
     work: &RenewalWork,
-) -> ResolutionResult<ResolvedCredential> {
+) -> ResolutionResult<ResolvedPayload> {
     let next = s.versions.changed(CredentialChange::Disconnect)?;
     accounts::save_payload(
         &mut s.tx,
@@ -115,9 +115,9 @@ pub(super) async fn request(
     mut s: Locked,
     i: &CredentialUse<'_>,
     work: &RenewalWork,
-) -> ResolutionResult<ResolvedCredential> {
+) -> ResolutionResult<ResolvedPayload> {
     locked::live(&mut s.tx, i, work).await?;
-    let provider = provider(vault, &s.grant.app)?;
+    let provider = provider(vault, &s.app)?;
     if !matches!(
         provider.assess(&s.payload, s.versions.generation, Utc::now())?,
         RenewalDecision::Request

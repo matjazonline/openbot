@@ -340,6 +340,7 @@ fn workflow_registry_child_params_are_static_and_resources_match_by_slot() {
         slot: ResourceName::parse("knowledge").unwrap(),
         kind: TypeName::parse(kind).unwrap(),
         contract: None,
+        spreadsheets: BTreeMap::new(),
     };
     let needs_http = |child: &mut ChildContract| child.resources = vec![slot("http")];
     let declares = |kind: &'static str| {

@@ -257,6 +257,29 @@ pub(in crate::adapters::persistence::workflow) fn proposal(
     {
         proposal["calendar_booking"] = json!({"account":calendar.owner,"calendar":"Primary"});
     }
+    if let Some(sheets) = action.request().context.sheets.as_ref() {
+        let effect = match sheets.tool.as_str() {
+            "get_spreadsheet" | "get_values" => "read",
+            _ => "write",
+        };
+        proposal["sheets_target"] = json!({
+            "company_id": action.request().scope.company.as_uuid(),
+            "spreadsheet_name": sheets.spreadsheet_name.as_deref(),
+            "spreadsheet_id": sheets.spreadsheet_id.as_str(),
+            "tool": sheets.tool,
+            "effect": effect,
+            "approval_mode": "approval_required",
+            "range": action.request().arguments.get("range").and_then(Value::as_str),
+            "connection_revision": action
+                .request()
+                .context
+                .integration
+                .as_ref()
+                .map(|auth| auth.connection_revision.get()),
+            "policy_digest": sheets.policy_digest.as_str(),
+            "policy_revision": action.request().contract.policy.policy_revision,
+        });
+    }
     proposal
 }
 

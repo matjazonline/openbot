@@ -15,6 +15,7 @@ mod editor;
 mod graph;
 mod preview;
 mod sample;
+mod sheets_picker;
 mod tools;
 mod versions;
 
@@ -27,6 +28,7 @@ pub use editor::*;
 pub use graph::*;
 pub use preview::*;
 pub use sample::*;
+pub use sheets_picker::*;
 pub use tools::*;
 pub use versions::*;
 

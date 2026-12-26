@@ -98,7 +98,30 @@ async fn view(
         })
         .collect::<String>();
     let more=page.next.map(|account|format!("<a class=\"link\" href=\"/ui/profile/vault/binding-proposals/{id}?after={}\">More accounts</a>",account.as_uuid())).unwrap_or_default();
-    let google = render_google_consent(&proposal);
+    let mut verified_titles = std::collections::BTreeMap::new();
+    if crate::application::integrations::manifests::is_sheets_mcp_app(&proposal.app) {
+        for account in &page.accounts {
+            if account.status == AccountStatus::Ready
+                && proposal.eligible_account.is_none_or(|id| id == account.id)
+                && let Ok(sheets) = gateway.list_verified_spreadsheets(&owner, account.id).await
+            {
+                for sheet in sheets {
+                    verified_titles.insert(sheet.spreadsheet_id.as_str().to_owned(), sheet.title);
+                }
+            }
+        }
+    }
+    let google = render_google_consent(&proposal, &verified_titles);
+    let policy_digest_input = proposal
+        .policy_digest
+        .as_ref()
+        .map(|digest| {
+            format!(
+                r#"<input type="hidden" name="policy_digest" value="{}">"#,
+                escape_html_attr(digest.as_str())
+            )
+        })
+        .unwrap_or_default();
     let accept = crate::adapters::http::pages::vault::google_screening_acceptance(&proposal.app);
     let action = match proposal.google_consent {
         Some(GoogleConsent::Discover) => "Allow tool discovery",
@@ -106,7 +129,7 @@ async fn view(
         None => "Confirm connection use",
     };
     let content = format!(
-        r##"<main id="vault-binding-consent" class="mx-auto max-w-3xl p-6"><h1 class="text-2xl">Confirm company credential use</h1><p>Company: {company}</p><p>Connection: {connection} ({kind})</p><p>App: {app}</p><p>Exact destination: {destination}</p>{google}<form method="post" action="/ui/profile/vault/binding-proposals/{id}" hx-post="/ui/profile/vault/binding-proposals/{id}" hx-target="#vault-binding-consent" hx-select="#vault-binding-consent" hx-swap="outerHTML" hx-sync="this:drop"><label>Private account<select class="select" name="account_revision" required>{options}</select></label>{accept}<button class="btn btn-primary" type="submit">{action}</button></form>{more}</main>"##,
+        r##"<main id="vault-binding-consent" class="mx-auto max-w-3xl p-6"><h1 class="text-2xl">Confirm company credential use</h1><p>Company: {company}</p><p>Connection: {connection} ({kind})</p><p>App: {app}</p><p>Exact destination: {destination}</p>{google}<form method="post" action="/ui/profile/vault/binding-proposals/{id}" hx-post="/ui/profile/vault/binding-proposals/{id}" hx-target="#vault-binding-consent" hx-select="#vault-binding-consent" hx-swap="outerHTML" hx-sync="this:drop">{policy_digest_input}<label>Private account<select class="select" name="account_revision" required>{options}</select></label>{accept}<button class="btn btn-primary" type="submit">{action}</button></form>{more}</main>"##,
         company = escape_html_text(&proposal.company_name),
         connection = proposal.connection,
         kind = proposal.kind.as_str(),
@@ -118,10 +141,14 @@ async fn view(
         &content,
     )))
 }
-fn render_google_consent(proposal: &BindingProposal) -> String {
+fn render_google_consent(
+    proposal: &BindingProposal,
+    verified_titles: &std::collections::BTreeMap<String, String>,
+) -> String {
     let Some(consent) = proposal.google_consent else {
         return "<p>This connection may use the selected account for its registered deterministic workflow operations. Company administrators cannot read the credential. Generic model tools cannot use it.</p>".into();
     };
+    let is_sheets = crate::application::integrations::manifests::is_sheets_mcp_app(&proposal.app);
     let details = match consent {
         GoogleConsent::Discover => "<p>OpenBot may list tools for this connection. The connection stays disabled until the reviewed tools receive your confirmation.</p>".to_owned(),
         GoogleConsent::Activate => {
@@ -132,7 +159,34 @@ fn render_google_consent(proposal: &BindingProposal) -> String {
                     format!("<li>{} · {effect}</li>", escape_html_text(tool.name.as_str()))
                 })
                 .collect::<String>();
-            format!("<p>Workflow runs using this connection may call these reviewed tools.</p><ul>{tools}</ul>")
+            let sheets = if is_sheets && !proposal.reviewed_sheets.is_empty() {
+                let items = proposal
+                    .reviewed_sheets
+                    .iter()
+                    .map(|grant| {
+                        let title = verified_titles
+                            .get(grant.spreadsheet_id.as_str())
+                            .map(|t| format!(" ({})", escape_html_text(t)))
+                            .unwrap_or_default();
+                        format!(
+                            "<li><span class=\"font-mono text-xs\">{}</span>{title} · {}</li>",
+                            escape_html_text(grant.spreadsheet_id.as_str()),
+                            escape_html_text(grant.tool.as_str()),
+                        )
+                    })
+                    .collect::<String>();
+                let digest = proposal
+                    .policy_digest
+                    .as_ref()
+                    .map(|d| format!("<p class=\"font-mono text-xs\">Policy digest: {}</p>", escape_html_text(d.as_str())))
+                    .unwrap_or_default();
+                format!(
+                    "<p>Permitted spreadsheets and tools (this department and all its descendant departments can use these grants):</p><ul>{items}</ul>{digest}"
+                )
+            } else {
+                String::new()
+            };
+            format!("<p>Workflow runs using this connection may call these reviewed tools.</p><ul>{tools}</ul>{sheets}")
         }
     };
     format!(
@@ -147,6 +201,8 @@ fn render_google_consent(proposal: &BindingProposal) -> String {
 struct ConfirmationForm {
     account_revision: String,
     screening_acceptance: Option<AppPolicyDigest>,
+    #[serde(default)]
+    policy_digest: Option<AppPolicyDigest>,
 }
 async fn confirm(
     State(bindings): State<Arc<dyn IntegrationBindings>>,
@@ -168,7 +224,14 @@ async fn confirm(
     if let Some(consent) = proposal.google_consent {
         let owner = super::ui_vault_connect::browser(&sessions, &headers).await?;
         bindings
-            .confirm_screened(owner, id, account, revision, form.screening_acceptance)
+            .confirm_screened_with_digest(
+                owner,
+                id,
+                account,
+                revision,
+                form.screening_acceptance,
+                form.policy_digest,
+            )
             .await?;
         if consent == GoogleConsent::Discover {
             return Ok(Html(crate::adapters::http::pages::base_layout(
@@ -206,7 +269,11 @@ async fn revoke(
         .await?;
     Ok(navigate("/ui/profile/vault", false))
 }
-pub(super) fn grant_content(account: AccountId, page: &GrantInspection) -> String {
+pub(super) fn grant_content(
+    account: AccountId,
+    page: &GrantInspection,
+    summaries: &std::collections::BTreeMap<UseGrantId, OwnerGrantSummary>,
+) -> String {
     let entries = page.grants.iter().map(|grant| {
         let google = crate::application::integrations::manifests::is_google_mcp_app(&grant.app);
         let discovery = google && grant.binding.as_str().starts_with("mcp-discovery/");
@@ -224,8 +291,30 @@ pub(super) fn grant_content(account: AccountId, page: &GrantInspection) -> Strin
         } else {
             "Owner consent recorded; current membership and account authorization still apply"
         };
+        let summary_html = summaries.get(&grant.id).map(|summary| {
+            let unit = summary
+                .unit_name
+                .as_deref()
+                .map(|u| format!(" · Unit {}", escape_html_text(u)))
+                .unwrap_or_default();
+            let sheets = if summary.reviewed_sheets.is_empty() {
+                String::new()
+            } else {
+                let list = summary
+                    .reviewed_sheets
+                    .iter()
+                    .map(|s| format!("<li>{} · {}</li>", escape_html_text(s.spreadsheet_id.as_str()), escape_html_text(s.tool.as_str())))
+                    .collect::<String>();
+                format!("<ul>{list}</ul>")
+            };
+            format!(
+                "<p>Company: {} · Connection: {}{unit}</p>{sheets}",
+                escape_html_text(&summary.company_name),
+                escape_html_text(&summary.connection_slug),
+            )
+        }).unwrap_or_default();
         format!(
-            r#"<li><span>{app}: {destination} — {status}</span><p>{binding}</p><p>{scope}</p><form method="post" action="/ui/profile/vault/grants/{id}/revoke" hx-post="/ui/profile/vault/grants/{id}/revoke" hx-sync="this:drop"><input type="hidden" name="expected_revision" value="{revision}"><button class="btn btn-sm" type="submit">{button}</button></form></li>"#,
+            r#"<li><span>{app}: {destination} — {status}</span>{summary_html}<p>{binding}</p><p>{scope}</p><form method="post" action="/ui/profile/vault/grants/{id}/revoke" hx-post="/ui/profile/vault/grants/{id}/revoke" hx-sync="this:drop"><input type="hidden" name="expected_revision" value="{revision}"><button class="btn btn-sm" type="submit">{button}</button></form></li>"#,
             binding=escape_html_text(grant.binding.as_str()), app=escape_html_text(grant.app.as_str()),
             destination=escape_html_text(grant.destination.as_str()), id=grant.id.as_uuid(), revision=grant.revision.get(),
         )

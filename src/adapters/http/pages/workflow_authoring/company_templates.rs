@@ -139,6 +139,8 @@ pub struct CompanyTemplateFormView<'a> {
     pub replace: Option<Uuid>,
     pub banner: Option<&'a str>,
     pub error: Option<&'a str>,
+    /// Number of literal Google spreadsheet IDs declared in this published version's source.
+    pub declared_spreadsheet_count: usize,
 }
 
 /// The note under the form; the editor's "Connections for the draft's tools" is where a copy
@@ -170,10 +172,23 @@ pub fn company_template_form(view: &CompanyTemplateFormView<'_>) -> String {
             view.replace == Some(template.id.as_uuid()),
         )
     }));
+    let sheets_warning = if view.declared_spreadsheet_count > 0 {
+        format!(
+            r#"<div id="company-template-sheets-id-warning" class="alert alert-warning text-xs" role="status">This version declares {} literal Google spreadsheet {}. Saving or sharing this template exposes those spreadsheet IDs in its source (never grants or credentials). Any copy or destination company must select its own authorized Google Sheets connection before publishing or binding.</div>"#,
+            view.declared_spreadsheet_count,
+            if view.declared_spreadsheet_count == 1 {
+                "ID"
+            } else {
+                "IDs"
+            },
+        )
+    } else {
+        String::new()
+    };
     format!(
         r##"<section id="company-template-form" class="space-y-2 rounded-box border border-base-300 p-3">
             <h3 class="font-semibold">Save version {version_label} as a company template</h3>
-            {banner}{error}
+            {banner}{error}{sheets_warning}
             <form class="space-y-2" hx-post="/ui/workflows/company-templates?company_id={company_id}"
                 hx-target="#company-template-form" hx-swap="outerHTML"
                 hx-disabled-elt="find button[type='submit']">

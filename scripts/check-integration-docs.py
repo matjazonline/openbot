@@ -49,7 +49,13 @@ for part in ['ID', 'SECRET']:
     for file in google_docs:
         if key not in file.read_text():
             errors.append(f'{file.relative_to(root)}: missing {key}')
-for name in ['gmail_mcp', 'calendar_mcp-read_only', 'calendar_mcp-create_event']:
+for key in ['INTEGRATION_GOOGLE_PICKER_APP_ID', 'INTEGRATION_GOOGLE_PICKER_API_KEY']:
+    if f'"{key}"' not in config:
+        errors.append(f'src/infra/config.rs: missing {key}')
+    for file in google_docs:
+        if key not in file.read_text():
+            errors.append(f'{file.relative_to(root)}: missing {key}')
+for name in ['gmail_mcp', 'calendar_mcp-read_only', 'calendar_mcp-create_event', 'sheets_mcp']:
     manifest = json.loads((root/f'src/application/integrations/manifests/definitions/{name}.json').read_text())
     if manifest['oauth']['env_prefix'] != prefix:
         errors.append(f'{name}: incorrect OAuth prefix')

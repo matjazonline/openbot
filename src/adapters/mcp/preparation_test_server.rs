@@ -68,8 +68,92 @@ struct CallScript {
     rpc_error: Option<Value>,
     fail_delete: bool,
     list_hold: Option<Arc<Stage>>,
+    init_statuses: std::collections::VecDeque<StatusCode>,
     gmail: Option<GmailMailbox>,
     calendar: Option<CalendarFixture>,
+    sheets: Option<SheetsFixture>,
+}
+
+#[derive(Default)]
+struct SheetsFixture {
+    calls: Vec<Value>,
+    recorded_writes: Vec<Value>,
+    titles: std::collections::BTreeMap<String, String>,
+    replies: std::collections::VecDeque<SheetsReply>,
+}
+
+pub(crate) struct SheetsReply {
+    pub result: Option<Value>,
+    pub rpc_error: Option<Value>,
+    pub http_status: Option<StatusCode>,
+    pub hold: Option<Arc<Stage>>,
+    pub lose_response: bool,
+}
+
+impl SheetsReply {
+    pub(crate) fn ok(result: Value) -> Self {
+        Self {
+            result: Some(result),
+            rpc_error: None,
+            http_status: None,
+            hold: None,
+            lose_response: false,
+        }
+    }
+    pub(crate) fn http_status(status: StatusCode) -> Self {
+        Self {
+            result: None,
+            rpc_error: None,
+            http_status: Some(status),
+            hold: None,
+            lose_response: false,
+        }
+    }
+    pub(crate) fn rpc_error(error: Value) -> Self {
+        Self {
+            result: None,
+            rpc_error: Some(error),
+            http_status: None,
+            hold: None,
+            lose_response: false,
+        }
+    }
+    pub(crate) fn lost_after_write(result: Value) -> Self {
+        Self {
+            result: Some(result),
+            rpc_error: None,
+            http_status: None,
+            hold: None,
+            lose_response: true,
+        }
+    }
+    pub(crate) fn held(result: Value, hold: Arc<Stage>) -> Self {
+        Self {
+            result: Some(result),
+            rpc_error: None,
+            http_status: None,
+            hold: Some(hold),
+            lose_response: false,
+        }
+    }
+}
+
+impl From<Value> for SheetsReply {
+    fn from(result: Value) -> Self {
+        Self::ok(result)
+    }
+}
+
+impl From<CalendarReply> for SheetsReply {
+    fn from(reply: CalendarReply) -> Self {
+        Self {
+            result: Some(reply.result),
+            rpc_error: None,
+            http_status: None,
+            hold: reply.hold,
+            lose_response: reply.lose_response,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -326,6 +410,58 @@ impl Server {
         self.call_script.lock().unwrap().gmail = Some(GmailMailbox::default());
     }
 
+    pub(crate) fn install_sheets_fixture(
+        &self,
+        titles: impl IntoIterator<Item = (&'static str, &'static str)>,
+    ) {
+        let mut fixture = SheetsFixture::default();
+        for (id, title) in titles {
+            fixture.titles.insert(id.to_owned(), title.to_owned());
+        }
+        self.call_script.lock().unwrap().sheets = Some(fixture);
+    }
+
+    pub(crate) fn script_init_statuses<I>(&self, statuses: I)
+    where
+        I: IntoIterator<Item = StatusCode>,
+    {
+        self.call_script
+            .lock()
+            .unwrap()
+            .init_statuses
+            .extend(statuses);
+    }
+
+    pub(crate) fn script_sheets<I>(&self, replies: I)
+    where
+        I: IntoIterator,
+        I::Item: Into<SheetsReply>,
+    {
+        let mut script = self.call_script.lock().unwrap();
+        let fixture = script.sheets.get_or_insert_with(SheetsFixture::default);
+        fixture.replies.extend(replies.into_iter().map(Into::into));
+    }
+
+    pub(crate) fn sheets_calls(&self) -> Vec<Value> {
+        self.call_script
+            .lock()
+            .unwrap()
+            .sheets
+            .as_ref()
+            .map(|fixture| fixture.calls.clone())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn sheets_recorded_writes(&self) -> Vec<Value> {
+        self.call_script
+            .lock()
+            .unwrap()
+            .sheets
+            .as_ref()
+            .map(|fixture| fixture.recorded_writes.clone())
+            .unwrap_or_default()
+    }
+
     pub(crate) fn gmail_search_cursor(&self, cursor: String) {
         self.call_script
             .lock()
@@ -507,6 +643,9 @@ async fn message(
     let result = match body["method"].as_str().unwrap_or("") {
         "initialize" => {
             peer.counts.lock().unwrap().initialize += 1;
+            if let Some(status) = peer.call_script.lock().unwrap().init_statuses.pop_front() {
+                return status.into_response();
+            }
             if let Some(stage) = &peer.hold {
                 stage.wait().await;
             }
@@ -555,9 +694,54 @@ async fn message(
                 }
             }
             peer.counts.lock().unwrap().calls += 1;
-            let (result, hold, lost) = {
+            let (result, per_call_rpc_error, http_status, hold, lost) = {
                 let mut script = peer.call_script.lock().unwrap();
-                if let Some(calendar) = script.calendar.as_mut() {
+                if let Some(sheets) = script.sheets.as_mut() {
+                    let params = &body["params"];
+                    sheets.calls.push(params.clone());
+                    let is_write = matches!(
+                        params["name"].as_str(),
+                        Some("append_values" | "update_values")
+                    );
+                    if let Some(reply) = sheets.replies.pop_front() {
+                        if is_write
+                            && reply.http_status.is_none()
+                            && reply.rpc_error.is_none()
+                            && reply.result.is_some()
+                        {
+                            sheets.recorded_writes.push(params.clone());
+                        }
+                        (
+                            reply.result,
+                            reply.rpc_error,
+                            reply.http_status,
+                            reply.hold,
+                            reply.lose_response,
+                        )
+                    } else if params["name"] == "get_spreadsheet" {
+                        let id = params["arguments"]["spreadsheetId"]
+                            .as_str()
+                            .unwrap_or_default();
+                        let reply = match sheets.titles.get(id) {
+                            Some(title) => json!({
+                                "content": [{"type": "text", "text": format!("Spreadsheet {title}")}],
+                                "structuredContent": {
+                                    "spreadsheetId": id,
+                                    "properties": {"title": title},
+                                    "sheets": [{"properties": {"sheetId": 0, "title": "Leads"}}]
+                                },
+                                "isError": false
+                            }),
+                            None => json!({
+                                "content": [{"type": "text", "text": "File not found or inaccessible"}],
+                                "isError": true
+                            }),
+                        };
+                        (Some(reply), None, None, None, false)
+                    } else {
+                        (None, None, None, None, false)
+                    }
+                } else if let Some(calendar) = script.calendar.as_mut() {
                     let params = &body["params"];
                     calendar.calls.push(params.clone());
                     let reply = calendar.replies.pop_front();
@@ -565,8 +749,14 @@ async fn message(
                         calendar.created.push(params["arguments"].clone());
                     }
                     match reply {
-                        Some(reply) => (Some(reply.result), reply.hold, reply.lose_response),
-                        None => (None, None, false),
+                        Some(reply) => (
+                            Some(reply.result),
+                            None,
+                            None,
+                            reply.hold,
+                            reply.lose_response,
+                        ),
+                        None => (None, None, None, None, false),
                     }
                 } else {
                     match script.gmail.as_mut() {
@@ -578,18 +768,35 @@ async fn message(
                             } else {
                                 None
                             };
-                            (result, hold, draft && gmail.drop_draft_reply)
+                            (result, None, None, hold, draft && gmail.drop_draft_reply)
                         }
-                        None => (Some(peer.result.clone()), None, false),
+                        None => (Some(peer.result.clone()), None, None, None, false),
                     }
                 }
-            };
-            let Some(result) = result else {
-                return StatusCode::BAD_REQUEST.into_response();
             };
             if let Some(stage) = hold {
                 stage.wait().await;
             }
+            if let Some(status) = http_status {
+                return status.into_response();
+            }
+            if let Some(err) = per_call_rpc_error {
+                let envelope = json!({"jsonrpc":"2.0","id":body["id"],"error":err});
+                if peer.sse {
+                    return (
+                        [
+                            ("mcp-session-id", "fixture-session"),
+                            ("content-type", "text/event-stream"),
+                        ],
+                        format!("event: message\ndata: {envelope}\n\n"),
+                    )
+                        .into_response();
+                }
+                return ([("mcp-session-id", "fixture-session")], Json(envelope)).into_response();
+            }
+            let Some(result) = result else {
+                return StatusCode::BAD_REQUEST.into_response();
+            };
             if lost {
                 let body = axum::body::Body::from_stream(futures::stream::once(async {
                     Err::<axum::body::Bytes, _>(std::io::Error::other("synthetic response lost"))

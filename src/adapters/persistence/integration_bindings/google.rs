@@ -16,7 +16,14 @@ impl PostgresIntegrationBindings {
         tx: &mut Transaction<'_, Postgres>,
         command: &ProposeBinding,
         current: &DestinationRow,
-    ) -> AppResult<Option<(GoogleConsent, Vec<ReviewedGoogleTool>)>> {
+    ) -> AppResult<
+        Option<(
+            GoogleConsent,
+            Vec<ReviewedGoogleTool>,
+            Vec<crate::application::integrations::sheets::GoogleSheetGrant>,
+            Option<AppPolicyDigest>,
+        )>,
+    > {
         let manifest = self
             .vault
             .registry
@@ -40,26 +47,56 @@ impl PostgresIntegrationBindings {
         if setup.app != command.app {
             return Err(denied());
         }
+        let is_sheets = crate::application::integrations::manifests::is_sheets_mcp_app(&setup.app);
         let consent = match setup.phase {
-            GoogleSetupPhase::Pending => (GoogleConsent::Discover, Vec::new()),
+            GoogleSetupPhase::Pending => (GoogleConsent::Discover, Vec::new(), Vec::new(), None),
             GoogleSetupPhase::Reviewed => {
                 let connection = mcp::connection_on(tx, command.company, command.connection)
                     .await?
                     .ok_or_else(denied)?;
-                google_setup::discovery_deadline_on(
-                    tx,
-                    command.company,
-                    command.connection,
-                    setup.proposal,
-                )
-                .await?;
+                if setup.proposal.is_some() || !is_sheets {
+                    google_setup::discovery_deadline_on(
+                        tx,
+                        command.company,
+                        command.connection,
+                        setup.proposal,
+                    )
+                    .await?;
+                }
                 if connection.tool_grants.is_empty() {
                     return Err(denied());
                 }
-                (
-                    GoogleConsent::Activate,
-                    google_setup::review_summary_on(tx, &connection, &setup.app).await?,
-                )
+                let reviewed_tools =
+                    google_setup::review_summary_on(tx, &connection, &setup.app).await?;
+                if is_sheets {
+                    let reviewed_sheets =
+                        google_setup::sheet_grants_on(tx, command.company, command.connection)
+                            .await?;
+                    if reviewed_sheets.is_empty() {
+                        return Err(denied());
+                    }
+                    let unit_id = current.unit_id.ok_or_else(denied)?;
+                    let app_policy = self.vault.registry.policy(&command.app)?;
+                    let digest = crate::application::integrations::sheets::sheets_policy_digest(
+                        command.company,
+                        command.connection,
+                        command.app.as_str(),
+                        app_policy.as_str(),
+                        &current.destination,
+                        unit_id,
+                        current.revision,
+                        &reviewed_tools,
+                        &reviewed_sheets,
+                    )?;
+                    (
+                        GoogleConsent::Activate,
+                        reviewed_tools,
+                        reviewed_sheets,
+                        Some(digest),
+                    )
+                } else {
+                    (GoogleConsent::Activate, reviewed_tools, Vec::new(), None)
+                }
             }
             _ => return Err(denied()),
         };
@@ -73,12 +110,23 @@ impl PostgresIntegrationBindings {
         account: AccountId,
         authorization: AuthorizationRevision,
         acceptance: Option<AppPolicyDigest>,
+        expected_policy_digest: Option<AppPolicyDigest>,
     ) -> AppResult<UseGrant> {
         let digest = screening::disclosure_digest();
         if acceptance.as_ref().map(AppPolicyDigest::as_str) != Some(digest.as_str()) {
             return Err(denied());
         }
         let consent = proposal.google_consent.ok_or_else(denied)?;
+        let is_sheets_activate = consent == GoogleConsent::Activate
+            && crate::application::integrations::manifests::is_sheets_mcp_app(&proposal.app);
+        if is_sheets_activate {
+            if proposal.policy_digest.is_none() || proposal.policy_digest != expected_policy_digest
+            {
+                return Err(denied());
+            }
+        } else if expected_policy_digest.is_some() {
+            return Err(denied());
+        }
         let command = OwnerConfirmation {
             owner,
             account,
@@ -268,35 +316,87 @@ impl PostgresIntegrationBindings {
         match (proposal.google_consent, setup.phase) {
             (Some(GoogleConsent::Discover), GoogleSetupPhase::Pending) => {}
             (Some(GoogleConsent::Activate), GoogleSetupPhase::Reviewed) => {
-                google_setup::discovery_deadline_on(
-                    tx,
-                    proposal.company,
-                    proposal.connection,
-                    setup.proposal,
-                )
-                .await?;
+                let is_sheets =
+                    crate::application::integrations::manifests::is_sheets_mcp_app(&setup.app);
+                let post_active_reconfirm = is_sheets && setup.proposal.is_none();
+                if !post_active_reconfirm {
+                    google_setup::discovery_deadline_on(
+                        tx,
+                        proposal.company,
+                        proposal.connection,
+                        setup.proposal,
+                    )
+                    .await?;
+                }
                 let current = mcp::connection_on(tx, proposal.company, proposal.connection)
                     .await?
                     .ok_or_else(denied)?;
-                let McpAuth::Integration(reference) = &current.auth else {
-                    return Err(denied());
-                };
                 if google_setup::review_summary_on(tx, &current, &setup.app).await?
                     != proposal.reviewed_tools
-                    || reference.account != command.account
-                    || reference.authorization != command.expected_authorization
                 {
                     return Err(denied());
                 }
-                let discovery = PostgresVault::grant_metadata_on(tx, reference.grant).await?;
-                if !discovery.enabled
-                    || discovery.revision != reference.grant_revision
-                    || discovery.binding
-                        != google_discovery_binding(proposal.company, proposal.connection)
-                    || discovery.owner != *command.owner.owner()
-                    || discovery.app_policy != proposal.app_policy
-                {
-                    return Err(denied());
+                if post_active_reconfirm {
+                    if !matches!(current.auth, McpAuth::None) {
+                        return Err(denied());
+                    }
+                } else {
+                    let McpAuth::Integration(reference) = &current.auth else {
+                        return Err(denied());
+                    };
+                    if reference.account != command.account
+                        || reference.authorization != command.expected_authorization
+                    {
+                        return Err(denied());
+                    }
+                    let discovery = PostgresVault::grant_metadata_on(tx, reference.grant).await?;
+                    if !discovery.enabled
+                        || discovery.revision != reference.grant_revision
+                        || discovery.binding
+                            != google_discovery_binding(proposal.company, proposal.connection)
+                        || discovery.owner != *command.owner.owner()
+                        || discovery.app_policy != proposal.app_policy
+                    {
+                        return Err(denied());
+                    }
+                }
+                if is_sheets {
+                    let live_sheets =
+                        google_setup::sheet_grants_on(tx, proposal.company, proposal.connection)
+                            .await?;
+                    if live_sheets.is_empty() || live_sheets != proposal.reviewed_sheets {
+                        return Err(denied());
+                    }
+                    let unit_id = current.unit_id.ok_or_else(denied)?;
+                    let recomputed =
+                        crate::application::integrations::sheets::sheets_policy_digest(
+                            proposal.company,
+                            proposal.connection,
+                            proposal.app.as_str(),
+                            proposal.app_policy.as_str(),
+                            proposal.destination.as_str(),
+                            unit_id,
+                            proposal.connection_revision,
+                            &proposal.reviewed_tools,
+                            &proposal.reviewed_sheets,
+                        )?;
+                    if proposal.policy_digest.as_ref() != Some(&recomputed) {
+                        return Err(denied());
+                    }
+                    let sheet_ids: Vec<_> = live_sheets
+                        .iter()
+                        .map(|grant| grant.spreadsheet_id.clone())
+                        .collect();
+                    if !PostgresVault::account_has_verified_sheets_on(
+                        tx,
+                        command.account,
+                        command.expected_authorization,
+                        &sheet_ids,
+                    )
+                    .await?
+                    {
+                        return Err(denied());
+                    }
                 }
             }
             _ => return Err(denied()),
@@ -450,15 +550,20 @@ async fn install_on(
         let setup = google_setup::on(tx, proposal.company, proposal.connection)
             .await?
             .ok_or_else(denied)?;
-        deadline = deadline.min(
-            google_setup::discovery_deadline_on(
-                tx,
-                proposal.company,
-                proposal.connection,
-                setup.proposal,
-            )
-            .await?,
-        );
+        let post_active_sheets =
+            crate::application::integrations::manifests::is_sheets_mcp_app(&setup.app)
+                && setup.proposal.is_none();
+        if !post_active_sheets {
+            deadline = deadline.min(
+                google_setup::discovery_deadline_on(
+                    tx,
+                    proposal.company,
+                    proposal.connection,
+                    setup.proposal,
+                )
+                .await?,
+            );
+        }
     }
     let (phase, enabled) = match consent {
         GoogleConsent::Discover => ("discovering", false),

@@ -28,7 +28,11 @@ impl From<IntegrationError> for Failure {
             IntegrationError::Unavailable => Self::Unavailable,
             IntegrationError::Credential => Self::Credential,
             IntegrationError::Storage => Self::Storage,
-            IntegrationError::UpstreamHttp { .. } => Self::Unavailable,
+            IntegrationError::UpstreamHttp { .. } | IntegrationError::QuotaExceeded => {
+                Self::Unavailable
+            }
+            IntegrationError::Authentication => Self::Credential,
+            IntegrationError::InteractionRequired => Self::Denied,
         }
     }
 }

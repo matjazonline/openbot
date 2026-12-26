@@ -229,6 +229,13 @@ pub fn workflow_editor(view: &EditorView<'_>) -> String {
         } else {
             super::agent_picker::workflow_agent_picker_loader(company_id, workflow)
                 + &super::reviewer_picker::workflow_reviewer_picker_loader(company_id, workflow)
+                + &super::sheets_picker::workflow_sheets_picker_loader(
+                    company_id,
+                    workflow,
+                    view.draft
+                        .source
+                        .contains(crate::domain::workflow::GOOGLE_SHEETS_CONTRACT),
+                )
         },
         preview = view.preview_html.unwrap_or_default(),
         catalogue = catalogue_disclosure(company_id),

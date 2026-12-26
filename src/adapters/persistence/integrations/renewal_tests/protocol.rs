@@ -19,11 +19,11 @@ pub(crate) async fn reserve(
     let s = locked::lock(vault, &request, &work).await?;
     if s.pending.is_some()
         || !matches!(
-            vault.registry.get(&s.grant.app)?.renewal,
+            vault.registry.get(&s.app)?.renewal,
             RenewalStrategy::StrictRotating(_)
         )
         || !matches!(
-            provider(vault, &s.grant.app)?.assess(&s.payload, s.versions.generation, Utc::now())?,
+            provider(vault, &s.app)?.assess(&s.payload, s.versions.generation, Utc::now())?,
             RenewalDecision::Request
         )
     {
@@ -41,7 +41,13 @@ pub(crate) async fn complete(
     let resolved =
         rotating::execute(vault, &claim.0, &CredentialUse::business(i, c), &work).await?;
     vault.final_dispatch_guard(i, c).await?;
-    Ok(resolved)
+    Ok(ResolvedCredential {
+        injection: resolved.injection,
+        authorization: i.authorization.clone(),
+        generation: resolved.generation,
+        expires_at: resolved.expires_at,
+        session_policy: resolved.session_policy,
+    })
 }
 pub(crate) async fn expire(vault: &PostgresVault, account: &ConnectedAccount, claim: &Claim) {
     let result=sqlx::query("WITH clock AS MATERIALIZED(SELECT clock_timestamp() AS now) UPDATE integration_accounts SET renewal_started_at=clock.now-interval '11 seconds',renewal_deadline=clock.now-interval '1 second' FROM clock WHERE id=$1 AND renewal_attempt_id=$2")
@@ -92,7 +98,7 @@ pub(crate) async fn cache_refresh(
     let work = work(i, c);
     let request = CredentialUse::business(i, c);
     let locked = locked::lock(vault, &request, &work).await?;
-    write::cache(
+    let resolved = write::cache(
         vault,
         locked,
         payload,
@@ -100,5 +106,12 @@ pub(crate) async fn cache_refresh(
         &request,
         &work,
     )
-    .await
+    .await?;
+    Ok(ResolvedCredential {
+        injection: resolved.injection,
+        authorization: i.authorization.clone(),
+        generation: resolved.generation,
+        expires_at: resolved.expires_at,
+        session_policy: resolved.session_policy,
+    })
 }

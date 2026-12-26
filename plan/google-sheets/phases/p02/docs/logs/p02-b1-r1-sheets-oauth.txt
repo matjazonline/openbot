@@ -1,0 +1,18 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.57s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 6 tests
+test application::integrations::sheets::tests::sheets_oauth_value_range_and_formula_validators ... ok
+test adapters::http::routes::ui_vault_connect::tests::sheets_mcp::sheets_oauth_manifest_and_endpoint_policy ... ok
+test adapters::http::routes::ui_vault_connect::tests::sheets_mcp::sheets_oauth_configuration_pairs_and_absence ... ok
+test adapters::http::routes::ui_vault_connect::tests::sheets_mcp::sheets_oauth_picker_verification_and_csp ... ok
+test adapters::http::routes::ui_vault_connect::tests::sheets_mcp::sheets_oauth_connect_overlap_scopes_and_wrong_account ... ok
+test adapters::http::routes::ui_vault_connect::tests::sheets_mcp::sheets_oauth_competing_refresh_and_revocation ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 6470 filtered out; finished in 2.55s
+

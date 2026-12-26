@@ -26,6 +26,8 @@ pub(super) type Error = StreamableHttpError<HttpFailure>;
 pub(super) enum HttpFailure {
     #[error("MCP service rejected the configured credentials")]
     Authentication,
+    #[error("MCP service quota exceeded")]
+    Quota,
     #[error("MCP HTTP operation failed")]
     Unavailable,
     #[error("google_mcp_screening_blocked")]
@@ -294,6 +296,9 @@ impl StreamableHttpClient for BoundedHttp {
         let status = response.status();
         if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
             return Err(StreamableHttpError::Client(HttpFailure::Authentication));
+        }
+        if status == StatusCode::TOO_MANY_REQUESTS {
+            return Err(StreamableHttpError::Client(HttpFailure::Quota));
         }
         if !status.is_success() {
             return Err(failed());

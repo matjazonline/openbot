@@ -138,6 +138,7 @@ async fn initialize(
             ().serve_with_ct(transport,control.stop.clone()).await.map_err(|error| {
                 match errors::initialization(error) {
                     AppError::McpAuthentication => control.record(Failure::Authentication),
+                    AppError::McpQuotaExceeded => control.record(Failure::Quota),
                     _ => control.failure(),
                 }
             })

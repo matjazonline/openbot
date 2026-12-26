@@ -29,7 +29,7 @@ pub(in crate::adapters::http::routes) async fn page(
     let google_reset_required = current
         .google_setup
         .as_ref()
-        .is_some_and(|setup| setup.phase != GoogleSetupPhase::Pending)
+        .is_some_and(|setup| setup.phase != GoogleSetupPhase::Pending && !setup.reconfirm_pending)
         && !matches!(&current.source, CurrentCredentialSource::Vault { status: Some(status), .. }
             if status.status == AccountStatus::Ready && status.authorization_current && status.grant_enabled);
     let configured = match &current.source {
@@ -70,11 +70,49 @@ pub(in crate::adapters::http::routes) async fn page(
         }
     };
     let setup = current.google_setup.as_ref();
-    let review = setup.filter(|setup| !google_reset_required && matches!(setup.phase, GoogleSetupPhase::Discovered | GoogleSetupPhase::Reviewed))
-        .map(|_| format!(
-            r#"<a class="btn btn-primary" href="/ui/integrations/google-mcp/{}/review?company_id={}">Review discovered tools</a>"#,
-            target.connection, target.company,
-        )).unwrap_or_default();
+    let review = setup
+        .filter(|setup| {
+            !google_reset_required
+                && (matches!(
+                    setup.phase,
+                    GoogleSetupPhase::Discovered | GoogleSetupPhase::Reviewed
+                ) || (crate::application::integrations::manifests::is_sheets_mcp_app(&setup.app)
+                    && setup.phase == GoogleSetupPhase::Active))
+        })
+        .map(|setup| {
+            let label = if setup.phase == GoogleSetupPhase::Active {
+                "Edit files & tools"
+            } else {
+                "Review discovered tools"
+            };
+            format!(
+                r#"<a class="btn btn-primary" href="/ui/integrations/google-mcp/{}/review?company_id={}">{label}</a>"#,
+                target.connection, target.company,
+            )
+        })
+        .unwrap_or_default();
+    let sheets_summary = setup
+        .filter(|setup| {
+            crate::application::integrations::manifests::is_sheets_mcp_app(&setup.app)
+                && !setup.reviewed_sheets.is_empty()
+        })
+        .map(|setup| {
+            let items = setup
+                .reviewed_sheets
+                .iter()
+                .map(|grant| {
+                    format!(
+                        "<li class=\"font-mono text-xs\">{} · {}</li>",
+                        escape_html_text(grant.spreadsheet_id.as_str()),
+                        escape_html_text(grant.tool.as_str()),
+                    )
+                })
+                .collect::<String>();
+            format!(
+                r#"<section class="rounded-box border border-base-300 p-4 space-y-2"><h2 class="font-semibold">Granted spreadsheets on this connection</h2><ul>{items}</ul></section>"#
+            )
+        })
+        .unwrap_or_default();
     let (purpose, button) = match setup.map(|setup| setup.phase) {
         Some(GoogleSetupPhase::Pending) => (
             "Share the next page with the account owner. Their confirmation allows the disabled connection to list tools.",
@@ -116,6 +154,9 @@ pub(in crate::adapters::http::routes) async fn page(
             Some(GoogleSetupPhase::Discovered) => {
                 r#"<p role="status">Disabled · Tools ready for review</p>"#
             }
+            Some(GoogleSetupPhase::Reviewed) if setup.is_some_and(|s| s.reconfirm_pending) => {
+                r#"<p role="status">Disabled · Policy edited — waiting for fresh owner consent</p>"#
+            }
             Some(GoogleSetupPhase::Reviewed) => {
                 r#"<p role="status">Disabled · Waiting for final owner consent</p>"#
             }
@@ -130,7 +171,7 @@ pub(in crate::adapters::http::routes) async fn page(
         target.connection, target.company, current.revision,
     )).unwrap_or_default();
     let content = format!(
-        r#"<main class="mx-auto max-w-3xl p-6 space-y-4"><h1 class="text-2xl">Credential source</h1><p>Exact destination: {}</p>{phase}{configured}{review}{form}{reset}<a class="link" href="/ui/profile/vault">Manage your private accounts</a></main>"#,
+        r#"<main class="mx-auto max-w-3xl p-6 space-y-4"><h1 class="text-2xl">Credential source</h1><p>Exact destination: {}</p>{phase}{configured}{sheets_summary}{review}{form}{reset}<a class="link" href="/ui/profile/vault">Manage your private accounts</a></main>"#,
         escape_html_text(current.destination.as_str())
     );
     Ok(Html(crate::adapters::http::pages::base_layout(

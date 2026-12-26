@@ -1,0 +1,55 @@
+{
+  "id": "sheets_mcp",
+  "display_name": "Google Sheets",
+  "description": "Read and update explicitly selected Google Sheets spreadsheets through named workflow references.",
+  "category": "docs",
+  "auth_kind": {
+    "kind": "o_auth2_pkce"
+  },
+  "oauth": {
+    "provider_id": "google",
+    "config_id": "sheets_mcp",
+    "env_prefix": "GOOGLE_MCP",
+    "credential_schema": "google-v1",
+    "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",
+    "token_url": "https://oauth2.googleapis.com/token",
+    "revoke_url": "https://oauth2.googleapis.com/revoke",
+    "default_scopes": [
+      "openid",
+      "email"
+    ],
+    "capability_scopes": {
+      "sheets.read": [
+        "https://www.googleapis.com/auth/drive.file"
+      ],
+      "sheets.write": [
+        "https://www.googleapis.com/auth/drive.file"
+      ]
+    },
+    "pkce_required": true,
+    "extra_auth_params": {
+      "access_type": "offline",
+      "prompt": "consent"
+    },
+    "refresh_policy": "reusable",
+    "require_refresh_token": true,
+    "token_auth_method": "body_params",
+    "identity_endpoint": "https://openidconnect.googleapis.com/v1/userinfo",
+    "identity_extractor": {
+      "mode": "oidc_email_verified"
+    }
+  },
+  "capabilities": [
+    "sheets.read",
+    "sheets.write"
+  ],
+  "mcp": {
+    "endpoint": "https://sheetsmcp.googleapis.com/mcp/v1self",
+    "tools": [
+      "get_spreadsheet",
+      "get_values",
+      "append_values",
+      "update_values"
+    ]
+  }
+}

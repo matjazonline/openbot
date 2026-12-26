@@ -91,11 +91,20 @@ async fn export_panel(
     let unit = DepartmentId::new(department_id);
     match workspace
         .blueprints
-        .export_for_page(workspace.user_id, company_id, unit)
+        .export_for_page_with_sheets(
+            workspace.user_id,
+            company_id,
+            unit,
+            &crate::adapters::workflow_source::WorkflowSourceDecoder,
+        )
         .await
     {
-        Ok((yaml, omitted)) => Ok(Html(pages::blueprint_export_panel(
-            company_id, unit, &yaml, &omitted,
+        Ok((yaml, omitted, declared_spreadsheets)) => Ok(Html(pages::blueprint_export_panel(
+            company_id,
+            unit,
+            &yaml,
+            &omitted,
+            declared_spreadsheets,
         ))),
         Err(error) => Ok(Html(panel_error(&shown(error)?))),
     }

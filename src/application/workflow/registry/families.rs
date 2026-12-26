@@ -372,10 +372,11 @@ impl Registration<'_> {
     }
     /// A child receives the parent's bound resources by slot name only, so each slot it declares
     /// must exist on the parent with the same kind and contract (07-D1 §D1.1).
+    /// Pinned children keep and use their own `spreadsheets` declarations.
     fn child_resources(&self, child: &ChildContract) -> Result<(), Diagnostic> {
         let parent = &self.parsed.definition.resources;
         for slot in &child.resources {
-            if !parent.contains(slot) {
+            if !parent.iter().any(|p| p.matches_slot_contract(slot)) {
                 return Err(self.error(
                     "registry.child_resources",
                     &format!(

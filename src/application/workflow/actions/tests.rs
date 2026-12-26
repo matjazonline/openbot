@@ -34,6 +34,7 @@ pub(crate) fn request(scope: ActionScope) -> ActionRequest {
         idempotency: None,
         context: ActionPolicyContext {
             calendar: None,
+            sheets: None,
             gmail: None,
             integration: None,
             origin: crate::application::agent::ToolCallOrigin::Workflow,

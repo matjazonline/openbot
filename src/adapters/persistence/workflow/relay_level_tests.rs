@@ -194,6 +194,7 @@ async fn frozen_message_action(
         idempotency: None,
         context: ActionPolicyContext {
             calendar: None,
+            sheets: None,
             gmail: None,
             integration: None,
             actor,

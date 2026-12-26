@@ -220,12 +220,18 @@ impl PostgresChangeWatchFetcher {
                     status,
                     retry_after_secs,
                 }) => classify_http_status(status, retry_after_secs, Value::Null),
-                Err(IntegrationError::Credential) => Err(ChangeWatchFetchError::AuthExpired(
-                    "Integration credential unavailable or expired".into(),
+                Err(IntegrationError::Credential | IntegrationError::Authentication) => {
+                    Err(ChangeWatchFetchError::AuthExpired(
+                        "Integration credential unavailable or expired".into(),
+                    ))
+                }
+                Err(
+                    IntegrationError::Denied
+                    | IntegrationError::NotFound
+                    | IntegrationError::InteractionRequired,
+                ) => Err(ChangeWatchFetchError::PermanentConfig(
+                    "Integration access denied".into(),
                 )),
-                Err(IntegrationError::Denied | IntegrationError::NotFound) => Err(
-                    ChangeWatchFetchError::PermanentConfig("Integration access denied".into()),
-                ),
                 Err(IntegrationError::Invalid | IntegrationError::Limit) => {
                     Err(ChangeWatchFetchError::PermanentConfig(
                         "Integration request or response exceeded limits".into(),
@@ -234,7 +240,8 @@ impl PostgresChangeWatchFetcher {
                 Err(
                     IntegrationError::Unavailable
                     | IntegrationError::Storage
-                    | IntegrationError::Conflict,
+                    | IntegrationError::Conflict
+                    | IntegrationError::QuotaExceeded,
                 ) => Err(ChangeWatchFetchError::Transient(
                     "Integration upstream temporarily unavailable".into(),
                 )),
@@ -252,9 +259,15 @@ impl PostgresChangeWatchFetcher {
                 extract_gateway_body(prepared.kind, data.value().clone())
             }
             Ok(ExecutionOutcome::PreDispatch {
-                failure: PreDispatchFailure::ReconnectRequired,
+                failure:
+                    PreDispatchFailure::ReconnectRequired | PreDispatchFailure::AuthenticationRejected,
             }) => Err(ChangeWatchFetchError::AuthExpired(
                 "Connected app requires OAuth reconnection".into(),
+            )),
+            Ok(ExecutionOutcome::PreDispatch {
+                failure: PreDispatchFailure::QuotaExceeded,
+            }) => Err(ChangeWatchFetchError::Transient(
+                "Connected app quota or rate limit exceeded".into(),
             )),
             Ok(ExecutionOutcome::PreDispatch {
                 failure: PreDispatchFailure::Cancelled,

@@ -254,9 +254,16 @@ async fn deny_foreign(f: &Fixture, id: AccountId) {
         )
         .await
         .unwrap();
+    let bindings: Arc<dyn crate::application::use_cases::integration_binding::IntegrationBindings> =
+        Arc::new(
+            crate::adapters::persistence::integration_bindings::PostgresIntegrationBindings::new(
+                f.persistence.clone(),
+            ),
+        );
     assert!(matches!(
         detail(
             State(f.gateway.clone()),
+            State(bindings),
             foreign.clone(),
             Path(id.as_uuid()),
             Query(GrantQuery { after: None })

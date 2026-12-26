@@ -6,6 +6,7 @@ pub(crate) mod inventory;
 pub(crate) mod lifecycle;
 pub(crate) mod resolve;
 mod rows;
+mod sheets;
 mod status;
 #[cfg(test)]
 mod tests;
@@ -78,6 +79,7 @@ fn storage_error(error: sqlx::Error) -> IntegrationError {
         return match db.constraint() {
             Some(
                 "integration_account_owner_cap"
+                | "integration_account_sheets_cap"
                 | "integration_grant_cap"
                 | "integration_connect_cap",
             ) => IntegrationError::Limit,

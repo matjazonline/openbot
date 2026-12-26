@@ -101,6 +101,18 @@ pub trait ManagementGateway: Send + Sync {
         id: AccountId,
         after: Option<UseGrantId>,
     ) -> IntegrationResult<GrantInspection>;
+    async fn list_verified_spreadsheets(
+        &self,
+        owner: &VerifiedOwner,
+        id: AccountId,
+    ) -> IntegrationResult<Vec<VerifiedSpreadsheet>>;
+    async fn remove_verified_spreadsheet(
+        &self,
+        owner: &VerifiedOwner,
+        id: AccountId,
+        expected: AuthorizationRevision,
+        spreadsheet_id: &SpreadsheetId,
+    ) -> IntegrationResult<()>;
 }
 
 /// Saves a static secret under `input.key`, replacing the value of an account the owner already
@@ -397,6 +409,14 @@ pub trait ExecutionGateway: Send + Sync {
         invocation: AuthorizedInvocation,
         context: ExecutionContext,
     ) -> IntegrationResult<ExecutionOutcome>;
+    async fn verify_google_spreadsheets(
+        &self,
+        owner: &VerifiedOwner,
+        account: AccountId,
+        expected: AuthorizationRevision,
+        spreadsheet_ids: Vec<SpreadsheetId>,
+        work: ConnectWork,
+    ) -> IntegrationResult<Vec<VerifiedSpreadsheet>>;
 }
 pub trait IntegrationGateway:
     ManagementGateway + ConnectGateway + GrantGateway + ExecutionGateway
@@ -496,6 +516,24 @@ impl ManagementGateway for LocalIntegrationGateway {
     ) -> IntegrationResult<GrantInspection> {
         self.management.inspect_grants(o, id, after).await
     }
+    async fn list_verified_spreadsheets(
+        &self,
+        o: &VerifiedOwner,
+        id: AccountId,
+    ) -> IntegrationResult<Vec<VerifiedSpreadsheet>> {
+        self.management.list_verified_spreadsheets(o, id).await
+    }
+    async fn remove_verified_spreadsheet(
+        &self,
+        o: &VerifiedOwner,
+        id: AccountId,
+        expected: AuthorizationRevision,
+        spreadsheet_id: &SpreadsheetId,
+    ) -> IntegrationResult<()> {
+        self.management
+            .remove_verified_spreadsheet(o, id, expected, spreadsheet_id)
+            .await
+    }
 }
 #[async_trait]
 impl ConnectGateway for LocalIntegrationGateway {
@@ -568,5 +606,17 @@ impl ExecutionGateway for LocalIntegrationGateway {
         c: ExecutionContext,
     ) -> IntegrationResult<ExecutionOutcome> {
         self.execution.call_mcp(i, c).await
+    }
+    async fn verify_google_spreadsheets(
+        &self,
+        owner: &VerifiedOwner,
+        account: AccountId,
+        expected: AuthorizationRevision,
+        spreadsheet_ids: Vec<SpreadsheetId>,
+        work: ConnectWork,
+    ) -> IntegrationResult<Vec<VerifiedSpreadsheet>> {
+        self.execution
+            .verify_google_spreadsheets(owner, account, expected, spreadsheet_ids, work)
+            .await
     }
 }

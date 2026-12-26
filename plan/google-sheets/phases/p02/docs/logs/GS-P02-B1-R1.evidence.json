@@ -1,0 +1,138 @@
+{
+  "version": 1,
+  "round": "GS-P02-B1-R1",
+  "artifact": "4795feb7a5d82173c3d7610b6cbd8fa590f8a7d529958c03b1e31f3311f5b91c",
+  "checks": [
+    {
+      "criteria": [
+        "P2-AC1",
+        "P2-AC2",
+        "P2-AC3",
+        "P2-AC4",
+        "P2-AC5"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib sheets_grant_",
+      "fixture": "fresh isolated postgres database + scripted loopback OAuth and Sheets MCP servers",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-b1-r1-sheets-grant.txt",
+          "sha256": "ae4e249793de1af36498a8a023c09e4b2763b8ea438957f9981606030988d955"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P2-AC4"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib unit_resource_",
+      "fixture": "fresh isolated postgres database",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-b1-r1-unit-resource.txt",
+          "sha256": "2a087403a68efe775acf2dabda175bf9692c95a9802aebe7fde244ea455ce228"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P2-AC5"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib vault_binding_",
+      "fixture": "fresh isolated postgres database",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-b1-r1-vault-binding.txt",
+          "sha256": "7d9c15c3da14600c3d8af46e944476c726fbf66d96c2546e087726eb734ddcf2"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P2-AC6"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib sheets_oauth_",
+      "fixture": "fresh isolated postgres database + scripted loopback OAuth and Sheets MCP servers",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-b1-r1-sheets-oauth.txt",
+          "sha256": "e6b76e3e2e51abbb37809b966b4e2a2154b2859540aacf8582ffb9cc1af50a1f"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P2-AC1",
+        "P2-AC6"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --lib catalog_search_aggregates_first_party_offline_mcp_and_filters_by_query_category_and_source",
+      "fixture": "fresh isolated postgres database",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-b1-r1-catalog-search.txt",
+          "sha256": "a37c103a3537d5451d5e4fcaf3330657c0ec2518e032c4e7432ec33978362ded"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P2-AC6"
+      ],
+      "command": "SQLX_OFFLINE=true cargo test --locked --offline --test source_modules",
+      "fixture": "source tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-b1-r1-source-modules.txt",
+          "sha256": "bcc76dbe3699215b1b4e90987a2984ab2b87fdc3749bbea0e396039df98f51a0"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P2-AC6"
+      ],
+      "command": "python3 scripts/integration-boundary.py",
+      "fixture": "source tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-b1-r1-integration-boundary.txt",
+          "sha256": "9f55dabd846b9377bfba6441b555d4ae8090f5b38d967ea08d6c338e9346f00a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P2-AC6"
+      ],
+      "command": "scripts/transport-boundary-check.sh",
+      "fixture": "source tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-b1-r1-transport-boundary.txt",
+          "sha256": "c923ead8c556a6ed82fc4c192c87b3e0b8e00568630d34a849de155536ef1789"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P2-AC6"
+      ],
+      "command": "python3 scripts/check-integration-docs.py",
+      "fixture": "source tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-b1-r1-integration-docs.txt",
+          "sha256": "0711b10573ddb366ea657c06e6cfc10cddb0935c2837347910273750f39ebeea"
+        }
+      ]
+    }
+  ]
+}

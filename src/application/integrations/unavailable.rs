@@ -71,4 +71,14 @@ impl ExecutionGateway for UnavailableIntegrations {
     ) -> IntegrationResult<ExecutionOutcome> {
         Err(IntegrationError::Unavailable)
     }
+    async fn verify_google_spreadsheets(
+        &self,
+        _: &VerifiedOwner,
+        _: AccountId,
+        _: AuthorizationRevision,
+        _: Vec<SpreadsheetId>,
+        _: ConnectWork,
+    ) -> IntegrationResult<Vec<VerifiedSpreadsheet>> {
+        Err(IntegrationError::Unavailable)
+    }
 }

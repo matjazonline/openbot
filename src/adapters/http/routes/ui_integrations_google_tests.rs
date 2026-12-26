@@ -34,6 +34,8 @@ const SLUG: &str = "gmail-fixture";
 const DRAFT_APP: &str = "gmail_mcp-reply_draft";
 const CALENDAR_APP: &str = "calendar_mcp-read_only";
 const CALENDAR_BOOKING_APP: &str = "calendar_mcp-create_event";
+const SHEETS_APP: &str = "sheets_mcp";
+const DRIVE_FILE_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
 const CALENDAR_SCOPES: &str = "https://www.googleapis.com/auth/calendar.events.readonly https://www.googleapis.com/auth/calendar.events.freebusy";
 
 struct Journey {
@@ -88,8 +90,21 @@ impl Journey {
         wire: Option<crate::application::integrations::wire::test_transport::Fault>,
         role: FixtureRole,
     ) -> Self {
-        use crate::application::integrations::manifests::CALENDAR_MCP_ENDPOINT;
+        use crate::application::integrations::manifests::{
+            CALENDAR_MCP_ENDPOINT, SHEETS_MCP_ENDPOINT,
+        };
         let (endpoint, scopes, names): (_, _, &[_]) = match app {
+            SHEETS_APP => (
+                SHEETS_MCP_ENDPOINT,
+                DRIVE_FILE_SCOPE.to_owned(),
+                &[
+                    "get_spreadsheet",
+                    "get_values",
+                    "append_values",
+                    "update_values",
+                    "update_formulas",
+                ],
+            ),
             CALENDAR_APP => (
                 CALENDAR_MCP_ENDPOINT,
                 CALENDAR_SCOPES.to_owned(),
@@ -134,12 +149,22 @@ impl Journey {
             description: "Fixture <metadata>".into(),
             input_schema: if name == "list_events" {
                 serde_json::from_str::<serde_json::Value>(calendar_tests::LIST).unwrap()["reviewed_tools"]["list_events"]["input_schema"].clone()
+            } else if name == "get_spreadsheet" {
+                json!({"type":"object","properties":{"spreadsheetId":{"type":"string"},"includeGridData":{"type":"boolean"}},"required":["spreadsheetId"],"additionalProperties":false})
+            } else if name == "get_values" {
+                json!({"type":"object","properties":{"spreadsheetId":{"type":"string"},"range":{"type":"string"}},"required":["spreadsheetId","range"],"additionalProperties":false})
+            } else if matches!(name, "append_values" | "update_values") {
+                json!({"type":"object","properties":{"spreadsheetId":{"type":"string"},"range":{"type":"string"},"values":{"type":"array","items":{"type":"array"}}},"required":["spreadsheetId","range","values"],"additionalProperties":false})
             } else if name == "create_draft" {
                 json!({"type":"object","properties":{"replyToMessageId":{"type":"string"},"to":{"type":"array","items":{"type":"string"}},"subject":{"type":"string"},"body":{"type":"string"}},"required":["replyToMessageId","to","subject","body"],"additionalProperties":false})
             } else {
                 json!({"type":"object","properties":{"messageId":{"type":"string"},"messageFormat":{"const":"PLAIN_TEXT"}},"required":["messageId","messageFormat"],"additionalProperties":false})
             },
-            output_schema: Some(json!({"type":"object"})),
+            output_schema: Some(if name == "get_spreadsheet" {
+                json!({"type":"object","properties":{"spreadsheetId":{"type":"string"},"properties":{"type":"object","properties":{"title":{"type":"string"}},"required":["title"]}},"required":["spreadsheetId","properties"]})
+            } else {
+                json!({"type":"object"})
+            }),
         }).collect();
         let server = Server::google_fixture(
             false,
@@ -252,6 +277,7 @@ impl Journey {
             config: crate::domain::integrations::AuthConfigId::parse(self.app.as_str()).unwrap(),
             requested_capabilities: RequestedCapabilities::try_from(
                 match self.app.as_str() {
+                    SHEETS_APP => vec!["sheets.read", "sheets.write"],
                     CALENDAR_APP => vec!["calendar.read"],
                     CALENDAR_BOOKING_APP => vec!["calendar.read", "calendar.create"],
                     DRAFT_APP => vec!["gmail.read", "gmail.draft"],
@@ -323,6 +349,7 @@ impl Journey {
                 unit_id,
                 entry_id: self.app.as_str().into(),
                 slug: match self.app.as_str() {
+                    SHEETS_APP => "sheets-fixture",
                     DRAFT_APP => "gmail-draft-fixture",
                     CALENDAR_APP => "calendar-read-fixture",
                     CALENDAR_BOOKING_APP => "calendar-booking-fixture",
@@ -401,6 +428,7 @@ impl Journey {
                         expected_version: None,
                         approval_required: tool == "create_draft",
                     }],
+                    sheet_grants: Vec::new(),
                 },
             )
             .await
@@ -587,6 +615,7 @@ async fn gmail_mcp_consent_disabled_install_to_review() {
             expected_version: None,
             approval_required,
         }],
+        sheet_grants: Vec::new(),
     };
     let company = CompanyId::new(f.company.id);
     let manager = WorkflowActor::authenticated(f.owner.id).unwrap();
@@ -963,6 +992,7 @@ async fn review_first(journey: &Journey, catalogue: &CompanyMcpConnection) -> Co
                     expected_version: None,
                     approval_required: tool.as_str() == "create_draft",
                 }],
+                sheet_grants: Vec::new(),
             },
         )
         .await
@@ -2553,6 +2583,7 @@ async fn gmail_mcp_policy_partial_review_rolls_back_first_tool_on_stale_second_t
                 approval_required: false,
             },
         ],
+        sheet_grants: Vec::new(),
     };
     operations
         .review_google_catalog(company, actor, review(catalogue.revision, None, None, true))
@@ -3120,6 +3151,7 @@ async fn gmail_mcp_consent_sibling_manager_cannot_review_catalogue() {
                     expected_version: None,
                     approval_required: false,
                 }],
+                sheet_grants: Vec::new(),
             },
         )
         .await;
@@ -3174,6 +3206,7 @@ async fn gmail_mcp_policy_review_crossing_discovery_deadline_rolls_back() {
                     expected_version: None,
                     approval_required: false,
                 }],
+                sheet_grants: Vec::new(),
             },
         )
         .await;
@@ -3500,3 +3533,15 @@ mod gmail_reply_tests;
 
 #[path = "ui_integrations_calendar_tests.rs"]
 mod calendar_tests;
+
+#[path = "ui_integrations_sheets_grant_tests.rs"]
+mod sheets_grant_tests;
+
+#[path = "ui_integrations_sheets_publication_tests.rs"]
+mod sheets_publication_tests;
+
+#[path = "ui_integrations_sheets_dispatch_tests.rs"]
+mod sheets_dispatch_tests;
+
+#[path = "ui_integrations_sheets_journey_tests.rs"]
+mod sheets_journey_tests;

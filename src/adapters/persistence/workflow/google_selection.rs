@@ -190,12 +190,20 @@ pub(super) async fn google_rerun_on(
             Err(_) => unknown = true,
         }
     }
+    let sheets_only = !tools.is_empty()
+        && tools
+            .iter()
+            .all(|tool| crate::application::integrations::manifests::is_sheets_mcp_app(&tool.app));
     // A stored write stays a write even when its review row or selection pin has gone missing.
-    if result.is_write || unknown || has_pin.is_some_and(|present| present == tools.is_empty()) {
+    // Sheets read-only workflows have no dynamic mailbox selection pin (`has_pin == Some(false)`).
+    if result.is_write
+        || unknown
+        || (!sheets_only && has_pin.is_some_and(|present| present == tools.is_empty()))
+    {
         return Ok(result);
     }
     result.mode = match matching_operations_on(db, company, version, tools).await {
-        Ok(_) if tools.is_empty() => RunRerun::Standard,
+        Ok(_) if tools.is_empty() || sheets_only => RunRerun::Standard,
         Ok(_) if calendar_event => RunRerun::CalendarEventSelection,
         Ok(_) if calendar_read => RunRerun::CalendarRead(version),
         Ok(_) => RunRerun::GoogleRead(version),
@@ -323,6 +331,33 @@ pub(super) async fn verify_on(
         } else {
             Err(stale())
         };
+    }
+    let has_gmail_or_calendar = operations.iter().any(|row| {
+        matches!(
+            row.google_evidence.authorization.destination.as_str(),
+            GMAIL_MCP_ENDPOINT | CALENDAR_MCP_ENDPOINT
+        )
+    });
+    if !has_gmail_or_calendar {
+        // Sheets workflows pin their files and tools in the published version and connection
+        // policy, and may start manually or on schedule without a dynamic mailbox selection.
+        if command.selection().is_none() {
+            return Ok(());
+        }
+        let selection = command.selection().ok_or_else(stale)?;
+        if command.expected_binding_revision() != Some(command.binding().revision()) {
+            return Err(stale());
+        }
+        let (accepted, shown) = selection.digests();
+        if !screening::current_acceptance(Some(accepted.as_str())) {
+            return Err(stale());
+        }
+        let evidence =
+            evidence_on(tx, command.binding(), command.association(), &operations).await?;
+        if shown != &evidence.digest {
+            return Err(stale());
+        }
+        return Ok(());
     }
     if !matches!(command.trigger().source(), TriggerSource::Manual)
         || command.history_session().is_some()

@@ -11,6 +11,8 @@ pub const MAX_SCOPES: usize = 64;
 pub const MAX_ACCOUNTS: usize = 128;
 pub const MAX_GRANTS: usize = 128;
 pub const MAX_PAGE_SIZE: usize = 50;
+pub const MAX_VERIFIED_SPREADSHEETS_PER_ACCOUNT: usize = 256;
+pub const MAX_VERIFY_SPREADSHEETS_PER_REQUEST: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum IntegrationError {
@@ -30,6 +32,12 @@ pub enum IntegrationError {
     Storage,
     #[error("Integration credential unavailable")]
     Credential,
+    #[error("Integration provider rejected the credential")]
+    Authentication,
+    #[error("Integration operation requires interactive confirmation")]
+    InteractionRequired,
+    #[error("Integration provider quota exceeded")]
+    QuotaExceeded,
     #[error("Integration upstream HTTP status {status}")]
     UpstreamHttp {
         status: u16,

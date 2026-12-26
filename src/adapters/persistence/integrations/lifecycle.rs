@@ -26,6 +26,14 @@ pub(crate) async fn retire_owner_on(
         .bind(owner.namespace.as_str()).bind(owner.subject.as_str()).execute(&mut **tx).await.map_err(storage_error)?;
     sqlx::query("UPDATE integration_use_grants SET enabled=false,revision=revision+1 WHERE owner_namespace=$1 AND owner_subject=$2 AND enabled")
         .bind(owner.namespace.as_str()).bind(owner.subject.as_str()).execute(&mut **tx).await.map_err(storage_error)?;
+    sqlx::query(
+        "DELETE FROM integration_account_sheets WHERE owner_namespace=$1 AND owner_subject=$2",
+    )
+    .bind(owner.namespace.as_str())
+    .bind(owner.subject.as_str())
+    .execute(&mut **tx)
+    .await
+    .map_err(storage_error)?;
     Ok(())
 }
 pub(crate) async fn revoke_company_on(

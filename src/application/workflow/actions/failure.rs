@@ -116,6 +116,12 @@ pub enum ActionStepOutcome<'a> {
     ContractChanged,
     /// A committed MCP receipt whose result reports `isError: true`.
     ToolError,
+    /// Google Sheets reported `MissingRequiredClientCapability` / elicitation required (-32021).
+    InteractionRequired,
+    /// Google Sheets reported quota/rate-limit exhaustion (HTTP 429 / -32029).
+    QuotaExceeded,
+    /// Read-only Sheets MCP call failed after bounded retry without entering write reconciliation.
+    ReadUnavailable,
     /// Message admission refused at `MAX_MESSAGE_ACTIONS_PER_EXECUTION`; nothing was written.
     ActionLimit,
 }
@@ -131,6 +137,8 @@ pub fn integration_pre_dispatch_failure(
         P::ReconnectRequired => (FailureClass::Terminal, "integration_reconnect"),
         P::Configuration => (FailureClass::Terminal, "integration_configuration"),
         P::CatalogChanged => (FailureClass::Terminal, "integration_catalog_changed"),
+        P::QuotaExceeded => (FailureClass::Terminal, "quota_exceeded"),
+        P::AuthenticationRejected => (FailureClass::Terminal, "authentication_rejected"),
         P::Retry => (FailureClass::Retryable, "integration_retry"),
         P::Cancelled => (FailureClass::Retryable, "interrupted"),
     };
@@ -222,6 +230,9 @@ pub fn action_step_failure(
         Unavailable => (Retryable, "unavailable"),
         ContractChanged => (Terminal, "contract_changed"),
         ToolError => (Terminal, "tool_error"),
+        InteractionRequired => (Terminal, "interaction_required"),
+        QuotaExceeded => (Terminal, "quota_exceeded"),
+        ReadUnavailable => (Terminal, "unavailable"),
         ActionLimit => (Terminal, "action_limit"),
     };
     let code = FailureCode::parse(format!("{}.{suffix}", family.prefix()))

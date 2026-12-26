@@ -780,6 +780,7 @@ const EMBEDDED_MANIFESTS: &[(&str, &str)] = &[
         "calendar_mcp-create_event",
         include_str!("definitions/calendar_mcp-create_event.json"),
     ),
+    ("sheets_mcp", include_str!("definitions/sheets_mcp.json")),
     (
         "microsoft_outlook",
         include_str!("definitions/microsoft_outlook.json"),

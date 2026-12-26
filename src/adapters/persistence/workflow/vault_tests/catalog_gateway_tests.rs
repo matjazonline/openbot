@@ -118,16 +118,16 @@ impl CatalogSource for StaticLargeMcpSource {
 #[tokio::test]
 async fn catalog_search_aggregates_first_party_offline_mcp_and_filters_by_query_category_and_source()
  {
-    // 1. Offline mode: no MCP_DIRECTORY_URL configured -> zero network calls, all 14 first-party
+    // 1. Offline mode: no MCP_DIRECTORY_URL configured -> zero network calls, all 15 first-party
     //    apps available: six connectors with a read-only and a write app each (finding 02 #4),
-    //    plus Notion and Stripe.
+    //    plus Google Sheets MCP, Notion and Stripe.
     let offline_mcp = Arc::new(McpDirectorySource::offline(Arc::new(PanicFetcher)));
     let service = CatalogService::new(vec![
         Arc::new(FirstPartyManifestSource::builtin()),
         offline_mcp,
     ]);
     let all = service.search(&CatalogQuery::default()).await.unwrap();
-    assert_eq!(all.len(), 14);
+    assert_eq!(all.len(), 15);
     assert!(
         all.iter()
             .all(|e| e.source_kind == CatalogSourceKind::FirstPartyManifest)
@@ -167,7 +167,7 @@ async fn catalog_search_aggregates_first_party_offline_mcp_and_filters_by_query_
     let resilient_entries = resilient.search(&CatalogQuery::default()).await.unwrap();
     assert_eq!(
         resilient_entries.len(),
-        14,
+        15,
         "failing or spoofing remote sources must not break first-party catalog or inject spoofed entries"
     );
     assert!(
@@ -267,8 +267,8 @@ async fn catalog_search_aggregates_first_party_offline_mcp_and_filters_by_query_
     ]);
 
     let first_all = combined.search(&CatalogQuery::default()).await.unwrap();
-    // 14 first-party apps (one per capability bundle) and 2 directory servers.
-    assert_eq!(first_all.len(), 16);
+    // 15 first-party apps (including Google Sheets MCP) and 2 directory servers.
+    assert_eq!(first_all.len(), 17);
     assert_eq!(hits.load(Ordering::SeqCst), 1);
 
     let mcp_only = combined
@@ -810,7 +810,7 @@ async fn external_gateway_bridge_company_isolation_approval_defaults_execution_a
             .await
             .unwrap()
             .len(),
-        14
+        15
     );
     assert_eq!(mock_state.calls.load(Ordering::SeqCst), 0);
 

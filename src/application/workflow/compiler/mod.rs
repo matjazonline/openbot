@@ -6,7 +6,7 @@
 /// context/evaluation budgets, registry specialization or interpreter semantics,
 /// even when the serialized representation would remain identical. Old revisions
 /// require an explicit compatible loader; they must never be silently recompiled.
-pub const SEMANTIC_REVISION: u32 = 12;
+pub const SEMANTIC_REVISION: u32 = 13;
 mod agent_selection;
 mod analysis;
 mod binding;
@@ -18,6 +18,8 @@ pub use agent_selection::{AgentReferenceStep, agent_reference_steps, select_agen
 mod schema;
 mod schema_budget;
 mod shape;
+pub(crate) mod sheets;
+pub mod sheets_edit;
 mod source;
 pub use rebase::{
     MAX_SOURCE_BYTES, SourceDecoder, SourceEncoder, rebase_workflow_id, retarget_agent,
@@ -54,5 +56,8 @@ pub use role_selection::{
 
 #[cfg(test)]
 mod role_selection_tests;
+
+#[cfg(test)]
+mod sheets_yaml_tests;
 
 mod selection_span;

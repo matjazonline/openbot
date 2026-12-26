@@ -185,7 +185,9 @@ async fn fix_gmail_journey(journey: &Journey, outcome: DraftReplyOutcome) {
         }
         DraftReplyOutcome::Dropped | DraftReplyOutcome::Expired => {
             assert!(
-                pane.contains("Check Gmail Drafts or Calendar before starting a fresh selection.")
+                pane.contains(
+                    "Check Gmail Drafts, Calendar, or the target Google Sheet before starting a fresh selection."
+                )
             );
             Box::pin(reconcile_integrated_draft(
                 journey,

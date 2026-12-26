@@ -179,7 +179,12 @@ pub(super) async fn verify_selection(
     }
     super::google_selection::validate_graph_on(tx, &stored).await?;
     if !stored.snapshots().google_tools.is_empty() {
-        if configuration.message_trigger().is_some() {
+        let has_gmail_or_calendar = stored
+            .snapshots()
+            .google_tools
+            .iter()
+            .any(|tool| tool.app.as_str() != "sheets_mcp");
+        if has_gmail_or_calendar && configuration.message_trigger().is_some() {
             return Err(AppError::BadRequest(
                 "Google MCP connections require a manually started workflow".into(),
             ));

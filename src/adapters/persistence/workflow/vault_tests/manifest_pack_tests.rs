@@ -226,6 +226,7 @@ fn manifest_pack_validates_all_first_party_manifests_and_rejects_malformed_defin
             "gmail_mcp",
             "calendar_mcp-read_only",
             "calendar_mcp-create_event",
+            "sheets_mcp",
             "microsoft_outlook",
             "hubspot",
             "stripe",
@@ -1331,6 +1332,7 @@ fn oauth_engine_google_mcp_does_not_merge_incremental_grants() {
         "gmail_mcp",
         "calendar_mcp-read_only",
         "calendar_mcp-create_event",
+        "sheets_mcp",
     ] {
         for app in builtin_manifest(manifest).unwrap().apps().unwrap() {
             let reg = manifest_registration(&app, Some(creds.clone()), http.clone()).unwrap();

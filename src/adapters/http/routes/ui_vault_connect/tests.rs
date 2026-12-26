@@ -289,3 +289,4 @@ mod admission;
 mod navigation;
 
 mod gmail_mcp;
+mod sheets_mcp;

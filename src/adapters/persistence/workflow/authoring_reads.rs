@@ -564,4 +564,53 @@ impl AuthoringReads for PostgresPersistence {
             http_cut,
         })
     }
+
+    async fn authorized_sheets_for_workflow(
+        &self,
+        company: CompanyId,
+        reach: crate::application::workflow::reads::PublicationReach,
+    ) -> AppResult<Vec<crate::application::workflow::reads::AuthorizedSheetChoice>> {
+        let rows: Vec<(String, String, Vec<String>, Option<Uuid>)> = sqlx::query_as(
+            "SELECT g.spreadsheet_id,
+                    connection.slug,
+                    ARRAY_AGG(g.tool_name ORDER BY g.tool_name) AS tools,
+                    MAX(p.confirmed_by::text)::uuid AS confirmed_by
+               FROM company_mcp_sheet_grants AS g
+               JOIN company_mcp_connections AS connection
+                 ON connection.company_id = g.company_id
+                AND connection.id = g.connection_id
+                AND connection.deleted_at IS NULL
+                AND connection.enabled
+               JOIN integration_binding_proposals AS p
+                 ON p.id = connection.google_proposal_id
+                AND p.company_id = connection.company_id
+                AND p.connection_id = connection.id
+                AND p.google_consent = 'activate'
+                AND p.consumed
+                AND p.connection_revision + 1 = connection.revision
+              WHERE g.company_id = $1
+                AND unit_reaches($1, COALESCE((SELECT managing_department_id
+                    FROM workflow_definitions WHERE company_id = $1 AND id = $2),
+                    public.default_unit($3, $1)), connection.unit_id)
+              GROUP BY g.spreadsheet_id, connection.slug
+              ORDER BY connection.slug, g.spreadsheet_id
+              LIMIT 128",
+        )
+        .bind(company.as_uuid())
+        .bind(reach.workflow.as_uuid())
+        .bind(reach.author)
+        .fetch_all(self.pool())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(spreadsheet_id, connection_slug, tools, confirmed_by)| {
+                crate::application::workflow::reads::AuthorizedSheetChoice {
+                    spreadsheet_id,
+                    connection_slug,
+                    tools,
+                    owned_by_viewer: confirmed_by == Some(reach.author),
+                }
+            })
+            .collect())
+    }
 }

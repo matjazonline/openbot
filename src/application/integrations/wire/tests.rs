@@ -6,6 +6,7 @@ fn invocation() -> AuthorizedInvocation {
     let account = account();
     AuthorizedInvocation {
         calendar: None,
+        sheets: None,
         authorization: snapshot(&grant(&account)),
         operation: OperationId::parse("messages.read").unwrap(),
         target: OperationTarget::Http,

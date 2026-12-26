@@ -8,6 +8,7 @@ pub mod discovery;
 pub mod dispatch;
 pub(crate) mod execute;
 pub(crate) mod preparation;
+pub(crate) mod sheets;
 pub use discovery::*;
 pub mod execution;
 pub mod gateway;
@@ -47,6 +48,9 @@ impl From<crate::domain::integrations::IntegrationError> for crate::app_error::A
             E::UpstreamHttp { status, .. } => {
                 Self::ServiceUnavailable(format!("Integration upstream returned HTTP {status}"))
             }
+            E::Authentication => Self::McpAuthentication,
+            E::InteractionRequired => Self::McpInteractionRequired,
+            E::QuotaExceeded => Self::McpQuotaExceeded,
         }
     }
 }

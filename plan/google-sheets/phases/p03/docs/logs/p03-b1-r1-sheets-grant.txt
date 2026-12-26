@@ -1,0 +1,17 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.22s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 5 tests
+test adapters::http::routes::ui_integrations::tests::google_tests::sheets_grant_tests::sheets_grant_install_discover_review_and_approval_defaults ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::sheets_grant_tests::sheets_grant_concurrent_revision_and_atomic_policy_invalidation ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::sheets_grant_tests::sheets_grant_department_reach_moved_desk_and_moved_connection ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::sheets_grant_tests::sheets_grant_independent_sales_finance_revocation_and_reused_slug ... ok
+test adapters::http::routes::ui_integrations::tests::google_tests::sheets_grant_tests::sheets_grant_boundary_pair_inversion_and_non_workflow_refusal ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 6478 filtered out; finished in 7.59s
+

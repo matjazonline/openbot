@@ -219,6 +219,59 @@ pub fn workflow_decision_section(
             body = text(&arguments["body"]),
             note = text(&reply["note"]),
         )
+    } else if view.subject == DecisionSubject::ProtectedAction
+        && !view.payload_restricted
+        && let Some(sheets) = view.proposal.get("sheets_target")
+    {
+        let text = |value: &serde_json::Value| escape_html_text(value.as_str().unwrap_or("-"));
+        let effect = match sheets["effect"].as_str() {
+            Some("read") => "Read",
+            Some("write") => "Write",
+            _ => "Action",
+        };
+        let approval_mode = match sheets["approval_mode"].as_str() {
+            Some("approval_required") => "Require approval",
+            Some("auto_allowed") => "Auto-allow",
+            _ => "Reviewed policy",
+        };
+        let values_preview = view
+            .proposal
+            .get("arguments")
+            .and_then(|args| args.get("values"))
+            .map(|values| {
+                format!(
+                    r#"<div class="space-y-1"><h3 class="text-xs font-semibold">Proposed row values</h3><pre class="overflow-x-auto whitespace-pre-wrap rounded-box bg-base-200 p-3 text-xs">{}</pre></div>"#,
+                    pretty(values)
+                )
+            })
+            .unwrap_or_default();
+        format!(
+            r#"<section class="space-y-2" data-sheets-approval-review><h2 class="font-semibold">Google Sheets action</h2>
+            <p class="break-all font-mono text-xs">SHA-256 {digest}</p>
+            <dl class="grid grid-cols-1 gap-1 text-sm sm:grid-cols-2">
+                <dt class="font-semibold">Spreadsheet name</dt><dd>{name}</dd>
+                <dt class="font-semibold">Spreadsheet ID</dt><dd class="font-mono text-xs break-all">{id}</dd>
+                <dt class="font-semibold">Tab &amp; range</dt><dd class="font-mono text-xs">{range}</dd>
+                <dt class="font-semibold">Tool &amp; effect</dt><dd><span class="font-mono">{tool}</span> ({effect})</dd>
+                <dt class="font-semibold">Approval mode</dt><dd>{approval_mode}</dd>
+                <dt class="font-semibold">Connection revision</dt><dd>{conn_rev} · policy rev {policy_rev}</dd>
+            </dl>
+            {values_preview}
+            <p class="text-xs opacity-70">OpenBot rechecks current department grants and the compiled spreadsheet ID immediately before calling Google Sheets. OpenBot approval and Google's own sharing/confirmation policy are independent.</p></section>"#,
+            digest = escape_html_text(&view.artifact_digest),
+            name = text(&sheets["spreadsheet_name"]),
+            id = text(&sheets["spreadsheet_id"]),
+            range = text(&sheets["range"]),
+            tool = text(&sheets["tool"]),
+            conn_rev = sheets["connection_revision"]
+                .as_i64()
+                .map(|r| r.to_string())
+                .unwrap_or_else(|| "-".into()),
+            policy_rev = sheets["policy_revision"]
+                .as_i64()
+                .map(|r| r.to_string())
+                .unwrap_or_else(|| "-".into()),
+        )
     } else {
         format!(
             r#"<section class="space-y-2"><h2 class="font-semibold">Reviewed artifact</h2>
