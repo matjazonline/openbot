@@ -1,4 +1,4 @@
-//! Focused proof for Phase 1 of `plan/google-sheets/README.md`:
+//! Focused proof for Phase 1 of `plan/.archive/google-sheets/README.md`:
 //! Sheets MCP manifest/endpoint policy, config pairs/absence, OAuth connect/overlap/scopes/wrong-account,
 //! competing refreshes & revocation, and Google Picker verification & CSP isolation.
 use super::*;

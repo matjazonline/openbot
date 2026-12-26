@@ -4,6 +4,7 @@
 
 | Plan | Implementation | Verification |
 | --- | --- | --- |
+| [Google Sheets](google-sheets/README.md) | `6e7ea4d4`, `ecd4eeb1` | All five phases accepted. All 29 local Sheets tests passed. [Live Google and full-suite limitations](google-sheets/COORDINATION.md) remain. |
 | [Company workflow templates](company-workflow-templates/README.md) | `7b5221a9` | All four batches reviewed. Detailed phase logs remain in Git history. |
 | [Gmail and Google Calendar](gmail/README.md) | `735deef7` | All 18 synthetic journeys passed. Live Google acceptance remains unverified. |
 | [Gmail fixes](fix-gmail/README.md) | `e4b89b0c` | All four batches reviewed. The [full-suite plan](../fix-full-suite/README.md) and [Doop backlog](../todo.md#doop-verification-follow-ups) track the remaining checks. |

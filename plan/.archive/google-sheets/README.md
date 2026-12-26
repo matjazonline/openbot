@@ -4,7 +4,18 @@
 > when needed. Do not add data backfills, dual reads/writes, legacy decoders, compatibility shims,
 > or staged rollouts for existing data.
 
-Implementation proposal · 25 December 2026
+## Status · archived 26 December 2026
+
+All five phases passed review. The implementation shipped in `6e7ea4d4`, followed by result
+validation and rerun safeguards in `ecd4eeb1`. Both reached main in `0bc7606b`. All 29 Sheets
+tests passed on that revision, including the two-file journey, refused targets with zero
+dispatches and reconciliation after a lost append response.
+
+Live Google verification remains pending because a disposable account and credentials were
+unavailable. The [verification summary](COORDINATION.md) records the local checks and wider
+suite failures. The original phase records and detailed logs remain in Git at `6e7ea4d4`.
+
+## Design
 
 A workflow author names one or more existing spreadsheets in YAML and chooses a name at each
 step. Sales can append a lead today and Finance can read that row in a different workflow
@@ -15,7 +26,7 @@ when they cannot open the file in Google.
 
 ## What the author writes
 
-Extend the existing [workflow v1 resource and MCP syntax](../../docs/workflow-language-v1.md).
+Extend the existing [workflow v1 resource and MCP syntax](../../../docs/workflow-language-v1.md).
 These are proposed examples with synthetic file IDs. The current parser accepts only `slot`,
 `kind` and `contract` on a resource. The new `spreadsheets` map belongs to the MCP slot.
 Its keys are local document names and its values are literal Google spreadsheet IDs. Copy the
@@ -136,7 +147,7 @@ change the meaning of an existing step.
 3. Bind each workflow slot to an eligible connection. For each file, allow only the intersection
    of Google's permissions, the current grant for that file, the connection's reviewed tools and
    the operations selected by the frozen workflow. A YAML declaration can only narrow access.
-4. Use the existing [department resource rules](../../docs/departments.md#resources). Publication
+4. Use the existing [department resource rules](../../../docs/departments.md#resources). Publication
    checks the managing department. Binding and admission check the desk's department. Recheck
    reach and current authority at dispatch, including after waits. Expose which descendants can
    use a connection before a move or grant. A root connection reaches every department.
@@ -174,9 +185,9 @@ Run database cases on a fresh isolated database and use local provider fixtures 
   clear tools unavailable in this release. Some can address additional files or erase data.
 - Reuse the exact-endpoint manifests and dedicated agent OAuth client that Gmail and Calendar
   MCP use on main. Keep Sheets authorization independent of the Gmail and Calendar grants.
-  See [Google MCP configuration](../../docs/vault-integrations.md#google-mcp-configuration). Extend the
-  [manifest catalogue](../../src/application/integrations/manifests/mod.rs),
-  [configuration](../../src/infra/config.rs) and [composition](../../src/infra/integrations.rs).
+  See [Google MCP configuration](../../../docs/vault-integrations.md#google-mcp-configuration). Extend the
+  [manifest catalogue](../../../src/application/integrations/manifests/mod.rs),
+  [configuration](../../../src/infra/config.rs) and [composition](../../../src/infra/integrations.rs).
   Use the existing pair `INTEGRATION_GOOGLE_MCP_CLIENT_ID` and
   `INTEGRATION_GOOGLE_MCP_CLIENT_SECRET`. Both absent makes setup unavailable, a partial pair
   fails startup. Keep login credentials separate. Reject alternate origins, paths, redirects,
@@ -215,7 +226,7 @@ revocation. Prove configuration absence leaves other connectors usable.
   `(spreadsheet ID, tool)` pairs. Store the policy with the immutable consent revision and
   include it in the reviewed digest. Reuse the vault account across connections. Enforce
   company, connection, account and revision ownership in storage. If schema changes are
-  needed, edit the [single init migration](../../migrations/20260817000000_init_schema.sql)
+  needed, edit the [single init migration](../../../migrations/20260817000000_init_schema.sql)
   in place and regenerate affected SQLx metadata. Commit policy edits, invalidation of prior
   consent and revision changes atomically. Reject stale concurrent edits.
 - Show a manager the granted files and tools on that connection only. Show the owner all their
@@ -237,7 +248,7 @@ requests when denied. Prove removing Sales access leaves Finance's independent g
 
 ### 3. Compile named spreadsheets into fixed MCP calls
 
-1. Extend [resource parsing](../../src/application/workflow/compiler/wire.rs) for
+1. Extend [resource parsing](../../../src/application/workflow/compiler/wire.rs) for
    `kind: mcp` with `contract: google-sheets-v1`. Require a nonempty `spreadsheets` mapping
    there and reject it on other resources. Use typed names and IDs. Propose at most 32 entries
    per slot, names of 1–80 UTF-8 bytes with no controls or surrounding whitespace, compared
@@ -259,7 +270,7 @@ requests when denied. Prove removing Sales access leaves Finance's independent g
    slot, name, ID and step association as immutable publication data for review and dispatch.
    Use one resolver for validation, preview, publication and bundle reload. Preserve source
    spans through lowering. Keep generic MCP argument validation and output references working.
-4. Include declarations and resolved targets in the [frozen publication](../../src/application/workflow/publication/mod.rs)
+4. Include declarations and resolved targets in the [frozen publication](../../../src/application/workflow/publication/mod.rs)
    identity and persistence round trip. A Google title change leaves the ID fixed. A YAML name
    or ID change requires publishing a new version. Diffs must highlight target changes even
    when a name stays the same. A binding selects a connection only. Inputs, parameters, agent
@@ -287,8 +298,8 @@ sample compile/freeze tests and verify their counts.
   existing action snapshot before review. Include file, range, tool, company, connection and
   approval revision in the reviewed action identity. A changed target requires fresh approval.
   Recheck current authority after waits and immediately before the provider call through
-  [workflow integration authority](../../src/adapters/persistence/workflow/integration_authority.rs)
-  and the [MCP gateway](../../src/adapters/integrations/execution/mcp.rs). Compare the actual
+  [workflow integration authority](../../../src/adapters/persistence/workflow/integration_authority.rs)
+  and the [MCP gateway](../../../src/adapters/integrations/execution/mcp.rs). Compare the actual
   wire ID with the compiled target. Fail closed on any mismatch.
 - Constrain values to a bounded, nonempty rectangular array of strings, booleans or finite
   numbers. Validate widths, update extents and encoded bytes before dispatch. Confirm how
@@ -306,7 +317,7 @@ sample compile/freeze tests and verify their counts.
   shared later can trigger a different policy. Show the owner how to inspect sharing and access.
 - Preserve the existing safe retry boundary. Retry transient reads within policy. After a
   write could have reached Google, a lost response must enter the existing
-  [reconciliation flow](../../docs/workflow-reconciliation-safety.md). A definitive MCP tool
+  [reconciliation flow](../../../docs/workflow-reconciliation-safety.md). A definitive MCP tool
   error ends that call. Preserve a stable business reference such as `lead_id` in the row
   for inspection. Google documents no deduplication guarantee for OpenBot's MCP key. Never
   automatically reappend after an ambiguous response. Warn before a fresh run or rerun that
@@ -335,9 +346,9 @@ resends for an uncertain append. Show which calls reached the server in each fai
   reviewers. Report inaccessible files without revealing another owner's metadata. Round-trip
   YAML and visual edits. Use synthetic data for preview and sample runs with zero Google calls.
 - Wire production registration, connection setup, approvals and run diagnostics. Update
-  [workflow language](../../docs/workflow-language-v1.md), [vault setup](../../docs/vault-integrations.md),
-  [department rules](../../docs/departments.md), [operator guidance](../../docs/workflow-operations.md)
-  and [deployment](../../docs/deploy.md) alongside the behavior. Explain that an account
+  [workflow language](../../../docs/workflow-language-v1.md), [vault setup](../../../docs/vault-integrations.md),
+  [department rules](../../../docs/departments.md), [operator guidance](../../../docs/workflow-operations.md)
+  and [deployment](../../../docs/deploy.md) alongside the behavior. Explain that an account
   connection, file selection, department grant and workflow binding are separate decisions.
   Give recovery steps for a deleted file, renamed tab, revoked account, required confirmation
   and uncertain append. Document actual configuration keys and required Google settings.

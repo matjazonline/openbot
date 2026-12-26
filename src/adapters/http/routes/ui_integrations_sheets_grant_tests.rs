@@ -1,4 +1,4 @@
-//! Focused proof for Phase 2 of `plan/google-sheets/README.md`:
+//! Focused proof for Phase 2 of `plan/.archive/google-sheets/README.md`:
 //! Integrations entry, disabled install, separate discovery, 4-tool review & write approval defaults,
 //! revisioned `(spreadsheet_id, tool)` consent & immutable digest, concurrent edits, atomic active
 //! policy invalidation, Sales vs Finance independent grants, manager/owner visibility, department

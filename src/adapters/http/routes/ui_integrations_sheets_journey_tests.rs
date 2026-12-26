@@ -1,4 +1,4 @@
-//! End-to-end Phase 5 journey proof (`sheets_journey_` prefix) for `plan/google-sheets/README.md` §5:
+//! End-to-end Phase 5 journey proof (`sheets_journey_` prefix) for `plan/.archive/google-sheets/README.md` §5:
 //! - Workflow editor Google Sheets panel (add/select-authorized/paste-literal/remove row, step picker
 //!   limited to slot's declared names, broken references surfaced before publication, metadata
 //!   isolation for inaccessible/other-owner files, YAML/visual round-trip);

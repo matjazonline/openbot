@@ -1,5 +1,5 @@
 //! Focused compiler, publication-identity, lowering, diff, rebase, and export-warning proof
-//! for Phase 3 of `plan/google-sheets/README.md` (`sheets_yaml_` prefix).
+//! for Phase 3 of `plan/.archive/google-sheets/README.md` (`sheets_yaml_` prefix).
 use super::*;
 use crate::adapters::workflow_source::{WorkflowSourceDecoder, decode};
 use crate::application::agent::{ActionEffect, ActionRecovery, ApprovedActionPolicy};
@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
-/// Verbatim "One document" example from `plan/google-sheets/README.md`.
+/// Verbatim "One document" example from `plan/.archive/google-sheets/README.md`.
 pub(crate) const VERBATIM_ONE_DOCUMENT_YAML: &str = r#"format_version: 1
 workflow_id: 38739d76-5ebc-4c0d-a3a6-38aa3e29928a
 input_schema:
@@ -54,7 +54,7 @@ steps:
 limits: {max_steps: 4, max_context_bytes: 65536}
 "#;
 
-/// Verbatim "Two documents in one workflow" example from `plan/google-sheets/README.md`.
+/// Verbatim "Two documents in one workflow" example from `plan/.archive/google-sheets/README.md`.
 pub(crate) const VERBATIM_TWO_DOCUMENTS_YAML: &str = r#"format_version: 1
 workflow_id: ed309746-dc0d-437c-9c2a-0b01063b2bd0
 input_schema:

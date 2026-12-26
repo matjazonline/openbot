@@ -1,4 +1,4 @@
-//! Database-backed focused proof for Phase 3 of `plan/google-sheets/README.md`
+//! Database-backed focused proof for Phase 3 of `plan/.archive/google-sheets/README.md`
 //! (`sheets_publication_` prefix):
 //! - verbatim YAML examples through decode, save, publish, bind, manual & scheduled admission,
 //!   and execution against loopback Google Sheets MCP server;

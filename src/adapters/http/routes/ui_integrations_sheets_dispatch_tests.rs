@@ -1,4 +1,4 @@
-//! Database-backed focused proof for Phase 4 of `plan/google-sheets/README.md`
+//! Database-backed focused proof for Phase 4 of `plan/.archive/google-sheets/README.md`
 //! (`sheets_dispatch_` prefix):
 //! - P4-AC1: frozen `operation_digest` and approval `proposal["sheets_target"]` identity,
 //!   stale approval refusal after target/policy change, gateway wire-ID mismatch refusal,
