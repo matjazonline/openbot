@@ -39,7 +39,7 @@ withdraw only that change.
 For FS01 use Git and Python. For FS02 use the pinned image inputs, Docker and
 Python, with the checkout and short private `TMPDIR` shared with Docker.
 For FS03, FS04 and integration use the [runner prerequisites](../../README.md#running-checks)
-and [Gmail preflight](../fix-gmail/README.md#full-gate-and-prerequisites-gmr-06).
+and [Gmail preflight](../.archive/fix-gmail/README.md#full-gate-and-prerequisites-gmr-06).
 Reuse the locked npm installs, both Playwright Chromium builds and hashed
 attribution virtualenv. Use a clean shell with the pinned tools first on
 `PATH`. Set `PG_ADMIN` to an owned disposable PostgreSQL 18 loopback superuser
