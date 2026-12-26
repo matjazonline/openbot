@@ -1,5 +1,15 @@
 # Archived plans
 
+## 26 December 2026
+
+| Plan | Implementation | Verification |
+| --- | --- | --- |
+| [Company workflow templates](company-workflow-templates/README.md) | `7b5221a9` | All four batches reviewed. Detailed phase logs remain in Git history. |
+| [Gmail and Google Calendar](gmail/README.md) | `735deef7` | All 18 synthetic journeys passed. Live Google acceptance remains unverified. |
+| [Gmail fixes](fix-gmail/README.md) | `e4b89b0c` | All four batches reviewed. The [full-suite plan](../fix-full-suite/README.md) and [Doop backlog](../todo.md#doop-verification-follow-ups) track the remaining checks. |
+
+## Earlier plans
+
 Plans 01–04 and `fix-app` are complete. Their phase reviews, final integration acceptance, and
 implementation commits in `main` were checked on 2026-11-08 before archival.
 

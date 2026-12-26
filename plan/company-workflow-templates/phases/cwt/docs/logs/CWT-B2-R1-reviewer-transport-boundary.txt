@@ -1,3 +1,0 @@
-ripgrep 14.1.1 (rev cd3cb0e90a)
-transport boundary check passed
-exit=0

@@ -89,7 +89,7 @@ its "Deliberately excluded" list holds architectural boundaries, not work items)
 Both gates failed in Gmail run `run_0f23760a4500` and on clean `735deef7`.
 See `stage026-doop-comparison.log` in the run's private evidence directory.
 Fix the runner fixtures first, then repeat managed acceptance. Use the
-[Gmail preflight](fix-gmail/README.md#full-gate-and-prerequisites-gmr-06).
+[Gmail preflight](.archive/fix-gmail/README.md#full-gate-and-prerequisites-gmr-06).
 For the standalone managed gate, verify Docker works in a clean environment,
 set `DOOP_TEST_UI_CHROME` to sandboxed Chrome and point `TEST_DATABASE_URL`
 at a fresh, migrated, disposable loopback database.

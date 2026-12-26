@@ -38,7 +38,7 @@ copies can also show the replacement's title.
 - Preserve the current hard-delete lifetime for create keys. Deleting the row releases the
   key. A later create with that key is a new template with a new UUID. Document this
   explicitly in [the API contract](../../docs/workflow-language-v1.md). This revises
-  [the original D6 identity rule](../company-workflow-templates/README.md#decisions).
+  [the original D6 identity rule](../.archive/company-workflow-templates/README.md#decisions).
 - Keep optimistic revisions and commit-time authority checks. Existing draft provenance
   stays attached to the original UUID. Preserve keyed copy retries after deletion, even
   when the source has since been replaced. A fresh copy command against the deleted UUID

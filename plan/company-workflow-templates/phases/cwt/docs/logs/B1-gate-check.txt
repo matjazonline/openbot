@@ -1,6 +1,0 @@
-    Blocking waiting for file lock on package cache
-    Blocking waiting for file lock on package cache
-    Blocking waiting for file lock on package cache
-    Blocking waiting for file lock on build directory
-    Checking open_bots v0.1.0 (/Users/mac02/orca/workspaces/openbot/review-code)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4m 15s
