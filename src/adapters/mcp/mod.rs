@@ -175,7 +175,7 @@ impl Session {
         if self.cleanup.screening_denied() {
             return Err(screening_blocked());
         }
-        result.map_err(|error| errors::service(error, message))
+        result.map_err(|error| errors::service(error, message, &self.cleanup.endpoint))
     }
 
     async fn list(&self) -> AppResult<Vec<McpDiscoveredTool>> {
@@ -294,7 +294,11 @@ impl McpSession for Session {
                 )
                 .await
                 .map_err(|error| {
-                    errors::service(error, "MCP effect indeterminate; do not retry")
+                    errors::service(
+                        error,
+                        "MCP effect indeterminate; do not retry",
+                        &self.cleanup.endpoint,
+                    )
                 })?;
             #[cfg(test)]
             if let Some(probe) = &self.cleanup.registration_probe {

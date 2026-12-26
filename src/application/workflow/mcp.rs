@@ -56,6 +56,43 @@ pub fn mcp_result_is_error(result: &Value) -> bool {
     result.get("isError") == Some(&Value::Bool(true))
 }
 
+/// Only locally settled failures get this marker. The gateway rejects provider-supplied markers.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SheetsFailure {
+    InteractionRequired,
+    QuotaExceeded,
+    ReadUnavailable,
+    InvalidResult,
+}
+
+impl SheetsFailure {
+    pub(crate) fn receipt(self) -> Value {
+        let text = match self {
+            Self::InteractionRequired => {
+                "Google Sheets requires interactive user confirmation (MissingRequiredClientCapability). OpenBot stopped without retrying, auto-accepting, or switching endpoints. Inspect the spreadsheet's Google sharing and access settings before trying again."
+            }
+            Self::QuotaExceeded => {
+                "Google Sheets rejected the request due to quota or rate limits. OpenBot stopped without retrying."
+            }
+            Self::ReadUnavailable => "Google Sheets read failed after bounded transient retry.",
+            Self::InvalidResult => {
+                "Google Sheets returned an invalid read result. Check the reviewed tool schema and requested range."
+            }
+        };
+        json!({
+            "content": [{"type": "text", "text": text}],
+            "isError": true,
+            "_meta": {"openbot/sheetsError": {"kind": self}}
+        })
+    }
+
+    pub(crate) fn from_receipt(result: &Value) -> Option<Self> {
+        let kind = result.pointer("/_meta/openbot~1sheetsError/kind")?;
+        serde_json::from_value(kind.clone()).ok()
+    }
+}
+
 /// Trusted workflow policy for one granted MCP tool, installed by a company administrator.
 /// MCP annotations, discovery metadata and session ids never supply any part of it.
 #[derive(Clone, serde::Serialize)]

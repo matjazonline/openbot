@@ -224,15 +224,14 @@ where
                 if mcp_result_is_error(&receipt.result) {
                     // The receipt keeps the bounded error result; a tool error never proves
                     // that the effect was not applied, so no new call is ever made for it.
-                    match receipt
-                        .result
-                        .pointer("/_meta/openbot~1sheetsError/kind")
-                        .and_then(Value::as_str)
-                    {
-                        Some("interaction_required") => fail(Outcome::InteractionRequired),
-                        Some("quota_exceeded") => fail(Outcome::QuotaExceeded),
-                        Some("read_unavailable") => fail(Outcome::ReadUnavailable),
-                        _ => fail(Outcome::ToolError),
+                    match SheetsFailure::from_receipt(&receipt.result) {
+                        Some(SheetsFailure::InteractionRequired) => {
+                            fail(Outcome::InteractionRequired)
+                        }
+                        Some(SheetsFailure::QuotaExceeded) => fail(Outcome::QuotaExceeded),
+                        Some(SheetsFailure::ReadUnavailable) => fail(Outcome::ReadUnavailable),
+                        Some(SheetsFailure::InvalidResult) => fail(Outcome::InvalidResult),
+                        None => fail(Outcome::ToolError),
                     }
                 } else {
                     // Keep the original receipt for reconciliation. Workflow field

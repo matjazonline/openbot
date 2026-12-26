@@ -122,6 +122,8 @@ pub enum ActionStepOutcome<'a> {
     QuotaExceeded,
     /// Read-only Sheets MCP call failed after bounded retry without entering write reconciliation.
     ReadUnavailable,
+    /// A read returned an unusable result. No write can require reconciliation.
+    InvalidResult,
     /// Message admission refused at `MAX_MESSAGE_ACTIONS_PER_EXECUTION`; nothing was written.
     ActionLimit,
 }
@@ -233,6 +235,7 @@ pub fn action_step_failure(
         InteractionRequired => (Terminal, "interaction_required"),
         QuotaExceeded => (Terminal, "quota_exceeded"),
         ReadUnavailable => (Terminal, "unavailable"),
+        InvalidResult => (Terminal, "invalid_result"),
         ActionLimit => (Terminal, "action_limit"),
     };
     let code = FailureCode::parse(format!("{}.{suffix}", family.prefix()))

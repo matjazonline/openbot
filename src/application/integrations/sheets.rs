@@ -560,6 +560,48 @@ pub(crate) fn validate_arguments(tool: GoogleMcpTool, arguments: &Value) -> Inte
     }
 }
 
+/// Validate Google's full structuredContent before selecting the tool-specific payload.
+/// get_values returns ValueRange directly. GetContentResponse, AppendValuesResponse and
+/// UpdateValuesResponse carry the REST resource under content, separate from MCP content.
+/// https://developers.google.com/workspace/sheets/api/reference/mcp/tools_list/get_spreadsheet
+/// https://developers.google.com/workspace/sheets/api/reference/mcp/tools_list/append_values
+/// https://developers.google.com/workspace/sheets/api/reference/mcp/tools_list/update_values
+fn result_payload<'a>(
+    tool: GoogleMcpTool,
+    output_schema: &Value,
+    structured: &'a Value,
+) -> IntegrationResult<&'a serde_json::Map<String, Value>> {
+    let compiled = crate::application::services::tool_schema::compile(output_schema)
+        .map_err(|_| IntegrationError::Invalid)?;
+    if !compiled.is_valid(structured) {
+        return Err(IntegrationError::Invalid);
+    }
+    let payload = match tool {
+        GoogleMcpTool::GetValues => structured,
+        GoogleMcpTool::GetSpreadsheet
+        | GoogleMcpTool::AppendValues
+        | GoogleMcpTool::UpdateValues => {
+            structured.get("content").ok_or(IntegrationError::Invalid)?
+        }
+        _ => return Err(IntegrationError::Denied),
+    };
+    payload.as_object().ok_or(IntegrationError::Invalid)
+}
+
+fn metadata_payload<'a>(
+    expected_id: &SpreadsheetId,
+    output_schema: &Value,
+    structured: &'a Value,
+) -> IntegrationResult<&'a serde_json::Map<String, Value>> {
+    let obj = result_payload(GoogleMcpTool::GetSpreadsheet, output_schema, structured)?;
+    if contains_disallowed_metadata_field(structured, 0)
+        || obj.get("spreadsheetId").and_then(Value::as_str) != Some(expected_id.as_str())
+    {
+        return Err(IntegrationError::Denied);
+    }
+    Ok(obj)
+}
+
 /// Validates a `get_spreadsheet` MCP response for owner setup verification:
 /// requires non-error structuredContent matching `output_schema`, rejects grid dumps and comments,
 /// screens against prompt/markup injection, and verifies the returned spreadsheetId matches.
@@ -575,23 +617,8 @@ pub(crate) fn verify_metadata_result(
         .structured_content
         .as_ref()
         .ok_or(IntegrationError::Invalid)?;
-    let compiled = crate::application::services::tool_schema::compile(output_schema)
-        .map_err(|_| IntegrationError::Invalid)?;
-    if !compiled.is_valid(structured) {
-        return Err(IntegrationError::Invalid);
-    }
-    if contains_disallowed_metadata_field(structured, 0) {
-        return Err(IntegrationError::Denied);
-    }
+    let obj = metadata_payload(expected_id, output_schema, structured)?;
     screening::inspect(structured)?;
-    let obj = structured.as_object().ok_or(IntegrationError::Invalid)?;
-    let returned_id = obj
-        .get("spreadsheetId")
-        .and_then(Value::as_str)
-        .ok_or(IntegrationError::Invalid)?;
-    if returned_id != expected_id.as_str() {
-        return Err(IntegrationError::Denied);
-    }
     let title = obj
         .get("properties")
         .and_then(Value::as_object)
@@ -634,26 +661,11 @@ pub(crate) fn validate_tool_result(
     let structured = envelope
         .get("structuredContent")
         .ok_or(IntegrationError::Invalid)?;
-    let compiled = crate::application::services::tool_schema::compile(output_schema)
-        .map_err(|_| IntegrationError::Invalid)?;
-    if !compiled.is_valid(structured) {
-        return Err(IntegrationError::Invalid);
+    if tool == GoogleMcpTool::GetSpreadsheet {
+        return metadata_payload(&expected_id, output_schema, structured).map(|_| ());
     }
-    let obj = structured.as_object().ok_or(IntegrationError::Invalid)?;
+    let obj = result_payload(tool, output_schema, structured)?;
     match tool {
-        GoogleMcpTool::GetSpreadsheet => {
-            if contains_disallowed_metadata_field(structured, 0) {
-                return Err(IntegrationError::Denied);
-            }
-            let returned_id = obj
-                .get("spreadsheetId")
-                .and_then(Value::as_str)
-                .ok_or(IntegrationError::Invalid)?;
-            if returned_id != expected_id.as_str() {
-                return Err(IntegrationError::Denied);
-            }
-            Ok(())
-        }
         GoogleMcpTool::GetValues => {
             if let Some(values) = obj.get("values") {
                 let rows = values.as_array().ok_or(IntegrationError::Invalid)?;
@@ -683,53 +695,32 @@ pub(crate) fn validate_tool_result(
             }
             Ok(())
         }
-        GoogleMcpTool::AppendValues => {
-            let updates = obj
-                .get("updates")
-                .and_then(Value::as_object)
-                .ok_or(IntegrationError::Invalid)?;
-            let returned_id = obj
-                .get("spreadsheetId")
-                .and_then(Value::as_str)
-                .or_else(|| updates.get("spreadsheetId").and_then(Value::as_str))
-                .ok_or(IntegrationError::Invalid)?;
-            if returned_id != expected_id.as_str() {
-                return Err(IntegrationError::Denied);
+        GoogleMcpTool::AppendValues | GoogleMcpTool::UpdateValues => {
+            let proof = if tool == GoogleMcpTool::AppendValues {
+                obj.get("updates")
+                    .and_then(Value::as_object)
+                    .ok_or(IntegrationError::Invalid)?
+            } else {
+                obj
+            };
+            let mut found_id = false;
+            for id in [obj.get("spreadsheetId"), proof.get("spreadsheetId")]
+                .into_iter()
+                .flatten()
+            {
+                if id.as_str() != Some(expected_id.as_str()) {
+                    return Err(IntegrationError::Denied);
+                }
+                found_id = true;
             }
-            let updated_rows = updates
-                .get("updatedRows")
-                .and_then(Value::as_u64)
-                .unwrap_or(0);
-            let updated_cells = updates
-                .get("updatedCells")
-                .and_then(Value::as_u64)
-                .unwrap_or(0);
-            if updated_rows == 0 && updated_cells == 0 {
-                return Err(IntegrationError::Invalid);
-            }
-            Ok(())
-        }
-        GoogleMcpTool::UpdateValues => {
-            let updates = obj.get("updates").and_then(Value::as_object);
-            let returned_id = obj
-                .get("spreadsheetId")
-                .and_then(Value::as_str)
-                .or_else(|| updates.and_then(|u| u.get("spreadsheetId").and_then(Value::as_str)))
-                .ok_or(IntegrationError::Invalid)?;
-            if returned_id != expected_id.as_str() {
-                return Err(IntegrationError::Denied);
-            }
-            let updated_rows = obj
-                .get("updatedRows")
-                .and_then(Value::as_u64)
-                .or_else(|| updates.and_then(|u| u.get("updatedRows").and_then(Value::as_u64)))
-                .unwrap_or(0);
-            let updated_cells = obj
-                .get("updatedCells")
-                .and_then(Value::as_u64)
-                .or_else(|| updates.and_then(|u| u.get("updatedCells").and_then(Value::as_u64)))
-                .unwrap_or(0);
-            if updated_rows == 0 && updated_cells == 0 {
+            if !found_id
+                || !["updatedRows", "updatedCells"].iter().any(|key| {
+                    proof
+                        .get(*key)
+                        .and_then(Value::as_u64)
+                        .is_some_and(|count| count > 0)
+                })
+            {
                 return Err(IntegrationError::Invalid);
             }
             Ok(())
@@ -851,10 +842,25 @@ mod tests {
         let id = "1ExampleLeads_AaBbCcDdEeFf0123456789";
         let other = "1ExampleReports_XxYyZz9876543210";
         let get_schema = json!({"type": "object", "properties": {"values": {"type": "array"}}});
-        let append_schema =
-            json!({"type": "object", "properties": {"updates": {"type": "object"}}});
+        let append_schema = json!({"type": "object", "properties": {"content": {"type": "object"}}, "required": ["content"]});
         let update_schema = json!({"type": "object"});
 
+        // A flat REST result cannot stand in for the MCP wrapper even with a loose schema.
+        assert!(
+            validate_tool_result(
+                GoogleMcpTool::UpdateValues,
+                &json!({"spreadsheetId": id}),
+                &update_schema,
+                &json!({"structuredContent": {"spreadsheetId": id, "updatedCells": 1}}),
+            )
+            .is_err()
+        );
+        assert!(validate_tool_result(
+            GoogleMcpTool::AppendValues,
+            &json!({"spreadsheetId": id}),
+            &append_schema,
+            &json!({"structuredContent": {"content": {"spreadsheetId": id, "updates": {"spreadsheetId": other, "updatedRows": 1}}}}),
+        ).is_err());
         // Valid empty range (Google omits `values`) passes.
         assert!(
             validate_tool_result(
@@ -881,7 +887,7 @@ mod tests {
                 GoogleMcpTool::AppendValues,
                 &json!({"spreadsheetId": id, "range": "Leads!A:B", "values": [["L-1", "Acme"]]}),
                 &append_schema,
-                &json!({"content": [], "structuredContent": {"updates": {"spreadsheetId": id, "updatedRows": 1}}, "isError": false}),
+                &json!({"content": [], "structuredContent": {"content": {"updates": {"spreadsheetId": id, "updatedRows": 1}}}, "isError": false}),
             )
             .is_ok()
         );
@@ -890,7 +896,7 @@ mod tests {
                 GoogleMcpTool::AppendValues,
                 &json!({"spreadsheetId": id, "range": "Leads!A:B", "values": [["L-1", "Acme"]]}),
                 &append_schema,
-                &json!({"content": [], "structuredContent": {"updates": {"spreadsheetId": id, "updatedRows": 0}}, "isError": false}),
+                &json!({"content": [], "structuredContent": {"content": {"updates": {"spreadsheetId": id, "updatedRows": 0}}}, "isError": false}),
             )
             .is_err()
         );
@@ -899,7 +905,7 @@ mod tests {
                 GoogleMcpTool::AppendValues,
                 &json!({"spreadsheetId": id, "range": "Leads!A:B", "values": [["L-1", "Acme"]]}),
                 &append_schema,
-                &json!({"content": [], "structuredContent": {"updates": {"spreadsheetId": other, "updatedRows": 1}}, "isError": false}),
+                &json!({"content": [], "structuredContent": {"content": {"updates": {"spreadsheetId": other, "updatedRows": 1}}}, "isError": false}),
             )
             .is_err()
         );
@@ -909,7 +915,7 @@ mod tests {
                 GoogleMcpTool::UpdateValues,
                 &json!({"spreadsheetId": id, "range": "Leads!A2:B2", "values": [["L-1", "Acme"]]}),
                 &update_schema,
-                &json!({"content": [], "structuredContent": {"spreadsheetId": id, "updatedCells": 2}, "isError": false}),
+                &json!({"content": [], "structuredContent": {"content": {"spreadsheetId": id, "updatedCells": 2}}, "isError": false}),
             )
             .is_ok()
         );
@@ -918,7 +924,7 @@ mod tests {
                 GoogleMcpTool::UpdateValues,
                 &json!({"spreadsheetId": id, "range": "Leads!A2:B2", "values": [["L-1", "Acme"]]}),
                 &update_schema,
-                &json!({"content": [], "structuredContent": {"spreadsheetId": id, "updatedCells": 0}, "isError": false}),
+                &json!({"content": [], "structuredContent": {"content": {"spreadsheetId": id, "updatedCells": 0}}, "isError": false}),
             )
             .is_err()
         );

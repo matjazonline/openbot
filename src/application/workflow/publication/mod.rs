@@ -40,14 +40,37 @@ pub struct PublishedBundle {
 impl PublishedBundle {
     /// Requirements in pinned children need the same intake department as the root.
     pub fn first_role_reference(&self) -> Option<&RoleReference> {
+        self.find_in_tree(|bundle| bundle.compiled.role_references().first())
+    }
+
+    /// The bounded rerun projection must prove writes even after live selections disappear.
+    /// One writing version suffices to block a rerun. Otherwise keep the root's exact list
+    /// for comparison with its own selection rows. Both child calls and workflow tools
+    /// are pinned in children, and each version's list already fits the projection limit.
+    pub(crate) fn google_rerun_tools(&self) -> &[super::gmail::PublishedTool] {
+        use crate::application::integrations::manifests::GoogleMcpTool;
+        self.find_in_tree(|bundle| {
+            let tools = &bundle.snapshots.google_tools;
+            tools
+                .iter()
+                .any(|tool| {
+                    GoogleMcpTool::for_app(&tool.app, tool.name.as_str())
+                        .is_ok_and(|policy| !policy.read_only())
+                })
+                .then_some(tools.as_slice())
+        })
+        .unwrap_or(&self.snapshots.google_tools)
+    }
+
+    fn find_in_tree<'a, T>(&'a self, find: impl Fn(&'a Self) -> Option<T>) -> Option<T> {
         let mut pending = vec![self];
         let mut visited = std::collections::BTreeSet::new();
         while let Some(bundle) = pending.pop() {
             if !visited.insert(bundle.compiled.graph().definition().version_id) {
                 continue;
             }
-            if let Some(reference) = bundle.compiled.role_references().first() {
-                return Some(reference);
+            if let Some(found) = find(bundle) {
+                return Some(found);
             }
             pending.extend(bundle.children.values().map(AsRef::as_ref));
         }

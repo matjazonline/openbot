@@ -29,16 +29,17 @@ pub(super) fn initialization(error: rmcp::service::ClientInitializeError) -> App
     failed("MCP initialization failed")
 }
 
-pub(super) fn service(error: ServiceError, message: &'static str) -> AppError {
-    if let ServiceError::McpError(err) = &error {
-        if err.code.0 == -32021
-            || err.message.contains("MissingRequiredClientCapability")
-            || err.message.to_ascii_lowercase().contains("elicitation")
-        {
-            return AppError::McpInteractionRequired;
-        }
-        if err.code.0 == -32029 || err.message.contains("RESOURCE_EXHAUSTED") {
-            return AppError::McpQuotaExceeded;
+pub(super) fn service(error: ServiceError, message: &'static str, endpoint: &str) -> AppError {
+    // Only the pinned Sheets endpoint has a receipt policy for these protocol codes.
+    // Free-form messages cannot establish that a write was rejected before execution.
+    // https://developers.google.com/workspace/guides/mcp-elicitation
+    if endpoint == crate::application::integrations::manifests::SHEETS_MCP_ENDPOINT
+        && let ServiceError::McpError(err) = &error
+    {
+        match err.code.0 {
+            -32021 => return AppError::McpInteractionRequired,
+            -32029 => return AppError::McpQuotaExceeded,
+            _ => {}
         }
     }
     if let ServiceError::TransportSend(error) = &error {
@@ -56,4 +57,35 @@ pub(super) fn service(error: ServiceError, message: &'static str) -> AppError {
         }
     }
     failed(message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::integrations::manifests::{GMAIL_MCP_ENDPOINT, SHEETS_MCP_ENDPOINT};
+
+    #[test]
+    fn sheets_rejections_require_exact_endpoint_and_protocol_code() {
+        let classify = |endpoint, code: i32| {
+            let error = serde_json::from_value(serde_json::json!({
+                "code": code, "message": "provider failure"
+            }))
+            .unwrap();
+            service(ServiceError::McpError(error), "unknown outcome", endpoint)
+        };
+        assert!(matches!(
+            classify(SHEETS_MCP_ENDPOINT, -32021),
+            AppError::McpInteractionRequired
+        ));
+        assert!(matches!(
+            classify(SHEETS_MCP_ENDPOINT, -32029),
+            AppError::McpQuotaExceeded
+        ));
+        for code in [-32021, -32029] {
+            assert!(matches!(
+                classify(GMAIL_MCP_ENDPOINT, code),
+                AppError::BadRequest(_)
+            ));
+        }
+    }
 }

@@ -297,7 +297,10 @@ impl StreamableHttpClient for BoundedHttp {
         if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
             return Err(StreamableHttpError::Client(HttpFailure::Authentication));
         }
-        if status == StatusCode::TOO_MANY_REQUESTS {
+        if status == StatusCode::TOO_MANY_REQUESTS
+            && self.cleanup.endpoint
+                == crate::application::integrations::manifests::SHEETS_MCP_ENDPOINT
+        {
             return Err(StreamableHttpError::Client(HttpFailure::Quota));
         }
         if !status.is_success() {

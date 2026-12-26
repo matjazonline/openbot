@@ -1525,7 +1525,7 @@ async fn sheets_grant_boundary_pair_inversion_and_non_workflow_refusal() {
         }),
         json!({
             "content": [{"type": "text", "text": "append ok"}],
-            "structuredContent": {"spreadsheetId": FILE_B, "updates": {"spreadsheetId": FILE_B, "updatedRows": 1}},
+            "structuredContent": {"content": {"spreadsheetId": FILE_B, "updates": {"spreadsheetId": FILE_B, "updatedRows": 1}}},
             "isError": false
         }),
     ]);

@@ -133,7 +133,7 @@ fn sheet_grant(id: &str, tool: &str) -> GoogleSheetGrant {
 fn append_reply(id: &str) -> Value {
     json!({
         "content": [{"type": "text", "text": "Appended 1 row"}],
-        "structuredContent": {
+        "structuredContent": {"content": {
             "spreadsheetId": id,
             "updates": {
                 "spreadsheetId": id,
@@ -142,7 +142,7 @@ fn append_reply(id: &str) -> Value {
                 "updatedColumns": 2,
                 "updatedCells": 2
             }
-        },
+        }},
         "isError": false
     })
 }

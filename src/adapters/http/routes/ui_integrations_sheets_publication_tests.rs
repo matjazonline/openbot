@@ -380,12 +380,12 @@ async fn sheets_publication_verbatim_examples_bind_admit_manual_and_scheduled_an
     journey.server.script_sheets([
         json!({
             "content": [{"type": "text", "text": "appended"}],
-            "structuredContent": {"spreadsheetId": FILE_A, "updates": {"spreadsheetId": FILE_A, "updatedRows": 1}},
+            "structuredContent": {"content": {"spreadsheetId": FILE_A, "updates": {"spreadsheetId": FILE_A, "updatedRows": 1}}},
             "isError": false
         }),
         json!({
             "content": [{"type": "text", "text": "appended after rename"}],
-            "structuredContent": {"spreadsheetId": FILE_A, "updates": {"spreadsheetId": FILE_A, "updatedRows": 1}},
+            "structuredContent": {"content": {"spreadsheetId": FILE_A, "updates": {"spreadsheetId": FILE_A, "updatedRows": 1}}},
             "isError": false
         }),
     ]);
@@ -430,7 +430,7 @@ async fn sheets_publication_verbatim_examples_bind_admit_manual_and_scheduled_an
         .install_sheets_fixture([(FILE_A, "Renamed Q4 Sales Leads"), (FILE_B, "Report log")]);
     journey.server.script_sheets([json!({
         "content": [{"type": "text", "text": "appended after rename"}],
-        "structuredContent": {"spreadsheetId": FILE_A, "updates": {"spreadsheetId": FILE_A, "updatedRows": 1}},
+        "structuredContent": {"content": {"spreadsheetId": FILE_A, "updates": {"spreadsheetId": FILE_A, "updatedRows": 1}}},
         "isError": false
     })]);
     let sched_wf = WorkflowId::new(Uuid::new_v4());
@@ -1263,35 +1263,36 @@ limits: {{max_steps: 6, max_context_bytes: 65536}}
         }),
         json!({
             "content": [{"type": "text", "text": "child wrote"}],
-            "structuredContent": {"spreadsheetId": FILE_B, "updates": {"spreadsheetId": FILE_B, "updatedRows": 1}},
+            "structuredContent": {"content": {"spreadsheetId": FILE_B, "updates": {"spreadsheetId": FILE_B, "updatedRows": 1}}},
             "isError": false
         }),
     ]);
+    let admission = |key, rerun_of| AdmitWorkflowRequest {
+        selection: None,
+        company_id: company,
+        actor,
+        binding_id,
+        trigger: TriggerRef::new(
+            company,
+            TriggerId::new(Uuid::new_v4()),
+            TriggerSource::Manual,
+        )
+        .unwrap(),
+        association: assoc,
+        correlation_id: CorrelationId::new(),
+        idempotency_key: IdempotencyKey::parse(key).unwrap(),
+        input: json!({"note": "child-note"}),
+        delivery_policy: DeliveryPolicy::InAppOnly,
+        history_session: None,
+        rerun_of,
+        expected_binding_revision: None,
+        admission_claim: None,
+    };
     let run_id = match journey
         .env
         .workflow
         .service()
-        .admit(AdmitWorkflowRequest {
-            selection: None,
-            company_id: company,
-            actor,
-            binding_id,
-            trigger: TriggerRef::new(
-                company,
-                TriggerId::new(Uuid::new_v4()),
-                TriggerSource::Manual,
-            )
-            .unwrap(),
-            association: assoc,
-            correlation_id: CorrelationId::new(),
-            idempotency_key: IdempotencyKey::parse("run-parent-child").unwrap(),
-            input: json!({"note": "child-note"}),
-            delivery_policy: DeliveryPolicy::InAppOnly,
-            history_session: None,
-            rerun_of: None,
-            expected_binding_revision: None,
-            admission_claim: None,
-        })
+        .admit(admission("run-parent-child", None))
         .await
         .unwrap()
     {
@@ -1324,4 +1325,23 @@ limits: {{max_steps: 6, max_context_bytes: 65536}}
         }),
         "pinned child must execute using its own declared FILE_B"
     );
+    let original = RunId::new(run_id);
+    let detail = journey
+        .env
+        .workflow
+        .reads()
+        .run_detail(company, original)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(detail.google_write);
+    assert_eq!(detail.rerun, reads::RunRerun::Blocked);
+    let error = journey
+        .env
+        .workflow
+        .service()
+        .admit(admission("rerun-parent-child", Some(original)))
+        .await
+        .unwrap_err();
+    assert!(matches!(error, AppError::Conflict(_)), "{error:?}");
 }

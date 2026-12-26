@@ -725,11 +725,11 @@ async fn message(
                         let reply = match sheets.titles.get(id) {
                             Some(title) => json!({
                                 "content": [{"type": "text", "text": format!("Spreadsheet {title}")}],
-                                "structuredContent": {
+                                "structuredContent": {"content": {
                                     "spreadsheetId": id,
                                     "properties": {"title": title},
                                     "sheets": [{"properties": {"sheetId": 0, "title": "Leads"}}]
-                                },
+                                }},
                                 "isError": false
                             }),
                             None => json!({

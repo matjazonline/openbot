@@ -97,7 +97,7 @@ fn sheet_grant(id: &str, tool: &str) -> GoogleSheetGrant {
 fn valid_append_reply(id: &str) -> Value {
     json!({
         "content": [{"type": "text", "text": "Appended 1 row"}],
-        "structuredContent": {
+        "structuredContent": {"content": {
             "spreadsheetId": id,
             "updates": {
                 "spreadsheetId": id,
@@ -106,7 +106,7 @@ fn valid_append_reply(id: &str) -> Value {
                 "updatedColumns": 2,
                 "updatedCells": 2
             }
-        },
+        }},
         "isError": false
     })
 }
@@ -1106,13 +1106,15 @@ async fn sheets_dispatch_result_envelopes_empty_range_write_proof_and_tool_error
     })]);
     let r3 = admit_run(&journey, bind_read, "p4-env-3", json!({})).await;
     drive_fixture(&journey, r3).await;
-    let (s3, _, _) = run_state_and_failure(&journey, r3).await;
-    assert_ne!(s3, "succeeded", "nested object cell must fail closed");
+    let (s3, wait, failure) = run_state_and_failure(&journey, r3).await;
+    assert_eq!(s3, "failed");
+    assert_eq!(wait, None);
+    assert_eq!(failure.as_deref(), Some("mcp.invalid_result"));
 
     // 4. Missing write proof (`updatedRows: 0`) fails closed.
     journey.server.script_sheets([json!({
         "content": [{"type": "text", "text": "No rows"}],
-        "structuredContent": {"spreadsheetId": FILE_B, "updates": {"spreadsheetId": FILE_B, "updatedRows": 0}},
+        "structuredContent": {"content": {"spreadsheetId": FILE_B, "updates": {"spreadsheetId": FILE_B, "updatedRows": 0}}},
         "isError": false
     })]);
     let r4 = admit_run(
@@ -1123,8 +1125,9 @@ async fn sheets_dispatch_result_envelopes_empty_range_write_proof_and_tool_error
     )
     .await;
     drive_fixture(&journey, r4).await;
-    let (s4, _, _) = run_state_and_failure(&journey, r4).await;
-    assert_ne!(s4, "succeeded", "missing write proof must fail closed");
+    let (s4, wait, _) = run_state_and_failure(&journey, r4).await;
+    assert_eq!(s4, "waiting");
+    assert_eq!(wait.as_deref(), Some("reconciliation"));
 
     // 5. Mismatched `spreadsheetId` in write response fails closed.
     journey.server.script_sheets([valid_append_reply(FILE_A)]);
@@ -1136,11 +1139,9 @@ async fn sheets_dispatch_result_envelopes_empty_range_write_proof_and_tool_error
     )
     .await;
     drive_fixture(&journey, r5).await;
-    let (s5, _, _) = run_state_and_failure(&journey, r5).await;
-    assert_ne!(
-        s5, "succeeded",
-        "mismatched spreadsheetId in write reply must fail closed"
-    );
+    let (s5, wait, _) = run_state_and_failure(&journey, r5).await;
+    assert_eq!(s5, "waiting");
+    assert_eq!(wait.as_deref(), Some("reconciliation"));
 
     // 6. Definitive MCP tool error (`isError: true`, missing tab) -> terminal `mcp.tool_error`, 0 retries.
     let calls_before_err = journey.server.counts().calls;
@@ -1268,6 +1269,26 @@ async fn sheets_dispatch_interaction_required_quota_read_retry_and_cancellation(
     // Replay must not reissue.
     drive_fixture(&journey, r_inter).await;
     assert_eq!(journey.server.counts().calls, calls_before + 1);
+
+    // Free text is not proof that the append was rejected.
+    let before = journey.server.counts().calls;
+    journey.server.script_sheets([SheetsReply::rpc_error(json!({
+        "code": -32603,
+        "message": "RESOURCE_EXHAUSTED after elicitation: MissingRequiredClientCapability"
+    }))]);
+    let ambiguous = admit_run(
+        &journey,
+        bind_write,
+        "p4-ambiguous",
+        json!({"lead_id": "L-AMB", "company": "Unknown"}),
+    )
+    .await;
+    drive_fixture(&journey, ambiguous).await;
+    let (state, wait, _) = run_state_and_failure(&journey, ambiguous).await;
+    assert_eq!(state, "waiting");
+    assert_eq!(wait.as_deref(), Some("reconciliation"));
+    drive_fixture(&journey, ambiguous).await;
+    assert_eq!(journey.server.counts().calls, before + 1);
 
     // 2. Post-entry HTTP 429 quota error -> `failed` + `mcp.quota_exceeded`, 0 retries.
     let calls_before_q = journey.server.counts().calls;

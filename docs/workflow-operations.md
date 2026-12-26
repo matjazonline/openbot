@@ -870,10 +870,13 @@ recover from failures:
 - **Schema drift (`mcp.integration_catalog_changed`):** Google's offered tool schema no longer
   matches the reviewed contract. Refresh discovery and re-review the connection's tools and sheet
   grants before starting a new run.
+- **Invalid Sheets read (`mcp.invalid_result`)** ends the step without reconciliation. Check the
+  range and reviewed output schema before starting another run. A malformed write response
+  still requires reconciliation if the write could have reached Google.
 - **Uncertain append or update (`waiting (reconciliation)` / `mcp.unresolved`):** when a response
   is lost after a write could have reached Google, OpenBot enters the reconciliation flow and
   never automatically reappends. Inspect the target Google Sheet using your stable business
   reference (such as `lead_id`), record a reconciliation note if needed, and verify whether the
   row already exists before starting any fresh run so rows are not duplicated. Read-only
-  `google-sheets-v1` runs remain eligible for standard reruns, while write runs stay blocked from
-  blind reruns.
+  `google-sheets-v1` runs remain eligible for standard reruns. A Sheets write anywhere in the
+  original or candidate version, including a pinned child or workflow tool, blocks a rerun.

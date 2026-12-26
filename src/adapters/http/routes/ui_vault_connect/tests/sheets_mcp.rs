@@ -46,15 +46,8 @@ fn sheets_catalog_tools() -> Vec<McpDiscoveredTool> {
             }),
             output_schema: Some(json!({
                 "type": "object",
-                "properties": {
-                    "spreadsheetId": {"type": "string"},
-                    "properties": {
-                        "type": "object",
-                        "properties": {"title": {"type": "string"}},
-                        "required": ["title"]
-                    }
-                },
-                "required": ["spreadsheetId", "properties"]
+                "properties": {"content": {"type": "object"}},
+                "required": ["content"]
             })),
         },
         McpDiscoveredTool {
@@ -1134,11 +1127,11 @@ async fn sheets_oauth_picker_verification_and_csp() {
     // Grid dump or comment field in get_spreadsheet response fails closed.
     server.script_sheets([json!({
         "content": [{"type": "text", "text": "Grid leaked"}],
-        "structuredContent": {
+        "structuredContent": {"content": {
             "spreadsheetId": "1GridLeak_001",
             "properties": {"title": "Secret"},
             "sheets": [{"data": [{"rowData": [{"values": [{"formattedValue": "secret-cell"}]}]}]}]
-        },
+        }},
         "isError": false
     })]);
     let leak_res = router

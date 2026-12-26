@@ -82,7 +82,7 @@ pub(super) async fn check_rerun_candidate(
             db,
             bundle.company_id(),
             version,
-            &bundle.snapshots().google_tools,
+            bundle.google_rerun_tools(),
             None,
         )
         .await?,

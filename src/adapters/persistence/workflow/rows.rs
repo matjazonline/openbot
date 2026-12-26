@@ -136,7 +136,7 @@ pub(super) const VERSION_COLUMNS: &str = "company_id, workflow_id, id, draft_rev
 pub(super) fn project_google_tools(
     bundle: &crate::application::workflow::publication::PublishedBundle,
 ) -> AppResult<Value> {
-    serde_json::to_value(&bundle.snapshots().google_tools).map_err(|_| invalid())
+    serde_json::to_value(bundle.google_rerun_tools()).map_err(|_| invalid())
 }
 impl VersionRow {
     pub fn restore(self) -> AppResult<PublishedCommand> {

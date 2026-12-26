@@ -160,8 +160,8 @@ impl Journey {
             } else {
                 json!({"type":"object","properties":{"messageId":{"type":"string"},"messageFormat":{"const":"PLAIN_TEXT"}},"required":["messageId","messageFormat"],"additionalProperties":false})
             },
-            output_schema: Some(if name == "get_spreadsheet" {
-                json!({"type":"object","properties":{"spreadsheetId":{"type":"string"},"properties":{"type":"object","properties":{"title":{"type":"string"}},"required":["title"]}},"required":["spreadsheetId","properties"]})
+            output_schema: Some(if matches!(name, "get_spreadsheet" | "append_values" | "update_values") {
+                json!({"type":"object","properties":{"content":{"type":"object"}},"required":["content"]})
             } else {
                 json!({"type":"object"})
             }),
