@@ -1,0 +1,8 @@
+ M plan/08-meeting-bots/01-meeting-bot-contracts-consent-and-provider-port.md
+ M plan/08-meeting-bots/02-calendar-auto-join-and-manual-dispatch.md
+ M plan/08-meeting-bots/03-transcript-ingestion-and-workflow-handoff.md
+ M plan/08-meeting-bots/04-ui-governance-and-deletion-lifecycle.md
+ M plan/08-meeting-bots/05-integration-verification-and-operations.md
+ M plan/08-meeting-bots/README.md
+?? .trail/learnings/2026-12-15-a-run-s-lineage-root-is-mac03.md
+?? plan/01-eval-sandbox-companies/phases/p01/docs/logs/start-status.txt

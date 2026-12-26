@@ -1,0 +1,10 @@
+base:   07cccc9b0fe0cc02aa0cbacd9dddbc5e6ea9696d
+digest: 21baac3fe13d22431acd4bc22644e3cbc879060bfe7cbe881ffa44c3c8a97897
+files:
+  .trail/learnings/2026-12-15-a-run-s-lineage-root-is-mac03.md
+  plan/08-meeting-bots/01-meeting-bot-contracts-consent-and-provider-port.md
+  plan/08-meeting-bots/02-calendar-auto-join-and-manual-dispatch.md
+  plan/08-meeting-bots/03-transcript-ingestion-and-workflow-handoff.md
+  plan/08-meeting-bots/04-ui-governance-and-deletion-lifecycle.md
+  plan/08-meeting-bots/05-integration-verification-and-operations.md
+  plan/08-meeting-bots/README.md
