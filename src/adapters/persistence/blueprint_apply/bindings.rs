@@ -48,6 +48,9 @@ pub(super) async fn create(
     bound: &mut Bound,
     binding: NewBinding<'_>,
 ) -> AppResult<()> {
+    if let Some(setup) = context.setup {
+        return Box::pin(create_setup_on(tx, context, setup, bound, binding)).await;
+    }
     let desk = desk_on(tx, context, bound, binding.desk).await?;
     let run_as = run_as_on(tx, context, binding.run_as).await?;
     let message_trigger = binding.trigger.map(MessageTrigger::from);
@@ -109,13 +112,224 @@ pub(super) async fn create(
             stated: StatedConfiguration {
                 params,
                 resources: Some(resource_ids(binding.resources)),
-                run_as,
+                run_as: run_as.into(),
                 message_trigger,
             },
         },
     )
     .await?;
     set_binding_active_on(tx, context.company(), context.actor(), id, binding.active).await
+}
+
+async fn create_setup_on(
+    tx: &mut Transaction<'_, Postgres>,
+    context: &Context<'_>,
+    setup: &super::sandbox_setup::ApplySetup<'_>,
+    bound: &mut Bound,
+    planned: NewBinding<'_>,
+) -> AppResult<()> {
+    use crate::adapters::persistence::workflow::provisioning::{
+        configure_setup_binding_on, provision_setup_responder_on, publish_setup_template_on,
+    };
+    let desk = desk_on(tx, context, bound, planned.desk).await?;
+    let principal = planned.run_as.ok_or_else(|| {
+        AppError::BadRequest("A sandbox binding requires its mapped run-as seat".into())
+    })?;
+    let id = WorkflowBindingId::new(Uuid::new_v4());
+    let mut binding = DeskBinding {
+        company: context.company(),
+        actor: context.actor(),
+        desk,
+        binding: id,
+        version: VersionId::new(Uuid::nil()),
+        stated: StatedConfiguration {
+            params: planned.params.clone(),
+            resources: Some(resource_ids(planned.resources)),
+            run_as: crate::application::workflow::binding::BindingRunAs::StandIn(principal),
+            message_trigger: planned.trigger.map(MessageTrigger::from),
+        },
+    };
+    let desk_slug: String = sqlx::query_scalar(
+        "SELECT slug::text FROM addresses WHERE company_id=$1 AND channel_id=$2 AND is_primary",
+    )
+    .bind(context.company().as_uuid())
+    .bind(desk)
+    .fetch_one(&mut **tx)
+    .await?;
+    let detail;
+    let escalation;
+    match planned.target {
+        BindingTarget::Responder {
+            agent,
+            reply,
+            steps,
+        } => {
+            let (agent_id, slug) = match agent {
+                PrincipalRef::NewAgent(slug) => {
+                    let (id, _) = bound.agents.get(slug.as_str()).ok_or_else(unbound)?;
+                    (*id, slug.to_string())
+                }
+                PrincipalRef::Existing(principal) => {
+                    existing_agent_on(tx, context.company(), *principal).await?
+                }
+            };
+            detail = setup.bindings.get(&(desk_slug, 0, slug.clone()));
+            escalation = detail.and_then(|detail| detail.escalation);
+            if let Some(detail) = detail {
+                binding.stated.message_trigger = detail.trigger.map(MessageTrigger::from);
+            }
+            if matches!(
+                reply,
+                crate::application::blueprint::document::ReplySpec::Reviewed
+            ) {
+                let reviewer = detail
+                    .and_then(|detail| detail.responder_reviewer)
+                    .and_then(|original| setup.people.get(&original));
+                let reviewer = reviewer.ok_or_else(|| {
+                    AppError::BadRequest(
+                        "The setup is missing the responder's mapped reviewer".into(),
+                    )
+                })?;
+                binding.stated.params =
+                    serde_json::json!({"reviewer": reviewer.as_uuid().to_string()});
+            }
+            let command_key = format!("sandbox:{}:{}", desk, agent_id.as_uuid());
+            let responder = Responder {
+                company: context.company(),
+                actor: context.actor(),
+                agent: agent_id.as_uuid(),
+                agent_slug: &slug,
+                reply_mode: reply_mode(*reply),
+                steps,
+            };
+            provision_setup_responder_on(
+                tx,
+                context.templates,
+                setup.authority,
+                responder,
+                binding,
+                planned.active,
+                escalation,
+                &command_key,
+            )
+            .await?;
+        }
+        BindingTarget::Template { name, revision } => {
+            let copy = TemplateCopy {
+                company: context.company(),
+                actor: context.actor(),
+                template: name,
+                revision: *revision,
+                managing: desk_unit_on(tx, context.company(), desk).await?,
+            };
+            binding.version =
+                publish_setup_template_on(tx, context.templates, copy, setup.authority)
+                    .await?
+                    .map_err(refusal_error)?;
+            detail = setup.bindings.get(&(desk_slug, 1, name.clone()));
+            escalation = detail.and_then(|detail| detail.escalation);
+            if let Some(detail) = detail {
+                binding.stated.message_trigger = detail.trigger.map(MessageTrigger::from);
+            }
+            configure_setup_binding_on(tx, setup.authority, binding, planned.active, escalation)
+                .await?;
+        }
+        BindingTarget::Procedure { id, version } => {
+            binding.version = bound.procedure_version(*id, *version)?;
+            detail = setup.bindings.get(&(desk_slug, 2, id.to_string()));
+            escalation = detail.and_then(|detail| detail.escalation);
+            if let Some(detail) = detail {
+                binding.stated.message_trigger = detail.trigger.map(MessageTrigger::from);
+            }
+            configure_setup_binding_on(tx, setup.authority, binding, planned.active, escalation)
+                .await?;
+        }
+    }
+    if let Some(selected) = detail.and_then(|detail| detail.selected.as_ref()) {
+        select_setup_response(
+            tx,
+            setup,
+            SetupResponseTarget {
+                company: context.company(),
+                actor: context.actor(),
+                address: crate::entities::address::AddressTarget::Desk(desk),
+                member: None,
+            },
+            id,
+            selected,
+        )
+        .await?;
+    }
+    if escalation.is_some() {
+        super::sandbox_setup::assets::protect(tx, context.company(), "escalation", id.as_uuid())
+            .await?;
+    }
+    bound.bindings.push((id.as_uuid(), desk));
+    Ok(())
+}
+
+pub(super) struct SetupResponseTarget {
+    pub company: CompanyId,
+    pub actor: WorkflowActor,
+    pub address: crate::entities::address::AddressTarget,
+    pub member: Option<PrincipalId>,
+}
+
+pub(super) async fn select_setup_response(
+    tx: &mut Transaction<'_, Postgres>,
+    setup: &super::sandbox_setup::ApplySetup<'_>,
+    target: SetupResponseTarget,
+    id: WorkflowBindingId,
+    selected: &super::sandbox_setup::binding_setup::Selection,
+) -> AppResult<()> {
+    use crate::application::workflow::channel_reply::{
+        ConfigureChannelReply, ConfigureResponder, ReplyApprovalPolicy,
+    };
+    let binding = binding_state_on(tx, target.company, id).await?;
+    let approvers = selected.policy.as_ref().map(ReplyApprovalPolicy::reviewers);
+    let policy = selected
+        .policy
+        .as_ref()
+        .map(|policy| {
+            let reviewers = policy
+                .reviewers()
+                .iter()
+                .map(|original| {
+                    setup
+                        .people
+                        .get(&PrincipalId::new(*original))
+                        .map(|local| local.as_uuid())
+                        .ok_or_else(|| {
+                            AppError::BadRequest(
+                                "A required final reply reviewer has no eligible local seat".into(),
+                            )
+                        })
+                })
+                .collect::<AppResult<_>>()?;
+            ReplyApprovalPolicy::new(reviewers, policy.timeout().seconds())
+        })
+        .transpose()?;
+    let request = ConfigureChannelReply {
+        company: target.company,
+        target: target.address,
+        actor: target.actor,
+        expected: None,
+        responder: Some(ConfigureResponder {
+            binding: id,
+            expected_binding_revision: binding.revision,
+            contract: selected.contract.clone(),
+        }),
+        approval_policy: policy,
+    };
+    use crate::adapters::persistence::workflow::{
+        save_setup_response_on, save_setup_response_with_policy_on,
+    };
+    if let Some(approvers) = approvers {
+        save_setup_response_with_policy_on(tx, &request, target.member, setup.authority, approvers)
+            .await
+    } else {
+        save_setup_response_on(tx, &request, target.member, setup.authority).await
+    }
 }
 
 /// A live binding's changed settings over its configuration; a responder change first publishes
@@ -164,7 +378,7 @@ pub(super) async fn update(
         version = bound.procedure_version(live.definition, change.to)?;
     }
     let run_as = match &changes.run_as {
-        Some(change) => run_as_on(tx, context, Some(change.to)).await?,
+        Some(change) => run_as_on(tx, context, Some(change.to)).await?.into(),
         None => state.configuration.run_as(),
     };
     let stated = StatedConfiguration {

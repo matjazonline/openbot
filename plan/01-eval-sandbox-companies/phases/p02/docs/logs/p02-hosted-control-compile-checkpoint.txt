@@ -1,0 +1,27 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+    Checking open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+warning: unused import: `execution_selection_on`
+  --> src/adapters/persistence/workflow/agent_manifest/mod.rs:21:41
+   |
+21 |     agent_for_step_on, attach_child_on, execution_selection_on, execution_selection_owned_on,
+   |                                         ^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0282]: type annotations needed
+  --> src/adapters/persistence/workflow/reply_waits.rs:70:13
+   |
+70 |         let controlled = sqlx::query_scalar(
+   |             ^^^^^^^^^^
+...
+91 |         if !delivery.in_app || !controlled {
+   |                                ----------- type must be known at this point
+   |
+help: consider giving `controlled` an explicit type
+   |
+70 |         let controlled: /* Type */ = sqlx::query_scalar(
+   |                       ++++++++++++
+
+For more information about this error, try `rustc --explain E0282`.
+warning: `open_bots` (lib) generated 1 warning
+error: could not compile `open_bots` (lib) due to 1 previous error; 1 warning emitted

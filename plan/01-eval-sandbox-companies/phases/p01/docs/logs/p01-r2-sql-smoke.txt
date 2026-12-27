@@ -1,0 +1,9 @@
+Applied 20260817000000/migrate init schema (1.845545708s)
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+BEGIN
+CREATE FUNCTION
+psql:plan/01-eval-sandbox-companies/phases/p01/docs/logs/ESC-P01-B1-R1-B-direct.sql:54: NOTICE:  kind eval_sandbox, membership f, direct view f, direct inbox f, direct participate f, target visibility f
+psql:plan/01-eval-sandbox-companies/phases/p01/docs/logs/ESC-P01-B1-R1-B-direct.sql:54: NOTICE:  kind eval_attempt, membership f, direct view f, direct inbox f, direct participate f, target visibility f
+DO
+SET CONSTRAINTS
+ROLLBACK

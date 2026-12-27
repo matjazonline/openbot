@@ -2,6 +2,7 @@
 //! provides the transaction boundary an agent framework cannot: capture and commit the *whole*
 //! assistant turn before the first tool is invoked.
 use crate::adapters::response_schema::JsonResponseValidator;
+use crate::application::workflow::agent::{SandboxModelScript, SandboxModelTurn};
 use crate::entities::value_objects::ModelProvider;
 use crate::services::response_contract::{StructuredResponse, invalid_output};
 use crate::{
@@ -9,6 +10,8 @@ use crate::{
     services::harness::{AgentExecutionOutput, runs::*, sanitize_text},
 };
 use rig_agent::agent::ModelHandle;
+use rig_core::completion::Usage;
+use rig_core::message::{ToolCall, ToolCallId, ToolFunction};
 use rig_core::{
     completion::{CompletionRequest, CompletionResponse},
     message::{AssistantContent, ReasoningContent},
@@ -71,10 +74,59 @@ pub(super) struct Execution<'a> {
     pub(super) inputs: super::diagnostics::InputCounts,
     pub(super) binding: Binding<'a>,
     pub(super) checkpoint: RunCheckpoint,
-    pub(super) model: ModelHandle,
+    pub(super) model: ExecutionModel<'a>,
     pub(super) deadline: tokio::time::Instant,
     pub(super) secret: &'a str,
 }
+pub(super) enum ExecutionModel<'a> {
+    Production(ModelHandle),
+    Sandbox(&'a SandboxModelScript),
+}
+
+impl ExecutionModel<'_> {
+    async fn complete(
+        &self,
+        request: CompletionRequest,
+        ordinal: usize,
+        provider: &str,
+    ) -> AppResult<CompletionResponse> {
+        match self {
+            Self::Production(model) => super::providers::complete(model, request).await,
+            Self::Sandbox(script) => {
+                let turn = script
+                    .turn(ordinal)
+                    .ok_or(crate::app_error::SandboxFailure::NoFixture)?;
+                let choice = match turn {
+                    SandboxModelTurn::Text { text } => vec![AssistantContent::text(text)],
+                    SandboxModelTurn::ToolCalls { calls } => calls
+                        .iter()
+                        .enumerate()
+                        .map(|(index, call)| {
+                            AssistantContent::ToolCall(ToolCall::new(
+                                ToolCallId::new_or_mint(format!("sandbox-{ordinal}-{index}")),
+                                ToolFunction::new(
+                                    call.tool.as_str().to_owned(),
+                                    call.arguments.clone(),
+                                ),
+                            ))
+                        })
+                        .collect(),
+                };
+                let bytes = serde_json::to_vec(&choice)
+                    .map_err(|_| invalid("Invalid scripted model turn"))?
+                    .len() as u64;
+                let usage = Usage {
+                    input_tokens: 1,
+                    output_tokens: bytes.max(1),
+                    total_tokens: bytes.max(1) + 1,
+                    ..Usage::new()
+                };
+                Ok(CompletionResponse::new(choice, usage, provider))
+            }
+        }
+    }
+}
+
 impl Execution<'_> {
     pub(super) async fn drive(&mut self) -> AppResult<Driven> {
         loop {
@@ -215,7 +267,14 @@ impl Execution<'_> {
             Admitted::Enter(checkpoint) => self.checkpoint = *checkpoint,
             Admitted::Suspend(wait) => return Ok(Some(Driven::Suspended(wait))),
         }
-        let mut response = super::providers::complete(&self.model, request).await?;
+        let mut response = self
+            .model
+            .complete(
+                request,
+                self.checkpoint.turns.len(),
+                &self.checkpoint.identity.provider,
+            )
+            .await?;
         self.binding.prepared.screen_google(&response)?;
         if self.binding.prepared.requires_google_screening() {
             normalize_gmail_reply(&self.checkpoint.identity.provider, &mut response)?;

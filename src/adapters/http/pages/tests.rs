@@ -120,6 +120,9 @@ const MAILBOX_APP_DOMAIN: &str = "mailagents.test";
 
 fn mailbox_company() -> Company {
     Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         allow_agent_procedures: false,
         channel_defaults: Default::default(),
         id: Uuid::new_v4(),
@@ -3065,6 +3068,9 @@ fn compose_pane_shows_the_channel_address_and_errors() {
 
 fn settings_company(name: &str, slug: &str) -> Company {
     Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         channel_defaults: Default::default(),
         name: name.to_string(),
         slug: slug.into(),
@@ -3174,6 +3180,9 @@ fn company_settings_list_saves_selection_in_the_url_and_swaps_out_of_band() {
 #[test]
 fn company_edit_pane_prefills_the_stored_company_and_offers_delete() {
     let company = Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         channel_defaults: Default::default(),
         ..settings_company("Acme & Co", "acme")
     };
@@ -3285,6 +3294,9 @@ fn rejected_company_edit_gets_key_status_only_from_stored_metadata() {
 #[test]
 fn company_member_can_open_company_without_edit_controls_or_api_key() {
     let company = Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         channel_defaults: Default::default(),
         ..settings_company("Acme", "acme")
     };

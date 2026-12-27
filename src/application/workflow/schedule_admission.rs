@@ -7,8 +7,8 @@ use super::message_admission::{BindingOutcome, Classified, WorkflowAdmitter};
 use super::trigger_admission::{admission_deferral_over, classify_admission_result};
 use super::triggers::ScheduleTriggerInput;
 use super::{
-    AdmissionClaim, AdmitWorkflowRequest, DeliveryPolicy, IdempotencyKey, RelatedAssociation,
-    RelatedChannelId, WorkflowActor,
+    AdmissionClaim, AdmissionResult, AdmitWorkflowRequest, DeliveryPolicy, IdempotencyKey,
+    RelatedAssociation, RelatedChannelId, WorkflowActor,
 };
 use crate::application::app_error::{AppError, AppResult};
 use crate::domain::entities::correlation::CorrelationId;
@@ -103,6 +103,13 @@ pub trait ScheduleOccurrences: Send + Sync {
         lease_until: DateTime<Utc>,
         page: i64,
     ) -> AppResult<Vec<ClaimedScheduleRun>>;
+    /// Resume existing explicit sandbox fires. This lane cannot create recurring work.
+    async fn claim_sandbox_fires(
+        &self,
+        worker: ScheduleWorkerId,
+        lease_until: DateTime<Utc>,
+        page: i64,
+    ) -> AppResult<Vec<ClaimedScheduleRun>>;
     /// Claim one occurrence if it is claimable now (run-now).
     async fn claim_occurrence(
         &self,
@@ -111,6 +118,11 @@ pub trait ScheduleOccurrences: Send + Sync {
         worker: ScheduleWorkerId,
         lease_until: DateTime<Utc>,
     ) -> AppResult<Option<ClaimedScheduleRun>>;
+    /// Materialize a sealed sandbox occurrence, or return None for an ordinary claim.
+    async fn admit_sandbox_occurrence(
+        &self,
+        claim: OccurrenceClaim,
+    ) -> AppResult<Option<AdmissionResult>>;
     /// The binding's current configuration, or `None` when it is not active.
     async fn schedule_binding(
         &self,
@@ -207,6 +219,38 @@ where
             worker,
             generation: occurrence.materialization_generation,
         };
+        match self.queue.admit_sandbox_occurrence(claim).await {
+            Ok(Some(AdmissionResult::Created(run) | AdmissionResult::Replayed(run))) => {
+                if let Some(admitted) = &self.admitted {
+                    admitted.notify_waiters();
+                }
+                return Ok(Materialized::Admitted(run));
+            }
+            Ok(Some(AdmissionResult::Stale)) => return Ok(self.lost(claim)),
+            Ok(Some(AdmissionResult::Conflict)) => {
+                return self.refuse(claim, "key_conflict", None).await;
+            }
+            Ok(None) => {}
+            Err(error) => {
+                let detail = error.to_string();
+                return match classify_admission_result(Err(error)) {
+                    Classified::Settled(
+                        BindingOutcome::Refused(reason) | BindingOutcome::Failed(reason),
+                    ) => self.refuse(claim, reason, None).await,
+                    Classified::Settled(BindingOutcome::RoleRefused(refusal)) => {
+                        self.refuse(claim, refusal.kind.code(), Some(refusal)).await
+                    }
+                    Classified::QueueFull if !admission_deferral_over(occurrence.captured_at) => {
+                        Ok(if self.queue.hold_occurrence(claim, &detail).await? {
+                            Materialized::Deferred
+                        } else {
+                            self.lost(claim)
+                        })
+                    }
+                    _ => self.defer(claim, &detail).await,
+                };
+            }
+        }
         let binding = WorkflowBindingId::new(occurrence.binding_id);
         let mut current = self.queue.schedule_binding(claim.company, binding).await?;
         for _ in 0..MAX_STALE_RETRIES {
@@ -430,31 +474,38 @@ where
 {
     pub async fn run(&self, shutdown: &CancellationToken) {
         loop {
-            let page = tokio::select! { biased;
-                _ = shutdown.cancelled() => return,
-                page = self.materializer.claim_page(self.worker, 1) => page,
-            };
-            let mut full = false;
-            match page {
-                Ok(occurrences) => {
-                    full = occurrences.len() == 1;
-                    for occurrence in occurrences {
-                        let id = occurrence.id;
-                        let result = tokio::select! { biased;
-                            _ = shutdown.cancelled() => return,
-                            result = Box::pin(self.materializer.materialize(self.worker, &occurrence)) => result,
-                        };
-                        if let Err(error) = result {
-                            tracing::warn!(occurrence_id = %id, error = %error,
-                                "Schedule occurrence materialization failed; its lease will expire");
+            let mut ready = false;
+            for sandbox in [false, true] {
+                let page = tokio::select! { biased;
+                    _ = shutdown.cancelled() => return,
+                    page = async {
+                        if sandbox {
+                            self.materializer.queue.claim_sandbox_fires(self.worker, lease_until()?, 1).await
+                        } else {
+                            self.materializer.claim_page(self.worker, 1).await
                         }
+                    } => page,
+                };
+                let occurrences = match page {
+                    Ok(occurrences) => occurrences,
+                    Err(error) => {
+                        tracing::warn!(%error, sandbox, "Schedule occurrence claim failed");
+                        continue;
+                    }
+                };
+                ready |= !occurrences.is_empty();
+                for occurrence in occurrences {
+                    let result = tokio::select! { biased;
+                        _ = shutdown.cancelled() => return,
+                        result = Box::pin(self.materializer.materialize(self.worker, &occurrence)) => result,
+                    };
+                    if let Err(error) = result {
+                        tracing::warn!(occurrence_id = %occurrence.id, %error,
+                            "Schedule occurrence materialization failed; its lease will expire");
                     }
                 }
-                Err(error) => {
-                    tracing::warn!(error = %error, "Schedule occurrence claim failed");
-                }
             }
-            if full {
+            if ready {
                 continue;
             }
             tokio::select! { biased;

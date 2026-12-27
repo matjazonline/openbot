@@ -9,7 +9,6 @@ async fn autonomous_agent_admission_capacity_refuses_before_lookup_or_retaining_
     let workflow = WorkflowId::new(Uuid::new_v4());
     let mut closure = Closure {
         company: CompanyId::new(Uuid::new_v4()),
-        actor: WorkflowActor::authenticated(Uuid::new_v4()).unwrap(),
         resources: BTreeMap::new(),
         agents: BTreeMap::from([(agent, AgentRevisionId::new(Uuid::new_v4()))]),
         workflows: (1..MAX_AGENT_DEPENDENCIES)

@@ -1233,6 +1233,10 @@ async fn room_transport_resend_webhook_accepts_a_member_once_and_bounces_mixed_m
 {
     use super::private_agent::open_desk;
     use super::private_agent::webhook::{Mail, ProviderAuth, SECRET, Webhook, key};
+    use crate::{
+        application::ports::sandbox::{CreateSandbox, SandboxPersistence},
+        entities::{access_level::AccessLevel, company::SandboxKind},
+    };
     use axum::http::StatusCode;
     let d = Box::pin(Deployment::new(Vec::new())).await;
     open_desk(&d).await;
@@ -1256,7 +1260,46 @@ async fn room_transport_resend_webhook_accepts_a_member_once_and_bounces_mixed_m
         StatusCode::OK,
         "the same event again"
     );
+    let mut retained = Vec::new();
+    for kind in [SandboxKind::Interactive, SandboxKind::Attempt] {
+        let (sandbox, _) = d
+            .p()
+            .create_sandbox(&CreateSandbox {
+                source: d.fixture.target.company,
+                creator: d.fixture.target.actor.user_id(),
+                kind,
+                label: "Retained transport event".into(),
+                ttl: chrono::Duration::minutes(20),
+                ceiling: AccessLevel::PUBLIC,
+            })
+            .await
+            .unwrap();
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO inbound_events(id,company_id,transport,external_event_key,correlation_id,
+                    raw_payload,content_type,content_hash,safe_header_facts,available_at,received_at)
+             SELECT gen_random_uuid(),$2,transport,external_event_key,gen_random_uuid(),
+                    raw_payload,content_type,content_hash,safe_header_facts,
+                    clock_timestamp()-interval '1 minute',received_at
+               FROM inbound_events WHERE company_id=$1
+             RETURNING id",
+        )
+        .bind(d.fixture.target.company.as_uuid())
+        .bind(sandbox.id)
+        .fetch_one(d.p().pool())
+        .await
+        .unwrap();
+        retained.push(id);
+    }
     assert_eq!(member.process().await, "completed");
+    let skipped: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM inbound_events WHERE id=ANY($1) AND status='pending'
+          AND attempt_count=0 AND execution_id IS NULL",
+    )
+    .bind(&retained)
+    .fetch_one(d.p().pool())
+    .await
+    .unwrap();
+    assert_eq!(skipped, 2);
     assert_eq!(room_entries(&d, room).await, 1, "one message for the event");
 
     let mixed = Webhook::new(&d, mail(Some(d.address("support")), &email));

@@ -537,7 +537,7 @@ pub async fn insert_company_with_owner(
         .expect("owner account");
     let row = sqlx::query_as::<_, super::company::CompanyDb>(
         "INSERT INTO companies (id, name, slug, user_id) VALUES ($1, $2, $3, $4) \
-         RETURNING id, user_id, name, slug::text, default_add_3rd_party, allow_agent_procedures, avatar_url, created_at",
+         RETURNING id, user_id, name, slug::text, default_add_3rd_party, allow_agent_procedures, avatar_url, created_at, kind, source_company_id",
     )
     .bind(company_id)
     .bind(name)
@@ -546,7 +546,8 @@ pub async fn insert_company_with_owner(
     .fetch_one(&mut *transaction)
     .await
     .expect("company row");
-    super::company::bootstrap_root_on(&mut transaction, &row.into())
+    let company = crate::entities::company::Company::try_from(row).expect("valid company row");
+    super::company::bootstrap_root_on(&mut transaction, &company)
         .await
         .expect("root, owner principal, membership and role");
     transaction

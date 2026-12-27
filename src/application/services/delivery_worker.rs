@@ -28,7 +28,7 @@ use crate::{
         ClaimedDelivery, DELIVERY_CLAIM_BATCH, DELIVERY_LEASE_SECONDS, DeliveryFailure,
         DeliveryOutcome, DeliveryQueue, DeliveryRecord, Disposition, ExecutionLease, FailureDetail,
         PartResult, ProviderSendOutcome, StoredPart, TransportRegistry, WorkerId,
-        queue::DeliveryReaping,
+        queue::{DeliveryBoundary, DeliveryReaping},
     },
 };
 
@@ -237,6 +237,19 @@ impl DeliveryWorker {
         if shutdown_requested(shutdown) {
             self.release_on_shutdown(&lease, &record).await;
             return DrainProgress::Shutdown;
+        }
+
+        match self.queue.dispatch_boundary(&lease).await {
+            Ok(DeliveryBoundary::Production) => {}
+            Ok(DeliveryBoundary::Settled(status)) => {
+                self.record_settled(&record, status);
+                return DrainProgress::Continue;
+            }
+            Ok(DeliveryBoundary::LeaseLost) => return DrainProgress::Continue,
+            Err(error) => {
+                warn!(delivery_id = %record.id, %error, "delivery dispatch boundary failed");
+                return DrainProgress::Continue;
+            }
         }
 
         let Ok(transport) = self.transports.require(record.transport) else {

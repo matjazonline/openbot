@@ -18,6 +18,11 @@ pub(super) async fn ensure_unbound(
     slug: &HttpConnectionSlug,
     origin: &str,
 ) -> AppResult<()> {
+    if context.setup.is_some() {
+        return Err(AppError::BadRequest(
+            "Sandbox HTTP operations require a mapped stub".into(),
+        ));
+    }
     let unit_id = bound.unit(unit)?;
     let company = context.company();
     crate::adapters::persistence::administration::management_role_on(
@@ -67,16 +72,23 @@ pub(super) async fn upsert_operation(
 ) -> AppResult<()> {
     let unit_id = bound.unit(unit)?;
     let company = context.company();
-    crate::adapters::persistence::administration::management_role_on(
-        tx,
-        context.actor().user_id(),
-        company,
-        ManagementTarget::Unit(unit_id),
-    )
-    .await?
-    .ok_or_else(|| {
-        AppError::Forbidden("Manage the unit to update HTTP connection operations".into())
-    })?;
+    if let Some(setup) = context.setup {
+        setup
+            .authority
+            .verify_unit_on(tx, company, context.actor(), unit_id)
+            .await?;
+    } else {
+        crate::adapters::persistence::administration::management_role_on(
+            tx,
+            context.actor().user_id(),
+            company,
+            ManagementTarget::Unit(unit_id),
+        )
+        .await?
+        .ok_or_else(|| {
+            AppError::Forbidden("Manage the unit to update HTTP connection operations".into())
+        })?;
+    }
 
     let connection_id = match connection {
         HttpConnectionTarget::Existing(id) => *id,
@@ -101,6 +113,15 @@ pub(super) async fn upsert_operation(
             "HTTP connection is missing, disabled, owned by another unit, or pinned to a different origin"
                 .into(),
         ));
+    }
+    if context.setup.is_some() {
+        let mapped: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sandbox_connection_stubs WHERE company_id=$1 AND http_id=$2 AND unit_id=$3)")
+            .bind(company.as_uuid()).bind(connection_id).bind(unit_id.as_uuid()).fetch_one(&mut **tx).await?;
+        if !mapped {
+            return Err(AppError::BadRequest(
+                "The HTTP operation is outside the mapped stub".into(),
+            ));
+        }
     }
     let generated = spec.to_generated()?;
     crate::adapters::persistence::workflow::http::upsert_spec_operation_on(

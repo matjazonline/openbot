@@ -1,0 +1,12 @@
+Sandbox egress inventory matched 1 outbound anchors.
+Sandbox egress inventory matched 1 outbound anchors.
+Sandbox egress boundary self-tests passed.
+default fn make(){let _ = reqwest::Client::default();}
+exit 1  Unclassified outbound site in src/file.rs (reqwest::Client::default, count 1)
+
+trailing #[cfg(test)] mod tests {} fn make(){let _=reqwest::Client::new();}
+exit 1  Unclassified outbound site in src/file.rs (reqwest::Client::new, count 1)
+
+udp fn make() -> std::io::Result<()> { let socket = std::net::UdpSocket::bind("127.0.0.1:0")?; socket.send_to(b"fixture", "127.0.0.1:9999")?; Ok(()) }
+exit 0 Sandbox egress inventory matched 0 outbound anchors.
+ 

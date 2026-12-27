@@ -85,6 +85,7 @@ impl BlueprintReads for PostgresPersistence {
             catalogue: &deployment.catalogue,
             refused_kinds: deployment.refused_kinds,
             agent_origin: false,
+            setup: false,
         };
         let inputs = super::blueprint_plan::read(&mut tx, &scope, names).await?;
         tx.commit().await?;
@@ -986,10 +987,11 @@ pub(super) async fn addresses(
     principals: &[Uuid],
 ) -> AppResult<Vec<PrincipalRecord>> {
     let rows: Vec<(Uuid, Option<String>, bool)> = sqlx::query_as(
-        "SELECT principal.id, address.slug::text, principal.kind = 'agent' \
+        "SELECT principal.id, COALESCE(seat.address,address.slug)::text, principal.kind = 'agent' \
          FROM principals AS principal \
          LEFT JOIN addresses AS address ON address.company_id = principal.company_id \
           AND address.target_kind = 'principal' AND address.principal_id = principal.id \
+         LEFT JOIN sandbox_standins AS seat ON (seat.company_id,seat.principal_id)=(principal.company_id,principal.id) \
          WHERE principal.company_id = $1 AND principal.id = ANY($2)",
     )
     .bind(company)

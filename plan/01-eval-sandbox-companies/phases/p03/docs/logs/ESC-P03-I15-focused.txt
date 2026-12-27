@@ -1,0 +1,66 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+error[E0425]: cannot find function `example` in module `registry`
+   --> src/adapters/persistence/workflow/vault_tests/execution.rs:411:41
+    |
+411 |         serde_json::from_str(&registry::example("http.request").unwrap().source).unwrap();
+    |                                         ^^^^^^^ not found in `registry`
+    |
+note: these functions exist but are inaccessible
+   --> src/adapters/http/routes/workflows/tests.rs:111:1
+    |
+111 | pub(super) fn example(name: &str, workflow: Uuid) -> Value {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `crate::adapters::http::routes::workflows::tests::example`: not accessible
+    |
+   ::: src/adapters/persistence/workflow/child_runtime_tests.rs:19:1
+    |
+ 19 | fn example(kind: &str) -> Value {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `crate::adapters::persistence::workflow::tests::admission_tests::batch_tests::child_runtime_tests::example`: not accessible
+    |
+   ::: src/adapters/persistence/workflow/wakeup_tests.rs:4:1
+    |
+  4 | fn example(kind: &str) -> Value {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `crate::adapters::persistence::workflow::tests::admission_tests::batch_tests::wakeup_tests::example`: not accessible
+    |
+   ::: src/adapters/persistence/workflow/channel_reply_e2e_support.rs:142:1
+    |
+142 | pub(super) fn example(index: usize) -> ResponseExample {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `crate::adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::example`: not accessible
+    |
+   ::: src/infra/workflow.rs:948:5
+    |
+948 |     fn example(kind: &str) -> serde_json::Value {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `crate::infra::workflow::tests::example`: not accessible
+help: consider importing this function through its public re-export
+    |
+  1 + use crate::application::workflow::registry::example;
+    |
+help: if you import `example`, refer to it directly
+    |
+411 -         serde_json::from_str(&registry::example("http.request").unwrap().source).unwrap();
+411 +         serde_json::from_str(&example("http.request").unwrap().source).unwrap();
+    |
+
+error[E0659]: `registry` is ambiguous
+   --> src/adapters/persistence/workflow/vault_tests/execution.rs:411:31
+    |
+411 |         serde_json::from_str(&registry::example("http.request").unwrap().source).unwrap();
+    |                               ^^^^^^^^ ambiguous name
+    |
+    = note: ambiguous because of multiple glob imports of a name in the same module
+note: `registry` could refer to the module imported here
+   --> src/adapters/persistence/workflow/vault_tests/mod.rs:14:13
+    |
+ 14 |             *,
+    |             ^
+    = help: consider adding an explicit import of `registry` to disambiguate
+note: `registry` could also refer to the module imported here
+   --> src/adapters/persistence/workflow/vault_tests/mod.rs:1:5
+    |
+  1 | use super::*;
+    |     ^^^^^^^^
+    = help: consider adding an explicit import of `registry` to disambiguate
+
+Some errors have detailed explanations: E0425, E0659.
+For more information about an error, try `rustc --explain E0425`.
+error: could not compile `open_bots` (lib test) due to 2 previous errors

@@ -253,6 +253,17 @@ pub(super) async fn park_integration_card_on(
     let Some(run) = waits::lock(tx, scope, waits::LockPurpose::Transition).await? else {
         return Ok(None);
     };
+    if sandbox_run::is_sandbox_on(tx, scope.company).await? {
+        pending_recovery::settle(
+            tx,
+            scope,
+            pending_recovery::PendingFailure::Sandbox(
+                crate::app_error::SandboxFailure::CredentialRefused,
+            ),
+        )
+        .await?;
+        return Ok(None);
+    }
     if let Some(wait) = waits::row(tx, scope, waits::WaitSelection::Execution).await? {
         return Ok(Some(ParkedIntegrationCard {
             parked: ParkedWorkflow {

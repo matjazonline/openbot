@@ -190,7 +190,20 @@ async fn approvers_by(
         let Some(reviewer) = eligible_reviewer(db, scope, *principal).await? else {
             return Ok(None);
         };
-        let eligible: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM principals AS principal JOIN LATERAL membership_of(principal.user_id, principal.company_id) AS member ON true JOIN companies AS company ON company.id=member.company_id WHERE member.company_id=$1 AND principal.id=$2 AND principal.kind='person' AND ($3 OR member.role IN ('admin','owner') OR company.user_id=member.user_id))")
+        let eligible: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM principals AS principal
+                 JOIN LATERAL membership_of(principal.user_id, principal.company_id) AS member ON true
+                 WHERE member.company_id=$1 AND principal.id=$2 AND principal.kind='person'
+                   AND ($3 OR member.role IN ('admin','owner')))
+             OR EXISTS (SELECT 1 FROM sandbox_standins AS standin
+                 JOIN departments AS root ON root.company_id=standin.company_id AND root.is_root
+                 JOIN department_members AS member ON member.company_id=root.company_id
+                     AND member.department_id=root.id AND member.principal_id=standin.principal_id
+                 WHERE standin.company_id=$1 AND standin.principal_id=$2 AND ($3 OR EXISTS (
+                     SELECT 1 FROM department_roles AS role WHERE role.company_id=root.company_id
+                       AND role.department_id=root.id AND role.principal_id=standin.principal_id AND role.role='admin'
+                 )))",
+        )
             .bind(scope.company.as_uuid()).bind(principal).bind(rule == ApproverRule::Member).fetch_one(&mut *db).await?;
         if !eligible {
             return Ok(None);
@@ -358,23 +371,40 @@ pub(super) async fn submit(
     fingerprint: &str,
 ) -> AppResult<DecisionSubmission> {
     record_choice(db, scope, principal, command, fingerprint).await?;
-    let successor = if command.choice == "approve" {
+    finish_choice_on(
+        db,
+        scope,
+        command.decision,
+        command.expected_revision,
+        &command.choice,
+    )
+    .await
+}
+
+pub(super) async fn finish_choice_on(
+    db: &mut PgConnection,
+    scope: ActivationRequest,
+    decision: DecisionId,
+    revision: i64,
+    choice: &str,
+) -> AppResult<DecisionSubmission> {
+    let successor = if choice == "approve" {
         reopen_job(db, scope).await?;
-        audit(db, scope, command.decision, "action_approved").await?;
+        audit(db, scope, decision, "action_approved").await?;
         None
-    } else if approves_as_actor(&action_of(db, scope, command.decision).await?) {
+    } else if approves_as_actor(&action_of(db, scope, decision).await?) {
         // The model receives the rejection and its feedback as the call's result (D1.5).
         reopen_job(db, scope).await?;
-        audit(db, scope, command.decision, "action_rejected").await?;
+        audit(db, scope, decision, "action_rejected").await?;
         None
     } else {
-        fail(db, scope, command.decision, "approval_rejected").await?;
+        fail(db, scope, decision, "approval_rejected").await?;
         successor_of(db, scope).await?
     };
     Ok(DecisionSubmission {
         learning_feedback_dropped: false,
         disposition: DecisionDisposition::Applied,
-        revision: command.expected_revision + 1,
+        revision: revision + 1,
         successor,
     })
 }
@@ -451,16 +481,29 @@ pub(super) async fn record_choice(
     command: &SubmitDecision,
     fingerprint: &str,
 ) -> AppResult<()> {
-    if !matches!(command.choice.as_str(), "approve" | "reject")
-        || command.data != json!({})
-        || command.feedback.chars().count() > crate::application::workflow::registry::MAX_TEXT
+    validate_choice(&command.choice, &command.data, &command.feedback)?;
+    sqlx::query("UPDATE workflow_decisions SET submitted_at=clock_timestamp(),submitted_by=$3,command_key=$4,command_fingerprint=$5,choice=$6,feedback=$7,data=$8,revision=revision+1 WHERE company_id=$1 AND id=$2 AND submitted_at IS NULL")
+        .bind(scope.company.as_uuid()).bind(command.decision.0).bind(principal).bind(command.command_key.as_str()).bind(fingerprint).bind(&command.choice).bind(&command.feedback).bind(&command.data).execute(&mut *db).await?;
+    settle_choice_on(db, scope, command.decision).await
+}
+
+pub(super) fn validate_choice(choice: &str, data: &Value, feedback: &str) -> AppResult<()> {
+    if !matches!(choice, "approve" | "reject")
+        || *data != json!({})
+        || feedback.chars().count() > crate::application::workflow::registry::MAX_TEXT
     {
         return Err(AppError::BadRequest("Invalid approval submission".into()));
     }
-    sqlx::query("UPDATE workflow_decisions SET submitted_at=clock_timestamp(),submitted_by=$3,command_key=$4,command_fingerprint=$5,choice=$6,feedback=$7,data=$8,revision=revision+1 WHERE company_id=$1 AND id=$2 AND submitted_at IS NULL")
-        .bind(scope.company.as_uuid()).bind(command.decision.0).bind(principal).bind(command.command_key.as_str()).bind(fingerprint).bind(&command.choice).bind(&command.feedback).bind(&command.data).execute(&mut *db).await?;
+    Ok(())
+}
+
+pub(super) async fn settle_choice_on(
+    db: &mut PgConnection,
+    scope: ActivationRequest,
+    decision: DecisionId,
+) -> AppResult<()> {
     sqlx::query("UPDATE workflow_waits SET state='completed',settled_at=clock_timestamp() WHERE company_id=$1 AND id=(SELECT wait_id FROM workflow_decisions WHERE company_id=$1 AND id=$2) AND reason='decision' AND state='waiting'")
-        .bind(scope.company.as_uuid()).bind(command.decision.0).execute(&mut *db).await?;
+        .bind(scope.company.as_uuid()).bind(decision.0).execute(&mut *db).await?;
     sqlx::query("UPDATE workflow_runs SET state='running',waiting_reason=NULL WHERE company_id=$1 AND id=$2")
         .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).execute(&mut *db).await?;
     Ok(())

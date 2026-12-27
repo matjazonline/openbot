@@ -1,0 +1,112 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 0.25s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-88e963ee157f2b28)
+
+running 98 tests
+test adapters::http::pages::dashboard_query_health::tests::hidden_unavailable_and_available_are_distinct_states ... ok
+test adapters::http::pages::dashboard::tests::unit_budget_usage_page_dashboard_panel_lists_department_spend ... ok
+test adapters::http::pages::dashboard_runtime::tests::worker_capacity_outputs_the_configured_and_safe_observed_maximum ... ok
+test adapters::http::pages::dashboard::tests::dashboard_outstanding_renders_the_latest_attempt_failure_code ... ok
+test adapters::http::pages::dashboard_query_health::tests::deallocation_and_unsafe_logging_configuration_warn ... ok
+test adapters::http::pages::dashboard_query_health::tests::normalized_sql_is_escaped_and_truncation_is_visible ... ok
+test adapters::http::routes::connection_levels::tests::knowledge_run_level_connection_payloads_are_strict_bounded_and_forms_keep_progress ... ok
+test adapters::http::routes::connection_levels::tests::knowledge_run_level_connection_form_parses_integer_strings_and_rejects_injected_fields ... ok
+test adapters::http::pages::dashboard::tests::department_views_dashboard_groups_and_narrows_outstanding_jobs ... ok
+test adapters::http::pages::tests::the_dashboard_shows_a_placeholder_with_one_initial_writer ... ok
+test adapters::http::routes::ui_dashboard::tests::dashboard_responses_are_private_and_not_stored ... ok
+test adapters::http::routes::ui_dashboard::tests::only_an_operator_may_resolve_the_global_dashboard_scope ... ok
+test adapters::http::routes::ui_dashboard::tests::dashboard_connection_gauge_increments_and_cleans_up_on_drop ... ok
+test adapters::http::routes::ui_dashboard::authorization_tests::department_views_dashboard_department_must_be_the_companys ... ok
+test adapters::http::routes::ui_dashboard::authorization_tests::dashboard_resolves_operator_company_before_managed_selection_and_refuses_member_or_stranger ... ok
+test adapters::http::routes::department::tests::blueprint_routes::blueprint_export_authorization_admits_managers_and_hides_the_unit_from_everyone_else ... ok
+test adapters::persistence::attribution::tests::attribution_company_access_current_membership_roles_and_security_revision ... ok
+test adapters::persistence::company::tests::company_access_returns_owner_admin_member_and_no_relation ... ok
+test adapters::http::routes::connection_levels::tests::knowledge_run_level_race_live_admin_demotion_precedes_connection_level_write ... ok
+test adapters::persistence::company_invite::owner_tests::company_invite_edit_of_an_invite_accepted_after_the_read_is_refused ... ok
+test adapters::persistence::company_invite::owner_tests::company_invite_refuses_the_owner_address_and_malformed_ones ... ok
+test adapters::persistence::company_invite::owner_tests::company_invite_update_matches_only_a_pending_invite_of_its_company ... ok
+test adapters::persistence::company_invite::tests::postgres_company_invite_and_member_persistence_works ... ok
+test adapters::persistence::workflow::knowledge::tests::knowledge_run_level_reader_facts_exclude_nonreaders_and_reject_malformed_authority ... ok
+test adapters::persistence::runtime_metrics::tests::runtime_samples_round_trip_and_fill_dashboard_buckets ... ok
+test adapters::persistence::company::access_tests::company_access_reaches_the_oldest_of_201_companies_outside_the_switcher_cap ... ok
+test adapters::http::routes::connection_levels::tests::knowledge_run_level_connection_commands_enforce_caps_and_preserve_other_settings ... ok
+test adapters::persistence::attribution::tests::http_contract::access_tests::attribution_company_access_competing_root_admin_status_writes_have_one_winner ... ok
+test adapters::http::routes::connection_levels::tests::knowledge_run_level_race_connection_revision_writers_have_one_winner ... ok
+test adapters::http::routes::connection_levels::tests::knowledge_run_level_all_four_connection_level_write_routes_scope_valid_foreign_resources ... ok
+test adapters::http::routes::connection_levels::tests::knowledge_run_level_http_new_read_routes_hide_valid_foreign_company_and_resource_ids ... ok
+test adapters::persistence::attribution::tests::http_contract::access_tests::attribution_company_access_real_multi_company_pagination_tracks_membership ... ok
+test adapters::persistence::attribution::tests::http_contract::access_tests::attribution_company_access_real_roles_downgrade_removal_and_foreign_status_writes ... ok
+test adapters::persistence::workflow::tests::admission_tests::admission_source_tests::knowledge_run_level_schedule_uses_configured_run_as_ceiling ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::authority_tests::business_member_tests::workflow_reviewer_principal_visible_ordinary_member_parks_and_submits_business_decision ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::workflow_reviewer_principal_insert_derives_label_and_decision_ui_escapes_it ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::workflow_reviewer_principal_schema_person_guard_and_immutable_bounded_label ... ok
+test adapters::persistence::workflow::tests::admission_tests::history_reader_tests::knowledge_history_lease_tests::knowledge_run_level_history_real_replacement_claim_fences_old_reader_and_replays_once ... ok
+test adapters::persistence::workflow::tests::admission_tests::history_reader_tests::knowledge_history_tests::knowledge_run_level_history_filters_before_count_and_raises_returned_content ... ok
+test adapters::persistence::workflow::tests::admission_tests::history_reader_tests::knowledge_history_tests::knowledge_run_level_raise_rolls_back_with_its_read_transaction ... ok
+test adapters::persistence::workflow::tests::admission_tests::knowledge_admission_tests::knowledge_run_level_child_inherits_and_competing_result_consumers_raise_parent_once ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::workflow_reviewer_principal_retirement_cancels_pending_and_inflight_notices ... ok
+test adapters::persistence::workflow::tests::admission_tests::knowledge_admission_tests::knowledge_run_level_manual_and_replay_keep_admitted_ceiling ... ok
+test adapters::persistence::workflow::tests::admission_tests::history_reader_tests::knowledge_history_lease_tests::knowledge_run_level_history_consumption_rejects_foreign_scope_and_rewritten_proof ... ok
+test adapters::persistence::workflow::tests::admission_tests::history_reader_tests::knowledge_history_lease_tests::knowledge_run_level_history_expired_database_lease_or_deadline_returns_no_output_or_rise ... ok
+test adapters::persistence::workflow::tests::admission_tests::knowledge_admission_tests::knowledge_run_level_manual_uses_actual_admin_starter_and_keeps_member_refused ... ok
+test adapters::persistence::workflow::tests::admission_tests::knowledge_admission_tests::knowledge_run_level_message_empty_owner_and_mixed_cc_audiences ... ok
+test adapters::persistence::workflow::tests::admission_tests::knowledge_admission_tests::knowledge_run_level_schema_rejects_ceiling_changes_lowering_and_out_of_range ... ok
+test adapters::persistence::workflow::tests::admission_tests::knowledge_admission_tests::knowledge_run_level_stamped_trigger_taints_or_refuses_without_partial_admission ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::capacity_tests::company_load_tests::company_load_counts_each_company_and_lists_the_busiest_first ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::capacity_tests::company_load_tests::company_load_counts_the_newest_slots_of_machines_that_still_report ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::capacity_tests::company_load_tests::company_load_lists_only_that_companys_open_runs_with_their_state ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::knowledge_provisioning_tests::knowledge_run_level_provisioning_rechecks_pending_intent_before_any_local_effect ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::workflow_reviewer_principal_owner_and_missing_member_removal_keep_review_notices ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::knowledge_run_level_model_continues_after_refused_http_tool_without_egress ... ok
+test adapters::persistence::workflow::tests::http_tests::knowledge_http_tests::knowledge_run_level_completed_remote_receipt_replays_after_taint_without_reentry ... ok
+test adapters::persistence::workflow::tests::http_tests::knowledge_http_tests::knowledge_run_level_http_current_connection_level_allows_classified_dispatch ... ok
+test adapters::persistence::workflow::tests::http_tests::knowledge_http_tests::knowledge_run_level_remote_possible_marker_stays_uncertain_after_taint ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::harness_owner_tests::model_owner_tests::store::tokens::scheduling::knowledge_run_level_refusal_survives_real_token_allowance_and_refusal_retirement ... ok
+test adapters::persistence::workflow::tests::admission_tests::history_reader_tests::knowledge_history_lease_tests::knowledge_run_level_history_expiry_during_statement_and_commit_rolls_back_taint_and_proof ... ok
+test adapters::persistence::workflow::tests::mcp_tests::knowledge_mcp_tests::knowledge_run_level_mcp_level_change_preserves_operation_and_credentials ... ok
+test adapters::persistence::workflow::tests::mcp_tests::knowledge_mcp_tests::knowledge_run_level_mcp_step_and_tool_refuse_without_provider_entry ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::channel_reply_tests::completion_tests::publication_tests::reviewer_account_race_tests::workflow_reviewer_principal_final_publication_rechecks_approved_reviewer_privilege ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::channel_reply_tests::completion_tests::publication_tests::reviewer_account_race_tests::workflow_reviewer_principal_publication_first_retirement_waits_for_owner_account_lock ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::channel_reply_tests::completion_tests::publication_tests::reviewer_account_race_tests::workflow_reviewer_principal_retirement_first_publication_refuses_without_deadlock ... ok
+test adapters::persistence::workflow::tests::http_tests::knowledge_http_tests::knowledge_run_level_http_step_and_direct_tool_refuse_before_network ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::channel_reply_tests::completion_tests::publication_tests::reviewer_account_race_tests::workflow_reviewer_principal_run_company_owner_lock_prefix_precedes_publication_company_gate ... ok
+test adapters::persistence::workflow::tests::message_tests::knowledge_message_tests::account_orders::knowledge_run_level_confirmed_address_writer_first_refuses_the_real_prepared_publication ... ok
+test adapters::persistence::workflow::tests::message_tests::knowledge_message_tests::account_orders::knowledge_run_level_maximum_twenty_user_publication_prelocks_every_recipient_before_company ... ok
+test adapters::persistence::workflow::tests::message_tests::knowledge_message_tests::account_orders::knowledge_run_level_publication_first_serializes_address_change_and_worker_refuses_retired_email ... ok
+test adapters::persistence::workflow::tests::admission_tests::history_reader_tests::knowledge_history_race_tests::knowledge_run_level_race_history_read_and_email_freeze_record_consistent_consumption has been running for over 60 seconds
+test adapters::persistence::workflow::tests::message_tests::knowledge_message_tests::knowledge_run_level_internal_message_stamps_current_content_and_completed_replay_retains_stamp ... ok
+test adapters::persistence::workflow::tests::message_tests::knowledge_message_tests::knowledge_run_level_pending_public_intent_cannot_send_after_content_rises ... ok
+test adapters::persistence::workflow::tests::message_tests::knowledge_message_tests::knowledge_run_level_race_verified_address_change_cannot_authorize_a_frozen_retired_recipient ... ok
+test adapters::persistence::workflow::tests::message_tests::knowledge_message_tests::knowledge_run_level_refused_message_cannot_recover_into_success ... ok
+test adapters::persistence::workflow::tests::message_tests::knowledge_message_tests::knowledge_run_level_sql_freeze_constraint_matches_pure_release_matrix ... ok
+test adapters::persistence::workflow::tests::message_tests::knowledge_message_tests::knowledge_run_level_tool_refusal_is_typed_and_contains_no_content ... ok
+test application::services::dashboard_snapshot::tests::a_lone_tab_gets_a_fresh_reading_on_every_tick ... ok
+test application::services::dashboard_snapshot::tests::a_reading_is_shared_for_one_tick_and_refreshed_after_it ... ok
+test application::services::dashboard_snapshot::tests::an_idle_view_is_dropped_when_another_is_first_read ... ok
+test application::services::dashboard_snapshot::tests::callers_queued_behind_a_slow_reading_reuse_it ... ok
+test application::services::dashboard_snapshot::tests::concurrent_misses_on_one_view_share_one_read ... ok
+test application::services::dashboard_snapshot::tests::every_view_is_answered_from_its_own_reading ... ok
+test application::services::dashboard_snapshot::tests::failures_are_cached_for_one_tick_too ... ok
+test application::workflow::message_admission::knowledge_tests::knowledge_run_level_stamped_trigger_refusal_settles_instead_of_retrying ... ok
+test domain::entities::access_level::knowledge_tests::knowledge_run_level_audience_is_the_lowest_reader_or_public ... ok
+test domain::entities::access_level::knowledge_tests::knowledge_run_level_domain_keeps_content_within_the_admission_ceiling ... ok
+test domain::entities::access_level::knowledge_tests::knowledge_run_level_release_matrix_never_declassifies ... ok
+test domain::workflow::outcome::tests::knowledge_run_level_refusal_has_no_retry_or_error_route ... ok
+test domain::workflow::recovery::tests::knowledge_run_level_refusal_is_final_but_unknown_effect_still_reconciles ... ok
+test adapters::persistence::workflow::tests::message_tests::knowledge_message_tests::knowledge_run_level_verified_member_email_uses_current_member_level ... ok
+test adapters::persistence::workflow::tests::message_tests::thread_tests::knowledge_reply_tests::knowledge_run_level_race_cc_commit_after_destination_snapshot_is_ordered_after_that_freeze ... ok
+test adapters::persistence::workflow::tests::message_tests::thread_tests::knowledge_reply_tests::knowledge_run_level_reply_cc_added_after_intent_refuses_publication_without_partial_effect ... ok
+test adapters::persistence::workflow::tests::message_tests::thread_tests::knowledge_reply_tests::knowledge_run_level_reply_unverified_historical_address_stays_public ... ok
+test adapters::persistence::workflow::tests::run_schema_tests::job_schema_tests::job_core_query_tests::job_projection_tests::workflow_job_projection_dashboard_counts_every_workflow_job ... ok
+test adapters::persistence::workflow::tests::message_tests::workflow_tool_tests::knowledge_run_level_workflow_tool_child_and_saved_result_replay_taint_parent_atomically ... ok
+test adapters::persistence::workflow::tests::run_schema_tests::job_schema_tests::job_core_query_tests::job_projection_tests::workflow_job_projection_dashboard_outstanding_jobs_name_run_and_latest_failure ... ok
+test adapters::persistence::workflow::tests::message_tests::knowledge_message_tests::knowledge_run_level_step_email_and_fanout_refuse_before_any_effect ... ok
+test adapters::persistence::workflow::tests::admission_tests::history_reader_tests::knowledge_history_race_tests::knowledge_run_level_race_history_read_and_email_freeze_record_consistent_consumption ... ok
+
+test result: ok. 98 passed; 0 failed; 0 ignored; 0 measured; 6408 filtered out; finished in 119.75s
+

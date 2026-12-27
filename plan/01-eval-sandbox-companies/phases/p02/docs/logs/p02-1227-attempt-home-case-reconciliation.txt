@@ -1,0 +1,2 @@
+All 269 distinct guarded discovery names have an exact passing runtime result.
+All 13 names from the earlier D4 replay and remaining failure are present and passing.

@@ -11,6 +11,7 @@ pub(crate) const RUN_COUNTS_QUERY: &str = r#"
 SELECT run.channel_id, run.state, COUNT(*)::bigint AS count
   FROM workflow_runs AS run
  WHERE run.company_id = $1 AND run.state IN ('queued', 'running', 'waiting')
+   AND EXISTS (SELECT 1 FROM membership_of($3, $1))
    AND (run.channel_id = ANY($2)
         OR (run.channel_id IS NULL AND run.principal_id IS NULL)
         OR EXISTS (SELECT 1 FROM principals AS viewer

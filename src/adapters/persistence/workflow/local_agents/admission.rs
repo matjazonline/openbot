@@ -71,7 +71,7 @@ pub(super) async fn run_on(
     let admission = operation_admission(
         scope,
         call.invocation_id,
-        authorized.action.request().context.actor,
+        authorized.action.request().context.actor.user_id()?,
         args,
         &session,
     )?;

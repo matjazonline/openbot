@@ -1,0 +1,74 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 12 tests
+test adapters::persistence::notification::tests::sandbox_egress_mail_notification_worker_skips_retained_sandbox_events ... ok
+test adapters::http::routes::connection_levels::tests::sandbox_company_route_tests::sandbox_identity_control_http_uses_session_and_replays_canonical_injection ... FAILED
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_controlled_review_replays_one_submission_and_successor ... FAILED
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::visibility::sandbox_visibility_activity_uses_current_scope_and_production_rollups ... ok
+test adapters::persistence::workflow::tests::jev_runtime_tests::sandbox_tool_wall_local_agent_and_jev_capture_before_machine_or_provider_reservation ... FAILED
+test adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_native_http_captures_no_fixture_and_replays_without_provider_entry ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::private_agent::smtp::sandbox_ingress_refusal_smtp_data_refuses_both_sandbox_kinds_and_accepts_production ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_identity_cross_desk_call_uses_destination_seat_and_original_controller ... FAILED
+test adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_room_turn_uses_agreed_local_standin ... FAILED
+test adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_message_claims_bound_siblings_and_preserve_production ... FAILED
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers ... FAILED
+test adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_activation_reservation_survives_lease_expiry ... FAILED
+
+failures:
+
+---- adapters::http::routes::connection_levels::tests::sandbox_company_route_tests::sandbox_identity_control_http_uses_session_and_replays_canonical_injection stdout ----
+
+thread 'adapters::http::routes::connection_levels::tests::sandbox_company_route_tests::sandbox_identity_control_http_uses_session_and_replays_canonical_injection' (14447067) panicked at src/adapters/http/routes/sandbox_company_route_tests.rs:200:5:
+assertion `left == right` failed
+  left: String("6228c44d-6519-4830-9561-f2c9d162a4c8")
+ right: String("533629f0-5614-4074-9f8c-b5ce3bf44717")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_controlled_review_replays_one_submission_and_successor stdout ----
+
+thread 'adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_controlled_review_replays_one_submission_and_successor' (14447247) panicked at src/adapters/persistence/workflow/sandbox_reviewer_tests.rs:89:30:
+called `Result::unwrap()` on an `Err` value: WorkflowGuard(WorkflowGuardViolation { guard: WorkflowGuardName("workflow_approval_audit_guard"), message: "error returned from database: workflow approval audit requires its exact decision" })
+
+---- adapters::persistence::workflow::tests::jev_runtime_tests::sandbox_tool_wall_local_agent_and_jev_capture_before_machine_or_provider_reservation stdout ----
+
+thread 'adapters::persistence::workflow::tests::jev_runtime_tests::sandbox_tool_wall_local_agent_and_jev_capture_before_machine_or_provider_reservation' (14447519) panicked at src/adapters/persistence/workflow/jev_runtime_tests.rs:109:40:
+called `Result::unwrap()` on an `Err` value: BadRequest("Selected TypeSafe connection or model is unavailable")
+
+---- adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_identity_cross_desk_call_uses_destination_seat_and_original_controller stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_identity_cross_desk_call_uses_destination_seat_and_original_controller' (14447926) panicked at src/adapters/persistence/workflow/learning_fold_tests.rs:830:37:
+run e6cdfff7-97e5-470e-9632-9f391a14a814 reached unexpected terminal state 'failed' (expected ["succeeded"]); execs = [("start", None)]; failures = []
+
+---- adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_room_turn_uses_agreed_local_standin stdout ----
+
+thread 'adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_room_turn_uses_agreed_local_standin' (14448327) panicked at src/adapters/persistence/workflow/sandbox_binding_setup_tests.rs:583:42:
+called `Result::unwrap()` on an `Err` value: Database("error returned from database: a member binding runs its member's own workflow when addressed")
+
+---- adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_message_claims_bound_siblings_and_preserve_production stdout ----
+
+thread 'adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_message_claims_bound_siblings_and_preserve_production' (14448386) panicked at src/adapters/persistence/workflow/binding_tests.rs:80:14:
+called `Result::unwrap()` on an `Err` value: Validation(Diagnostic { code: "workflow.identity", message: "workflow_id must match the workflow draft being edited", field_path: "/workflow_id", span: SourceSpan { start: 1155, end: 1193, line: 1, column: 1156 }, instance_path: None, schema_path: None })
+
+---- adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers' (14447976) panicked at src/adapters/persistence/workflow/sandbox_learning_tests.rs:1156:35:
+called `Result::unwrap()` on an `Err` value: WorkflowGuard(WorkflowGuardViolation { guard: WorkflowGuardName("workflow_approval_audit_guard"), message: "error returned from database: workflow approval audit requires its exact decision" })
+
+---- adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_activation_reservation_survives_lease_expiry stdout ----
+
+thread 'adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_activation_reservation_survives_lease_expiry' (14448545) panicked at src/adapters/persistence/workflow/binding_tests.rs:80:14:
+called `Result::unwrap()` on an `Err` value: Validation(Diagnostic { code: "workflow.identity", message: "workflow_id must match the workflow draft being edited", field_path: "/workflow_id", span: SourceSpan { start: 1155, end: 1193, line: 1, column: 1156 }, instance_path: None, schema_path: None })
+
+
+failures:
+    adapters::http::routes::connection_levels::tests::sandbox_company_route_tests::sandbox_identity_control_http_uses_session_and_replays_canonical_injection
+    adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_controlled_review_replays_one_submission_and_successor
+    adapters::persistence::workflow::tests::jev_runtime_tests::sandbox_tool_wall_local_agent_and_jev_capture_before_machine_or_provider_reservation
+    adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_identity_cross_desk_call_uses_destination_seat_and_original_controller
+    adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers
+    adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_room_turn_uses_agreed_local_standin
+    adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_message_claims_bound_siblings_and_preserve_production
+    adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_activation_reservation_survives_lease_expiry
+
+test result: FAILED. 4 passed; 8 failed; 0 ignored; 0 measured; 6530 filtered out; finished in 33.82s
+

@@ -1,0 +1,19 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 1 test
+test adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_native_http_captures_no_fixture_and_replays_without_provider_entry ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_native_http_captures_no_fixture_and_replays_without_provider_entry stdout ----
+
+thread 'adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_native_http_captures_no_fixture_and_replays_without_provider_entry' (16159908) panicked at src/adapters/persistence/workflow/http_tests.rs:165:14:
+called `Option::unwrap()` on a `None` value
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_native_http_captures_no_fixture_and_replays_without_provider_entry
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6542 filtered out; finished in 2.15s
+

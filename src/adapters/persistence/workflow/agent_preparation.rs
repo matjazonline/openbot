@@ -1,6 +1,7 @@
 //! Native `agent.run` preparation and its current-authority check. The check narrows a
 //! frozen selection to what the agent and company still allow; it never widens it.
 use super::*;
+use crate::application::workflow::agent::{AgentModelSource, SandboxModelScript};
 use crate::application::workflow::{
     agent::{AgentLaunch, AgentPreparation, AgentPreparationResult, AgentToolTarget},
     lease::{ClaimedWorkflow, LeasePolicy},
@@ -11,7 +12,7 @@ use serde_json::Value;
 
 #[derive(sqlx::FromRow)]
 struct AuthorityFacts {
-    actor_id: Uuid,
+    actor_id: Option<Uuid>,
     bundle: Vec<u8>,
     channel_id: Option<Uuid>,
     principal_id: Option<Uuid>,
@@ -30,13 +31,18 @@ pub(in crate::adapters::persistence::workflow) async fn current_on(
         "SELECT run.actor_id,stored.bundle,run.channel_id,run.principal_id,run.thread_id FROM workflow_runs AS run JOIN workflow_bundles AS stored ON stored.company_id=run.company_id AND stored.digest=run.bundle_digest WHERE run.company_id=$1 AND run.id=$2 AND octet_length(stored.bundle)<=$3"
     ).bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(MAX_BUNDLE_BYTES as i32)
         .fetch_optional(&mut *db).await?.ok_or_else(missing)?;
-    let actor = WorkflowActor::authenticated(facts.actor_id).map_err(|_| invalid())?;
+
     let bundle = restore_bundle(
         &facts.bundle,
         &crate::adapters::workflow_source::WorkflowSourceDecoder,
     )?;
-    let selection =
-        super::agent_manifest::execution_selection_on(db, scope, actor, &bundle).await?;
+    let selection = super::agent_manifest::execution_selection_owned_on(
+        db,
+        scope,
+        &bundle,
+        super::row_locks::RowLocks::Wait,
+    )
+    .await?;
     if selection.manifest_id() != identity.manifest
         || selection.agent().agent_id != identity.agent
         || selection.revision().id != identity.revision
@@ -46,18 +52,23 @@ pub(in crate::adapters::persistence::workflow) async fn current_on(
         return Err(invalid());
     }
     super::agent_authority::check_execution_on(db, scope, selection.agent(), identity.mode).await?;
-    authorize_model_source_on(
-        db,
-        scope,
-        actor,
-        association::association_from_columns(association::AssociationColumns {
-            channel_id: facts.channel_id,
-            principal_id: facts.principal_id,
-            thread_id: facts.thread_id,
-        })?,
-        selection.agent().agent_id,
-    )
-    .await?;
+    if let Some(user) = facts.actor_id {
+        let actor = WorkflowActor::authenticated(user).map_err(|_| invalid())?;
+        authorize_model_source_on(
+            db,
+            scope,
+            actor,
+            association::association_from_columns(association::AssociationColumns {
+                channel_id: facts.channel_id,
+                principal_id: facts.principal_id,
+                thread_id: facts.thread_id,
+            })?,
+            selection.agent().agent_id,
+        )
+        .await?;
+    } else {
+        super::sandbox_run::require_live_on(db, scope.company, scope.run).await?;
+    }
     super::knowledge::require_consumed_units_on(db, scope, identity.agent).await?;
     agent_history::check_prepared_on(db, scope, selection.mode(), &bundle, prepared).await
 }
@@ -228,6 +239,27 @@ impl AgentPreparation for PostgresPersistence {
                     return Ok(AgentPreparationResult::AtCapacity);
                 }
             };
+        let (production, script): (bool, Option<Value>) = sqlx::query_as(
+            "SELECT public.company_is_production(run.company_id), fixture.script
+               FROM workflow_runs AS run
+               LEFT JOIN sandbox_model_scripts AS fixture ON fixture.company_id=run.company_id
+                    AND fixture.run_id=run.id AND fixture.execution_id=$3
+                    AND fixture.content_level <= run.content_level
+              WHERE run.company_id=$1 AND run.id=$2",
+        )
+        .bind(scope.company.as_uuid())
+        .bind(scope.run.as_uuid())
+        .bind(scope.execution.as_uuid())
+        .fetch_one(self.pool())
+        .await?;
+        if !production {
+            let script = script.ok_or(crate::app_error::SandboxFailure::ModelNotConfigured)?;
+            return Ok(AgentPreparationResult::Ready(Box::new(AgentLaunch {
+                prepared,
+                source: AgentModelSource::Sandbox(SandboxModelScript::from_stored(script)?),
+            })));
+        }
+
         let provider = ModelProvider::from(
             prepared
                 .selection()
@@ -252,7 +284,7 @@ impl AgentPreparation for PostgresPersistence {
         };
         Ok(AgentPreparationResult::Ready(Box::new(AgentLaunch {
             prepared,
-            secret: SecretString::from(secret),
+            source: AgentModelSource::Production(SecretString::from(secret)),
         })))
     }
 }

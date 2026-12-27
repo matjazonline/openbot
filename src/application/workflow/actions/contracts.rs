@@ -38,10 +38,56 @@ pub struct ActionPolicyContext {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gmail: Option<crate::application::workflow::gmail::ActionEvidence>,
     pub integration: Option<crate::domain::integrations::authority::AuthorizationSnapshot>,
-    pub actor: Uuid,
+    /// Fixture classification from a keyless connection, independent of live authorization.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) sandbox_integration: bool,
+    pub actor: ExecutionActor,
     pub capability_ceiling: Vec<TypeName>,
     pub approval_required: bool,
     pub origin: crate::application::agent::ToolCallOrigin,
+}
+
+/// A durable action identifies either its account or its local simulated principal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum ExecutionActor {
+    User(Uuid),
+    StandIn { standin_principal: Uuid },
+}
+
+impl From<Uuid> for ExecutionActor {
+    fn from(user: Uuid) -> Self {
+        Self::User(user)
+    }
+}
+
+impl From<super::super::binding::BindingRunAs> for ExecutionActor {
+    fn from(seat: super::super::binding::BindingRunAs) -> Self {
+        match seat {
+            super::super::binding::BindingRunAs::User(user) => Self::User(user.user_id()),
+            super::super::binding::BindingRunAs::StandIn(principal) => Self::StandIn {
+                standin_principal: principal.as_uuid(),
+            },
+        }
+    }
+}
+
+impl ExecutionActor {
+    pub fn user_id(self) -> AppResult<Uuid> {
+        match self {
+            Self::User(user) => Ok(user),
+            Self::StandIn { .. } => Err(crate::app_error::SandboxFailure::CredentialRefused.into()),
+        }
+    }
+
+    pub(super) fn is_nil(self) -> bool {
+        match self {
+            Self::User(id)
+            | Self::StandIn {
+                standin_principal: id,
+            } => id.is_nil(),
+        }
+    }
 }
 
 /// 1–128 visible ASCII characters, chosen by a workflow author. Never sent as written: it only

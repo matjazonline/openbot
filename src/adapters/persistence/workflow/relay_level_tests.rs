@@ -197,7 +197,8 @@ async fn frozen_message_action(
             sheets: None,
             gmail: None,
             integration: None,
-            actor,
+            sandbox_integration: false,
+            actor: actor.into(),
             capability_ceiling: vec![name],
             approval_required: false,
             origin: crate::application::agent::ToolCallOrigin::Agent(

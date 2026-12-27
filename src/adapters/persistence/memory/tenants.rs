@@ -490,6 +490,11 @@ impl MemorySettingsStore for PostgresPersistence {
 
 #[async_trait]
 impl crate::application::memory::MemoryPublicationGate for PostgresPersistence {
+    async fn uses_local_memory(&self, company: CompanyId) -> AppResult<bool> {
+        let mut connection = self.pool().acquire().await?;
+        super::local_memory_on(&mut connection, company).await
+    }
+
     async fn memory_enabled(&self, company: CompanyId) -> AppResult<bool> {
         Ok(sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS(SELECT 1 FROM memory_tenants AS tenant \

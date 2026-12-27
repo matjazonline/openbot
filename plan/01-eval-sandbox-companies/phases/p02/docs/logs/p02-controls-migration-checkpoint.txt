@@ -1,0 +1,5 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+DROP DATABASE
+CREATE DATABASE
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+Applied 20260817000000/migrate init schema (2.619032625s)

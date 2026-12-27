@@ -136,6 +136,9 @@ impl CompanyPersistence for MockCompanyPersistence {
     async fn create(&self, user_id: Uuid, write: CompanyWrite) -> AppResult<Company> {
         self.available()?;
         let company = Company {
+            kind: crate::entities::company::CompanyKind::Production,
+            source_company_id: None,
+            sandbox_display: None,
             channel_defaults: write.channel_defaults,
             allow_agent_procedures: write.allow_agent_procedures,
             id: Uuid::new_v4(),

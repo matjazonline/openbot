@@ -1390,6 +1390,9 @@ mod tests {
 
     fn company() -> Company {
         Company {
+            kind: crate::entities::company::CompanyKind::Production,
+            source_company_id: None,
+            sandbox_display: None,
             allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: Uuid::nil(),

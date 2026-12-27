@@ -3,12 +3,13 @@
 //! it as a reply (D1.5), and otherwise admits one run per eligible binding, each independently.
 //! Eligibility belongs to the bindings' message triggers, never to channel settings.
 
+use super::binding::BindingRunAs;
 use super::trigger_admission::admission_deferral_over;
 use super::triggers::MessageTriggerInput;
 use super::waits::{IngressReply, ReplyIngress, WorkflowEventId, WorkflowWaits};
 use super::{
     AdmissionClaim, AdmissionResult, AdmitWorkflowRequest, DeliveryPolicy, IdempotencyKey,
-    RelatedAssociation, RelatedThreadId, WorkflowActor, WorkflowAdmission, WorkflowAuthorization,
+    RelatedAssociation, RelatedThreadId, WorkflowAdmission, WorkflowAuthorization,
     WorkflowBindings, WorkflowInspection, WorkflowRunTransitions, WorkflowService,
 };
 use crate::application::app_error::{AppError, AppResult};
@@ -84,7 +85,7 @@ pub struct ClaimedIntent {
 pub struct CandidateBinding {
     pub id: WorkflowBindingId,
     pub revision: BindingRevision,
-    pub run_as: WorkflowActor,
+    pub run_as: BindingRunAs,
     pub trigger: MessageTrigger,
 }
 
@@ -136,6 +137,13 @@ pub trait MessageIntentQueue: Send + Sync {
     ) -> AppResult<Option<CandidateBinding>>;
     /// The stored message as the standard trigger input.
     async fn trigger_input(&self, intent: &ClaimedIntent) -> AppResult<MessageTriggerInput>;
+    async fn admit_sandbox_binding(
+        &self,
+        intent: &ClaimedIntent,
+        binding: &CandidateBinding,
+        input: &serde_json::Value,
+    ) -> AppResult<AdmissionResult>;
+
     async fn record_binding_outcome(
         &self,
         claim: IntentClaim,
@@ -405,10 +413,18 @@ where
     ) -> AppResult<Attempt> {
         let input = self.queue.trigger_input(intent).await?.to_value();
         for _ in 0..MAX_STALE_RETRIES {
-            let result = self
-                .admitter
-                .admit(admission_request(intent, &binding, input.clone())?)
-                .await;
+            let result = match binding.run_as {
+                BindingRunAs::User(_) => {
+                    self.admitter
+                        .admit(admission_request(intent, &binding, input.clone())?)
+                        .await
+                }
+                BindingRunAs::StandIn(_) => {
+                    self.queue
+                        .admit_sandbox_binding(intent, &binding, &input)
+                        .await
+                }
+            };
             match classify(result) {
                 Classified::Settled(outcome) => return Ok(Attempt::Outcome(outcome)),
                 Classified::Transient => return Ok(Attempt::Transient),
@@ -482,7 +498,7 @@ fn admission_request(
         selection: None,
         history_session: None,
         company_id: company,
-        actor: binding.run_as,
+        actor: binding.run_as.require_user()?,
         association: RelatedAssociation::Thread {
             target: intent.target,
             thread_id: RelatedThreadId::new(intent.thread),

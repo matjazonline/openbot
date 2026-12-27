@@ -1,0 +1,10 @@
+Synthetic 32 pairs in milliseconds. Nearest rank = 31
+Count 30 instantiate, teardown (800, 800)
+Count 1 instantiate, teardown (800, 1600)
+Count 1 instantiate, teardown (1600, 800)
+Component p95s 800 800 sum 1600 paired p95 2400
+Synthetic 32 pairs in milliseconds. Nearest rank = 31
+Count 2 instantiate, teardown (500, 1300)
+Count 28 instantiate, teardown (800, 800)
+Count 2 instantiate, teardown (1300, 500)
+Component p95s 1300 1300 sum 2600 paired p95 1800

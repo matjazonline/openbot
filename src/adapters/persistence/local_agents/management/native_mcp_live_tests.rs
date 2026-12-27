@@ -47,7 +47,7 @@ async fn native_mcp_real_claim_and_preparation_preserve_exact_contract_and_stop_
         .await
         .unwrap();
     assert_eq!(request.arguments, json!({"query":"authorized"}));
-    assert_eq!(request.context.actor, f.s.f.owner);
+    assert_eq!(request.context.actor.user_id().unwrap(), f.s.f.owner);
     assert_eq!(request.scope.run, response.run_id);
     assert!(p.validate_io(claim.fence, lease()).await.unwrap());
     sqlx::query("UPDATE agent_binding_grants SET revoked_at=clock_timestamp() WHERE company_id=$1")

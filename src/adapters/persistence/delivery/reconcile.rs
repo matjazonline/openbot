@@ -448,8 +448,12 @@ impl ChatDeliveryReconciler for PostgresPersistence {
                     probes_used: target_part.reconcile_attempts,
                 }
             }
-            DeliveryStatus::Pending | DeliveryStatus::Sending => {
-                unreachable!("reconciliation never aggregates parent to pending/sending")
+            DeliveryStatus::Pending
+            | DeliveryStatus::Sending
+            | DeliveryStatus::SandboxIntercepted => {
+                return Err(AppError::Internal(
+                    "Invalid delivery aggregate during provider reconciliation".into(),
+                ));
             }
         };
 

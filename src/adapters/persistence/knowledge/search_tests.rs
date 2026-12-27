@@ -25,6 +25,129 @@ fn vector(x: f32, y: f32) -> [f32; 384] {
 }
 
 #[tokio::test]
+async fn sandbox_memory_wall_knowledge_ranks_only_sandbox_owned_rows_within_ceiling() {
+    use crate::application::{
+        knowledge::{KnowledgeLibrary, test_support::DeterministicTextEmbedder},
+        ports::sandbox::{CreateSandbox, SandboxPersistence},
+    };
+    use crate::entities::{company::SandboxKind, department::DepartmentId};
+
+    let database = own_database().await.unwrap();
+    let source = Fixture::new(database.pool.clone()).await;
+    let parent = source
+        .replace(source.owner, "0_price.md", "AX-4410 source canary")
+        .await;
+    let (sandbox, _) = source
+        .store
+        .create_sandbox(&CreateSandbox {
+            source: source.owner.company,
+            creator: source.owner.actor_id,
+            kind: SandboxKind::Interactive,
+            label: "Local knowledge".into(),
+            ttl: chrono::Duration::minutes(20),
+            ceiling: AccessLevel::L3,
+        })
+        .await
+        .unwrap();
+    let company = CompanyId::new(sandbox.id);
+    let unit = DepartmentId::new(source.store.test_root_unit(sandbox.id).await);
+    let target = KnowledgeUploadTarget {
+        scope: KnowledgeScope {
+            company,
+            actor_id: source.owner.actor_id,
+        },
+        unit,
+    };
+    sqlx::query("UPDATE sandbox_companies SET status='ready' WHERE company_id=$1")
+        .bind(sandbox.id)
+        .execute(&database.pool)
+        .await
+        .unwrap();
+    source
+        .store
+        .replace(
+            target,
+            &[
+                prepared("0_price.md", "AX-4410 sandbox public"),
+                prepared("3_price.md", "AX-4410 sandbox restricted"),
+            ],
+        )
+        .await
+        .unwrap();
+    let needle = json!({"query":"AX-4410"});
+    let search = |target, ceiling| request(target, ceiling, needle.clone());
+    let public = source
+        .store
+        .visible(search(target, AccessLevel::PUBLIC))
+        .await
+        .unwrap();
+    let restricted = source
+        .store
+        .visible(search(target, AccessLevel::L3))
+        .await
+        .unwrap();
+    let original = source
+        .store
+        .visible(search(source.target(source.owner), AccessLevel::L3))
+        .await
+        .unwrap();
+    let rank = |chunks| {
+        rank_chunks(
+            chunks,
+            &vector(1.0, 0.0),
+            KnowledgeSearchLimit::default(),
+            65536,
+        )
+        .unwrap()
+    };
+    let ranked_public = rank(public);
+    assert_eq!(
+        ranked_public.result()["passages"][0]["text"],
+        "AX-4410 sandbox public"
+    );
+    assert_eq!(
+        ranked_public.result()["passages"].as_array().unwrap().len(),
+        1
+    );
+    let ranked_restricted = rank(restricted);
+    let passages = ranked_restricted.result()["passages"].as_array().unwrap();
+    assert_eq!(passages.len(), 2);
+    assert!(
+        passages
+            .iter()
+            .any(|row| row["text"] == "AX-4410 sandbox restricted")
+    );
+    let ranked_source = rank(original);
+    assert_eq!(
+        ranked_source.result()["passages"][0]["text"],
+        "AX-4410 source canary"
+    );
+    assert_eq!(
+        ranked_source.result()["passages"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(source.content(parent.id).await, "AX-4410 source canary");
+    let embedder = Arc::new(DeterministicTextEmbedder::default());
+    let library = KnowledgeLibrary::new(source.store.clone(), embedder.clone());
+    let matches = library
+        .search_manual(
+            target.scope,
+            Some(unit),
+            KnowledgeSearchQuery::parse(&needle).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(embedder.query_count(), 1);
+    assert_eq!(matches["passages"].as_array().unwrap().len(), 2);
+    assert!(matches["passages"].as_array().unwrap().iter().all(|row| {
+        row["text"]
+            .as_str()
+            .is_some_and(|text| text.starts_with("AX-4410 sandbox"))
+    }));
+    library.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn knowledge_search_sql_filters_company_model_and_ceiling_before_both_ranks() {
     let database = own_database().await.unwrap();
     let f = Fixture::new(database.pool.clone()).await;

@@ -54,6 +54,10 @@ pub(super) async fn prelock_business_on(
     db: &mut PgConnection,
     scope: ActivationRequest,
 ) -> AppResult<()> {
+    if sandbox_run::is_sandbox_on(db, scope.company).await? {
+        lease::lock_lease_company_on(db, scope.company).await?;
+        return sandbox_run::require_live_on(db, scope.company, scope.run).await;
+    }
     let Some(hints) = business_hints_on(db, scope).await? else {
         return Ok(());
     };

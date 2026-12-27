@@ -46,6 +46,7 @@ pub(super) struct Scope<'a> {
     /// agent-only refused kinds and short-circuits carried compile when `allow_agent_procedures`
     /// is false.
     pub agent_origin: bool,
+    pub setup: bool,
 }
 
 pub(super) async fn read(
@@ -67,7 +68,7 @@ pub(super) async fn read(
         .collect();
     let named = departments_by_slug(db, company, &unit_slugs).await?;
     let mut units = unit_rows(db, company, named, names).await?;
-    let addresses = address_rows(db, company, &names.addresses).await?;
+    let addresses = address_rows(db, company, &names.addresses, scope.setup).await?;
     let agents = plan_agents(db, company, &agent_principals(&addresses)).await?;
     let skills = named_skills(db, company, names).await?;
     let channel_ids = channel_ids(&addresses, &units);
@@ -79,7 +80,7 @@ pub(super) async fn read(
     let mcp_connections = mcp_connections(db, company, names, &bound_connections(&agents)).await?;
     let http_connections =
         http_connections(db, company, names, &bound_http_connections(&agents)).await?;
-    let models = ready_models(db, company).await?;
+    let models = ready_models(db, company, scope.setup).await?;
     let mut chains_read = chains(
         db,
         company,
@@ -326,7 +327,11 @@ async fn workflows(
         holders: bindings::holders(db, company, &units).await?,
         bindings: bindings::desk_bindings(db, company, &desks, scope.catalogue).await?,
         procedures: bindings::procedures(db, company, &procedures).await?,
-        managers: bindings::managers(db, company, &names.run_as, &units).await?,
+        managers: if scope.setup {
+            bindings::setup_managers(db, company, &names.run_as, &units).await?
+        } else {
+            bindings::managers(db, company, &names.run_as, &units).await?
+        },
         actor: actor.map(crate::entities::transport::PrincipalId::new),
         carried,
         schedules: bindings::desk_schedules(db, company, &desks).await?,
@@ -412,7 +417,11 @@ async fn carried_procedures(
                     .find_map(|slug| unit_by_slug.get(slug.as_str()).copied())
             })
             .unwrap_or(scope.target);
-        let refused = if scope.agent_origin {
+        let refused = if scope.setup {
+            crate::application::workflow::lifecycle::RefusedStepKinds::sandbox_setup(
+                scope.refused_kinds,
+            )
+        } else if scope.agent_origin {
             crate::application::workflow::lifecycle::RefusedStepKinds::for_agent(
                 scope.refused_kinds,
             )
@@ -828,6 +837,7 @@ async fn address_rows(
     db: &mut PgConnection,
     company: Uuid,
     slugs: &[String],
+    setup: bool,
 ) -> AppResult<Vec<AddressRecord>> {
     let rows: Vec<AddressRow> = sqlx::query_as(
         "SELECT address.slug::text AS slug, address.target_kind, address.channel_id, \
@@ -835,10 +845,13 @@ async fn address_rows(
          FROM addresses AS address \
          LEFT JOIN principals AS principal \
            ON principal.company_id = address.company_id AND principal.id = address.principal_id \
-         WHERE address.company_id = $1 AND address.slug::text = ANY($2)",
+         WHERE address.company_id = $1 AND address.slug::text = ANY($2)
+         UNION ALL SELECT seat.address::text,'principal',NULL::uuid,seat.principal_id,true,'standin'
+         FROM sandbox_standins AS seat WHERE $3 AND seat.company_id=$1 AND seat.address::text=ANY($2)",
     )
     .bind(company)
     .bind(slugs)
+    .bind(setup)
     .fetch_all(&mut *db)
     .await?;
     rows.into_iter()
@@ -1166,12 +1179,17 @@ async fn http_connection_operations(
 }
 
 /// `ready_models_on` with each connection's unit.
-async fn ready_models(db: &mut PgConnection, company: Uuid) -> AppResult<Vec<ReadyModel>> {
+async fn ready_models(
+    db: &mut PgConnection,
+    company: Uuid,
+    setup: bool,
+) -> AppResult<Vec<ReadyModel>> {
     let rows: Vec<(String, Vec<String>, Uuid)> = sqlx::query_as(
         "SELECT provider, models, unit_id FROM company_model_connections \
-          WHERE company_id = $1 AND api_key IS NOT NULL ORDER BY provider",
+          WHERE company_id = $1 AND (api_key IS NOT NULL OR ($2 AND sandbox_stub)) ORDER BY provider",
     )
     .bind(company)
+    .bind(setup)
     .fetch_all(&mut *db)
     .await?;
     Ok(rows

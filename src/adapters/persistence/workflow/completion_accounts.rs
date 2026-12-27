@@ -82,14 +82,13 @@ pub(super) async fn prelock_on(
     let owned = match discovered {
         Purpose::Company => Purpose::Company,
         Purpose::Reply => {
-            let prelocked = action_authority::prelock_reply_on(
+            let prelocked = action_authority::prelock_final_response_on(
                 db,
                 ActionScope {
                     company: scope.company,
                     run: scope.run,
                     execution: scope.execution,
                 },
-                None,
             )
             .await;
             match prelocked {

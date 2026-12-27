@@ -349,6 +349,12 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> ActionDispatch for PostgresAction
         provider: &dyn RemoteAction,
         cancel: &tokio_util::sync::CancellationToken,
     ) -> AppResult<RemoteDispatchObservation> {
+        if cancel.is_cancelled() {
+            return Ok(RemoteDispatchObservation::Interrupted);
+        }
+        if let Some(receipt) = self.persistence.dispatch_sandbox_action(request).await? {
+            return Ok(RemoteDispatchObservation::Committed(receipt));
+        }
         supervise_remote(self, request, provider, cancel).await
     }
 }

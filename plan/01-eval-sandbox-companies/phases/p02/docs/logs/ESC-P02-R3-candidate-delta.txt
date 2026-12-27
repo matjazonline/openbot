@@ -1,0 +1,12 @@
+Compared 329 common files byte-for-byte to the retained R2 candidate.
+scripts/sandbox-egress-boundary.py
+scripts/tests/sandbox-egress-boundary.sh
+src/adapters/persistence/company/sandbox.rs
+src/adapters/persistence/mcp.rs
+src/adapters/persistence/workflow/change_watch_fetch.rs
+src/adapters/persistence/workflow/change_watch_fixes_tests.rs
+src/adapters/persistence/workflow/http_tests.rs
+src/adapters/persistence/workflow/integration_authority.rs
+src/adapters/persistence/workflow/sandbox_binding_setup_tests.rs
+src/adapters/persistence/workflow/vault_tests/wire.rs
+Changed paths: 10. Equal files: 321.

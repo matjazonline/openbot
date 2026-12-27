@@ -1,0 +1,4 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+Mapping competed with retirement and waited for the held principal lock.
+Mapping refused after retirement committed: sandbox_standins_kind.
+The losing transaction left no mapping.

@@ -176,7 +176,8 @@ pub(super) async fn department_section(
     // An archived department's connections take no edit (Plan08 02B.4), so its form is left out.
     let models = match &view {
         Some(view)
-            if managed.contains(&view.detail.department.id)
+            if access.company.kind.is_production()
+                && managed.contains(&view.detail.department.id)
                 && !view.detail.department.is_archived() =>
         {
             Some(

@@ -106,7 +106,7 @@ async fn a_binding_is_created_once_paused_then_activated_at_the_revision_seen() 
         usage[0].binding.params,
         json!({"reviewer": "rev-1", "tone": "warm"})
     );
-    assert_eq!(usage[0].binding.run_as, f.owner);
+    assert_eq!(usage[0].binding.run_as, f.owner.into());
     // A double submit of the same form creates nothing more.
     let again = f.save_binding(f.owner, workflow, &fields).await;
     assert!(again.contains("was already created"), "{again}");
@@ -526,7 +526,7 @@ fn an_archived_workflows_binding_can_still_be_paused_but_not_activated_or_config
             workflow: WorkflowId::new(workflow),
             version: VersionId::new(Uuid::new_v4()),
             params: json!({}),
-            run_as: Uuid::new_v4(),
+            run_as: Uuid::new_v4().into(),
             message_trigger: None,
         },
         workflow_title: "Support".into(),

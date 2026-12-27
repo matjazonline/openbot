@@ -417,6 +417,7 @@ async fn plan_with_origin(
         catalogue: templates.catalogue(),
         refused_kinds: templates.refused_kinds(),
         agent_origin: matches!(origin, Origin::Agent { .. }),
+        setup: false,
     };
     let inputs = blueprint_plan::read(&mut conn, &scope, &names)
         .await

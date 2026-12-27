@@ -1,0 +1,30 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 2 tests
+test adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_activation_reservation_survives_lease_expiry ... FAILED
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_activation_reservation_survives_lease_expiry stdout ----
+
+thread 'adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_activation_reservation_survives_lease_expiry' (16081063) panicked at src/adapters/persistence/workflow/sandbox_room_fairness_tests.rs:441:5:
+assertion `left == right` failed
+  left: 0
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers' (16081062) panicked at src/adapters/persistence/workflow/sandbox_learning_tests.rs:703:5:
+assertion `left == right` failed: {"applied":[{"learning_id":"536686ed-b6df-40c3-93fc-2daf08e97765","op":"edit","origin":"reviewed","scope":{"department_id":"d4faf2b8-8ada-471c-b92e-6139852093b4","kind":"department"},"signal_id":null,"target":"dafa7ac2-c54e-4a94-b6bf-a3bf28c6967d"}],"applied_folds":[],"dismissal_refusal":null,"dismissals":[],"needs_review":[],"needs_review_folds":[],"needs_review_signal_ids":[],"refused":[],"refused_folds":[{"code":"learning.fold_refused","index":0,"message":"Forbidden: A layer that reaches a public desk requires a public folded skill."}],"refused_signal_ids":[]}
+  left: Some(0)
+ right: Some(1)
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers
+    adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_activation_reservation_survives_lease_expiry
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 6540 filtered out; finished in 6.46s
+

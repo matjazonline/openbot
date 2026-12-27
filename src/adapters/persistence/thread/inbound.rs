@@ -140,6 +140,13 @@ pub(super) async fn commit_on(
     tx: &mut Transaction<'_, Postgres>,
     request: &InboundCommitRequest,
 ) -> AppResult<InboundCommitOutcome> {
+    if let crate::transport::InboundOrigin::Sandbox(proof) = request.origin {
+        crate::adapters::persistence::sandbox_control::lock_injection_on(tx, proof, request)
+            .await?;
+        return commit_as_on(tx, request, InboundAuthor::Sandbox(proof)).await;
+    }
+    crate::adapters::persistence::company::sandbox::require_production_on(tx, request.company_id)
+        .await?;
     // A chat identity link code that reaches a stored message is dead before anyone can read it
     // (finding 01 #2). First in the transaction: it locks challenge rows before any identity key,
     // the same order redemption uses.
@@ -224,6 +231,7 @@ impl RelaySender {
 pub(super) enum InboundAuthor {
     Observed,
     AgentNotice,
+    Sandbox(crate::application::workflow::sandbox_control::SandboxIngressProof),
     /// The authenticated relay sender (system or agent with asking unit, carried level, exactness
     /// and producer ceiling; plan 11 03A.4 + plan 12 01B).
     Relay(RelaySender),
@@ -296,9 +304,21 @@ async fn commit_as_on(
             level: content_level,
             exact: content_exact,
         },
+        InboundAuthor::Sandbox(proof) => message::MessageStampSource::Sandbox(proof),
         _ => message::MessageStampSource::Public,
     };
     let stored = store_canonical(tx, request, &write, stamp).await?;
+    if let InboundAuthor::Sandbox(proof) = author {
+        sqlx::query(
+            "UPDATE sandbox_control_receipts SET result_message_id=$3
+                     WHERE company_id=$1 AND id=$2 AND result_message_id IS NULL",
+        )
+        .bind(request.company_id)
+        .bind(proof.receipt())
+        .bind(stored.id.as_uuid())
+        .execute(&mut **tx)
+        .await?;
+    }
     prove_internal_relay(tx, request, stored.id).await?;
 
     associate_threads(tx, request, &threads, stored.id).await?;
@@ -308,6 +328,22 @@ async fn commit_as_on(
     // keeping the statement order of the whole commit fixed is what stops two concurrent inbound
     // commits on one thread taking their locks in opposite orders.
     let intent_ids = create_intents(tx, request, &threads, stored.id).await?;
+    if let InboundAuthor::Sandbox(proof) = author
+        && let Some(answer) = request.envelope.directives.reply_to_message_id
+    {
+        let [intent] = intent_ids.as_slice() else {
+            return Err(relay_refused());
+        };
+        crate::adapters::persistence::sandbox_control::settle_reply_on(
+            tx,
+            proof,
+            stored.id,
+            *intent,
+            threads[0].thread_id,
+            answer,
+        )
+        .await?;
+    }
     // A human request addressing room agents queues their turns under the thread gate, in the
     // message's own transaction (gate 09R-P03-D1 D1.5); any other message queues none.
     for intent in &intent_ids {
@@ -1042,6 +1078,7 @@ async fn record_room_addressing(
         InboundAuthor::Relay(RelaySender::System) | InboundAuthor::AgentNotice => {
             AddressingOrigin::System
         }
+        InboundAuthor::Sandbox(_) => AddressingOrigin::Human,
         InboundAuthor::Observed => {
             let kind: Option<String> = sqlx::query_scalar(
                 "SELECT author.kind FROM messages AS message \
@@ -1162,9 +1199,9 @@ async fn create_intents(
             r#"INSERT INTO workflow_message_intents
                    (company_id, id, message_id, channel_id, thread_id, role, mentioned, admissible,
                     origin, reply_to_message_id, responder_principal_id, hop_count, trace_targets,
-                    delivery_policy, correlation_id, principal_id)
+                    delivery_policy, correlation_id, principal_id, sandbox_control_id)
                SELECT $1, $2, message.id, $3, $4, $5, $6, $7, $8, $9, message.author_principal_id,
-                    $10, $11, $12, $13, $15
+                    $10, $11, $12, $13, $15, message.sandbox_control_id
                FROM messages AS message WHERE message.company_id = $1 AND message.id = $14
                RETURNING id"#,
         )
@@ -1295,6 +1332,9 @@ fn message_write(
         correlation: correlation_of(envelope),
         created_at: Utc::now(),
     };
+    if let InboundAuthor::Sandbox(proof) = source {
+        write.author = MessageAuthorWrite::Principal(proof.author());
+    }
     if matches!(source, InboundAuthor::AgentNotice) {
         if request.origin != crate::transport::InboundOrigin::Application
             || request.reply_delivery != ReplyDelivery::InAppOnly

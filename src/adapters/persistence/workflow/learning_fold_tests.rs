@@ -432,6 +432,19 @@ impl FoldFixture {
         source: Value,
         run_as: Uuid,
     ) -> (WorkflowId, VersionId, WorkflowBindingId) {
+        self.publish_and_bind_seat(actor, dept, desk, source, self.actor(run_as).into(), None)
+            .await
+    }
+
+    pub(super) async fn publish_and_bind_seat(
+        &self,
+        actor: Uuid,
+        dept: DepartmentId,
+        desk: Uuid,
+        source: Value,
+        run_as: crate::application::workflow::binding::BindingRunAs,
+        message_trigger: Option<crate::domain::workflow::MessageTrigger>,
+    ) -> (WorkflowId, VersionId, WorkflowBindingId) {
         let wf = WorkflowId::new(Uuid::new_v4());
         let mut src = source;
         src["workflow_id"] = json!(wf.as_uuid().to_string());
@@ -485,6 +498,44 @@ impl FoldFixture {
             actor: self.actor(actor),
             binding,
         };
+        let association = RelatedAssociation::Channel(RelatedChannelId::new(desk));
+        if run_as.user().is_none() {
+            use crate::application::workflow::lifecycle::{
+                BindingLifecycle, StatedConfiguration, WorkflowDefinitions, prepared_configuration,
+                provisioned_activation,
+            };
+            let bundle = self
+                .persistence
+                .selectable_version(self.company, version)
+                .await
+                .unwrap()
+                .unwrap();
+            let prepared = prepared_configuration(
+                b_target,
+                association,
+                None,
+                bundle,
+                StatedConfiguration {
+                    params: json!({}),
+                    resources: None,
+                    run_as,
+                    message_trigger,
+                },
+            )
+            .unwrap();
+            self.persistence.save_binding(prepared).await.unwrap();
+            let state = self
+                .persistence
+                .binding(self.company, binding)
+                .await
+                .unwrap()
+                .unwrap();
+            self.persistence
+                .save_binding(provisioned_activation(b_target.actor, &state, true).unwrap())
+                .await
+                .unwrap();
+            return (wf, version, binding);
+        }
         let bindings = services.bindings();
         let configured = bindings
             .configure(ConfigureBinding {
@@ -494,8 +545,8 @@ impl FoldFixture {
                 version,
                 params: json!({}),
                 resources: Default::default(),
-                run_as: Some(self.actor(run_as)),
-                message_trigger: None,
+                run_as: run_as.user(),
+                message_trigger,
                 escalation: None,
             })
             .await
@@ -572,6 +623,17 @@ impl FoldFixture {
         desk: Uuid,
         key: &str,
     ) -> (WorkflowId, RunId) {
+        let (workflow, run) = self.admit_source_run(dept, desk, key).await;
+        self.drive_run_until(run, &["succeeded"]).await;
+        (workflow, run)
+    }
+
+    async fn admit_source_run(
+        &self,
+        dept: DepartmentId,
+        desk: Uuid,
+        key: &str,
+    ) -> (WorkflowId, RunId) {
         let src = json!({
             "format_version": 1,
             "workflow_id": Uuid::nil().to_string(),
@@ -595,7 +657,6 @@ impl FoldFixture {
         let run = self
             .admit_binding(self.owner, binding, desk, json!({}), key)
             .await;
-        self.drive_run_until(run, &["succeeded"]).await;
         (wf, run)
     }
 
@@ -3386,3 +3447,6 @@ async fn learning_fold_unreviewed_fold_out_of_scope_is_refused_before_review() {
     assert!(!auto_out.to_string().contains("Legal secret rule"));
     assert!(!auto_out.to_string().contains("Legal-only instructions."));
 }
+
+#[path = "sandbox_learning_tests.rs"]
+mod sandbox_learning;

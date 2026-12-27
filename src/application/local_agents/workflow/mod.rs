@@ -165,6 +165,11 @@ impl<P: LocalAgentWorkflow> WorkflowHandler for LocalAgentHandler<P> {
                     safety: RetrySafety::SafeToRetry,
                 }))
             }
+            Err(AppError::Execution(crate::app_error::ExecutionFailure::Sandbox(error))) => {
+                WorkflowHandlerOutcome::Completed(Err(
+                    crate::application::workflow::actions::sandbox_step_failure(error),
+                ))
+            }
             Err(AppError::WorkflowGuard(violation)) => WorkflowHandlerOutcome::Completed(Err(
                 crate::application::workflow::actions::guard_step_failure(
                     "local_agent",

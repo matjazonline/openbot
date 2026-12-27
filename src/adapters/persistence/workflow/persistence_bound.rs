@@ -17,6 +17,27 @@ use std::sync::{
 use std::time::Duration;
 use tokio::time::Instant;
 
+/// Keep a sandbox fill, including its deferred commit checks, within the production lease window.
+pub(super) async fn begin_sandbox_claim(
+    pool: &PgPool,
+    production_claimed: bool,
+) -> AppResult<Option<Transaction<'static, Postgres>>> {
+    let mut tx = if production_claimed {
+        let Some(tx) = pool.try_begin().await? else {
+            return Ok(None);
+        };
+        tx
+    } else {
+        pool.begin().await?
+    };
+    sqlx::query(
+        "SELECT set_config('lock_timeout','100ms',true),set_config('statement_timeout','1s',true)",
+    )
+    .execute(&mut *tx)
+    .await?;
+    Ok(Some(tx))
+}
+
 const ACQUIRING: u8 = 0;
 const RUNNING: u8 = 1;
 /// COMMIT may have been sent: only resolution can tell.

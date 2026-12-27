@@ -18,14 +18,32 @@ pub(super) async fn create(
     skill: &NewSkill,
 ) -> AppResult<()> {
     let unit = bound.unit(&skill.unit)?;
-    let created = crate::adapters::persistence::skill::create_company_skill_on(
-        tx,
-        context.actor(),
-        context.company(),
-        unit,
-        &new_write(skill, context.actor()),
-    )
-    .await?;
+    let mut write = new_write(skill, context.actor());
+    let created = if let Some(setup) = context.setup {
+        write.files = setup.attachments.get(skill.slug.as_str()).cloned();
+        crate::adapters::persistence::skill::create_setup_skill_on(
+            tx,
+            setup.authority,
+            context.actor(),
+            context.company(),
+            unit,
+            &write,
+        )
+        .await?
+    } else {
+        crate::adapters::persistence::skill::create_company_skill_on(
+            tx,
+            context.actor(),
+            context.company(),
+            unit,
+            &write,
+        )
+        .await?
+    };
+    if context.setup.is_some() && write.files.as_ref().is_some_and(|files| !files.is_empty()) {
+        super::sandbox_setup::assets::protect(tx, context.company(), "attachment", created.id)
+            .await?;
+    }
     bound.skills.insert(skill.slug.to_string(), created.id);
     Ok(())
 }

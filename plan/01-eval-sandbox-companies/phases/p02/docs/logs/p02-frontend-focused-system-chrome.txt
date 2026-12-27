@@ -1,0 +1,27 @@
+✔ library payload carries the agent's own fields and no retired runtime fields (1.052834ms)
+✔ accepted library writes show progress, prevent duplicate submits, and restore on failure (0.387708ms)
+✔ response form supports keyboard navigation and submit and shows request progress without dropping form fields (7430.521667ms)
+✔ calls-from-agents block offers the desk id read-only, reachable by keyboard, and copyable with or without the clipboard API (2247.486417ms)
+✔ late attribution and reconnect keep both replies, composer and stream owner (8568.682875ms)
+✔ a reconnect backlog keeps an explicit 200-message live window and the composer (1158.365584ms)
+✔ a late body read cannot remove preserved steps after a cancel or navigation (9662.730791ms)
+✔ an actual SSE disconnect reconciles and preserves an unfinished note and disclosure (1942.343125ms)
+✔ a waiting parent refreshes a child badge on the child wakeup without reconnecting (1015.5715ms)
+✔ board: two window reads completing out of order show the later choice (830.400833ms)
+✔ board: opening a run while a filter read is in flight keeps the chosen filters (1640.91775ms)
+✔ list: a wake-up during a filter read reads the new filter instead of undoing it (1213.847875ms)
+✔ board: a filter change while a wake-up read is in flight wins (916.225166ms)
+✔ board: a burst of run events reads at most once per two seconds and shows the final state (7599.026083ms)
+✔ board: constant change still reads every two seconds and never starves (11340.242833ms)
+✔ phone: a stream-driven or polled pane reload leaves the reader on the list; opening a run still moves them (1731.806916ms)
+✔ board: reads slower than the interval never overlap and keep landing under constant change (12739.478125ms)
+✔ board: a run change during a filter read is read again after it, on the new leaf (6252.827875ms)
+✔ board: two quick filter changes do not leave the coalescer waiting for ever (3089.4055ms)
+ℹ tests 19
+ℹ suites 0
+ℹ pass 19
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 60259.943125

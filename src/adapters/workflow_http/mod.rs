@@ -133,12 +133,16 @@ impl RemoteAction for HttpProvider {
     }
     async fn invoke(&self, action: &FrozenAction, _: &ProviderInvocation) -> AppResult<Value> {
         tokio::time::timeout(Duration::from_secs(30), async {
+            let policy = self
+                .policy
+                .for_company(self.persistence.pool(), action.scope().company)
+                .await?;
             let (connection, authentication, _) = self
                 .persistence
                 .http_for_action_with_request(action)
                 .await?;
             authentication.into_owned()?;
-            let client = client(&self.policy, &connection.origin).await?;
+            let client = client(&policy, &connection.origin).await?;
             // DNS may have waited: reload revocation, rotated credentials, and compiled spec
             // operation atomically after resolution, immediately before sending HTTP.
             let (connection, authentication, request) = self

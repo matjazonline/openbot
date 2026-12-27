@@ -4,6 +4,7 @@ mod moves;
 mod permissions;
 mod rows;
 mod search;
+pub(in crate::adapters::persistence) mod setup;
 mod writes;
 use super::{PostgresPersistence, company_invite::authority};
 use crate::{
@@ -35,7 +36,7 @@ async fn authorize(
             "Stored company ownership is inconsistent".into(),
         ));
     }
-    Ok(current.actor)
+    current.content_actor(scope.actor_id)
 }
 fn authorize_layers(actor: LevelActor, layers: &[KnowledgeLayerSize]) -> AppResult<()> {
     if layers.is_empty() || layers.len() > MAX_KNOWLEDGE_FILES {

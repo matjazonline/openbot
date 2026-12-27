@@ -49,7 +49,7 @@ async fn locate(
         },
     )
     .await?;
-    if facts.actor != actor {
+    if facts.actor != actor.into() {
         return Err(missing());
     }
     http::runtime::frozen_inputs(

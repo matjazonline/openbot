@@ -28,6 +28,9 @@ impl AgentDraftPersistence for PostgresPersistence {
     async fn delete_company_agent(&self, scope: AgentPublicationScope) -> AppResult<()> {
         bounded(async {
             let mut tx = super::agent_publication::begin_authorized(self, scope).await?;
+            use super::agent_publication::{SetupToolProjection, check_setup_tool_projection};
+            check_setup_tool_projection(&mut tx, scope, SetupToolProjection::Draft(&[])).await?;
+            check_setup_tool_projection(&mut tx, scope, SetupToolProjection::ClearActive).await?;
             let locks = super::agent::lock_agent_delete_on(&mut tx, scope.agent.as_uuid())
                 .await?
                 .ok_or_else(crate::use_cases::agent::agent_not_found)?;
@@ -61,6 +64,23 @@ pub(in crate::adapters::persistence) async fn save_company_agent_on(
     request: &mut SaveCompanyAgent,
 ) -> AppResult<super::agent::AgentDb> {
     super::agent_publication::LockedAgentPublication::lock(tx, request.scope).await?;
+    save_locked_draft_on(tx, request, false).await
+}
+
+pub(in crate::adapters::persistence) async fn save_setup_agent_on(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    setup: &super::company_agent::SetupAgent<'_>,
+    request: &mut SaveCompanyAgent,
+) -> AppResult<super::agent::AgentDb> {
+    setup.lock_on(tx, request.scope).await?;
+    save_locked_draft_on(tx, request, true).await
+}
+
+async fn save_locked_draft_on(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    request: &mut SaveCompanyAgent,
+    creating: bool,
+) -> AppResult<super::agent::AgentDb> {
     let revision: i64 =
         sqlx::query_scalar("SELECT draft_revision FROM agents WHERE company_id=$1 AND id=$2")
             .bind(request.scope.company.as_uuid())
@@ -84,16 +104,25 @@ pub(in crate::adapters::persistence) async fn save_company_agent_on(
             request.scope.agent.as_uuid(),
         )
         .await?;
-        request.write.tool_bindings = Some(
-            choices::resolve(
-                tx,
-                request.scope.company.as_uuid(),
-                request.scope.agent.as_uuid(),
-                &previous,
-                assignments,
-            )
-            .await?,
-        );
+        let bindings = choices::resolve(
+            tx,
+            request.scope.company.as_uuid(),
+            request.scope.agent.as_uuid(),
+            &previous,
+            assignments,
+        )
+        .await?;
+        if !creating {
+            use super::agent_publication::{SetupToolProjection, check_setup_tool_projection};
+            let workflows: Vec<_> = bindings
+                .iter()
+                .filter(|binding| matches!(binding.source, AgentBindingSource::Workflow { .. }))
+                .map(|binding| binding.id.as_uuid())
+                .collect();
+            check_setup_tool_projection(tx, request.scope, SetupToolProjection::Draft(&workflows))
+                .await?;
+        }
+        request.write.tool_bindings = Some(bindings);
     }
     super::agent::update_agent_on(
         tx,

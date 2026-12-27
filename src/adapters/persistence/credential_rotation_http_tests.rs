@@ -2,11 +2,10 @@ use super::*;
 
 #[tokio::test]
 async fn workflow_http_rotation_inventory_preserves_context_and_is_idempotent() {
-    let Some(mut connection) = isolated_connection().await else {
+    let Some((_database, mut connection, company)) = isolated_connection().await else {
         return;
     };
     let (old_writer, rotator) = rotation_ciphers();
-    let company = Uuid::new_v4();
     let id = Uuid::new_v4();
     let context = CredentialContext::workflow_http_credential(company, id);
     let sealed = old_writer
@@ -69,11 +68,10 @@ async fn workflow_http_rotation_inventory_preserves_context_and_is_idempotent() 
 
 #[tokio::test]
 async fn workflow_http_rotation_stale_ciphertext_cannot_overwrite_normal_writer() {
-    let Some(mut connection) = isolated_connection().await else {
+    let Some((_database, mut connection, company)) = isolated_connection().await else {
         return;
     };
     let (old_writer, rotator) = rotation_ciphers();
-    let company = Uuid::new_v4();
     let id = Uuid::new_v4();
     let context = CredentialContext::workflow_http_credential(company, id);
     let sealed = old_writer

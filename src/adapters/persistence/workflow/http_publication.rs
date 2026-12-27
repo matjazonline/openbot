@@ -73,7 +73,11 @@ pub(in crate::adapters::persistence::workflow) async fn capture_on(
         let connection = connection_for_capture_on(db, company, selection.connection, locks)
             .await?
             .ok_or_else(missing)?;
-        if !connection.enabled || (connection.uses_owned_bearer() && !connection.secret_set) {
+        if !connection.enabled
+            || (connection.uses_owned_bearer()
+                && !connection.secret_set
+                && !super::super::sandbox_run::is_sandbox_on(db, company).await?)
+        {
             return Err(missing());
         }
         crate::adapters::persistence::unit_resources::check_definition_reach_on(

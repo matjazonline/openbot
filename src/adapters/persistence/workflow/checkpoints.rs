@@ -296,7 +296,12 @@ pub(super) async fn lock_owner(
         run: fence.scope.run,
         execution: fence.scope.execution,
     };
-    let actor = action_authority::prelock_on(tx, scope).await?;
+    let actor = if super::sandbox_run::is_sandbox_on(tx, scope.company).await? {
+        lease::lock_lease_company_on(tx, scope.company).await?;
+        None
+    } else {
+        action_authority::prelock_on(tx, scope).await?
+    };
     lock_prelocked_owner(tx, fence, bound, actor).await
 }
 
@@ -306,9 +311,20 @@ async fn lock_prelocked_owner(
     bound: &WriteBound,
     actor: Option<WorkflowActor>,
 ) -> AppResult<bool> {
-    let Some(actor) = actor else {
-        return Ok(false);
-    };
+    if actor.is_none() {
+        let scope = fence.scope;
+        if !super::sandbox_run::is_sandbox_on(tx, scope.company).await? {
+            return Ok(false);
+        }
+        super::sandbox_run::require_live_on(tx, scope.company, scope.run).await?;
+        return Ok(
+            lease::lock_prelocked_fence(tx, fence, bound.server_timeout()).await?
+                && lease::live_window(tx, fence, bound.started())
+                    .await?
+                    .is_some(),
+        );
+    }
+    let actor = actor.expect("production authority checked");
     if !lease::lock_prelocked_fence(tx, fence, bound.server_timeout()).await? {
         return Ok(false);
     }
@@ -338,16 +354,18 @@ async fn live(tx: &mut PgConnection, fence: WorkflowFence, bound: &WriteBound) -
 
 /// Current agent/model authority for the immutable prepared selection, taken in the
 /// authority class before any local workflow lock. Missing preparation fails closed.
-async fn authorize_on(
-    tx: &mut PgConnection,
-    fence: WorkflowFence,
-) -> AppResult<Option<WorkflowActor>> {
+async fn authorize_on(tx: &mut PgConnection, fence: WorkflowFence) -> AppResult<Option<()>> {
     let scope = ActionScope {
         company: fence.scope.company,
         run: fence.scope.run,
         execution: fence.scope.execution,
     };
-    let actor = action_authority::prelock_on(tx, scope).await?;
+    let actor = if super::sandbox_run::is_sandbox_on(tx, scope.company).await? {
+        lease::lock_lease_company_on(tx, scope.company).await?;
+        None
+    } else {
+        action_authority::prelock_on(tx, scope).await?
+    };
     authorize_prelocked_on(tx, fence, actor).await
 }
 
@@ -355,7 +373,7 @@ async fn authorize_prelocked_on(
     tx: &mut PgConnection,
     fence: WorkflowFence,
     actor: Option<WorkflowActor>,
-) -> AppResult<Option<WorkflowActor>> {
+) -> AppResult<Option<()>> {
     let prepared: Value = sqlx::query_scalar(
         "SELECT workflow_prepared FROM task_harness_runs WHERE company_id=$1
           AND workflow_run_id=$2 AND workflow_execution_id=$3 AND task_id=$4",
@@ -373,11 +391,11 @@ async fn authorize_prelocked_on(
         execution: fence.scope.execution,
     };
     // The model owner already holds its applicable account union and company.
-    let Some(actor) = actor else {
+    if actor.is_none() && !super::sandbox_run::is_sandbox_on(tx, scope.company).await? {
         return Ok(None);
-    };
+    }
     super::agent_preparation::current_on(tx, scope, &prepared).await?;
-    Ok(Some(actor))
+    Ok(Some(()))
 }
 
 const SAVED_SELECT: &str = "SELECT id,checkpoint,workflow_prepared,model_blocked_decision,model_request_id,model_generation,model_worker_id,model_attempt FROM task_harness_runs

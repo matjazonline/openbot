@@ -63,7 +63,7 @@ pub(super) async fn status_on(
             .map(JevModel::resource_contract)
             .collect(),
         authorized: true,
-        readiness: if connection.enabled {
+        readiness: if connection.enabled || sandbox_run::is_sandbox_on(db, company).await? {
             ResourceReadiness::Ready
         } else {
             ResourceReadiness::Revoked
@@ -205,8 +205,15 @@ pub(super) async fn publication_on(
 ) -> AppResult<()> {
     let requirements = required_models(bundle)?;
     for model in requirements.values().flatten().collect::<BTreeSet<_>>() {
-        let available: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM company_typesafe_connections WHERE company_id=$1 AND enabled AND $2=ANY(models))")
-            .bind(bundle.company_id().as_uuid()).bind(model.as_str()).fetch_one(&mut *db).await?;
+        let available: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM company_typesafe_connections
+               WHERE company_id=$1 AND $2=ANY(models)
+                 AND (enabled OR (sandbox_stub AND NOT company_is_production(company_id))))",
+        )
+        .bind(bundle.company_id().as_uuid())
+        .bind(model.as_str())
+        .fetch_one(&mut *db)
+        .await?;
         if !available {
             return Err(revoked());
         }

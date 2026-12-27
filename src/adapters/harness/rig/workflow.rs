@@ -485,16 +485,26 @@ where
             .await?;
         let selection = launch.prepared.selection().agent();
         let settings = selection.hosted_model()?;
-        let model = self
-            .providers
-            .model(&ResolvedModelRequest {
-                provider: &settings.provider.as_str().into(),
-                model: &settings.model.as_str().into(),
-                secret: &launch.secret,
-                endpoint: endpoint(selection.agent_id.as_uuid()).as_deref(),
-            })
-            .map_err(|_| invalid("Rig model configuration unavailable"))?;
-        let secret = launch.secret.expose_secret();
+        let (model, secret) = match &launch.source {
+            crate::application::workflow::agent::AgentModelSource::Production(secret) => {
+                let model = self
+                    .providers
+                    .model(&ResolvedModelRequest {
+                        provider: &settings.provider.as_str().into(),
+                        model: &settings.model.as_str().into(),
+                        secret,
+                        endpoint: endpoint(selection.agent_id.as_uuid()).as_deref(),
+                    })
+                    .map_err(|_| invalid("Rig model configuration unavailable"))?;
+                (
+                    super::execution::ExecutionModel::Production(model),
+                    secret.expose_secret(),
+                )
+            }
+            crate::application::workflow::agent::AgentModelSource::Sandbox(script) => {
+                (super::execution::ExecutionModel::Sandbox(script), "")
+            }
+        };
         let mut execution = Execution {
             inputs: InputCounts::prepared(&spec.initial_prompt, &spec.seed)?,
             binding: Box::new(binding),
@@ -598,6 +608,17 @@ fn failure(error: &AppError) -> WorkflowFailure {
     }
     if let AppError::WorkflowGuard(violation) = error {
         return crate::application::workflow::actions::guard_step_failure("agent", violation);
+    }
+    if let AppError::Execution(ExecutionFailure::Sandbox(refusal)) = error {
+        return WorkflowFailure {
+            failure: StepFailure::new(
+                Terminal,
+                FailureCode::parse(refusal.code()).expect("static sandbox failure code"),
+                None,
+            )
+            .expect("bounded sandbox failure"),
+            safety: RetrySafety::SafeToRetry,
+        };
     }
     let (class, suffix) = match error {
         AppError::Execution(ExecutionFailure::Budget) => (Terminal, "budget"),

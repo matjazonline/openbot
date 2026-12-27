@@ -1,10 +1,12 @@
 use super::*;
-use crate::application::workflow::{lease::ClaimedWorkflow, polling::WorkflowStepKind};
+use crate::application::workflow::{
+    binding::BindingRunAs, lease::ClaimedWorkflow, polling::WorkflowStepKind,
+};
 use std::collections::BTreeMap;
 
 /// The locked run's actor, frozen bundle and saved binding resources (shared with MCP).
 pub(in crate::adapters::persistence::workflow) struct RunFacts {
-    pub(in crate::adapters::persistence::workflow) actor: WorkflowActor,
+    pub(in crate::adapters::persistence::workflow) actor: BindingRunAs,
     pub(in crate::adapters::persistence::workflow) bundle: std::sync::Arc<PublishedBundle>,
     pub(in crate::adapters::persistence::workflow) resources:
         BTreeMap<crate::domain::workflow::ResourceName, RuntimeResourceId>,
@@ -13,12 +15,21 @@ pub(in crate::adapters::persistence::workflow) async fn facts(
     tx: &mut Transaction<'_, Postgres>,
     scope: ActionScope,
 ) -> AppResult<RunFacts> {
-    let prefix = action_authority::prelock_live_on(tx, scope, None).await?;
-    let actor = prefix.actor.ok_or_else(missing)?;
-    let (actor_id, bundle, resources): (Uuid, Vec<u8>, Value) = sqlx::query_as(&prefix.locks.sql("SELECT actor_id,stored.bundle AS bundle,resources FROM workflow_runs AS run LEFT JOIN workflow_bundles AS stored ON stored.company_id=run.company_id AND stored.digest=run.bundle_digest WHERE run.company_id=$1 AND id=$2 AND state IN ('queued','running') AND deadline>clock_timestamp() FOR UPDATE OF run"))
+    let (actor, prefix) = if sandbox_run::is_sandbox_on(tx, scope.company).await? {
+        lease::lock_lease_company_on(tx, scope.company).await?;
+        let current = sandbox_run::current_seat_on(tx, scope.company, scope.run).await?;
+        (current.0, None)
+    } else {
+        let prefix = action_authority::prelock_live_on(tx, scope, None).await?;
+        (prefix.actor.ok_or_else(missing)?.into(), Some(prefix))
+    };
+    let locks = prefix.map_or(super::super::row_locks::RowLocks::Wait, |prefix| {
+        prefix.locks
+    });
+    let (user, standin, bundle, resources): (Option<Uuid>, Option<Uuid>, Vec<u8>, Value) = sqlx::query_as(&locks.sql("SELECT actor_id,actor_standin_principal_id,stored.bundle AS bundle,resources FROM workflow_runs AS run LEFT JOIN workflow_bundles AS stored ON stored.company_id=run.company_id AND stored.digest=run.bundle_digest WHERE run.company_id=$1 AND id=$2 AND state IN ('queued','running') AND deadline>clock_timestamp() FOR UPDATE OF run"))
         .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).fetch_optional(&mut **tx).await
-        .map_err(|error| prefix.error(error.into()))?.ok_or_else(missing)?;
-    if actor_id != actor.user_id() {
+        .map_err(|error| match prefix { Some(prefix) => prefix.error(error.into()), None => error.into() })?.ok_or_else(missing)?;
+    if (user, standin) != actor.columns() {
         return Err(conflict());
     }
     Ok(RunFacts {
@@ -87,8 +98,9 @@ pub(in crate::adapters::persistence::workflow) fn context(facts: &RunFacts) -> A
         sheets: None,
         gmail: None,
         integration: None,
+        sandbox_integration: false,
         origin: crate::application::agent::ToolCallOrigin::Workflow,
-        actor: facts.actor.user_id(),
+        actor: facts.actor.into(),
         capability_ceiling: facts
             .bundle
             .snapshots()
@@ -210,6 +222,11 @@ impl HttpActionPreparation for PostgresPersistence {
         )
         .await?;
         let mut result = request(scope, &facts, id, tool, arguments)?;
+        if facts.actor.user().is_none() {
+            result.context.sandbox_integration = sandbox_metadata_on(&mut tx, &result).await?;
+            tx.commit().await?;
+            return Ok(result);
+        }
         let connection = connection_on(&mut tx, scope.company, id)
             .await?
             .ok_or_else(missing)?;
@@ -263,6 +280,11 @@ impl HttpActionPreparation for PostgresPersistence {
                 &result.arguments,
             )
             .await?;
+            if facts.actor.user().is_none() {
+                result.context.sandbox_integration = sandbox_metadata_on(&mut tx, &result).await?;
+                tx.commit().await?;
+                return Ok(result);
+            }
             let connection = connection_on(&mut tx, scope.company, call.connection)
                 .await?
                 .ok_or_else(missing)?;
@@ -296,13 +318,15 @@ impl HttpActionPreparation for PostgresPersistence {
         {
             return Err(missing());
         }
-        if matches!(
-            connection_on(&mut tx, scope.company, call.connection)
-                .await?
-                .ok_or_else(missing)?
-                .credential_source,
-            crate::domain::integrations::authority::CredentialSource::Integration(_)
-        ) {
+        if facts.actor.user().is_some()
+            && matches!(
+                connection_on(&mut tx, scope.company, call.connection)
+                    .await?
+                    .ok_or_else(missing)?
+                    .credential_source,
+                crate::domain::integrations::authority::CredentialSource::Integration(_)
+            )
+        {
             return Err(missing());
         }
         validate_http_arguments_on(
@@ -313,9 +337,31 @@ impl HttpActionPreparation for PostgresPersistence {
             &call.arguments,
         )
         .await?;
-        let result = request(scope, &facts, call.connection, tool, call.arguments.clone())?;
-        ready_on(&mut tx, &result).await?;
+        let mut result = request(scope, &facts, call.connection, tool, call.arguments.clone())?;
+        if facts.actor.user().is_none() {
+            result.context.sandbox_integration = sandbox_metadata_on(&mut tx, &result).await?;
+        } else {
+            ready_on(&mut tx, &result).await?;
+        }
         tx.commit().await?;
         Ok(result)
     }
+}
+
+async fn sandbox_metadata_on(
+    tx: &mut Transaction<'_, Postgres>,
+    request: &ActionRequest,
+) -> AppResult<bool> {
+    let company = request.scope.company;
+    let id = http_target(&request.target)?;
+    let integration: bool = sqlx::query_scalar(
+        "SELECT sandbox_integration_stub FROM workflow_http_connections WHERE company_id=$1 AND id=$2 AND enabled FOR SHARE",
+    )
+    .bind(company.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(missing)?;
+    policy_on(tx, company, id, &request.contract).await?;
+    Ok(integration)
 }

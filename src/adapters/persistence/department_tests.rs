@@ -1180,7 +1180,7 @@ mod blueprint_apply_origin;
 #[path = "blueprint_binding_tests.rs"]
 mod blueprint_binding;
 #[path = "blueprint_carried_tests.rs"]
-mod blueprint_carried;
+pub(in crate::adapters::persistence) mod blueprint_carried;
 #[path = "blueprint_tests.rs"]
 mod blueprint_export;
 #[path = "blueprint_external_triggers_tests.rs"]

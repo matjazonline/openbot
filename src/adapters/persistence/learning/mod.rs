@@ -1,6 +1,6 @@
 //! Postgres persistence for learnings, learning modes, and model-step practice loading.
 pub(crate) mod fold;
-mod pass;
+pub(in crate::adapters::persistence) mod pass;
 mod practices;
 pub(in crate::adapters::persistence) mod rows;
 pub(crate) mod run_practices;
@@ -14,7 +14,7 @@ use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::{
-    adapters::persistence::{PostgresPersistence, workflow::management},
+    adapters::persistence::{PostgresPersistence, administration, workflow::management},
     app_error::{AppError, AppResult},
     application::{
         learning::{
@@ -27,7 +27,8 @@ use crate::{
     },
     domain::workflow::{CompanyId, WorkflowId},
     entities::{
-        access_level::AccessLevel,
+        access_level::{AccessLevel, LevelActor},
+        creation::CreationProvenance,
         department::DepartmentId,
         learning::{
             DepartmentLearningSettings, DeskLearningSettings, DeskLearningSummary, Learning,
@@ -38,6 +39,82 @@ use crate::{
 
 pub(crate) use practices::{PracticeStep, load_practices_on};
 pub(crate) use writes::check_reparent_chain_cap_on;
+
+/// A checked learning writer inside the current persistence transaction.
+#[derive(Clone)]
+pub(super) enum LearningWriter {
+    Person {
+        actor: WorkflowActor,
+        level: Option<LevelActor>,
+    },
+    StandIn {
+        principal: Uuid,
+        level: AccessLevel,
+        root_role: Option<String>,
+    },
+}
+
+impl LearningWriter {
+    pub(super) fn cleared(&self, required: AccessLevel) -> bool {
+        match self {
+            Self::Person { level, .. } => level
+                .is_some_and(|level| level.membership.is_owner() || level.access_level >= required),
+            Self::StandIn { level, .. } => *level >= required,
+        }
+    }
+
+    pub(super) async fn provenance_on(
+        &self,
+        db: &mut PgConnection,
+    ) -> AppResult<CreationProvenance> {
+        match self {
+            Self::Person { actor, .. } => rows::actor_provenance_on(db, actor.user_id()).await,
+            Self::StandIn { .. } => Ok(CreationProvenance::system()),
+        }
+    }
+
+    pub(super) async fn manages_on(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        company: CompanyId,
+        target: ManagementTarget,
+    ) -> AppResult<bool> {
+        match self {
+            Self::Person { actor, .. } => {
+                Ok(
+                    administration::management_role_on(tx, actor.user_id(), company, target)
+                        .await?
+                        .is_some(),
+                )
+            }
+            Self::StandIn {
+                principal,
+                root_role,
+                ..
+            } => {
+                let (query, target_id) = match target {
+                    ManagementTarget::Unit(unit) => (
+                        "SELECT public.unit_management_role_for_principal($1,$2,$3,$4) IS NOT NULL",
+                        unit.as_uuid(),
+                    ),
+                    ManagementTarget::Definition(workflow) => (
+                        "SELECT EXISTS (SELECT 1 FROM public.workflow_definition_management_units($1,$2) AS units(unit)
+                           WHERE public.unit_management_role_for_principal($1,units.unit,$3,$4) IS NOT NULL)",
+                        workflow.as_uuid(),
+                    ),
+                    _ => return Ok(false),
+                };
+                Ok(sqlx::query_scalar(query)
+                    .bind(company.as_uuid())
+                    .bind(target_id)
+                    .bind(principal)
+                    .bind(root_role)
+                    .fetch_one(&mut **tx)
+                    .await?)
+            }
+        }
+    }
+}
 
 fn actor_of(actor: Uuid) -> AppResult<WorkflowActor> {
     WorkflowActor::authenticated(actor)

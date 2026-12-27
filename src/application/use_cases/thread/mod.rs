@@ -513,6 +513,8 @@ pub struct InboundIngestResult {
     /// Why nothing was stored. `None` on the accepted path.
     pub rejection: Option<IngestRejection>,
     pub thread: Option<Thread>,
+    /// The stored message's canonical identity, shared across its thread projections.
+    pub canonical_message_id: Option<CanonicalMessageId>,
     pub inbound_message: Option<Message>,
     pub company: Option<Company>,
     pub channel: Option<Channel>,
@@ -563,6 +565,7 @@ impl InboundIngestResult {
             accepted: false,
             rejection: Some(rejection),
             thread: None,
+            canonical_message_id: None,
             inbound_message: None,
             company: None,
             channel: None,

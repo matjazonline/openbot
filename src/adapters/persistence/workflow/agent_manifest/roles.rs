@@ -77,12 +77,17 @@ async fn load_context_on(
            WHERE department.company_id=$1 AND department.id=$2 \
            UNION ALL SELECT parent.id,parent.parent_id,chain.depth+1 FROM departments AS parent \
            JOIN chain ON chain.parent_id=parent.id WHERE parent.company_id=$1 AND chain.depth<$3 \
-         ) SELECT chain.id AS department,vocabulary.role,holder.principal_id AS principal,principal.kind,principal.agent_id AS agent,coalesce(holder.decider,false) AS decider \
+         ) SELECT chain.id AS department,vocabulary.role,holder.principal_id AS principal,holder.kind,holder.agent_id AS agent,coalesce(holder.decider,false) AS decider \
          FROM chain CROSS JOIN unnest($5::text[]) AS vocabulary(role) \
-         LEFT JOIN LATERAL (SELECT principal_id,decider FROM department_roles \
-             WHERE company_id=$1 AND department_id=chain.id AND role=vocabulary.role \
-             ORDER BY principal_id LIMIT $4) AS holder ON true \
-         LEFT JOIN principals AS principal ON principal.company_id=$1 AND principal.id=holder.principal_id \
+         LEFT JOIN LATERAL (
+             SELECT placement.principal_id, placement.decider, principal.kind, principal.agent_id
+             FROM department_roles AS placement
+             JOIN principals AS principal
+               ON (principal.company_id, principal.id)=(placement.company_id, placement.principal_id)
+             WHERE placement.company_id=$1 AND placement.department_id=chain.id AND placement.role=vocabulary.role
+               AND (company_is_production($1) OR principal.kind <> 'person')
+             ORDER BY placement.principal_id LIMIT $4
+         ) AS holder ON true \
          ORDER BY chain.depth,vocabulary.role,holder.principal_id",
     )
     .bind(company.as_uuid()).bind(department.as_uuid())
@@ -117,6 +122,7 @@ fn facts_from_rows(rows: Vec<HolderRow>) -> AppResult<RoleFacts> {
             Some("person") => PrincipalKind::Person,
             Some("external") => PrincipalKind::External,
             Some("system") => PrincipalKind::System,
+            Some("standin") => PrincipalKind::Standin,
             _ => return Err(invalid()),
         };
         let role = row.role.parse::<DepartmentRole>().map_err(|_| invalid())?;
@@ -231,15 +237,18 @@ impl Closure {
             .await?;
             for capture in self.roles.values() {
                 let valid = if capture.principals.contains(&principal) {
-                    actual
-                        == Some(capture.agent.map_or_else(
-                            || ("person".into(), None),
-                            |agent| ("agent".into(), Some(agent.as_uuid())),
-                        ))
+                    match capture.agent {
+                        Some(agent) => actual.as_ref().is_some_and(|(kind, identity)| {
+                            kind == "agent" && *identity == Some(agent.as_uuid())
+                        }),
+                        None => actual.as_ref().is_some_and(|(kind, identity)| {
+                            matches!(kind.as_str(), "person" | "standin") && identity.is_none()
+                        }),
+                    }
                 } else if capture.informed.contains(&principal) {
-                    actual
-                        .as_ref()
-                        .is_some_and(|(kind, _)| matches!(kind.as_str(), "person" | "agent"))
+                    actual.as_ref().is_some_and(|(kind, _)| {
+                        matches!(kind.as_str(), "person" | "agent" | "standin")
+                    })
                 } else {
                     continue;
                 };

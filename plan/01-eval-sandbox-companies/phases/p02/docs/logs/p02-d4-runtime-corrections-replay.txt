@@ -1,0 +1,33 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 9 tests
+test adapters::http::routes::connection_levels::tests::sandbox_company_route_tests::sandbox_identity_control_http_uses_session_and_replays_canonical_injection ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_controlled_review_replays_one_submission_and_successor ... ok
+test adapters::persistence::workflow::tests::jev_runtime_tests::sandbox_tool_wall_local_agent_and_jev_capture_before_machine_or_provider_reservation ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_identity_cross_desk_call_uses_destination_seat_and_original_controller ... ok
+test adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_room_turn_uses_agreed_local_standin ... ok
+test adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_auth_room_roster_audits_the_local_subject_and_actual_operator ... ok
+test adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_message_claims_bound_siblings_and_preserve_production ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers ... FAILED
+test adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_activation_reservation_survives_lease_expiry ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers' (14746439) panicked at src/adapters/persistence/workflow/sandbox_learning_tests.rs:712:108:
+called `Result::unwrap()` on an `Err` value: RowNotFound
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_activation_reservation_survives_lease_expiry stdout ----
+
+thread 'adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_activation_reservation_survives_lease_expiry' (14746877) panicked at src/adapters/persistence/workflow/sandbox_room_fairness_tests.rs:382:33:
+called `Result::unwrap()` on an `Err` value: DatabaseTimeout("error returned from database: canceling statement due to lock timeout")
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers
+    adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_activation_reservation_survives_lease_expiry
+
+test result: FAILED. 7 passed; 2 failed; 0 ignored; 0 measured; 6533 filtered out; finished in 19.28s
+

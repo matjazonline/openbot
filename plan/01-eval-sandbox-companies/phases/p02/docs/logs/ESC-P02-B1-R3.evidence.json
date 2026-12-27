@@ -1,0 +1,286 @@
+{
+  "version": 1,
+  "round": "ESC-P02-B1-R3",
+  "artifact": "7c71867a33654d7c137eea8d0ec7d7fdb4161f6f2959a8f12d4c1ad6e67a152e",
+  "checks": [
+    {
+      "criteria": [
+        "F3",
+        "D1.6",
+        "02B.5"
+      ],
+      "command": "scripts/tests/sandbox-egress-boundary.sh; scripts/sandbox-egress-boundary-check.sh; integration, transport, workflow sample boundaries; cargo fmt --all -- --check; git diff HEAD --check",
+      "fixture": "Current openbot main worktree and local tooling.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-r3-candidate-static.txt",
+          "sha256": "07878477f7025993d3518580e74744f8b8c433d6969f0f4510f24c23a63aaac5"
+        },
+        {
+          "path": "logs/ESC-P02-R3-udp-gates.txt",
+          "sha256": "b4e7c0c28434d67bb49fba49e811793513352a2191a1fd44ab2dc13fcd242c88"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F3 historical direct UDP baseline"
+      ],
+      "command": "Run the R2 scripts/sandbox-egress-boundary-check.sh with unclassified std and tokio UdpSocket::bind and send_to",
+      "fixture": "Temporary static source fixtures. The snippets are not compiled or executed.",
+      "status": "FAIL",
+      "reason": "The earlier gate accepted zero anchors. The current permanent regression requires both anchors and checks classified file counts.",
+      "files": [
+        {
+          "path": "logs/ESC-P02-R3-udp-baseline.txt",
+          "sha256": "4ff436725f4dae73e9d92e7282160fa6db93539190800d761cdf69bd5c0de684"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F6",
+        "02A.2",
+        "D1.1",
+        "Protocol parity and independent destination enforcement"
+      ],
+      "command": "scripts/test-network-isolation.sh cargo test --locked --offline --lib -- <retained filters> --list; db-run <discovered libtest> --exact <listed cases> --test-threads=2",
+      "fixture": "Exclusive PostgreSQL 18.7 on 127.0.0.1:63996/open_bots_test. Case databases and counted transport peers are isolated.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/ESC-P02-R3.filters.txt",
+          "sha256": "5e392483f8060fc62bdf6756c953837f29098cf14b24edf9be23caacc7c601a5"
+        },
+        {
+          "path": "logs/p02-r3-candidate-discovery.txt",
+          "sha256": "1732a47400c365ccb98dee0489883a462b722eac68dd5afbe0dfb32b2b36fcfb"
+        },
+        {
+          "path": "logs/p02-r3-candidate-replay.txt",
+          "sha256": "145d91dd8495f06a023e870d560a9fe191c9d74e4a9d32b35c746762f2e5da61"
+        },
+        {
+          "path": "logs/p02-r3-candidate-tests.txt",
+          "sha256": "d27bd5b9af41901c8868a4d8b7984c6d5c0b92fd5a8ef6be95e7ed549dbddcd4"
+        },
+        {
+          "path": "logs/ESC-P02-R3-caller-trace.txt",
+          "sha256": "8d3b71b314e5653b3e5816c654da4d13ebbae902d8918431622f91863e499f12"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F6 production HTTP integration wire and reentry"
+      ],
+      "command": "scripts/test-network-isolation.sh <discovered libtest> <four retained production wire selectors> --list; db-run <discovered libtest> --exact <listed cases> --test-threads=1",
+      "fixture": "Exclusive PostgreSQL 18.7 on 127.0.0.1:63996/open_bots_test. Case databases and counted transport peers are isolated.",
+      "status": "PASS",
+      "reason": "All original business, competing-claimant and logging assertions ran. The inherited failure under parallel suite execution is recorded separately.",
+      "files": [
+        {
+          "path": "logs/p02-r3-candidate-supplemental-discovery.txt",
+          "sha256": "49443b5aadd2e6d496384e2bc2f2bc80494cb0abb2ac6b88702c29735b5230c7"
+        },
+        {
+          "path": "logs/p02-r3-candidate-supplemental-serial.txt",
+          "sha256": "1fe1116035282b18891171b62c554cc2699eaf61f611fb2b012c2fc34d410859"
+        },
+        {
+          "path": "logs/p02-r3-candidate-shared-replay.txt",
+          "sha256": "296d6a966d55328789edca72f63a56d593018e6cc80625afe82e8fb59ac4072b"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Existing parallel tracing assertion on the shared HTTP/MCP loopback case"
+      ],
+      "command": "db-run <current and accepted p01 libtests> --exact <the same four listed names> --test-threads=2",
+      "fixture": "Exclusive PostgreSQL 18.7 on 127.0.0.1:63996/open_bots_test. Case databases and counted transport peers are isolated.",
+      "status": "FAIL",
+      "reason": "After business, wire and receipt assertions, both current parallel runs and the accepted p01 executable fail shared_runtime.rs:111 on log.contains(event). The same four cases pass serially in both binaries. Root cause remains unassigned.",
+      "files": [
+        {
+          "path": "logs/p02-r3-candidate-supplemental.txt",
+          "sha256": "9937c7d2e8648d5d2376a6e28efaa2813dc40ff7b1e31d00d24c206d87406583"
+        },
+        {
+          "path": "logs/p02-r3-candidate-supplemental-parallel-replay.txt",
+          "sha256": "1fb7ab1b325a93a162a12ba9896942cac6485bfd8edf20e01232459a2ce8c49b"
+        },
+        {
+          "path": "logs/p02-r3-preexisting-runner-identity.txt",
+          "sha256": "6202b01f5420baa0a550ecf696fe5c7e4aa79c2f14299ada245493a08c0357c0"
+        },
+        {
+          "path": "logs/p02-r3-preexisting-runner-discovery.txt",
+          "sha256": "49443b5aadd2e6d496384e2bc2f2bc80494cb0abb2ac6b88702c29735b5230c7"
+        },
+        {
+          "path": "logs/p02-r3-preexisting-runner-parallel.txt",
+          "sha256": "6057e80d235ea83aae0d94e8553b548c97fb2ada5b2e9e4c0343faf9a29fc54a"
+        },
+        {
+          "path": "logs/p02-r3-preexisting-runner-serial.txt",
+          "sha256": "435ce34afbab46fb02dc7b17ec31a478f67cbba8a05e5413e672cb6ef65a7a42"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "R3 exact selected test inventory"
+      ],
+      "command": "Compare exact discovered tests and successful case names across the current main and supplemental selections",
+      "fixture": "Current openbot main worktree and local tooling.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-r3-candidate-case-reconciliation.txt",
+          "sha256": "0ad13cacbb6e06358931eeefc06590e0d84ec11ce469c7017073661e81742e06"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Unchanged P02 contracts, migration, source module roots, and decision UI"
+      ],
+      "command": "Compare byte content of all R2 and R3 changed paths against the pre-correction retained source, review unchanged obligations and keep exercised R2 records for those paths",
+      "fixture": "Exclusive PostgreSQL 18.7 on 127.0.0.1:63996/open_bots_test. Case databases and counted transport peers are isolated.",
+      "status": "PASS",
+      "reason": "R3 changes no schema, module roots, UI or unrelated runtime behaviors. F3 and F6 have current executed evidence.",
+      "files": [
+        {
+          "path": "logs/ESC-P02-R3-candidate-delta.txt",
+          "sha256": "bf3cf18324ae95df2d65097cc76c741d6aa36949f6a32266be93b128cd2e9a34"
+        },
+        {
+          "path": "logs/ESC-P02-B1-R2.evidence.json",
+          "sha256": "9bbc9b0127a6cc5b54a86e0dc68d64ff4005c55e8ce229ef45d9ba3df056a413"
+        },
+        {
+          "path": "logs/ESC-P02-B1-R2-B-tests.txt",
+          "sha256": "eb2e8fd26150a4b184d0fbc2215875b058176372ba57e60bc9ee58099ded5079"
+        },
+        {
+          "path": "logs/p02-r2-migration.txt",
+          "sha256": "9a79d0449b5551d9f80efba06a33362d2d90a23537dc96916643be98cc1e51a4"
+        },
+        {
+          "path": "logs/p02-r2-hosted-recheck-browser.txt",
+          "sha256": "3656a0d07cdffb9bf1b7b06c7a9d27ba457ebccd3d2db577986b1a3847a24c40"
+        },
+        {
+          "path": "logs/p02-r2-hosted-recheck-source-modules.txt",
+          "sha256": "4feefb7103b62ec5a5bf8532fa2c0c3d95fb372fb0fb8bb8dfbffcaf5d766682"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "SQLx cache and offline build"
+      ],
+      "command": "SQLX_OFFLINE=false db-run cargo sqlx prepare --check -- --all-targets --locked --offline; compare metadata entry hashes; scripts/test-network-isolation.sh cargo check --locked --offline --all-targets",
+      "fixture": "Exclusive PostgreSQL 18.7 on 127.0.0.1:63996/open_bots_test. Case databases and counted transport peers are isolated.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-r3-candidate-sqlx-check.txt",
+          "sha256": "ce3a54c0fd58b5eaa6da9ff9b3155092e67336e3f1ac1a89941a5644272f024d"
+        },
+        {
+          "path": "logs/p02-r3-candidate-sqlx-metadata.txt",
+          "sha256": "876ceab003aa49b7717b338a6badffd156c5ab3922a9c2d2d79c052b73a441cf"
+        },
+        {
+          "path": "logs/p02-r3-candidate-offline-all-targets.txt",
+          "sha256": "5ef2c63470706abed56c0a92fc1f5f30786bf69a814862e4774276e7a5904027"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Repository context graph"
+      ],
+      "command": "trail build",
+      "fixture": "Current openbot main worktree and local tooling.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-r3-candidate-trail.txt",
+          "sha256": "75b4beef15bc1a05447365c5fb14664cf0aeda1e4a965b0edd6bbe5aa4f76eea"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Repository context graph checker"
+      ],
+      "command": "trail check",
+      "fixture": "Current openbot main worktree and local tooling.",
+      "status": "FAIL",
+      "reason": "The checker retains lexical reports and the 400 KB coverage warning. See the prior and R3 TASK dispositions.",
+      "files": [
+        {
+          "path": "logs/p02-r3-candidate-trail.txt",
+          "sha256": "75b4beef15bc1a05447365c5fb14664cf0aeda1e4a965b0edd6bbe5aa4f76eea"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Private fixture credential scan"
+      ],
+      "command": "db-run python3 <literal fixture credential scanner>",
+      "fixture": "Exclusive PostgreSQL 18.7 on 127.0.0.1:63996/open_bots_test. Case databases and counted transport peers are isolated.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-r3-candidate-credential-scan.txt",
+          "sha256": "f33301562f5ce2de568124ad44c77124d3a5f14fe3a53b1970f20e9961ba7940"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Full D4 attempt learning and installer",
+        "ESC-C003 r1",
+        "ESC-C004 r1",
+        "ESC-C005 r1"
+      ],
+      "command": "Execute the actual clone/snapshot installer and observe results in an instantiated attempt",
+      "fixture": "Current openbot main worktree and local tooling.",
+      "status": "NOT EXERCISED",
+      "reason": "P03 owns hosted publication, inert integration mapping and reserved endpoint setup. P02 exercises already shaped fixtures."
+    },
+    {
+      "criteria": [
+        "02A.4 optional run and turn fields on an intercepted sandbox email"
+      ],
+      "command": "Run-linked sandbox email at the delivery worker",
+      "fixture": "Exclusive PostgreSQL 18.7 on 127.0.0.1:63996/open_bots_test. Case databases and counted transport peers are isolated.",
+      "status": "NOT EXERCISED",
+      "reason": "Supported sandbox roots use in-app-only policy and propagate it to children. There is no current sandbox workflow producer of such an email candidate."
+    },
+    {
+      "criteria": [
+        "02B live eval provider"
+      ],
+      "command": "Authorized live-eval-provider runtime test",
+      "fixture": "Current openbot main worktree and local tooling.",
+      "status": "NOT EXERCISED",
+      "reason": "The live-grant issuer belongs to the company-evals plan."
+    },
+    {
+      "criteria": [
+        "Plan-wide full verification"
+      ],
+      "command": "scripts/check.sh",
+      "fixture": "Current openbot main worktree and local tooling.",
+      "status": "NOT EXERCISED",
+      "reason": "The full suite is reserved for p03."
+    }
+  ]
+}

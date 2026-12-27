@@ -195,6 +195,11 @@ pub fn client_credential_label(namespace: NamespaceExternalId) -> String {
 /// tools otherwise. A current read, never a cached one.
 #[async_trait]
 pub trait MemoryPublicationGate: Send + Sync {
+    async fn uses_local_memory(
+        &self,
+        company: crate::domain::workflow::CompanyId,
+    ) -> crate::app_error::AppResult<bool>;
+
     async fn memory_enabled(
         &self,
         company: crate::domain::workflow::CompanyId,

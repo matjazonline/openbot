@@ -22,6 +22,7 @@ pub(super) enum PendingFailure {
     /// A connect card's consent proposal was expired, consumed or did not match at park
     /// (fix-review 3.2): parking would leave a card that refuses every submit.
     ProposalUnavailable,
+    Sandbox(crate::app_error::SandboxFailure),
 }
 impl PendingFailure {
     fn code(self) -> &'static str {
@@ -40,6 +41,7 @@ impl PendingFailure {
             }
             Self::HandOffInvalid => crate::application::workflow::channel_call::HAND_OFF_INVALID,
             Self::ProposalUnavailable => "integration.proposal_unavailable",
+            Self::Sandbox(failure) => failure.code(),
         }
     }
 }

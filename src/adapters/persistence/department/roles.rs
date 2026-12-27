@@ -24,6 +24,7 @@ pub(crate) async fn assign_department_role_on(
         principal,
         false,
         Some(assignment),
+        None,
     )
     .await?;
     audit::record_role_placement_on(

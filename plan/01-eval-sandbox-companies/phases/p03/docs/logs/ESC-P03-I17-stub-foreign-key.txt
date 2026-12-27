@@ -1,0 +1,6 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+sandbox_connection_stubs_company_id_http_id_fkey|f|f|FOREIGN KEY (company_id, http_id) REFERENCES workflow_http_connections(company_id, id) ON DELETE CASCADE
+sandbox_connection_stubs_company_id_mcp_id_fkey|f|f|FOREIGN KEY (company_id, mcp_id) REFERENCES company_mcp_connections(company_id, id) ON DELETE CASCADE
+sandbox_connection_stubs_company_id_model_id_fkey|f|f|FOREIGN KEY (company_id, model_id) REFERENCES company_model_connections(company_id, id) ON DELETE CASCADE
+sandbox_connection_stubs_company_id_source_company_id_fkey|f|f|FOREIGN KEY (company_id, source_company_id) REFERENCES sandbox_companies(company_id, source_company_id) ON DELETE CASCADE
+sandbox_connection_stubs_company_id_unit_id_fkey|t|t|FOREIGN KEY (company_id, unit_id) REFERENCES departments(company_id, id) DEFERRABLE INITIALLY DEFERRED

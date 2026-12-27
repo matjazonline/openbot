@@ -12,7 +12,7 @@ use super::{
 };
 use crate::{
     app_error::AppResult,
-    application::workflow::{activation::ActivationRequest, decisions::SubmitDecision},
+    application::workflow::activation::ActivationRequest,
     domain::{
         entities::{access_level::AccessLevel, department::DepartmentId, learning::LearningScope},
         workflow::CompanyId,
@@ -106,18 +106,18 @@ pub(super) async fn fold_declined_on(
     .await
 }
 
-fn declined_folds<'a>(proposal: &'a Value, command: &SubmitDecision) -> Vec<&'a Value> {
+fn declined_folds<'a>(proposal: &'a Value, choice: &str, data: &Value) -> Vec<&'a Value> {
     let Some(folds) = proposal["folds"].as_array() else {
         return Vec::new();
     };
-    if command.choice == "reject" {
+    if choice == "reject" {
         return folds.iter().collect();
     }
-    if command.choice != "approve" {
+    if choice != "approve" {
         return Vec::new();
     }
     let mut kept = BTreeMap::<_, usize>::new();
-    for fold in command.data["folds"].as_array().into_iter().flatten() {
+    for fold in data["folds"].as_array().into_iter().flatten() {
         if fold["keep"] != false
             && let Some(identity) = fold_identity(fold)
         {
@@ -141,13 +141,14 @@ fn declined_folds<'a>(proposal: &'a Value, command: &SubmitDecision) -> Vec<&'a 
 pub(in crate::adapters::persistence::workflow) async fn record_on(
     tx: &mut Transaction<'_, Postgres>,
     scope: ActivationRequest,
-    command: &SubmitDecision,
+    choice: &str,
+    data: &Value,
     proposal: Option<&Value>,
 ) -> AppResult<()> {
     let Some(proposal) = proposal.filter(|proposal| proposal["kind"] == "learning_review") else {
         return Ok(());
     };
-    let declined = declined_folds(proposal, command);
+    let declined = declined_folds(proposal, choice, data);
     if declined.is_empty() {
         return Ok(());
     }

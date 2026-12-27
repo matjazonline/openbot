@@ -82,13 +82,12 @@ impl Closure {
                 revision
             }
         };
-        let scope = AgentPublicationScope {
-            company: self.company,
-            actor: self.actor,
+        let revision = crate::adapters::persistence::agent_publication::storage::revision_owned_on(
+            tx,
+            self.company,
             agent,
-        };
-        let revision = crate::adapters::persistence::agent_publication::storage::revision_on(
-            tx, scope, revision,
+            revision,
+            super::super::row_locks::RowLocks::Wait,
         )
         .await?
         .ok_or_else(refused)?;

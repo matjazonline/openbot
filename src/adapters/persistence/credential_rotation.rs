@@ -797,7 +797,8 @@ async fn fetch_model_connection_batch(
             sqlx::query_as::<_, ModelConnectionRow>(&format!(
                 "SELECT {COLUMNS}
                    FROM company_model_connections AS connection
-                  WHERE (connection.company_id, connection.provider) > ($1, $2)
+                  WHERE company_is_production(connection.company_id)
+                    AND (connection.company_id, connection.provider) > ($1, $2)
                   ORDER BY connection.company_id, connection.provider
                   LIMIT $3"
             ))
@@ -811,6 +812,7 @@ async fn fetch_model_connection_batch(
             sqlx::query_as::<_, ModelConnectionRow>(&format!(
                 "SELECT {COLUMNS}
                    FROM company_model_connections AS connection
+                  WHERE company_is_production(connection.company_id)
                   ORDER BY connection.company_id, connection.provider
                   LIMIT $1"
             ))
@@ -920,7 +922,7 @@ async fn fetch_http_credential_batch(
         }) => (Some(*company_id), Some(*connection_id)),
         Some(_) => return Err(AppError::Internal("HTTP credential cursor mismatch".into())),
     };
-    let rows = sqlx::query_as::<_, McpCredentialRow>("SELECT company_id,connection_id,envelope FROM workflow_http_credentials WHERE $1::uuid IS NULL OR (company_id,connection_id)>($1,$2) ORDER BY company_id,connection_id LIMIT $3")
+    let rows = sqlx::query_as::<_, McpCredentialRow>("SELECT company_id,connection_id,envelope FROM workflow_http_credentials WHERE company_is_production(company_id) AND ($1::uuid IS NULL OR (company_id,connection_id)>($1,$2)) ORDER BY company_id,connection_id LIMIT $3")
         .bind(company).bind(id).bind(CREDENTIAL_BATCH_SIZE).fetch_all(connection).await?;
     Ok(rows
         .into_iter()
@@ -950,7 +952,7 @@ async fn fetch_mcp_credential_batch(
         }) => (Some(*company_id), Some(*connection_id)),
         Some(_) => return Err(AppError::Internal("MCP credential cursor mismatch".into())),
     };
-    let rows = sqlx::query_as::<_, McpCredentialRow>("SELECT company_id, connection_id, envelope FROM company_mcp_credentials WHERE $1::uuid IS NULL OR (company_id, connection_id) > ($1, $2) ORDER BY company_id, connection_id LIMIT $3")
+    let rows = sqlx::query_as::<_, McpCredentialRow>("SELECT company_id, connection_id, envelope FROM company_mcp_credentials WHERE company_is_production(company_id) AND ($1::uuid IS NULL OR (company_id, connection_id) > ($1, $2)) ORDER BY company_id, connection_id LIMIT $3")
         .bind(company).bind(id).bind(CREDENTIAL_BATCH_SIZE).fetch_all(connection).await?;
     Ok(rows
         .into_iter()
@@ -986,7 +988,7 @@ async fn fetch_typesafe_credential_batch(
             ));
         }
     };
-    let rows = sqlx::query_as::<_, McpCredentialRow>("SELECT company_id,id AS connection_id,envelope FROM company_typesafe_connections WHERE $1::uuid IS NULL OR (company_id,id)>($1,$2) ORDER BY company_id,id LIMIT $3")
+    let rows = sqlx::query_as::<_, McpCredentialRow>("SELECT company_id,id AS connection_id,envelope FROM company_typesafe_connections WHERE company_is_production(company_id) AND ($1::uuid IS NULL OR (company_id,id)>($1,$2)) ORDER BY company_id,id LIMIT $3")
         .bind(company).bind(id).bind(CREDENTIAL_BATCH_SIZE).fetch_all(connection).await?;
     Ok(rows
         .into_iter()

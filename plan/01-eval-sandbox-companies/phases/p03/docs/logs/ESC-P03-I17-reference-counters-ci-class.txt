@@ -1,0 +1,23 @@
+22:38  up 13 days, 34 mins, 16 users, load averages: 3.41 4.06 4.09
+ 97.7 /Users/mac03/.rustup/toolchains/stable-aarch64-apple-darwin/bin/clippy-driver
+  8.0 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  4.6 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper
+  4.2 codex
+  4.0 /Applications/Orca.app/Contents/Frameworks/Orca Helper (Renderer).app/Contents/MacOS/Orca Helper (Renderer)
+  3.7 /Applications/Orca.app/Contents/MacOS/Orca
+  1.7 codex
+  1.7 /Users/mac03/Library/Application Support/orca/daemon-host/macos/terminal-host-99204cf0054f2ef97ceaeeb5e5f477672fda5a24/app.noindex/Orca Agents.app/Contents/MacOS/Orca Agents
+vm.swapusage: total = 5120.00M  used = 3968.38M  free = 1151.62M  (encrypted)
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds: test
+
+1 test, 0 benchmarks
+
+running 1 test
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds ... reference install 1: InstallRows { inserted: 702, updated: 328, deleted: 7 }, 1037 row writes, 4667 top-level application statements
+reference install 2: InstallRows { inserted: 700, updated: 328, deleted: 7 }, 1035 row writes, 4667 top-level application statements
+reference install 3: InstallRows { inserted: 700, updated: 328, deleted: 7 }, 1035 row writes, 4667 top-level application statements
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6573 filtered out; finished in 30.06s
+

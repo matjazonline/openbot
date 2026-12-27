@@ -60,7 +60,7 @@ pub(super) async fn registered_on(
     }
     .validate(company)?;
     let snapshot = serde_json::to_value(normalized).map_err(|_| invalid())?;
-    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT operation.connection_id FROM workflow_http_operations AS operation JOIN workflow_http_connections AS connection ON connection.company_id=operation.company_id AND connection.id=operation.connection_id WHERE operation.revoked_at IS NULL AND operation.company_id=$1 AND operation.name=$2 AND operation.snapshot=$3 AND connection.enabled AND (NOT connection.bearer OR EXISTS(SELECT 1 FROM workflow_http_credentials AS credential WHERE credential.company_id=connection.company_id AND credential.connection_id=connection.id)) AND ($4 OR unit_reaches($1, COALESCE($5, (SELECT id FROM departments WHERE company_id=$1 AND is_root)), connection.unit_id)) ORDER BY operation.connection_id LIMIT 2")
+    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT operation.connection_id FROM workflow_http_operations AS operation JOIN workflow_http_connections AS connection ON connection.company_id=operation.company_id AND connection.id=operation.connection_id WHERE operation.revoked_at IS NULL AND operation.company_id=$1 AND operation.name=$2 AND operation.snapshot=$3 AND connection.enabled AND (NOT connection.bearer OR NOT company_is_production(operation.company_id) OR EXISTS(SELECT 1 FROM workflow_http_credentials AS credential WHERE credential.company_id=connection.company_id AND credential.connection_id=connection.id)) AND ($4 OR unit_reaches($1, COALESCE($5, (SELECT id FROM departments WHERE company_id=$1 AND is_root)), connection.unit_id)) ORDER BY operation.connection_id LIMIT 2")
         .bind(company.as_uuid()).bind(wanted.contract.name.as_str()).bind(snapshot).bind(anywhere).bind(start).fetch_all(&mut **tx).await?;
     // A tool without a binding must have exactly one owner in reach; ambiguous routing fails
     // closed. Company-wide existence does not route, so multiplicity there is not ambiguity.
@@ -112,7 +112,7 @@ impl ConnectionRow {
         })
     }
 }
-const CONNECTION_SELECT: &str = "SELECT connection.company_id, connection.id, connection.unit_id, connection.slug, connection.origin, connection.enabled, connection.bearer,CASE WHEN connection.integration_grant_id IS NOT NULL THEN jsonb_build_object('account',connection.integration_account_id,'grant',connection.integration_grant_id,'authorization',connection.integration_authorization,'grant_revision',connection.integration_grant_revision) END AS integration, connection.revision, connection.access_level::smallint AS access_level, EXISTS(SELECT 1 FROM workflow_http_credentials AS credential WHERE credential.company_id=connection.company_id AND credential.connection_id=connection.id) AS secret_set FROM workflow_http_connections AS connection WHERE connection.company_id=$1 AND connection.id=$2";
+const CONNECTION_SELECT: &str = "SELECT connection.company_id, connection.id, connection.unit_id, connection.slug, connection.origin, connection.enabled, connection.bearer,CASE WHEN connection.integration_grant_id IS NOT NULL THEN jsonb_build_object('account',connection.integration_account_id,'grant',connection.integration_grant_id,'authorization',connection.integration_authorization,'grant_revision',connection.integration_grant_revision) END AS integration, connection.revision, connection.access_level::smallint AS access_level, CASE WHEN company_is_production(connection.company_id) THEN EXISTS(SELECT 1 FROM workflow_http_credentials AS credential WHERE credential.company_id=connection.company_id AND credential.connection_id=connection.id) ELSE false END AS secret_set FROM workflow_http_connections AS connection WHERE connection.company_id=$1 AND connection.id=$2";
 
 pub(in crate::adapters::persistence) async fn connection_on(
     tx: &mut PgConnection,
@@ -136,6 +136,20 @@ pub(in crate::adapters::persistence) async fn connection_with_locks_on(
         .await?
         .map(ConnectionRow::decode)
         .transpose()
+}
+
+pub(in crate::adapters::persistence) async fn connection_for_setup_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    id: Uuid,
+    lock: bool,
+) -> AppResult<Option<HttpConnection>> {
+    let locks = if lock {
+        CaptureLockMode::ForShare
+    } else {
+        CaptureLockMode::ReadOnly
+    };
+    connection_for_capture_on(db, company, id, locks).await
 }
 
 pub(super) async fn connection_for_capture_on(
@@ -251,7 +265,7 @@ impl HttpConnections for PostgresPersistence {
         .await?
         .ok_or_else(missing)?;
         // Only connections of units this person manages (Plan07).
-        let rows=sqlx::query_as::<_,ConnectionRow>("SELECT connection.company_id,connection.id,connection.unit_id,connection.slug,connection.origin,connection.enabled,connection.bearer,CASE WHEN connection.integration_grant_id IS NOT NULL THEN jsonb_build_object('account',connection.integration_account_id,'grant',connection.integration_grant_id,'authorization',connection.integration_authorization,'grant_revision',connection.integration_grant_revision) END AS integration,connection.revision,connection.access_level::smallint AS access_level, EXISTS(SELECT 1 FROM workflow_http_credentials AS credential WHERE credential.company_id=connection.company_id AND credential.connection_id=connection.id) AS secret_set FROM workflow_http_connections AS connection WHERE connection.company_id=$1 AND unit_management_role($2,$1,connection.unit_id) IS NOT NULL ORDER BY connection.slug, connection.id LIMIT 257")
+        let rows=sqlx::query_as::<_,ConnectionRow>("SELECT connection.company_id,connection.id,connection.unit_id,connection.slug,connection.origin,connection.enabled,connection.bearer,CASE WHEN connection.integration_grant_id IS NOT NULL THEN jsonb_build_object('account',connection.integration_account_id,'grant',connection.integration_grant_id,'authorization',connection.integration_authorization,'grant_revision',connection.integration_grant_revision) END AS integration,connection.revision,connection.access_level::smallint AS access_level, CASE WHEN company_is_production(connection.company_id) THEN EXISTS(SELECT 1 FROM workflow_http_credentials AS credential WHERE credential.company_id=connection.company_id AND credential.connection_id=connection.id) ELSE false END AS secret_set FROM workflow_http_connections AS connection WHERE connection.company_id=$1 AND unit_management_role($2,$1,connection.unit_id) IS NOT NULL ORDER BY connection.slug, connection.id LIMIT 257")
             .bind(company.as_uuid()).bind(actor.user_id()).fetch_all(&mut *tx).await?;
         if rows.len() as i64 > MAX_HTTP_CONNECTIONS_PER_COMPANY {
             return Err(AppError::BadRequest(
@@ -412,15 +426,9 @@ impl HttpConnections for PostgresPersistence {
         operation: HttpOperation,
     ) -> AppResult<HttpConnection> {
         operation.validate(company)?;
-        let snapshot = serde_json::to_value(&operation.tool).map_err(|_| invalid())?;
         let mut tx = begin_http(self).await?;
         edit_on(&mut tx, company, actor, id, revision).await?;
-        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM workflow_http_operations WHERE revoked_at IS NULL AND company_id=$1 AND connection_id=$2 AND name<>$3").bind(company.as_uuid()).bind(id).bind(operation.tool.contract.name.as_str()).fetch_one(&mut *tx).await?;
-        if count >= 256 {
-            return Err(invalid());
-        }
-        sqlx::query("INSERT INTO workflow_http_operations(company_id,connection_id,name,snapshot,approval_required) VALUES($1,$2,$3,$4,$5) ON CONFLICT(company_id,connection_id,name) DO UPDATE SET snapshot=EXCLUDED.snapshot,approval_required=EXCLUDED.approval_required,revoked_at=NULL")
-            .bind(company.as_uuid()).bind(id).bind(operation.tool.contract.name.as_str()).bind(snapshot).bind(operation.approval_required).execute(&mut *tx).await?;
+        persist_registered_operation_on(&mut tx, company, id, &operation).await?;
         // Revoke any active generated spec operation of the same name so replacing a spec-imported
         // operation with a manual `HttpOperation` never leaves a stale template behind.
         sqlx::query("UPDATE http_connection_operations SET revoked_at=clock_timestamp(), updated_at=clock_timestamp() WHERE revoked_at IS NULL AND company_id=$1 AND http_connection_id=$2 AND operation_slug=$3")
@@ -719,6 +727,32 @@ impl HttpConnectionOperations for PostgresPersistence {
     }
 }
 
+pub(in crate::adapters::persistence) async fn save_registered_operation_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    id: Uuid,
+    operation: &HttpOperation,
+) -> AppResult<()> {
+    operation.validate(company)?;
+    persist_registered_operation_on(tx, company, id, operation).await
+}
+
+async fn persist_registered_operation_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    id: Uuid,
+    operation: &HttpOperation,
+) -> AppResult<()> {
+    let snapshot = serde_json::to_value(&operation.tool).map_err(|_| invalid())?;
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM workflow_http_operations WHERE revoked_at IS NULL AND company_id=$1 AND connection_id=$2 AND name<>$3").bind(company.as_uuid()).bind(id).bind(operation.tool.contract.name.as_str()).fetch_one(&mut **tx).await?;
+    if count >= 256 {
+        return Err(invalid());
+    }
+    sqlx::query("INSERT INTO workflow_http_operations(company_id,connection_id,name,snapshot,approval_required) VALUES($1,$2,$3,$4,$5) ON CONFLICT(company_id,connection_id,name) DO UPDATE SET snapshot=EXCLUDED.snapshot,approval_required=EXCLUDED.approval_required,revoked_at=NULL")
+            .bind(company.as_uuid()).bind(id).bind(operation.tool.contract.name.as_str()).bind(snapshot).bind(operation.approval_required).execute(&mut **tx).await?;
+    Ok(())
+}
+
 /// Creates a connection inside the caller's transaction: the creator must manage the unit, and
 /// the company stays within its connection cap.
 async fn create_http_on(
@@ -822,7 +856,10 @@ pub(super) async fn status_on(
         authorized: true,
         readiness: if !connection.enabled {
             ResourceReadiness::Revoked
-        } else if connection.uses_owned_bearer() && !connection.secret_set {
+        } else if connection.uses_owned_bearer()
+            && !connection.secret_set
+            && !sandbox_run::is_sandbox_on(tx, connection.company).await?
+        {
             ResourceReadiness::Unavailable
         } else {
             ResourceReadiness::Ready
@@ -905,10 +942,12 @@ impl PostgresPersistence {
         let company = request.scope.company;
         let id = http_target(&request.target)?;
         let mut tx = begin_http(self).await?;
+        super::super::company::sandbox::require_live_credentials_on(&mut tx, company.as_uuid())
+            .await?;
         super::resources::authorize_use_on(
             &mut tx,
             company,
-            WorkflowActor::authenticated(request.context.actor)?,
+            WorkflowActor::authenticated(request.context.actor.user_id()?)?,
             id,
         )
         .await?;
@@ -993,6 +1032,6 @@ pub(super) async fn live_run_with_locks_on(
     locks: super::row_locks::RowLocks,
 ) -> AppResult<()> {
     let live: Option<Uuid> = sqlx::query_scalar(&locks.sql("SELECT id FROM workflow_runs WHERE company_id=$1 AND id=$2 AND actor_id=$3 AND state IN ('queued','running') AND deadline>clock_timestamp() FOR SHARE"))
-        .bind(request.scope.company.as_uuid()).bind(request.scope.run.as_uuid()).bind(request.context.actor).fetch_optional(&mut **tx).await?;
+        .bind(request.scope.company.as_uuid()).bind(request.scope.run.as_uuid()).bind(request.context.actor.user_id()?).fetch_optional(&mut **tx).await?;
     live.map(|_| ()).ok_or_else(missing)
 }

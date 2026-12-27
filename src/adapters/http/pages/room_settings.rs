@@ -291,6 +291,7 @@ fn kind_word(kind: PrincipalKind) -> &'static str {
         PrincipalKind::Agent => "Agent",
         PrincipalKind::External => "External",
         PrincipalKind::System => "System",
+        PrincipalKind::Standin => "Stand-in",
     }
 }
 

@@ -397,6 +397,8 @@ pub struct DecisionView {
     pub data_schema: Option<Value>,
     pub feedback_required: Vec<String>,
     pub can_submit: bool,
+    /// The viewer can reach the interactive sandbox control for this local business review.
+    pub sandbox_control: bool,
     pub history: Vec<DecisionHistoryEntry>,
     pub history_truncated: bool,
     pub decision: DecisionId,
@@ -519,9 +521,25 @@ pub(crate) fn prepare_submission(
     activation: &ActivatedExecution,
     command: &SubmitDecision,
 ) -> AppResult<PureCompletion> {
-    let choice = ChoiceName::parse(&command.choice)
+    prepare_business_choice(
+        bundle,
+        activation,
+        &command.choice,
+        &command.feedback,
+        &command.data,
+    )
+}
+
+pub(crate) fn prepare_business_choice(
+    bundle: &PublishedBundle,
+    activation: &ActivatedExecution,
+    choice: &str,
+    feedback: &str,
+    data: &Value,
+) -> AppResult<PureCompletion> {
+    let choice = ChoiceName::parse(choice)
         .map_err(|_| AppError::BadRequest("Unknown decision choice".into()))?;
-    let output = json!({"choice":command.choice,"data":command.data,"feedback":command.feedback});
+    let output = json!({"choice":choice.as_str(),"data":data,"feedback":feedback});
     validate_context_value(&output, bundle.compiled().graph().context_limits())
         .map_err(|_| AppError::BadRequest("Decision submission exceeds context limits".into()))?;
     validate_completion(bundle, activation, output, RouteSelection::Choice(choice))

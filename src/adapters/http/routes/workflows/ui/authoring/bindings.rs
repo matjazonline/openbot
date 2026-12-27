@@ -75,7 +75,7 @@ impl BindingForm {
                 .message_trigger
                 .map(|trigger| trigger.as_str().to_owned())
                 .unwrap_or_default(),
-            run_as: Some(summary.run_as),
+            run_as: summary.run_as.user_id().ok(),
             error: None,
         }
     }

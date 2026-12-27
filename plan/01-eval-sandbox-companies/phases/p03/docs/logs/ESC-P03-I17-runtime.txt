@@ -1,0 +1,32 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_declared_seed_used_by_actual_local_memory_load: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::google_mcp_oauth::sandbox_clone_stubs_installed_reviewed_google_operation_uses_the_local_dispatcher: test
+
+3 tests, 0 benchmarks
+
+running 3 tests
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_declared_seed_used_by_actual_local_memory_load ... FAILED
+test adapters::persistence::workflow::tests::http_tests::vault_tests::google_mcp_oauth::sandbox_clone_stubs_installed_reviewed_google_operation_uses_the_local_dispatcher ... FAILED
+
+failures:
+
+---- adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_declared_seed_used_by_actual_local_memory_load stdout ----
+
+thread 'adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_declared_seed_used_by_actual_local_memory_load' (17703304) panicked at src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:2660:5:
+assertion failed: ordinary.plan_digest.is_none()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::http_tests::vault_tests::google_mcp_oauth::sandbox_clone_stubs_installed_reviewed_google_operation_uses_the_local_dispatcher stdout ----
+
+thread 'adapters::persistence::workflow::tests::http_tests::vault_tests::google_mcp_oauth::sandbox_clone_stubs_installed_reviewed_google_operation_uses_the_local_dispatcher' (17703347) panicked at src/adapters/persistence/workflow/vault_tests/google_mcp_oauth.rs:1144:10:
+called `Result::unwrap()` on an `Err` value: Operation { index: 2, op: "create_binding", error: BadRequest("Google MCP connections require a manually started workflow") }
+
+
+failures:
+    adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_declared_seed_used_by_actual_local_memory_load
+    adapters::persistence::workflow::tests::http_tests::vault_tests::google_mcp_oauth::sandbox_clone_stubs_installed_reviewed_google_operation_uses_the_local_dispatcher
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 6571 filtered out; finished in 5.26s
+

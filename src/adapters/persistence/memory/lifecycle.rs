@@ -217,8 +217,11 @@ pub(super) const CLAIM: &str = "UPDATE memory_lifecycles AS lifecycle SET state 
                attempts = lifecycle.attempts + CASE WHEN lifecycle.state = 'claimed' THEN 1 ELSE 0 END, \
                updated_at = clock_timestamp() \
              FROM (SELECT candidate.id FROM memory_lifecycles AS candidate \
-                   WHERE (candidate.state = 'pending' AND candidate.available_at <= clock_timestamp()) \
-                      OR (candidate.state = 'claimed' AND candidate.lease_until <= clock_timestamp()) \
+                   WHERE ((candidate.state = 'pending' AND candidate.available_at <= clock_timestamp()) \
+                      OR (candidate.state = 'claimed' AND candidate.lease_until <= clock_timestamp())) \
+                     AND (company_is_production(candidate.company_id) \
+                       OR (candidate.desired = 'absent' AND NOT EXISTS (SELECT 1 FROM companies \
+                            WHERE id = candidate.company_id))) \
                    ORDER BY candidate.available_at, candidate.id LIMIT 1 \
                    FOR UPDATE SKIP LOCKED) AS due \
              WHERE lifecycle.id = due.id \

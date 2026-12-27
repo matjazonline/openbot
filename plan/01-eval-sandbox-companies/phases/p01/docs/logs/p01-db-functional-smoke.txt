@@ -1,0 +1,4 @@
+BEGIN
+CREATE FUNCTION
+psql:plan/01-eval-sandbox-companies/phases/p01/docs/logs/p01-db-functional-smoke.sql:98: ERROR:  sandbox entered production attribution
+CONTEXT:  PL/pgSQL function inline_code_block line 25 at RAISE

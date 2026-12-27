@@ -26,6 +26,15 @@ pub(super) async fn authority_with_locks_on(
     locks: super::row_locks::RowLocks,
 ) -> AppResult<ActionOriginAuthority> {
     super::native_mcp::structural_on(db, request, actor, bundle).await?;
+    origin_with_locks_on(db, request, bundle, locks).await
+}
+
+async fn origin_with_locks_on(
+    db: &mut PgConnection,
+    request: &ActionRequest,
+    bundle: &PublishedBundle,
+    locks: super::row_locks::RowLocks,
+) -> AppResult<ActionOriginAuthority> {
     match request.context.origin {
         ToolCallOrigin::Workflow => {
             require_workflow_origin(db, request.scope, bundle).await?;
@@ -33,7 +42,7 @@ pub(super) async fn authority_with_locks_on(
         }
         ToolCallOrigin::Agent(origin) => {
             let selection =
-                selected_with_locks_on(db, request.scope, actor, bundle, origin, locks).await?;
+                selected_with_locks_on(db, request.scope, bundle, origin, locks).await?;
             validate_agent_action(request, &selection)?;
             Ok(ActionOriginAuthority::Agent(Box::new(selection)))
         }
@@ -75,31 +84,20 @@ pub(super) async fn require_workflow_origin(
 async fn selected_on(
     db: &mut PgConnection,
     scope: ActionScope,
-    actor: WorkflowActor,
     bundle: &PublishedBundle,
     origin: AgentToolOrigin,
 ) -> AppResult<ResolvedAgent> {
-    selected_with_locks_on(
-        db,
-        scope,
-        actor,
-        bundle,
-        origin,
-        super::row_locks::RowLocks::Wait,
-    )
-    .await
+    selected_with_locks_on(db, scope, bundle, origin, super::row_locks::RowLocks::Wait).await
 }
 
 async fn selected_with_locks_on(
     db: &mut PgConnection,
     scope: ActionScope,
-    actor: WorkflowActor,
     bundle: &PublishedBundle,
     origin: AgentToolOrigin,
     locks: super::row_locks::RowLocks,
 ) -> AppResult<ResolvedAgent> {
-    let selection =
-        agent_manifest::execution_selection_with_locks_on(db, scope, actor, bundle, locks).await?;
+    let selection = agent_manifest::execution_selection_owned_on(db, scope, bundle, locks).await?;
     if selection.mode() != AgentUseMode::Tools || selection.agent().agent_id != origin.agent {
         return Err(missing());
     }
@@ -117,7 +115,7 @@ pub(super) async fn request_on(
     call: &ModelToolCallId,
     arguments: Value,
 ) -> AppResult<ActionRequest> {
-    let selection = selected_on(tx, scope, facts.actor, &facts.bundle, origin).await?;
+    let selection = selected_on(tx, scope, &facts.bundle, origin).await?;
     agent_authority::check_execution_on(tx, scope, selection.agent(), AgentUseMode::Tools).await?;
     let tool = selection
         .tools()
@@ -142,8 +140,9 @@ pub(super) async fn request_on(
             sheets: None,
             gmail: None,
             integration: None,
+            sandbox_integration: false,
             origin: ToolCallOrigin::Agent(origin),
-            actor: facts.actor.user_id(),
+            actor: facts.actor.into(),
             capability_ceiling: selection
                 .tools()
                 .iter()
@@ -217,7 +216,8 @@ async fn saved_call_on(
 
 #[derive(sqlx::FromRow)]
 struct OriginRun {
-    actor_id: Uuid,
+    actor_id: Option<Uuid>,
+    actor_standin_principal_id: Option<Uuid>,
     bundle: Vec<u8>,
 }
 
@@ -227,20 +227,26 @@ pub(super) async fn current_on(
     request: &ActionRequest,
 ) -> AppResult<ActionOriginAuthority> {
     let run = sqlx::query_as::<_, OriginRun>(
-        "SELECT run.actor_id,stored.bundle FROM workflow_runs AS run \
+        "SELECT run.actor_id,run.actor_standin_principal_id,stored.bundle FROM workflow_runs AS run \
          JOIN workflow_bundles AS stored ON stored.company_id=run.company_id AND stored.digest=run.bundle_digest \
          WHERE run.company_id=$1 AND run.id=$2 AND octet_length(stored.bundle)<=$3"
     ).bind(request.scope.company.as_uuid()).bind(request.scope.run.as_uuid()).bind(MAX_BUNDLE_BYTES as i32)
         .fetch_optional(&mut *db).await?.ok_or_else(missing)?;
-    if run.actor_id != request.context.actor {
+    let seat = binding::BindingRunAs::from_columns(run.actor_id, run.actor_standin_principal_id)?;
+    if request.context.actor != seat.into() {
         return Err(missing());
     }
-    let actor = WorkflowActor::authenticated(run.actor_id)?;
     let bundle = restore_bundle(
         &run.bundle,
         &crate::adapters::workflow_source::WorkflowSourceDecoder,
     )?;
-    let authority = authority_on(db, request, actor, &bundle).await?;
+    let authority = match seat {
+        binding::BindingRunAs::User(actor) => authority_on(db, request, actor, &bundle).await?,
+        binding::BindingRunAs::StandIn(_) => {
+            sandbox_run::require_live_on(db, request.scope.company, request.scope.run).await?;
+            origin_with_locks_on(db, request, &bundle, super::row_locks::RowLocks::Wait).await?
+        }
+    };
     if let ActionOriginAuthority::Agent(selection) = &authority {
         agent_authority::check_execution_on(
             db,
@@ -287,7 +293,6 @@ pub(super) async fn workflow_tool_on(
     db: &mut PgConnection,
     scope: ActionScope,
     call: &crate::application::workflow::tools::WorkflowToolCall,
-    actor: WorkflowActor,
     bundle: &PublishedBundle,
 ) -> AppResult<ActionOriginAuthority> {
     match call.origin {
@@ -301,7 +306,7 @@ pub(super) async fn workflow_tool_on(
             Ok(ActionOriginAuthority::Workflow)
         }
         ToolCallOrigin::Agent(origin) => {
-            let selection = selected_on(db, scope, actor, bundle, origin).await?;
+            let selection = selected_on(db, scope, bundle, origin).await?;
             let tool = selection
                 .tools()
                 .iter()
@@ -334,13 +339,12 @@ pub(super) async fn workflow_tool_on(
 pub(super) async fn channel_call_on(
     db: &mut PgConnection,
     scope: ActionScope,
-    actor: WorkflowActor,
     bundle: &PublishedBundle,
     origin: AgentToolOrigin,
     call: crate::domain::workflow::ToolCallId,
     arguments: &Value,
 ) -> AppResult<ResolvedAgent> {
-    let selection = selected_on(db, scope, actor, bundle, origin).await?;
+    let selection = selected_on(db, scope, bundle, origin).await?;
     let tool = selection
         .tools()
         .iter()

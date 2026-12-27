@@ -161,6 +161,7 @@ pub fn ui_shell(shell: &UiShell<'_>) -> String {
         r##"
     <div class="app-shell flex flex-col">
         {top_bar}
+        {sandbox_banner}
         <div class="app-workspace flex min-h-0 flex-1">
             {rail}
             {content}
@@ -172,10 +173,43 @@ pub fn ui_shell(shell: &UiShell<'_>) -> String {
     {LOGOUT_MODAL}
         "##,
         top_bar = top_bar(shell.user, shell.company),
+        sandbox_banner = shell.company.map_or_else(String::new, sandbox_banner),
         content = shell.content,
     );
 
     ui_layout(shell.title, &body)
+}
+
+pub(super) fn sandbox_banner(company: &Company) -> String {
+    if company.kind != crate::entities::company::CompanyKind::EvalSandbox {
+        return String::new();
+    }
+    let (Some(source), Some(lifecycle)) = (company.source_company_id, &company.sandbox_display)
+    else {
+        return String::new();
+    };
+    let expiry = lifecycle.expires_at;
+    let base = lifecycle
+        .base_blueprint_digest
+        .as_ref()
+        .map(|digest| {
+            format!(
+                "<span>Base <code>{}</code></span>",
+                super::escape_html_text(digest)
+            )
+        })
+        .unwrap_or_default();
+    format!(
+        r#"<aside class="alert alert-warning" aria-label="Sandbox">
+            <strong>Sandbox</strong>
+            <a class="link" href="/ui/companies?company_id={source}">Source company</a>
+            <span>Expires <time datetime="{datetime}">{label}</time></span>
+            {base}
+        </aside>"#,
+        source = source.as_uuid(),
+        datetime = expiry.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        label = expiry.format("%Y-%m-%d %H:%M UTC"),
+    )
 }
 
 /// The page a `/ui` navigation gets when the request failed outright.

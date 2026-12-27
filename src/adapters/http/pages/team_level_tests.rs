@@ -12,6 +12,9 @@ struct TeamFixture {
 }
 fn fixture() -> TeamFixture {
     let company = Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         allow_agent_procedures: false,
         id: Uuid::new_v4(),
         user_id: Uuid::new_v4(),

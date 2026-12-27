@@ -119,6 +119,95 @@ pub(crate) async fn create_company_agent_on(
     })
 }
 
+/// Authority for the exact identity returned by the setup creator. Ordinary agent commands use
+/// LockedAgentPublication and cannot construct this token.
+pub(in crate::adapters::persistence) struct SetupAgent<'a> {
+    authority: &'a super::company::sandbox::BindingSetupAuthority,
+    scope: AgentPublicationScope,
+    unit: crate::entities::department::DepartmentId,
+}
+
+impl SetupAgent<'_> {
+    pub(in crate::adapters::persistence) fn scope(&self) -> AgentPublicationScope {
+        self.scope
+    }
+
+    pub(in crate::adapters::persistence) async fn lock_on(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        scope: AgentPublicationScope,
+    ) -> AppResult<crate::entities::access_level::AccessLevel> {
+        if self.scope.company != scope.company
+            || self.scope.actor != scope.actor
+            || self.scope.agent != scope.agent
+        {
+            return Err(crate::use_cases::company::company_not_found());
+        }
+        self.authority
+            .verify_unit_on(tx, scope.company, scope.actor, self.unit)
+            .await?;
+        let level: i16 = sqlx::query_scalar(
+            "SELECT setup.access_level_ceiling::smallint FROM agents AS agent
+             JOIN sandbox_companies AS setup ON setup.company_id=agent.company_id
+             JOIN principals AS principal ON (principal.company_id,principal.agent_id)=(agent.company_id,agent.id)
+             JOIN department_members AS home ON (home.company_id,home.principal_id)=(principal.company_id,principal.id)
+             WHERE agent.company_id=$1 AND agent.id=$2 AND home.department_id=$3 FOR UPDATE OF agent",
+        ).bind(scope.company.as_uuid()).bind(scope.agent.as_uuid()).bind(self.unit.as_uuid())
+            .fetch_optional(&mut **tx).await?.ok_or_else(crate::use_cases::company::company_not_found)?;
+        crate::entities::access_level::AccessLevel::try_from(level)
+            .map_err(|error| AppError::Internal(error.into()))
+    }
+}
+
+pub(in crate::adapters::persistence) async fn create_setup_agent_on<'a>(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &'a super::company::sandbox::BindingSetupAuthority,
+    company: CompanyId,
+    actor: WorkflowActor,
+    unit: crate::entities::department::DepartmentId,
+    write: &AgentWrite,
+) -> AppResult<(crate::entities::transport::PrincipalId, SetupAgent<'a>)> {
+    authority.verify_unit_on(tx, company, actor, unit).await?;
+    if let (Some(provider), Some(model)) = (&write.provider, &write.model) {
+        let offered: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM company_model_connections WHERE company_id=$1 AND provider=$2
+              AND $3=ANY(models) AND sandbox_stub AND api_key IS NULL AND public.unit_reaches($1,$4,unit_id))",
+        ).bind(company.as_uuid()).bind(provider).bind(model).bind(unit.as_uuid()).fetch_one(&mut **tx).await?;
+        if !offered {
+            return Err(no_usable_model());
+        }
+    } else {
+        return Err(no_usable_model());
+    }
+    let id = Uuid::new_v4();
+    insert_agent_on(tx, id, Some(company.as_uuid()), write).await?;
+    let principal = create_agent_principal_on(tx, company.as_uuid(), id, &write.name).await?;
+    super::department::setup_placement_on(
+        tx,
+        authority,
+        crate::application::ports::department::DepartmentScope { company, actor },
+        unit,
+        principal,
+        None,
+    )
+    .await?;
+    super::agent::write_direct_settings_on(tx, Some(company.as_uuid()), id, write).await?;
+    register_agent_address_on(tx, company, principal, &write.slug).await?;
+    let scope = AgentPublicationScope {
+        company,
+        actor,
+        agent: AgentId::new(id),
+    };
+    Ok((
+        principal,
+        SetupAgent {
+            authority,
+            scope,
+            unit,
+        },
+    ))
+}
+
 /// Whether `write` grants a built-in whose registration requires approval (`apply_blueprint`):
 /// such an agent's own workflow parks those calls for its binding's approvers (p05 D1.7 r9).
 /// Only a creation can carry one: a later draft save may keep or remove a provisioning built-in

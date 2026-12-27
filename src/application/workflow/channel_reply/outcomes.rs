@@ -115,6 +115,7 @@ impl ChannelResponseOutcome {
                 match response.delivery.as_ref().map(|delivery| delivery.state) {
                     None => "Completed; reply posted",
                     Some(DeliveryStatus::Delivered) => "Completed; provider accepted reply",
+                    Some(DeliveryStatus::SandboxIntercepted) => "Completed; sandbox captured reply",
                     Some(DeliveryStatus::OutcomeUnknown | DeliveryStatus::DeadLetter) => {
                         "Work completed; reply needs attention"
                     }

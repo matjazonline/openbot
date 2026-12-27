@@ -335,7 +335,10 @@ async fn live(source: &Source, claim: &ClaimedWorkflow, owner: Owner) {
         prepared.arguments,
         json!({"query":"from originating workflow"})
     );
-    assert_eq!(prepared.context.actor, s.fixture.target.actor.user_id());
+    assert_eq!(
+        prepared.context.actor.user_id().unwrap(),
+        s.fixture.target.actor.user_id()
+    );
     assert!(p.validate_io(claim.fence, lease()).await.unwrap());
 }
 

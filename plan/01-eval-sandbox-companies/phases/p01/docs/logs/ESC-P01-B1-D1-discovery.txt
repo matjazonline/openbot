@@ -1,0 +1,910 @@
+# ESC-P01-B1-D1 source discovery
+
+Base e1c8c8e87a8610fba2ec2aa9710a1ff2b1847418. These are source indexes, not behavioral check results.
+For wide queries the extract keeps found production source locations. Test locations are omitted.
+The complete membership_of inventory is included after the compact indexes.
+
+Trail does not index this migration. 'trail callers any_unit_management_role --depth all' returned
+no symbol. It is defined in migrations/20260817000000_init_schema.sql:16924. Its SQL delegates
+to unit_management_role (16889), which reads membership_of (997). The exact text references
+appear in persistence/company.rs:107 and persistence/administration.rs:78.
+The owned_company graph drops edges for ambiguous names. The text inventory covers both definitions
+and calls. The underlying use case goes through readable_company, confirmed at company.rs:275–286.
+
+trail grep 'membership_of\('
+"membership_of\(" — 70 hits in 67 symbols across 48 files (searched 2993 indexed files)
+src/adapters/persistence/workflow/authority.rs:L95-L131
+src/adapters/persistence/workflow/knowledge.rs:L91-L111
+src/adapters/persistence/user_lifecycle.rs:L31-L83
+src/adapters/persistence/company_level_authority.rs:L147-L199
+src/adapters/persistence/view_visibility.rs:L39-L63
+src/adapters/persistence/workflow/authority.rs:L135-L172
+src/adapters/persistence/company/root.rs:L35-L52
+src/adapters/persistence/workflow/authority.rs:L11-L39
+src/adapters/persistence/workflow/decision_approvals.rs:L182-L201
+src/adapters/persistence/workflow/knowledge.rs:L63-L90
+src/adapters/persistence/workflow/member_dependents.rs:L6-L20
+src/adapters/persistence/company_level_authority.rs:L264-L288
+src/adapters/persistence/view_visibility.rs:L66-L90
+src/adapters/persistence/workflow/decision_approvals.rs:L214-L222
+src/adapters/persistence/workflow/message_receipts.rs:L564-L597
+src/adapters/persistence/blueprint_bindings.rs:L522-L558
+src/adapters/persistence/learning/rows.rs:L452-L486
+src/adapters/persistence/notification/escalation_failures.rs:L6-L49
+src/adapters/persistence/onboarding.rs:L47-L87
+src/adapters/persistence/participant.rs:L670-L708
+src/adapters/persistence/participant.rs:L710-L739
+src/adapters/persistence/participant/link_code.rs:L27-L45
+src/adapters/persistence/participant/link_code.rs:L48-L67
+src/adapters/persistence/view_visibility.rs:L93-L125
+src/adapters/persistence/workflow/decisions.rs:L1388-L1498
+src/adapters/persistence/workflow/escalation_assignment.rs:L12-L26
+src/adapters/persistence/workflow/escalation_decisions.rs:L201-L226
+src/adapters/persistence/workflow/learning_steps/review_view.rs:L607-L649
+src/adapters/persistence/workflow/learning_steps/review_view.rs:L651-L739
+src/adapters/persistence/attention.rs:L99-L424
+src/adapters/persistence/attribution/mod.rs:L54-L57
+src/adapters/persistence/attribution/mod.rs:L186-L221
+src/adapters/persistence/company_invite.rs:L525-L537
+src/adapters/persistence/company_level_authority.rs:L307-L311
+src/adapters/persistence/company.rs:L221-L238
+src/adapters/persistence/company.rs:L240-L258
+src/adapters/persistence/integration/binding.rs:L36-L126
+src/adapters/persistence/workflow/authoring_reads.rs:L218-L226
+src/adapters/persistence/workflow/authoring_reads.rs:L228-L248
+src/adapters/persistence/workflow/authoring_reads.rs:L396-L467
+src/adapters/persistence/workflow/provisioning.rs:L908-L926
+
+trail callers owned_company --depth all
+
+owned_company · function · src/application/use_cases/company.rs:L275-L286
+  no indexed callers — the graph has no incoming call/reference edges for this symbol as written. 2 definitions share the name "owned_company"; a cross-file caller of an ambiguous name is dropped rather than guessed, so this may undercount. Check the name (try the bare symbol, or "Type.method"), or find its uses with trail grep "owned_company". Fall back to raw grep -rn only for unindexed files
+
+owned_company · function · src/application/use_cases/company.rs:L406-L408
+  no indexed callers — the graph has no incoming call/reference edges for this symbol as written. 2 definitions share the name "owned_company"; a cross-file caller of an ambiguous name is dropped rather than guessed, so this may undercount. Check the name (try the bare symbol, or "Type.method"), or find its uses with trail grep "owned_company". Fall back to raw grep -rn only for unindexed files
+
+trail callers require_management --depth all
+
+require_management · function · src/application/blueprint/mod.rs:L142-L156
+  calls ← apply (src/application/blueprint/mod.rs:L239-L279) [depth 1]
+      250: require_management(
+  calls ← exported (src/application/blueprint/mod.rs:L119-L138) [depth 1]
+      126: require_management(
+  calls ← history (src/application/blueprint/mod.rs:L161-L176) [depth 1]
+      168: require_management(
+  calls ← preview (src/application/blueprint/mod.rs:L181-L234) [depth 1]
+      190: require_management(
+  calls ← export_for_page (src/application/blueprint/mod.rs:L87-L99) [depth 2]
+  calls ← export_for_page_with_sheets (src/application/blueprint/mod.rs:L103-L117) [depth 2]
+  calls ← export_unit (src/application/blueprint/mod.rs:L76-L84) [depth 2]
+  calls ← export_panel (src/adapters/http/routes/ui_department_blueprint.rs:L87-L111) [depth 3]
+  calls ← export_blueprint (src/adapters/http/routes/department.rs:L271-L296) [depth 3]
+  calls ← download (src/adapters/http/routes/ui_department_blueprint.rs:L115-L142) [depth 3]
+
+require_management · function · src/application/ports/administration.rs:L116-L126
+  calls ← resource_creation_unit (src/application/ports/administration.rs:L98-L114) [depth 1]
+      104: require_management(persistence, actor, company, ManagementTarget::AnyUnit).await?;
+  calls ← create (src/application/use_cases/mcp.rs:L303-L322) [depth 2]
+  calls ← creation_unit (src/application/use_cases/skill.rs:L402-L418) [depth 2]
+  calls ← create_company (src/application/use_cases/skill.rs:L464-L477) [depth 3]
+  calls ← create_skill_from_library (src/application/use_cases/skill.rs:L733-L749) [depth 3]
+  calls ← copy_company_skill (src/adapters/http/routes/skill_library.rs:L563-L591) [depth 4]
+
+require_management · function · src/application/use_cases/company.rs:L458-L471
+  calls ← list_model_connections (src/application/use_cases/company.rs:L529-L556) [depth 1]
+      535: crate::application::ports::administration::require_management(
+
+trail callers managed_units --depth all
+
+managed_units · function · src/adapters/persistence/administration.rs:L122-L132
+  no indexed callers — the graph has no incoming call/reference edges for this symbol as written. 11 definitions share the name "managed_units"; a cross-file caller of an ambiguous name is dropped rather than guessed, so this may undercount. Check the name (try the bare symbol, or "Type.method"), or find its uses with trail grep "managed_units". Fall back to raw grep -rn only for unindexed files
+
+managed_units · function · src/adapters/persistence/administration.rs:L187-L189
+  no indexed callers — the graph has no incoming call/reference edges for this symbol as written. 11 definitions share the name "managed_units"; a cross-file caller of an ambiguous name is dropped rather than guessed, so this may undercount. Check the name (try the bare symbol, or "Type.method"), or find its uses with trail grep "managed_units". Fall back to raw grep -rn only for unindexed files
+
+managed_units · function · src/application/ports/administration.rs:L64-L64
+  no indexed callers — the graph has no incoming call/reference edges for this symbol as written. 11 definitions share the name "managed_units"; a cross-file caller of an ambiguous name is dropped rather than guessed, so this may undercount. Check the name (try the bare symbol, or "Type.method"), or find its uses with trail grep "managed_units". Fall back to raw grep -rn only for unindexed files
+
+managed_units · function · src/application/use_cases/company_test_support.rs:L465-L489
+  calls ← managed_unit_choices (src/application/use_cases/company_test_support.rs:L490-L513) [depth 1]
+      497: // This double models only the root, identified by the company id (see `managed_units`).
+
+managed_units · function · src/application/use_cases/department.rs:L519-L531
+  calls ← list_departments (src/application/use_cases/department.rs:L536-L556) [depth 1]
+      545: .managed_units(user_id, scope.company)
+  calls ← visible_set (src/application/use_cases/department.rs:L287-L305) [depth 1]
+      303: seen.extend(self.departments.managed_units(user_id, company).await?);
+  calls ← desk_departments (src/application/use_cases/department.rs:L691-L725) [depth 2]
+  calls ← visible_department (src/application/use_cases/department.rs:L635-L666) [depth 2]
+  calls ← visible_departments (src/application/use_cases/department.rs:L561-L579) [depth 2]
+  calls ← get_department_json (src/adapters/http/routes/department.rs:L232-L241) [depth 3]
+  calls ← department_view (src/application/use_cases/department.rs:L730-L754) [depth 3]
+  calls ← list_departments_json (src/adapters/http/routes/department.rs:L173-L188) [depth 3]
+  calls ← department_section (src/adapters/http/routes/ui_departments.rs:L136-L292) [depth 3]
+  calls ← rooms_page (src/adapters/http/routes/ui_rooms.rs:L282-L331) [depth 3]
+  calls ← settings_response (src/adapters/http/routes/ui_rooms.rs:L153-L208) [depth 3]
+  calls ← scope (src/application/department_workspace/mod.rs:L317-L352) [depth 3]
+  calls ← preview (src/adapters/http/routes/workflows/ui/authoring/reviewer_picker.rs:L206-L269) [depth 4]
+  calls ← departments_pane (src/adapters/http/routes/ui_companies.rs:L419-L460) [depth 4]
+  calls ← section (src/adapters/http/routes/ui_departments.rs:L351-L372) [depth 4]
+  calls ← after_mutation (src/adapters/http/routes/ui_rooms.rs:L237-L254) [depth 4]
+  calls ← delete_room (src/adapters/http/routes/ui_rooms.rs:L569-L592) [depth 4]
+  calls ← settings_page (src/adapters/http/routes/ui_rooms.rs:L434-L442) [depth 4]
+  calls ← picker (src/adapters/http/routes/workflows/ui/authoring/reviewer_picker.rs:L120-L204) [depth 5]
+  calls ← companies_page (src/adapters/http/routes/ui_companies.rs:L526-L615) [depth 5]
+  calls ← close_department (src/adapters/http/routes/ui_departments.rs:L574-L584) [depth 5]
+  calls ← new_department (src/adapters/http/routes/ui_departments.rs:L588-L603) [depth 5]
+  calls ← refused (src/adapters/http/routes/ui_departments.rs:L397-L409) [depth 5]
+  calls ← request_rule_outcome (src/adapters/http/routes/ui_departments.rs:L1291-L1316) [depth 5]
+  calls ← save_budgets (src/adapters/http/routes/ui_departments.rs:L1354-L1400) [depth 5]
+  calls ← save_models (src/adapters/http/routes/ui_departments.rs:L1168-L1214) [depth 5]
+  calls ← saved (src/adapters/http/routes/ui_departments.rs:L375-L394) [depth 5]
+  calls ← show_department (src/adapters/http/routes/ui_departments.rs:L608-L626) [depth 5]
+  calls ← roster_change (src/adapters/http/routes/ui_rooms.rs:L526-L541) [depth 5]
+  calls ← save_settings (src/adapters/http/routes/ui_rooms.rs:L454-L485) [depth 5]
+  calls ← set_actor (src/adapters/http/routes/ui_rooms.rs:L550-L565) [depth 5]
+  calls ← archive_department (src/adapters/http/routes/ui_departments.rs:L743-L788) [depth 6]
+  calls ← create_department (src/adapters/http/routes/ui_departments.rs:L630-L662) [depth 6]
+  calls ← delete_department (src/adapters/http/routes/ui_departments.rs:L708-L734) [depth 6]
+  calls ← principal_change (src/adapters/http/routes/ui_departments.rs:L857-L882) [depth 6]
+  calls ← restore_department (src/adapters/http/routes/ui_departments.rs:L823-L853) [depth 6]
+  calls ← update_department (src/adapters/http/routes/ui_departments.rs:L667-L703) [depth 6]
+  calls ← remove_request_rule (src/adapters/http/routes/ui_departments.rs:L1264-L1288) [depth 6]
+  calls ← save_request_rule (src/adapters/http/routes/ui_departments.rs:L1227-L1259) [depth 6]
+  calls ← add_member (src/adapters/http/routes/ui_rooms.rs:L494-L507) [depth 6]
+  calls ← remove_member (src/adapters/http/routes/ui_rooms.rs:L511-L524) [depth 6]
+  calls ← add_member (src/adapters/http/routes/ui_departments.rs:L887-L913) [depth 7]
+  calls ← assign_lead (src/adapters/http/routes/ui_departments.rs:L948-L983) [depth 7]
+  calls ← assign_sponsor (src/adapters/http/routes/ui_departments.rs:L1026-L1056) [depth 7]
+  calls ← clear_lead (src/adapters/http/routes/ui_departments.rs:L988-L1017) [depth 7]
+  calls ← remove_member (src/adapters/http/routes/ui_departments.rs:L918-L943) [depth 7]
+  calls ← remove_sponsor (src/adapters/http/routes/ui_departments.rs:L1058-L1093) [depth 7]
+  calls ← set_escalation (src/adapters/http/routes/ui_departments.rs:L1101-L1151) [depth 7]
+
+managed_units · function · src/application/use_cases/mcp.rs:L244-L260
+  calls ← level_actor (src/application/use_cases/mcp.rs:L229-L241) [depth 1]
+      236: self.managed_units(user, company).await?;
+  calls ← list (src/application/use_cases/mcp.rs:L299-L302) [depth 1]
+      300: let units = self.managed_units(user, company).await?;
+  calls ← move_to (src/application/use_cases/mcp.rs:L408-L419) [depth 1]
+      415: self.managed_units(user, company).await?;
+  calls ← unit_choices (src/application/use_cases/mcp.rs:L274-L298) [depth 1]
+      282: self.managed_units(user, company).await?;
+  calls ← get (src/application/use_cases/mcp.rs:L426-L437) [depth 2]
+
+managed_units · function · src/application/use_cases/participant/test_support.rs:L579-L586
+  no indexed callers — the graph has no incoming call/reference edges for this symbol as written. 11 definitions share the name "managed_units"; a cross-file caller of an ambiguous name is dropped rather than guessed, so this may undercount. Check the name (try the bare symbol, or "Type.method"), or find its uses with trail grep "managed_units". Fall back to raw grep -rn only for unindexed files
+
+managed_units · function · src/application/use_cases/participant/test_support.rs:L620-L626
+  no indexed callers — the graph has no incoming call/reference edges for this symbol as written. 11 definitions share the name "managed_units"; a cross-file caller of an ambiguous name is dropped rather than guessed, so this may undercount. Check the name (try the bare symbol, or "Type.method"), or find its uses with trail grep "managed_units". Fall back to raw grep -rn only for unindexed files
+
+managed_units · function · src/application/use_cases/skill.rs:L349-L358
+  calls ← count_company (src/application/use_cases/skill.rs:L521-L524) [depth 1]
+      522: let units = self.managed_units(user_id, company_id).await?;
+  calls ← list_company_page (src/application/use_cases/skill.rs:L493-L503) [depth 1]
+      499: let units = self.managed_units(user_id, company_id).await?;
+
+managed_units · function · src/application/workflow/templates/test_support.rs:L198-L205
+  no indexed callers — the graph has no incoming call/reference edges for this symbol as written. 11 definitions share the name "managed_units"; a cross-file caller of an ambiguous name is dropped rather than guessed, so this may undercount. Check the name (try the bare symbol, or "Type.method"), or find its uses with trail grep "managed_units". Fall back to raw grep -rn only for unindexed files
+
+managed_units · function · src/application/workflow/tests.rs:L649-L656
+  no indexed callers — the graph has no incoming call/reference edges for this symbol as written. 11 definitions share the name "managed_units"; a cross-file caller of an ambiguous name is dropped rather than guessed, so this may undercount. Check the name (try the bare symbol, or "Type.method"), or find its uses with trail grep "managed_units". Fall back to raw grep -rn only for unindexed files
+
+trail grep 'owned_company|company_access\(|unit_management_role\(|managed_units\('
+"owned_company|company_access\(|unit_management_role\(|managed_units\(" — 142 hits in 114 symbols across 59 files (searched 2993 indexed files)
+src/adapters/persistence/administration.rs:L47-L106
+src/adapters/http/pages/mailbox.rs:L58-L62
+src/application/use_cases/company.rs:L509-L519
+src/adapters/http/routes/ui_integrations.rs:L214-L298
+src/application/attention.rs:L262-L291
+src/application/use_cases/company.rs:L521-L525
+src/application/use_cases/mcp.rs:L244-L260
+src/adapters/http/routes/channel/simulation.rs:L69-L84
+src/adapters/http/pages/mailbox.rs:L47-L55
+src/adapters/http/routes/company.rs:L194-L201
+src/adapters/http/routes/ui_rooms.rs:L144-L151
+src/adapters/http/routes/ui_schedules.rs:L236-L348
+src/adapters/persistence/integration/binding.rs:L332-L373
+src/application/use_cases/department.rs:L287-L305
+src/application/use_cases/department.rs:L519-L531
+src/application/use_cases/skill.rs:L349-L358
+src/adapters/http/routes/company.rs:L287-L304
+src/adapters/http/routes/onboarding.rs:L201-L221
+src/adapters/http/routes/ui_departments.rs:L136-L292
+src/adapters/http/routes/ui_messaging.rs:L648-L711
+src/adapters/persistence/model_usage/report.rs:L55-L79
+src/adapters/persistence/skill/revisions.rs:L465-L525
+src/adapters/persistence/workflow/provisioning_blueprint_tools.rs:L311-L341
+src/application/use_cases/channel.rs:L204-L221
+src/application/use_cases/channel.rs:L394-L438
+src/application/use_cases/channel.rs:L444-L488
+src/application/use_cases/company_invite.rs:L134-L137
+src/application/use_cases/company.rs:L301-L312
+src/adapters/http/routes/company.rs:L205-L212
+src/adapters/http/routes/notifications.rs:L95-L118
+src/adapters/http/routes/onboarding.rs:L227-L275
+src/adapters/http/routes/ui_triggers/mod.rs:L358-L474
+src/adapters/http/routes/ui.rs:L416-L533
+src/adapters/persistence/blueprint_bindings.rs:L522-L558
+src/adapters/persistence/knowledge/permissions.rs:L120-L195
+src/adapters/persistence/skill/revisions.rs:L349-L376
+src/adapters/persistence/skill/revisions.rs:L378-L463
+src/adapters/persistence/workflow/provisioning_builder.rs:L136-L206
+src/adapters/persistence/workflow/provisioning_directory.rs:L112-L136
+src/application/use_cases/company.rs:L157-L161
+src/application/use_cases/mcp.rs:L299-L302
+src/adapters/http/attribution/mod.rs:L516-L528
+src/adapters/http/routes/attention.rs:L200-L250
+src/adapters/http/routes/company.rs:L219-L242
+src/adapters/http/routes/onboarding.rs:L296-L334
+src/adapters/http/routes/ui_agents.rs:L177-L232
+src/adapters/http/routes/ui_channels.rs:L247-L299
+src/adapters/http/routes/ui_companies.rs:L716-L775
+src/adapters/http/routes/workflows/ui/mod.rs:L139-L153
+src/adapters/persistence/administration.rs:L122-L132
+src/adapters/persistence/administration.rs:L134-L158
+src/adapters/persistence/administration.rs:L187-L189
+src/adapters/persistence/company.rs:L105-L107
+src/adapters/persistence/company.rs:L240-L258
+src/adapters/persistence/department/goal_rollup.rs:L45-L50
+src/adapters/persistence/participant.rs:L1141-L1215
+src/adapters/persistence/skill.rs:L776-L793
+src/adapters/persistence/skill.rs:L807-L841
+src/adapters/persistence/skill/layer_skills.rs:L504-L531
+src/adapters/persistence/skill/layer_skills.rs:L533-L780
+src/adapters/persistence/workflow/authoring_reads.rs:L396-L467
+src/adapters/persistence/workflow/http.rs:L232-L267
+src/application/blueprint/mod.rs:L181-L234
+src/application/ports/administration.rs:L64-L64
+src/application/use_cases/agent.rs:L611-L631
+src/application/use_cases/company.rs:L259-L268
+src/application/use_cases/company.rs:L275-L286
+src/application/use_cases/company.rs:L291-L299
+src/application/use_cases/company.rs:L406-L408
+src/application/use_cases/company.rs:L411-L417
+src/application/use_cases/company.rs:L529-L556
+src/application/use_cases/company.rs:L847-L879
+src/application/use_cases/company.rs:L1022-L1039
+src/application/use_cases/department.rs:L536-L556
+src/application/use_cases/mcp.rs:L229-L241
+src/application/use_cases/mcp.rs:L274-L298
+src/application/use_cases/mcp.rs:L408-L419
+src/application/use_cases/onboarding.rs:L144-L168
+src/application/use_cases/skill.rs:L493-L503
+src/application/use_cases/skill.rs:L521-L524
+
+trail grep 'company\.user_id\s*=|companies\.user_id\s*=|owner\.user_id\s*=|id = \$[0-9] AND user_id'
+"company\.user_id\s*=|companies\.user_id\s*=|owner\.user_id\s*=|id = \$[0-9] AND user_id" — 106 hits in 97 symbols across 69 files (searched 2993 indexed files)
+src/adapters/persistence/workflow/knowledge.rs:L91-L111
+src/adapters/persistence/user_lifecycle.rs:L31-L83
+src/adapters/persistence/company_level_authority.rs:L147-L199
+src/adapters/persistence/user_lifecycle.rs:L87-L128
+src/adapters/persistence/view_visibility.rs:L39-L63
+src/adapters/persistence/company/root.rs:L112-L146
+src/adapters/persistence/department.rs:L460-L477
+src/adapters/persistence/attribution/mod.rs:L19-L50
+src/adapters/persistence/company/member_retirement.rs:L12-L95
+src/adapters/persistence/workflow/decision_approvals.rs:L182-L201
+src/adapters/persistence/workflow/knowledge.rs:L63-L90
+src/adapters/persistence/workflow/member_dependents.rs:L6-L20
+src/adapters/http/routes/workflows/ui/authoring/bindings.rs:L312-L384
+src/adapters/persistence/view_visibility.rs:L66-L90
+src/adapters/persistence/workflow/message_receipts.rs:L564-L597
+src/adapters/persistence/participant.rs:L670-L708
+src/adapters/persistence/participant.rs:L710-L739
+src/adapters/persistence/view_visibility.rs:L93-L125
+src/adapters/persistence/workflow/doop_document_delivery_support.rs:L101-L118
+src/adapters/persistence/workflow/room_turns.rs:L344-L454
+src/adapters/persistence/workflow/room_turns.rs:L570-L627
+src/adapters/persistence/workflow/room_turns.rs:L657-L723
+src/adapters/persistence/company_invite.rs:L262-L298
+src/adapters/persistence/company_resend_api.rs:L147-L164
+src/adapters/persistence/company_resend_api.rs:L166-L253
+src/adapters/persistence/company_resend_api.rs:L255-L278
+src/adapters/persistence/company_resend_api.rs:L280-L298
+src/adapters/persistence/company.rs:L285-L310
+src/adapters/persistence/connect_card_sessions.rs:L89-L107
+src/adapters/persistence/session.rs:L59-L68
+src/adapters/persistence/user.rs:L211-L268
+src/adapters/persistence/workflow/provisioning.rs:L908-L926
+
+trail grep 'root_user_id|companies\.user_id|departments_root_users'
+"root_user_id|companies\.user_id|departments_root_users" — 150 hits in 119 symbols across 96 files (searched 2993 indexed files)
+src/adapters/persistence/workflow/authority.rs:L95-L131
+src/adapters/persistence/user_lifecycle.rs:L31-L83
+src/adapters/persistence/company_level_authority.rs:L147-L199
+src/adapters/persistence/workflow/authority.rs:L135-L172
+src/adapters/persistence/workflow/authority.rs:L11-L39
+src/adapters/persistence/company/member_retirement.rs:L12-L95
+src/adapters/persistence/workflow/knowledge_search_support.rs:L72-L165
+src/adapters/persistence/integration_bindings.rs:L149-L157
+src/adapters/persistence/workflow/integration_authority.rs:L322-L392
+src/adapters/persistence/workflow/knowledge_account_race_support.rs:L58-L76
+src/adapters/persistence/notification/projection.rs:L182-L250
+src/adapters/persistence/onboarding.rs:L47-L87
+src/adapters/persistence/workflow/action_reconciliation_authority_support.rs:L212-L273
+src/adapters/persistence/workflow/action_reconciliation_authority_support.rs:L274-L307
+src/adapters/persistence/workflow/change_watch_fetch.rs:L454-L604
+src/adapters/persistence/workflow/decisions.rs:L818-L832
+src/adapters/persistence/workflow/doop_document_delivery_support.rs:L101-L118
+src/adapters/persistence/workflow/integration_cards.rs:L248-L620
+src/adapters/persistence/workflow/message.rs:L511-L536
+src/adapters/persistence/attribution/mod.rs:L186-L221
+src/adapters/persistence/company_invite.rs:L262-L298
+src/adapters/persistence/company.rs:L221-L238
+src/adapters/persistence/knowledge/permissions.rs:L66-L118
+src/adapters/persistence/workflow/integration_authority.rs:L54-L162
+src/adapters/persistence/workflow/knowledge_e2e_support.rs:L78-L99
+src/domain/entities/company_member.rs:L63-L72
+
+trail grep 'FROM companies|JOIN companies'
+"FROM companies|JOIN companies" — 300 hits in 281 symbols across 200 files (searched 2993 indexed files)
+src/adapters/persistence/workflow/authority.rs:L95-L131
+src/adapters/persistence/workflow/knowledge.rs:L91-L111
+src/adapters/persistence/user_lifecycle.rs:L31-L83
+src/adapters/persistence/workflow/lease.rs:L311-L320
+src/adapters/persistence/company_level_authority.rs:L147-L199
+src/adapters/persistence/mcp.rs:L156-L166
+src/adapters/persistence/user_lifecycle.rs:L87-L128
+src/adapters/persistence/view_visibility.rs:L39-L63
+src/adapters/persistence/workflow/channel_call_support.rs:L549-L574
+src/adapters/persistence/company/root.rs:L112-L146
+src/adapters/persistence/agent.rs:L597-L622
+src/adapters/persistence/workflow/authority.rs:L135-L172
+src/adapters/persistence/integration_bindings.rs:L133-L148
+src/adapters/persistence/workflow/authority.rs:L11-L39
+src/adapters/persistence/workflow/channel_call_support.rs:L846-L857
+src/adapters/persistence/department.rs:L460-L477
+src/adapters/persistence/workflow/people_resolutions.rs:L17-L38
+src/adapters/persistence/workflow/room_turns.rs:L522-L554
+src/adapters/persistence/company/member_retirement.rs:L12-L95
+src/adapters/persistence/company/root.rs:L148-L189
+src/adapters/persistence/department_roster.rs:L61-L74
+src/adapters/persistence/notification/escalation_notice.rs:L58-L78
+src/adapters/persistence/workflow/decision_approvals.rs:L182-L201
+src/adapters/persistence/workflow/knowledge.rs:L63-L90
+src/adapters/persistence/workflow/member_dependents.rs:L6-L20
+src/adapters/persistence/workflow/message.rs:L412-L437
+src/adapters/persistence/workflow/room_turns.rs:L267-L313
+src/adapters/persistence/company.rs:L113-L147
+src/adapters/persistence/department_desks.rs:L34-L44
+src/adapters/persistence/memory/namespaces.rs:L56-L81
+src/adapters/persistence/participant.rs:L470-L481
+src/adapters/persistence/thread/inbound.rs:L232-L330
+src/adapters/persistence/thread/internal_note.rs:L111-L141
+src/adapters/persistence/view_visibility.rs:L66-L90
+src/adapters/persistence/workflow/admission.rs:L504-L519
+src/adapters/persistence/workflow/company_load.rs:L36-L73
+src/adapters/persistence/workflow/escalation_handling.rs:L108-L139
+src/adapters/persistence/workflow/http.rs:L785-L804
+src/adapters/persistence/workflow/message_receipts.rs:L564-L597
+src/adapters/persistence/local_agents/retention.rs:L48-L71
+src/adapters/persistence/memory/lifecycle.rs:L69-L100
+src/adapters/persistence/notification/agent_notice_route.rs:L62-L90
+src/adapters/persistence/notification/projection.rs:L182-L250
+src/adapters/persistence/onboarding.rs:L47-L87
+src/adapters/persistence/participant.rs:L670-L708
+src/adapters/persistence/participant.rs:L710-L739
+src/adapters/persistence/view_visibility.rs:L93-L125
+src/adapters/persistence/workflow/action_reconciliation_authority_support.rs:L274-L307
+src/adapters/persistence/workflow/agent_history_retention.rs:L82-L127
+src/adapters/persistence/workflow/association.rs:L110-L199
+src/adapters/persistence/workflow/association.rs:L310-L355
+src/adapters/persistence/workflow/bindings.rs:L247-L306
+src/adapters/persistence/workflow/decisions.rs:L335-L382
+src/adapters/persistence/workflow/decisions.rs:L407-L433
+src/adapters/persistence/workflow/decisions.rs:L818-L832
+src/adapters/persistence/workflow/doop_document_delivery_support.rs:L101-L118
+src/adapters/persistence/workflow/follow_reviewers/mod.rs:L94-L129
+src/adapters/persistence/workflow/guard_failure.rs:L50-L116
+src/adapters/persistence/workflow/integration_cards.rs:L248-L620
+src/adapters/persistence/workflow/provisioning_blueprint_tools.rs:L375-L624
+src/adapters/persistence/workflow/provisioning_builder.rs:L60-L132
+src/adapters/persistence/workflow/provisioning_department.rs:L75-L140
+src/adapters/persistence/workflow/provisioning_native.rs:L95-L169
+src/adapters/persistence/workflow/provisioning.rs:L757-L776
+src/adapters/persistence/workflow/reviewer_accounts.rs:L53-L82
+src/adapters/persistence/workflow/role_runtime_race_support.rs:L14-L73
+src/adapters/persistence/workflow/room_turns.rs:L344-L454
+src/adapters/persistence/workflow/room_turns.rs:L570-L627
+src/adapters/persistence/workflow/room_turns.rs:L657-L723
+src/adapters/persistence/attention.rs:L99-L424
+src/adapters/persistence/attribution/mod.rs:L54-L57
+src/adapters/persistence/attribution/mod.rs:L186-L221
+src/adapters/persistence/blueprint_plan.rs:L51-L187
+src/adapters/persistence/channel.rs:L390-L409
+src/adapters/persistence/company_invite.rs:L157-L168
+src/adapters/persistence/company_invite.rs:L170-L186
+src/adapters/persistence/company_invite.rs:L188-L202
+src/adapters/persistence/company_invite.rs:L262-L298
+src/adapters/persistence/company_invite.rs:L363-L386
+src/adapters/persistence/company_invite.rs:L388-L471
+src/adapters/persistence/company_invite.rs:L473-L520
+src/adapters/persistence/company_level_authority.rs:L200-L203
+src/adapters/persistence/company_resend_api.rs:L147-L164
+src/adapters/persistence/company_resend_api.rs:L166-L253
+src/adapters/persistence/company_resend_api.rs:L255-L278
+src/adapters/persistence/company.rs:L181-L192
+src/adapters/persistence/company.rs:L194-L205
+src/adapters/persistence/company.rs:L207-L219
+src/adapters/persistence/company.rs:L221-L238
+src/adapters/persistence/company.rs:L240-L258
+src/adapters/persistence/dashboard.rs:L347-L381
+src/adapters/persistence/integration_bindings.rs:L363-L426
+src/adapters/persistence/integration/binding.rs:L215-L298
+src/adapters/persistence/local_agents/mod.rs:L126-L145
+src/adapters/persistence/local_agents/retention.rs:L8-L45
+src/adapters/persistence/local_agents/store.rs:L93-L157
+src/adapters/persistence/notification.rs:L346-L409
+src/adapters/persistence/notification/projection_lock.rs:L15-L81
+src/adapters/persistence/user.rs:L194-L209
+src/adapters/persistence/workflow/action_cancellation_completion_lock_support.rs:L12-L56
+src/adapters/persistence/workflow/action_cancellation_completion_lock_support.rs:L72-L102
+src/adapters/persistence/workflow/action_reconciliation_control_serialization_lock_support.rs:L6-L7
+src/adapters/persistence/workflow/action_reconciliation_control_serialization_lock_support.rs:L8-L9
+src/adapters/persistence/workflow/agent_history_retention.rs:L13-L49
+src/adapters/persistence/workflow/agent_history_retention.rs:L145-L190
+src/adapters/persistence/workflow/capacity.rs:L111-L162
+src/adapters/persistence/workflow/channel_reply_approvals.rs:L17-L66
+src/adapters/persistence/workflow/decision_approvals.rs:L105-L162
+src/adapters/persistence/workflow/decision_tokens.rs:L29-L95
+src/adapters/persistence/workflow/escalation_commands.rs:L16-L38
+src/adapters/persistence/workflow/escalation_decisions.rs:L121-L142
+src/adapters/persistence/workflow/knowledge_account_race_support.rs:L160-L181
+src/adapters/persistence/workflow/maintenance.rs:L5-L64
+src/adapters/persistence/workflow/provisioning.rs:L908-L926
+
+trail grep 'list_accessible_companies|list_user_companies|user_run_counts|run_counts|list_for_user'
+"list_accessible_companies|list_user_companies|user_run_counts|run_counts|list_for_user" — 84 hits in 59 symbols across 34 files (searched 2993 indexed files)
+src/adapters/http/pages/mailbox.rs:L992-L1021
+src/adapters/http/routes/ui.rs:L305-L318
+src/application/use_cases/company.rs:L443-L445
+src/adapters/http/pages/channel_settings.rs:L145-L185
+src/application/use_cases/company.rs:L452-L454
+src/adapters/http/pages/agent_settings.rs:L140-L180
+src/application/use_cases/department.rs:L287-L305
+src/adapters/http/routes/company.rs:L161-L187
+src/adapters/http/routes/ui_companies.rs:L176-L181
+src/application/department_workspace/building.rs:L741-L771
+src/adapters/http/pages/channel_settings.rs:L269-L298
+src/adapters/http/pages/run_counts.rs:L24-L28
+src/adapters/http/pages/run_counts.rs:L77-L85
+src/adapters/http/routes/department_workspace.rs:L199-L287
+src/adapters/http/routes/department_workspace.rs:L291-L359
+src/adapters/http/routes/mod.rs:L121-L187
+src/adapters/http/routes/onboarding.rs:L124-L199
+src/adapters/http/routes/ui_run_counts.rs:L53-L65
+src/adapters/http/routes/ui_run_counts.rs:L91-L139
+src/infra/setup.rs:L271-L382
+src/adapters/http/app_state.rs:L36-L144
+src/adapters/http/pages/mod.rs:L77-L77
+src/adapters/http/pages/run_counts.rs:L30-L34
+src/adapters/http/pages/run_counts.rs:L36-L42
+src/adapters/http/pages/run_counts.rs:L114-L128
+src/adapters/http/pages/workflow_runs/mod.rs:L32-L234
+src/adapters/http/routes/company.rs:L150-L157
+src/adapters/http/routes/company.rs:L260-L266
+src/adapters/http/routes/mod.rs:L57-L57
+src/adapters/http/routes/onboarding.rs:L98-L122
+src/adapters/http/routes/ui_run_counts.rs:L38-L40
+src/adapters/http/routes/ui_run_counts.rs:L74-L88
+src/adapters/http/routes/user.rs:L71-L98
+src/adapters/persistence/building.rs:L345-L397
+src/adapters/persistence/department.rs:L1078-L1108
+src/adapters/persistence/mod.rs:L53-L53
+src/adapters/persistence/run_counts.rs:L31-L57
+src/application/mod.rs:L17-L17
+src/application/ports/building.rs:L155-L159
+src/application/ports/department.rs:L214-L219
+src/application/run_counts.rs:L9-L14
+src/application/use_cases/company.rs:L788-L842
+src/domain/entities/mod.rs:L31-L31
+
+trail grep 'model_usage|organization_usage|dashboard_snapshot|companies_attribution|attribution_company_lifecycles'
+"model_usage|organization_usage|dashboard_snapshot|companies_attribution|attribution_company_lifecycles" — 217 hits in 167 symbols across 87 files (searched 2993 indexed files)
+src/application/services/dashboard_snapshot.rs:L135-L158
+src/adapters/http/pages/model_usage.rs:L6-L60
+src/adapters/persistence/workflow/checkpoint_models.rs:L63-L158
+src/adapters/persistence/workflow/token_budget.rs:L120-L157
+src/application/message_outcomes.rs:L24-L36
+src/adapters/http/pages/company_departments.rs:L1485-L1563
+src/adapters/http/pages/dashboard.rs:L240-L274
+src/adapters/http/pages/simulation/live.rs:L102-L172
+src/adapters/http/routes/mod.rs:L121-L187
+src/adapters/http/routes/model_usage.rs:L80-L94
+src/adapters/http/routes/ui_dashboard.rs:L131-L159
+src/adapters/http/routes/ui_dashboard.rs:L308-L345
+src/adapters/http/routes/ui_departments.rs:L1331-L1349
+src/adapters/persistence/model_usage/mod.rs:L34-L66
+src/adapters/persistence/model_usage/mod.rs:L68-L96
+src/adapters/persistence/model_usage/report.rs:L205-L251
+src/adapters/persistence/workflow/checkpoint_model_accounts.rs:L79-L113
+src/adapters/persistence/workflow/checkpoint_models.rs:L236-L294
+src/adapters/persistence/workflow/jev_runtime.rs:L244-L258
+src/adapters/persistence/workflow/jev_runtime.rs:L259-L304
+src/adapters/persistence/workflow/message_outcomes.rs:L202-L223
+src/adapters/persistence/workflow/storage_retention.rs:L95-L126
+src/adapters/persistence/workflow/storage_retention.rs:L128-L137
+src/infra/setup.rs:L271-L382
+src/adapters/http/app_state.rs:L36-L144
+src/adapters/http/app_state.rs:L328-L330
+src/adapters/http/pages/company_departments.rs:L782-L878
+src/adapters/http/pages/company_departments.rs:L882-L946
+src/adapters/http/pages/company_departments.rs:L949-L958
+src/adapters/http/pages/dashboard.rs:L96-L114
+src/adapters/http/pages/dashboard.rs:L1278-L1299
+src/adapters/http/pages/department_workspace/detail.rs:L576-L628
+src/adapters/http/pages/mod.rs:L228-L228
+src/adapters/http/routes/channel.rs:L988-L1324
+src/adapters/http/routes/mod.rs:L29-L29
+src/adapters/http/routes/model_usage.rs:L237-L310
+src/adapters/http/routes/model_usage.rs:L344-L364
+src/adapters/http/routes/model_usage.rs:L366-L389
+src/adapters/http/routes/ui_dashboard.rs:L109-L126
+src/adapters/http/routes/ui_dashboard.rs:L297-L305
+src/adapters/persistence/agent.rs:L733-L759
+src/adapters/persistence/attribution/mod.rs:L54-L57
+src/adapters/persistence/attribution/mod.rs:L181-L185
+src/adapters/persistence/attribution/mod.rs:L186-L221
+src/adapters/persistence/dashboard.rs:L308-L315
+src/adapters/persistence/dashboard.rs:L442-L463
+src/adapters/persistence/mod.rs:L46-L46
+src/adapters/persistence/workflow/autonomous_agent_e2e/live.rs:L5-L52
+src/adapters/persistence/workflow/company_load.rs:L115-L122
+src/adapters/persistence/workflow/message_outcomes.rs:L52-L60
+src/adapters/persistence/workflow/message_outcomes.rs:L98-L171
+src/adapters/persistence/workflow/room_turns.rs:L796-L883
+src/adapters/persistence/workflow/run_views.rs:L294-L297
+src/application/services/dashboard_snapshot.rs:L44-L48
+src/application/services/dashboard_snapshot.rs:L235-L260
+src/application/services/mod.rs:L1-L1
+src/application/services/mod.rs:L17-L17
+src/application/services/model_usage/aggregate.rs:L207-L237
+src/application/services/model_usage/aggregate.rs:L239-L257
+src/application/services/model_usage/aggregate.rs:L259-L280
+src/domain/entities/message_outcome.rs:L35-L43
+
+trail grep 'Company \{|PrincipalKind::'
+"Company \{|PrincipalKind::" — 219 hits in 148 symbols across 74 files (searched 2993 indexed files)
+src/application/use_cases/thread/reads.rs:L65-L109
+src/application/workflow/roles.rs:L106-L183
+src/domain/entities/participant.rs:L88-L101
+src/adapters/http/routes/ui_schedules.rs:L647-L658
+src/domain/entities/participant.rs:L106-L119
+src/adapters/persistence/department.rs:L133-L150
+src/adapters/persistence/department.rs:L379-L401
+src/application/use_cases/thread/ingest/routing.rs:L387-L411
+src/domain/entities/participant.rs:L67-L83
+src/adapters/persistence/company.rs:L39-L52
+src/adapters/persistence/workflow/knowledge.rs:L21-L36
+src/application/transport/chat_kit/identity_link.rs:L115-L127
+src/application/use_cases/company.rs:L946-L957
+src/application/use_cases/thread/ingest/commit.rs:L231-L242
+src/application/use_cases/thread/mod.rs:L416-L455
+src/adapters/http/pages/company_departments.rs:L1227-L1252
+src/adapters/http/pages/room_timeline.rs:L281-L311
+src/adapters/http/routes/onboarding.rs:L345-L356
+src/adapters/persistence/building.rs:L209-L211
+src/adapters/persistence/building.rs:L577-L624
+src/adapters/persistence/room_timeline.rs:L133-L236
+src/adapters/persistence/workflow/agent_manifest/roles.rs:L96-L140
+src/adapters/persistence/workflow/doop_document_live_model.rs:L8-L10
+src/adapters/persistence/workflow/escalation_assignment.rs:L28-L96
+src/application/blueprint/plan/bindings.rs:L824-L851
+src/application/use_cases/thread/inbox.rs:L160-L186
+src/application/use_cases/thread/ingest/canonical.rs:L96-L158
+src/application/workflow/authorization.rs:L123-L150
+src/adapters/http/pages/attention.rs:L401-L441
+src/adapters/http/pages/attention.rs:L461-L577
+src/adapters/http/pages/company_departments.rs:L522-L533
+src/adapters/http/pages/company_departments.rs:L536-L550
+src/adapters/http/pages/company_departments.rs:L1280-L1360
+src/adapters/http/pages/dashboard.rs:L1391-L1402
+src/adapters/http/pages/department_workspace/mod.rs:L209-L214
+src/adapters/http/pages/room_settings.rs:L288-L295
+src/adapters/http/routes/agent.rs:L944-L990
+src/adapters/http/routes/channel.rs:L988-L1324
+src/adapters/http/routes/company_invite.rs:L559-L611
+src/adapters/http/routes/company.rs:L325-L358
+src/adapters/http/routes/company.rs:L361-L398
+src/adapters/http/routes/company.rs:L401-L430
+src/adapters/http/routes/ui_companies.rs:L896-L899
+src/adapters/http/routes/ui_companies.rs:L1169-L1250
+src/adapters/persistence/blueprint_bindings.rs:L325-L359
+src/adapters/persistence/doop_live_input.rs:L33-L39
+src/adapters/persistence/participant.rs:L60-L76
+src/adapters/persistence/participant.rs:L1141-L1215
+src/adapters/persistence/workflow/association.rs:L227-L266
+src/adapters/persistence/workflow/doop_document_live_model.rs:L11-L13
+src/adapters/smtp/server.rs:L1316-L1488
+src/adapters/smtp/server.rs:L1543-L1694
+src/application/use_cases/channel.rs:L1410-L1474
+src/application/use_cases/channel.rs:L1479-L1582
+src/application/use_cases/channel.rs:L1585-L1681
+src/application/use_cases/channel.rs:L1684-L1803
+src/application/use_cases/channel.rs:L2000-L2109
+src/application/use_cases/channel.rs:L2112-L2198
+src/application/use_cases/company.rs:L847-L879
+src/application/use_cases/company.rs:L882-L944
+src/application/workflow/authorization.rs:L234-L339
+src/domain/entities/company.rs:L42-L55
+
+trail grep 'get_by_slug\(|get_by_id\(' --in src/application/
+"get_by_slug\(|get_by_id\(" — 48 hits in 44 symbols across 23 files (searched 559 indexed files)
+src/application/use_cases/user/mod.rs:L226-L228
+src/application/use_cases/channel.rs:L538-L555
+src/application/use_cases/agent.rs:L580-L602
+src/application/use_cases/thread/inbox.rs:L125-L158
+src/application/use_cases/channel.rs:L1191-L1199
+src/application/use_cases/agent.rs:L124-L124
+src/application/use_cases/agent.rs:L509-L515
+src/application/use_cases/channel.rs:L582-L624
+src/application/use_cases/channel.rs:L226-L237
+src/application/use_cases/user/profile.rs:L283-L288
+src/application/use_cases/channel.rs:L854-L869
+src/application/use_cases/channel.rs:L872-L898
+src/application/use_cases/channel.rs:L901-L933
+src/application/use_cases/thread/ingest/routing.rs:L502-L515
+src/application/use_cases/thread/mod.rs:L416-L455
+src/application/use_cases/company.rs:L133-L133
+src/application/use_cases/company.rs:L421-L428
+src/application/use_cases/thread/ingest/canonical.rs:L96-L158
+src/application/use_cases/thread/ingest/relay.rs:L149-L222
+src/application/use_cases/thread/ingest/routing.rs:L267-L365
+src/application/use_cases/thread/room_api.rs:L105-L217
+src/application/ports/channel.rs:L81-L81
+src/application/use_cases/agent.rs:L611-L631
+src/application/use_cases/agent.rs:L634-L679
+src/application/use_cases/agent.rs:L682-L713
+src/application/use_cases/channel.rs:L667-L691
+src/application/use_cases/channel.rs:L696-L720
+src/application/use_cases/company.rs:L134-L134
+src/application/use_cases/company.rs:L962-L1018
+src/application/use_cases/thread/support.rs:L87-L95
+src/application/use_cases/user/ports.rs:L116-L116
+src/application/workflow/authorization.rs:L186-L188
+
+trail grep 'validate_department_member|validate_department_role|departments_principal_kind|guard_department|department_members_kind'
+"validate_department_member|validate_department_role|departments_principal_kind|guard_department|department_members_kind" — 3 hits in 3 symbols across 2 files (searched 2993 indexed files)
+src/adapters/persistence/department/lifecycle.rs:L269-L367
+src/adapters/persistence/department/lifecycle.rs:L369-L407
+
+trail grep 'selection|selected_company' --in src/adapters/http/routes/
+"selection|selected_company" — 300 hits in 134 symbols across 31 files (searched 280 indexed files)
+src/adapters/http/routes/ui_departments.rs:L375-L394
+src/adapters/http/routes/ui_departments.rs:L351-L372
+src/adapters/http/routes/ui_departments.rs:L397-L409
+src/adapters/http/routes/department_workspace.rs:L98-L129
+src/adapters/http/routes/learning/ui.rs:L904-L964
+src/adapters/http/routes/ui_attachments.rs:L62-L126
+src/adapters/http/routes/ui_dashboard.rs:L186-L268
+src/adapters/http/routes/ui_companies.rs:L464-L474
+src/adapters/http/routes/ui_companies.rs:L487-L521
+src/adapters/http/routes/ui_departments.rs:L136-L292
+src/adapters/http/routes/agent.rs:L152-L173
+src/adapters/http/routes/channel/simulation.rs:L253-L273
+src/adapters/http/routes/channel/simulation.rs:L501-L519
+src/adapters/http/routes/department_workspace.rs:L174-L195
+src/adapters/http/routes/department_workspace.rs:L199-L287
+src/adapters/http/routes/mcp/operations.rs:L76-L147
+src/adapters/http/routes/onboarding.rs:L69-L95
+src/adapters/http/routes/ui_companies.rs:L419-L460
+src/adapters/http/routes/ui_dashboard.rs:L406-L439
+src/adapters/http/routes/ui_departments.rs:L743-L788
+src/adapters/http/routes/agent.rs:L908-L922
+src/adapters/http/routes/local_agents.rs:L71-L75
+src/adapters/http/routes/local_agents.rs:L127-L142
+src/adapters/http/routes/local_agents.rs:L143-L163
+src/adapters/http/routes/mcp/operations.rs:L51-L74
+src/adapters/http/routes/ui_attachments.rs:L274-L292
+src/adapters/http/routes/ui_companies.rs:L526-L615
+src/adapters/http/routes/ui_dashboard.rs:L163-L178
+src/adapters/http/routes/ui_dashboard.rs:L684-L704
+
+Full membership_of indexed matches
+
+"membership_of\(" — 70 hits in 67 symbols across 48 files (searched 2993 indexed files)
+
+authorize_person_with_locks · function · src/adapters/persistence/workflow/authority.rs:L95-L131 · 27 in-edges
+  L117: JOIN LATERAL membership_of(member.root_user_id, member.company_id) AS facts ON facts.id = member.id \
+
+actor_level_on · function · src/adapters/persistence/workflow/knowledge.rs:L91-L111 · 13 in-edges
+  L102: FROM membership_of($2, $1) AS member JOIN companies AS company ON company.id=member.company_id \
+
+lock_account_on · function · src/adapters/persistence/user_lifecycle.rs:L31-L83 · 12 in-edges
+  L42: WHERE company.user_id = $1 OR EXISTS (SELECT 1 FROM membership_of($1, company.id) AS member \
+
+lock_team · function · src/adapters/persistence/company_level_authority.rs:L147-L199 · 11 in-edges
+  L185: JOIN LATERAL membership_of(principal.user_id, principal.company_id) AS member ON true \
+
+run_levels_on · function · src/adapters/persistence/view_visibility.rs:L39-L63 · 11 in-edges
+  L53: LEFT JOIN LATERAL membership_of(account.id, run.company_id) AS member ON true
+
+authorize_person_read_on · function · src/adapters/persistence/workflow/authority.rs:L135-L172 · 7 in-edges
+  L154: JOIN LATERAL membership_of(member.root_user_id, member.company_id) AS facts ON facts.id = member.id \
+
+root_member_on · function · src/adapters/persistence/company/root.rs:L35-L52 · 5 in-edges
+  L41: "SELECT id, department_id, principal_id FROM membership_of($1, $2)",
+
+authorize_reviewer_on · function · src/adapters/persistence/workflow/authority.rs:L11-L39 · 5 in-edges
+  L23: JOIN LATERAL membership_of(member.root_user_id, member.company_id) AS facts ON facts.id = member.id \
+
+membership · function · src/adapters/persistence/root_unit_tests.rs:L34-L44 · 4 in-edges
+  L37: FROM membership_of($1, $2)",
+
+native_state · function · src/adapters/persistence/local_agents/native_mcp_workflow_test_support.rs:L54-L79 · 3 in-edges
+  L68: 'actor_live',EXISTS(SELECT 1 FROM membership_of(call.actor_id, call.company_id) AS member JOIN principals AS principal ON principal.company_id=member.company_id
+
+approvers_by · function · src/adapters/persistence/workflow/decision_approvals.rs:L182-L201 · 3 in-edges
+  L193: let eligible: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM principals AS principal JOIN LATERAL membership_of(principal.user_id, principal.company_id)
+
+thread_readers_on · function · src/adapters/persistence/workflow/knowledge.rs:L63-L90 · 3 in-edges
+  L85: LEFT JOIN LATERAL membership_of(principal.user_id, principal.company_id) AS member ON true \
+
+prelock_account_companies_on · function · src/adapters/persistence/workflow/member_dependents.rs:L6-L20 · 3 in-edges
+  L12: OR EXISTS (SELECT 1 FROM membership_of($1, company.id) AS member WHERE true) \
+
+new · function · src/adapters/http/routes/root_department_route_tests.rs:L23-L58 · 2 in-edges
+  L31: let principal = sqlx::query_scalar("SELECT principal_id FROM membership_of($1,$2)")
+
+refuse_admin_address · function · src/adapters/persistence/company_level_authority.rs:L264-L288 · 2 in-edges
+  L274: "SELECT EXISTS(SELECT 1 FROM users AS account CROSS JOIN LATERAL membership_of(account.id,$1) AS member
+
+message_levels_on · function · src/adapters/persistence/view_visibility.rs:L66-L90 · 2 in-edges
+  L80: LEFT JOIN LATERAL membership_of(account.id, message.company_id) AS member ON true
+
+approver_on · function · src/adapters/persistence/workflow/decision_approvals.rs:L214-L222 · 2 in-edges
+  L220: Ok(sqlx::query_as("SELECT principal.id AS principal_id,principal.user_id FROM workflow_decisions AS decision JOIN workflow_waits AS wait ON wait.company_id=deci
+
+admin · function · src/adapters/persistence/workflow/local_agent_continuation_tests.rs:L177-L186 · 2 in-edges
+  L179: "SELECT member.user_id FROM principals AS member_principal JOIN LATERAL membership_of(member_principal.user_id, member_principal.company_id) AS member ON true W
+
+start_source · function · src/adapters/persistence/workflow/local_agent_mcp_source_tests.rs:L61-L99 · 2 in-edges
+  L64: "SELECT member.user_id FROM principals AS member_principal JOIN LATERAL membership_of(member_principal.user_id, member_principal.company_id) AS member ON true W
+
+originate · function · src/adapters/persistence/workflow/local_agent_mcp_tests.rs:L98-L131 · 2 in-edges
+  L102: "SELECT member.user_id FROM principals AS member_principal JOIN LATERAL membership_of(member_principal.user_id, member_principal.company_id) AS member ON true W
+
+room_email_receiver_on · function · src/adapters/persistence/workflow/message_receipts.rs:L564-L597 · 2 in-edges
+  L580: LEFT JOIN LATERAL membership_of(principal.user_id, $1) AS member ON true \
+
+capture · function · src/adapters/persistence/workflow/root_role_consumer_tests.rs:L36-L126 · 2 in-edges
+  L51: let owner_principal: Uuid = sqlx::query_scalar("SELECT principal_id FROM membership_of($1,$2)")
+
+preserve_owner_and_scope · function · src/adapters/http/routes/root_department_route_tests.rs:L136-L186 · 1 in-edges
+  L139: sqlx::query_scalar("SELECT principal_id FROM membership_of($1,$2)")
+
+managers · function · src/adapters/persistence/blueprint_bindings.rs:L522-L558 · 1 in-edges
+  L540: LEFT JOIN LATERAL membership_of(principal.user_id, principal.company_id) AS membership \
+
+load_learning_sources_on · function · src/adapters/persistence/learning/rows.rs:L452-L486 · 1 in-edges
+  L469: JOIN LATERAL public.membership_of($2, source.company_id) AS member ON true \
+
+refresh_person_escalations_on · function · src/adapters/persistence/notification/escalation_failures.rs:L6-L49 · 1 in-edges
+  L18: LEFT JOIN LATERAL membership_of(account.id, notice.company_id) AS member ON true \
+
+begin · function · src/adapters/persistence/onboarding.rs:L47-L87 · 1 in-edges
+  L67: "SELECT facts.role FROM department_members AS member JOIN LATERAL membership_of(member.root_user_id, member.company_id) AS facts ON facts.id = member.id WHERE m
+
+access_context_for_identity · function · src/adapters/persistence/participant.rs:L670-L708 · 1 in-edges
+  L682: LEFT JOIN LATERAL membership_of(principal.user_id, principal.company_id) AS member ON true
+
+access_context_for_user · function · src/adapters/persistence/participant.rs:L710-L739 · 1 in-edges
+  L722: JOIN LATERAL membership_of(principal.user_id, principal.company_id) AS member ON true
+
+member_principal_on · function · src/adapters/persistence/participant/link_code.rs:L27-L45 · 1 in-edges
+  L35: JOIN LATERAL public.membership_of(p.user_id, p.company_id) AS m ON true
+
+principal_is_member_on · function · src/adapters/persistence/participant/link_code.rs:L48-L67 · 1 in-edges
+  L56: JOIN LATERAL public.membership_of(p.user_id, p.company_id) AS m ON true
+
+tree · function · src/adapters/persistence/root_teardown_test_support.rs:L60-L116 · 1 in-edges
+  L68: let principal: Uuid = sqlx::query_scalar("SELECT principal_id FROM membership_of($1,$2)")
+
+delivery_levels_on · function · src/adapters/persistence/view_visibility.rs:L93-L125 · 1 in-edges
+  L107: LEFT JOIN LATERAL membership_of(account.id, delivery.company_id) AS member ON true
+
+revoke_all_memberships · function · src/adapters/persistence/workflow/action_dispatch_remote_tests.rs:L77-L90 · 1 in-edges
+  L80: sqlx::query_scalar("SELECT member.user_id FROM principals AS member_principal JOIN LATERAL membership_of(member_principal.user_id, member_principal.company_id) 
+
+submit_business_on · function · src/adapters/persistence/workflow/decisions.rs:L1388-L1498 · 1 in-edges
+  L1432: FROM membership_of($5, $1) AS member",
+
+target_on · function · src/adapters/persistence/workflow/escalation_assignment.rs:L12-L26 · 1 in-edges
+  L23: (principal.kind='person' AND principal.user_id IS NOT NULL AND EXISTS (SELECT 1 FROM membership_of(principal.user_id, principal.company_id) AS member WHERE true
+
+options_on · function · src/adapters/persistence/workflow/escalation_decisions.rs:L201-L226 · 1 in-edges
+  L210: SELECT 1 FROM membership_of(principal.user_id, principal.company_id) AS member WHERE true))) \
+
+retire_source · function · src/adapters/persistence/workflow/escalation_history_tests.rs:L5-L36 · 1 in-edges
+  L21: 'live_access', EXISTS(SELECT 1 FROM membership_of($3,$1))) \
+
+mask_source_ids_on · function · src/adapters/persistence/workflow/learning_steps/review_view.rs:L607-L649 · 1 in-edges
+  L630: JOIN LATERAL public.membership_of($3, signal.company_id) AS member ON true
+
+resolve_source_visibility_on · function · src/adapters/persistence/workflow/learning_steps/review_view.rs:L651-L739 · 1 in-edges
+  L706: JOIN LATERAL public.membership_of($3, run.company_id) AS member ON true
+
+integrated_source · function · src/adapters/persistence/workflow/local_agent_mcp_source_integration_tests.rs:L19-L88 · 1 in-edges
+  L28: "SELECT member.user_id FROM principals AS member_principal JOIN LATERAL membership_of(member_principal.user_id, member_principal.company_id) AS member ON true W
+
+assert_send_and_clearance_remain_valid · function · src/adapters/persistence/workflow/reviewer_account_race_tests.rs:L137-L169 · 1 in-edges
+  L143: "SELECT role FROM membership_of($2, $1) WHERE company_id=$1 AND user_id=$2",
+
+assert_delivery · function · src/adapters/persistence/workflow/root_escalation_tests.rs:L38-L86 · 1 in-edges
+  L46: sqlx::query_scalar("SELECT principal_id FROM membership_of($1,$2)")
+
+assert_unavailable · function · src/adapters/persistence/workflow/root_role_consumer_tests.rs:L17-L34 · 1 in-edges
+  L24: let retained: String = sqlx::query_scalar("SELECT role FROM membership_of($1,$2)")
+
+direct_thread_notification_native_guards_refuse_wrong_membership_retargeting_and_receipt_owner · function · src/adapters/persistence/address_tests/notification_authority_tests.rs:L5-L86 · 0 in-edges
+  L19: "SELECT id FROM membership_of($2, $1) WHERE company_id=$1 AND user_id=$2",
+
+direct_thread_notification_real_self_ingress_worker_list_open_and_read_state · function · src/adapters/persistence/address_tests/notifications.rs:L69-L139 · 0 in-edges
+  L77: FROM notification_events AS event JOIN LATERAL membership_of($2, event.company_id) AS membership ON true \
+
+direct_thread_notification_unprocessed_retirement_and_rejoin_never_revive_an_old_source · function · src/adapters/persistence/address_tests/notifications.rs:L142-L189 · 0 in-edges
+  L150: "SELECT id FROM membership_of($2, $1) WHERE company_id=$1 AND user_id=$2",
+  L167: "SELECT id FROM membership_of($2, $1) WHERE company_id=$1 AND user_id=$2",
+
+attention_sources · function · src/adapters/persistence/attention.rs:L99-L424 · 0 in-edges
+  L200: JOIN LATERAL membership_of(viewer.user_id, viewer.company_id) AS member ON true
+  L260: AND EXISTS (SELECT 1 FROM membership_of(run.actor_id, run.company_id) AS member WHERE true)
+  L397: AND EXISTS (SELECT 1 FROM membership_of(run.actor_id, run.company_id) AS member WHERE true)
+
+COMPANY_JOIN · constant · src/adapters/persistence/attribution/mod.rs:L54-L57 · 0 in-edges
+  L56: JOIN LATERAL membership_of(grant_row.user_id, company.id) AS member ON true \
+
+set_status · function · src/adapters/persistence/attribution/mod.rs:L186-L221 · 0 in-edges
+  L203: CROSS JOIN LATERAL membership_of($2, $1) AS membership \
+
+level · function · src/adapters/persistence/company_access_level_test_support.rs:L96-L99 · 0 in-edges
+  L97: AccessLevel::try_from(sqlx::query_scalar::<_, i16>("SELECT access_level::smallint FROM membership_of($2, $1) WHERE company_id=$1 AND user_id=$2")
+
+security_email_identity_concurrent_address_change_defeats_stale_invite_acceptance · function · src/adapters/persistence/company_invite_tests.rs:L231-L282 · 0 in-edges
+  L274: "SELECT COUNT(*) FROM membership_of($2, $1) WHERE company_id=$1 AND user_id=$2",
+
+list_members_by_company · function · src/adapters/persistence/company_invite.rs:L525-L537 · 0 in-edges
+  L531: JOIN LATERAL membership_of(principal.user_id, principal.company_id) AS member ON true \
+
+MEMBER_SELECT · constant · src/adapters/persistence/company_level_authority.rs:L307-L311 · 0 in-edges
+  L310: FROM membership_of($2, $1) AS member JOIN users AS account ON account.id=member.user_id
+
+role_of · function · src/adapters/persistence/company_owner_tests.rs:L90-L99 · 0 in-edges
+  L92: "SELECT role FROM membership_of($2, $1) WHERE company_id=$1 AND user_id=$2",
+
+root_department_owner_role_follows_company_owner · function · src/adapters/persistence/company_owner_tests.rs:L229-L280 · 0 in-edges
+  L248: let level: i16 = sqlx::query_scalar("SELECT access_level::smallint FROM membership_of($1,$2)")
+
+list_accessible_by_user_id · function · src/adapters/persistence/company.rs:L221-L238 · 0 in-edges
+  L228: JOIN LATERAL membership_of($1, company.id) AS member ON member.id = current_member.id
+
+company_access · function · src/adapters/persistence/company.rs:L240-L258 · 0 in-edges
+  L248: JOIN LATERAL membership_of($1, company.id) AS member ON true
+
+create_binding · function · src/adapters/persistence/integration/binding.rs:L36-L126 · 0 in-edges
+  L56: sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM public.membership_of($1, $2))")
+
+room_notification_deleted_source_resolves_and_guards_refuse_forgeries · function · src/adapters/persistence/room_notification_tests.rs:L525-L686 · 0 in-edges
+  L548: let dave_membership: Uuid = sqlx::query_scalar("SELECT id FROM membership_of($2, $1)")
+
+workflow_action_approval_admin_demotion_refuses_park_and_submission · function · src/adapters/persistence/workflow/action_approval_http_tests.rs:L388-L432 · 0 in-edges
+  L393: "SELECT member.user_id FROM principals AS member_principal JOIN LATERAL membership_of(member_principal.user_id, member_principal.company_id) AS member ON true W
+
+reviewer_choice · function · src/adapters/persistence/workflow/authoring_reads.rs:L218-L226 · 0 in-edges
+  L223: let label: Option<String> = sqlx::query_scalar("SELECT principal.display_label FROM principals AS principal JOIN LATERAL membership_of(principal.user_id, princi
+
+reviewer_choices · function · src/adapters/persistence/workflow/authoring_reads.rs:L228-L248 · 0 in-edges
+  L233: let mut rows: Vec<(Uuid, String)> = sqlx::query_as("SELECT principal.id,principal.display_label FROM principals AS principal JOIN LATERAL membership_of(principa
+
+binding_options · function · src/adapters/persistence/workflow/authoring_reads.rs:L396-L467 · 0 in-edges
+  L453: JOIN LATERAL membership_of(person.user_id, person.company_id) AS member ON true \
+
+workflow_reviewer_principal_visible_ordinary_member_parks_and_submits_business_decision · function · src/adapters/persistence/workflow/decision_business_member_tests.rs:L4-L50 · 0 in-edges
+  L17: "SELECT role FROM membership_of($2, $1) WHERE company_id=$1 AND user_id=$2",
+
+cloudroom_workflow_private_run_output_and_every_direct_control_require_original_association · function · src/adapters/persistence/workflow/local_agent_behavior_tests.rs:L203-L260 · 0 in-edges
+  L219: "SELECT member.user_id FROM principals AS member_principal JOIN LATERAL membership_of(member_principal.user_id, member_principal.company_id) AS member ON true W
+
+assistant_channel_result · function · src/adapters/persistence/workflow/provisioning.rs:L908-L926 · 0 in-edges
+  L918: AND (company.user_id = $3 OR EXISTS (SELECT 1 FROM membership_of($3, $1) AS member WHERE true \

@@ -18,6 +18,7 @@ impl IntoResponse for AppError {
             AppError::RunQueueFull => "run_queue_full",
             AppError::UnitArchived => "unit_archived",
             AppError::InteractiveUnsupported => "interactive_unsupported",
+            AppError::CloneOnlySetup => "sandbox_setup_read_only",
             AppError::RoomStepUnsupported => "room_step_unsupported",
             AppError::UnitArchiveOpenWork { .. } => "unit_archive_open_work",
             AppError::KnowledgeRelease { .. } => "knowledge_release",
@@ -146,6 +147,7 @@ impl IntoResponse for AppError {
                 "Service is busy. Try again shortly.",
             )
                 .into_response(),
+            AppError::CloneOnlySetup => (StatusCode::CONFLICT, AppError::CloneOnlySetup.to_string()).into_response(),
             AppError::BadRequest(message) => (StatusCode::BAD_REQUEST, message).into_response(),
             AppError::NativeMcpNotAdmitted => (
                 StatusCode::BAD_REQUEST,

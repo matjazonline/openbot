@@ -277,6 +277,7 @@ impl ThreadUseCases {
             .company_persistence
             .get_by_id(binding.company_id)
             .await?
+            .filter(|company| company.kind.is_production())
         else {
             return Ok(Err(IngestRejection::UnknownRecipient));
         };
@@ -505,13 +506,24 @@ impl ThreadUseCases {
         origin: IngressOrigin,
         directory: &mut DirectoryCache<'_>,
     ) -> AppResult<Option<Company>> {
-        match selector.company() {
-            Some(slug) => directory.company(slug).await,
-            None => match origin.internal_company() {
-                Some(company_id) => self.company_persistence.get_by_id(company_id).await,
-                None => Ok(None),
-            },
+        if let IngressOrigin::Sandbox(proof) = origin {
+            return Ok(self
+                .company_persistence
+                .get_by_id(proof.company().as_uuid())
+                .await?
+                .filter(|company| {
+                    !company.kind.is_production()
+                        && selector.company().is_none_or(|slug| *slug == company.slug)
+                }));
         }
+        let company = match selector.company() {
+            Some(slug) => directory.company(slug).await?,
+            None => match origin.internal_company() {
+                Some(company_id) => self.company_persistence.get_by_id(company_id).await?,
+                None => None,
+            },
+        };
+        Ok(company.filter(|company| company.kind.is_production()))
     }
 
     /// The interface an inbound message reached one channel through.
@@ -1175,7 +1187,11 @@ impl ThreadUseCases {
 
         let mut answered = false;
         for (company_slug, system) in routing.system_addresses() {
-            let Some(company) = directory.company(company_slug).await? else {
+            let Some(company) = directory
+                .company(company_slug)
+                .await?
+                .filter(|company| company.kind.is_production())
+            else {
                 continue;
             };
             let context = directory.access_context(company.id, &draft.author).await?;

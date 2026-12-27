@@ -212,6 +212,27 @@ fn exact_tool<'a>(
         .find(|tool| tool.name == *name && tool.output_schema.is_some())
 }
 
+/// A reserved origin can be selected locally when its inert stub and owning provenance agree.
+/// The order excludes production rows and never synthesizes live Google evidence.
+async fn inert_reserved_stub_on(
+    db: &mut PgConnection,
+    connection: &CompanyMcpConnection,
+) -> AppResult<bool> {
+    if !reserved_google_mcp(connection.endpoint.as_str())
+        || !matches!(connection.auth, McpAuth::None)
+    {
+        return Ok(false);
+    }
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM company_mcp_connections AS connection
+         JOIN sandbox_connection_stubs AS stub ON (stub.company_id,stub.mcp_id,stub.unit_id)=(connection.company_id,connection.id,connection.unit_id)
+         JOIN sandbox_companies AS setup ON (setup.company_id,setup.source_company_id)=(stub.company_id,stub.source_company_id)
+         WHERE connection.company_id=$1 AND connection.id=$2 AND connection.enabled AND connection.deleted_at IS NULL
+           AND connection.sandbox_integration_stub AND connection.auth_type='none'
+           AND connection.endpoint_url=$3 AND setup.status IN ('creating','ready') AND setup.expires_at>clock_timestamp())",
+    ).bind(connection.company_id).bind(connection.id).bind(connection.endpoint.as_str()).fetch_one(db).await.map_err(Into::into)
+}
+
 pub(super) async fn evidence_on(
     db: &mut PgConnection,
     connection: &CompanyMcpConnection,
@@ -220,6 +241,10 @@ pub(super) async fn evidence_on(
 ) -> AppResult<Option<crate::application::workflow::lifecycle::GoogleMcpSelectionEvidence>> {
     use crate::application::workflow::lifecycle::GoogleMcpSelectionEvidence;
     if !reserved_google_mcp(connection.endpoint.as_str()) {
+        return Ok(None);
+    }
+    if inert_reserved_stub_on(db, connection).await? {
+        policy_for_capture_on(db, connection, tool, locks).await?;
         return Ok(None);
     }
     let authorization = super::super::integration_authority::mcp_snapshot(db, connection)
@@ -287,7 +312,9 @@ pub(in crate::adapters::persistence::workflow) async fn check_run_selection_on(
             .bind(request.scope.run.as_uuid())
             .fetch_one(&mut **tx)
             .await?;
-    if reserved_google_mcp(connection.endpoint.as_str()) {
+    if reserved_google_mcp(connection.endpoint.as_str())
+        && !inert_reserved_stub_on(tx, connection).await?
+    {
         if !matches!(
             request.context.origin,
             crate::application::agent::ToolCallOrigin::Workflow

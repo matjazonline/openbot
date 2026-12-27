@@ -1,0 +1,39 @@
+# Eval sandbox companies coordination
+
+- Authority `/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/plan/01-eval-sandbox-companies/COORDINATION.md`
+- Writer `/root` session 01a2b250-eb16-7280-921a-ab9585b3f4ce in `/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot`
+- Revision 6
+- Writer transfer under the p01 handoff from session 01a2b1b0-7021-7aa0-a70b-0807b2ee14cc, confirmed ended. No change to notices or scope.
+
+## Plan-wide instructions
+
+The README and groups 01 through 05 govern sequential delivery. This session is authorized through p03 only. Stop there and write a handoff. Accept each prerequisite before dependent work. Use the existing init migration and disposable databases. No backward compatibility. We will reset the database when needed.
+
+## Phase directory
+
+| Phase | Owner/session | Worktree | Authoritative TASK/HANDOFF paths |
+| --- | --- | --- | --- |
+| p01 | /root 01a2b250-eb16-7280-921a-ab9585b3f4ce | /Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot | [TASK](phases/p01/docs/TASK.md) and [HANDOFF](phases/p01/docs/HANDOFF.md) |
+| p02 | /root 01a2b250-eb16-7280-921a-ab9585b3f4ce | /Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot | [TASK](phases/p02/docs/TASK.md) and [HANDOFF](phases/p02/docs/HANDOFF.md) |
+| p03 | /root 01a2b250-eb16-7280-921a-ab9585b3f4ce | /Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot | [TASK](phases/p03/docs/TASK.md) and [HANDOFF](phases/p03/docs/HANDOFF.md) |
+
+## Cross-phase notices
+
+### ESC-C001 / r1
+
+- State superseded by r2
+- Origin p01 [ESC-P01-B1-D1](phases/p01/docs/logs/ESC-P01-B1-D1.txt)
+- Targets p02, p03 and future p04 and p05
+- Use the p01 source and lifecycle checks for creation and content clearance. Keep authenticated membership separate from internal selection. Use the stand-in directory for simulated people. p02 owns execution of stand-in decisions with dual identity and the required 01B control test. p03 owns publication after clone and provenance for stubs and stand-ins. p04 owns deletion and renewal.
+- Dependency is the accepted p01 artifact. Review of the decision is pending. No dependent edits before acceptance.
+- Verify with 01B dual identity, 02 runtime isolation, 03 clone and snapshot tests, and future teardown and integrated checks.
+- Responses pending at receiver startup.
+
+### ESC-C001 / r2
+
+- State active
+- Origin p01 [ESC-P01-B1-D2](phases/p01/docs/logs/ESC-P01-B1-D2-final.txt)
+- Targets p02, p03 and future p04 and p05
+- Retain r1's scope and responsibilities. Apply the p01 content ceiling to internal writes and authenticated edits, including privileged operators. p03 computes the ceiling before copying snapshot content. After readiness, p02 runtime writes and future p04 edits and renewals must respect the fixed ceiling.
+- Dependency is the accepted p01 artifact. [AR2](phases/p01/docs/REVIEW.md#esc-p01-b1-ar2) passed D2. Implementation acceptance pending.
+- Verify r1 checks plus runtime and clone content boundary cases in p02 and p03. Responses pending at receiver startup.

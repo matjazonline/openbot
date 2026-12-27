@@ -45,8 +45,8 @@ pub(super) async fn run_levels_on<'e>(
     let rows = sqlx::query_as::<_, VisibilityRow>(
         r#"
         SELECT run.id, run.content_level::smallint AS content_level,
-               member.role AS membership, member.access_level::smallint AS access_level,
-               company.user_id = account.id AS is_owner
+               member.role AS membership, member.content_access_level::smallint AS access_level,
+               COALESCE(member.role = 'owner',false) AS is_owner
         FROM workflow_runs AS run
         JOIN companies AS company ON company.id = run.company_id
         JOIN users AS account ON account.id = $3
@@ -72,8 +72,8 @@ pub(super) async fn message_levels_on<'e>(
     let rows = sqlx::query_as::<_, VisibilityRow>(
         r#"
         SELECT message.id, message.access_level::smallint AS content_level,
-               member.role AS membership, member.access_level::smallint AS access_level,
-               company.user_id = account.id AS is_owner
+               member.role AS membership, member.content_access_level::smallint AS access_level,
+               COALESCE(member.role = 'owner',false) AS is_owner
         FROM messages AS message
         JOIN companies AS company ON company.id = message.company_id
         JOIN users AS account ON account.id = $3
@@ -98,8 +98,8 @@ pub(super) async fn delivery_levels_on<'e>(
 ) -> AppResult<HashMap<Uuid, PayloadVisibility>> {
     let rows = sqlx::query_as::<_, VisibilityRow>(
         r#"SELECT delivery.id, message.access_level::smallint AS content_level,
-                  member.role AS membership, member.access_level::smallint AS access_level,
-                  company.user_id=account.id AS is_owner
+                  member.role AS membership, member.content_access_level::smallint AS access_level,
+                  COALESCE(member.role = 'owner',false) AS is_owner
            FROM message_deliveries AS delivery
            JOIN messages AS message ON (message.company_id,message.id)=(delivery.company_id,delivery.message_id)
            JOIN companies AS company ON company.id=delivery.company_id
@@ -108,7 +108,7 @@ pub(super) async fn delivery_levels_on<'e>(
            LEFT JOIN principals AS principal ON principal.company_id=delivery.company_id
                AND principal.user_id=account.id AND principal.kind='person'
            WHERE delivery.company_id=$1 AND delivery.id=ANY($2)
-               AND (company.user_id=account.id OR member.user_id IS NOT NULL)
+               AND member.user_id IS NOT NULL
                AND (delivery.principal_id IS NULL
                     OR principal_direct_can_view(delivery.company_id,delivery.principal_id,principal.id)
                     OR EXISTS (SELECT 1 FROM thread_messages AS association

@@ -523,6 +523,7 @@ fn principal_label(principal: &DepartmentPrincipal) -> String {
     let kind = match principal.kind {
         PrincipalKind::Agent => "agent",
         PrincipalKind::Person => "person",
+        PrincipalKind::Standin => "standin",
         PrincipalKind::External | PrincipalKind::System => "other",
     };
     if principal.detail.is_empty() {
@@ -540,6 +541,7 @@ fn named_principal(view: &DepartmentView, id: crate::entities::transport::Princi
             kind = match principal.kind {
                 PrincipalKind::Agent => "Agent",
                 PrincipalKind::Person => "Person",
+                PrincipalKind::Standin => "Stand-in",
                 PrincipalKind::External | PrincipalKind::System => "Other",
             },
             name = escape_html_text(&principal.name),

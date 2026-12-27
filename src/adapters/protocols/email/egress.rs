@@ -115,7 +115,7 @@ impl OutboundEmailV1 {
         Ok(())
     }
 
-    fn into_mail_message(self) -> MailMessage {
+    pub(crate) fn into_mail_message(self) -> MailMessage {
         let headers = self.wire_headers();
         MailMessage {
             from: self.from,
@@ -563,6 +563,26 @@ impl TransportSender for EmailSender {
     }
 
     async fn send(&self, delivery: &DeliveryRecord, part: &RenderedPart) -> ProviderSendOutcome {
+        if let Err(error) = self
+            .transports
+            .require_delivery_company(delivery.company_id)
+            .await
+        {
+            let failure = detail(&error.to_string());
+            return match error {
+                crate::app_error::AppError::Execution(
+                    crate::app_error::ExecutionFailure::Sandbox(_),
+                )
+                | crate::app_error::AppError::NotFound(_) => ProviderSendOutcome::Terminal {
+                    class: FailureClass::DestinationUnavailable,
+                    detail: failure,
+                },
+                _ => ProviderSendOutcome::Retryable {
+                    class: FailureClass::Internal,
+                    detail: failure,
+                },
+            };
+        }
         let email: OutboundEmailV1 = match part
             .payload
             .decode(TransportKind::Email, OUTBOUND_EMAIL_VERSION)

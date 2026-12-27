@@ -285,9 +285,12 @@ impl ThreadUseCases {
 
         // Answered before routing, so a `_help` copied onto a real message still gets its reply and
         // a message that named nothing else reports the answer rather than an unknown address.
-        let answered_system = self
-            .answer_system_addresses(&draft, &routing, origin, &mut directory)
-            .await?;
+        let answered_system = if matches!(origin, IngressOrigin::Sandbox(_)) {
+            false
+        } else {
+            self.answer_system_addresses(&draft, &routing, origin, &mut directory)
+                .await?
+        };
 
         let resolved = match self
             .resolve_addresses(&draft, &routing, origin, &mut directory)
@@ -807,6 +810,7 @@ impl ThreadUseCases {
             accepted: true,
             rejection: None,
             thread: Some(primary.thread.clone()),
+            canonical_message_id: Some(outcome.message_id),
             inbound_message: Some(primary.inbound_message.clone()),
             company: Some(primary.company.clone()),
             channel: primary.inbox.desk().cloned(),

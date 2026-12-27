@@ -12,7 +12,7 @@ use super::{
         model_preparation::{prepare_library_write, prompt_model, validate_model_selection},
     },
     channel::slugify,
-    company::{CompanyPersistence, owned_company},
+    company::{CompanyPersistence, owned_production_company},
 };
 use crate::{
     app_error::{AppError, AppResult},
@@ -147,7 +147,7 @@ impl OnboardingUseCases {
         company_id: Uuid,
         submission: OnboardingSubmission,
     ) -> AppResult<OnboardingOutcome> {
-        owned_company(self.companies.as_ref(), user_id, company_id).await?;
+        owned_production_company(self.companies.as_ref(), user_id, company_id).await?;
         let library = self.agents.list_library().await?;
         let selected = match selection(company_id, &submission, &library) {
             Ok(selected) => selected,

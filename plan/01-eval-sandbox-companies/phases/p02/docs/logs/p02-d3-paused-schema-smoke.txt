@@ -1,0 +1,7 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+BEGIN
+psql:/tmp/esc-01a2b250.JplGoXdQ/p02-d3-paused-schema-smoke.sql:52: ERROR:  new row for relation "companies" violates check constraint "companies_slug_reservation"
+DETAIL:  Failing row contains (11000634-cffe-4131-8512-9488810643a5, 8597acba-fc3f-4b88-b2d4-5785cb06a65c, eval_sandbox, 3efc6a0c-2f1a-4ff5-ac66-1d60b2a5f619, production, Fixture sandbox, sandbox-11000634cffe413185129488810643a5, f, f, 2026-12-26 17:24:41.086219+01, null).
+CONTEXT:  SQL statement "INSERT INTO companies(id,user_id,name,slug,kind,source_company_id,default_add_3rd_party)
+         VALUES(tenant,actor,'Fixture sandbox','sandbox-' || replace(tenant::text,'-',''),lane,source,false)"
+PL/pgSQL function inline_code_block line 16 at SQL statement

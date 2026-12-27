@@ -375,8 +375,21 @@ impl DeliveryReaping {
 /// No method has a default body. Every one of them is a durable state transition or an ownership
 /// check, which `src/application/AGENTS.md` forbids defaulting: a test double that quietly
 /// returned "yes, renewed" would let a lease-loss test pass while the protocol was broken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeliveryBoundary {
+    Production,
+    Settled(DeliveryStatus),
+    LeaseLost,
+}
+
 #[async_trait]
 pub trait DeliveryQueue: Send + Sync {
+    /// Resolve scope from the held delivery. Sandbox work terminates here without provider access.
+    async fn dispatch_boundary(
+        &self,
+        fence: &ExecutionLease<DeliveryId>,
+    ) -> AppResult<DeliveryBoundary>;
+
     /// Take up to `limit` claimable deliveries whose time has come, oldest first.
     ///
     /// One atomic `UPDATE ... FROM (SELECT ... FOR UPDATE SKIP LOCKED)`, ordered deterministically

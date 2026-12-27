@@ -414,7 +414,7 @@ pub(in crate::adapters::persistence::workflow::tests) struct McpSetup {
     pub(super) server: McpServer,
     pub(super) connection: CompanyMcpConnection,
     pub(super) operation: Uuid,
-    pub(super) version: VersionId,
+    pub(in crate::adapters::persistence::workflow::tests) version: VersionId,
     pub(super) target: BindingTarget,
     pub(super) client: Arc<HttpMcpClient>,
 }

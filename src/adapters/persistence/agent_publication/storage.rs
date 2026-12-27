@@ -39,26 +39,38 @@ pub(in crate::adapters::persistence) async fn revision_with_locks_on(
     id: AgentRevisionId,
     locks: super::super::workflow::row_locks::RowLocks,
 ) -> AppResult<Option<PublishedAgentRevision>> {
+    revision_owned_on(db, scope.company, scope.agent, id, locks).await
+}
+
+pub(in crate::adapters::persistence) async fn revision_owned_on(
+    db: &mut PgConnection,
+    company: crate::domain::workflow::CompanyId,
+    agent: AgentId,
+    id: AgentRevisionId,
+    locks: super::super::workflow::row_locks::RowLocks,
+) -> AppResult<Option<PublishedAgentRevision>> {
     let row = sqlx::query_as::<_, RevisionRow>(&locks.sql(
-        "SELECT id,draft_revision,content,digest FROM agent_revisions \
+        "SELECT id,draft_revision,content,digest FROM agent_revisions
          WHERE company_id=$1 AND agent_id=$2 AND id=$3 FOR SHARE",
     ))
-    .bind(scope.company.as_uuid())
-    .bind(scope.agent.as_uuid())
+    .bind(company.as_uuid())
+    .bind(agent.as_uuid())
     .bind(id.as_uuid())
     .fetch_optional(db)
     .await?;
-    row.map(|row| decode_revision(scope, row)).transpose()
+    row.map(|row| decode_revision(company, agent, row))
+        .transpose()
 }
 
 fn decode_revision(
-    scope: AgentPublicationScope,
+    company: crate::domain::workflow::CompanyId,
+    agent: AgentId,
     row: RevisionRow,
 ) -> AppResult<PublishedAgentRevision> {
     let definition = ResolvedAgentDefinition::decode(row.content.as_bytes())?;
     let digest: [u8; 32] = Sha256::digest(row.content.as_bytes()).into();
-    if definition.company_id != scope.company
-        || definition.agent_id != scope.agent
+    if definition.company_id != company
+        || definition.agent_id != agent
         || row.digest.as_slice() != digest
         || definition.canonical_content()? != row.content.as_bytes()
     {

@@ -943,6 +943,9 @@ mod tests {
     #[test]
     fn agent_pages_and_fragments_render_correctly() {
         let company = Company {
+            kind: crate::entities::company::CompanyKind::Production,
+            source_company_id: None,
+            sandbox_display: None,
             allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: Uuid::new_v4(),

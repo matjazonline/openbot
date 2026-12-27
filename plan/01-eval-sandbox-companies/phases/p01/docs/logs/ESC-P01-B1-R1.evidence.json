@@ -1,0 +1,182 @@
+{
+  "version": 1,
+  "round": "ESC-P01-B1-R1",
+  "artifact": "9332d5932cc179f6ced3b6a168e1596f9825a607df2671abb950eb55817cc3b5",
+  "checks": [
+    {
+      "criteria": [
+        "01A-model"
+      ],
+      "command": "SQLX_OFFLINE=false cargo sqlx migrate run",
+      "fixture": "Session-owned PostgreSQL 18.7 on 127.0.0.1:56834, open_bots_test and isolated per-test databases",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-latest-migration.txt",
+          "sha256": "641564154cb92fa31a89884a114102163152293d876ff129ed2e7d3533856b7b"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "01A-model",
+        "01B-source-role",
+        "01B-ceiling",
+        "01B-standin",
+        "01B-TTL"
+      ],
+      "command": "psql \"$DATABASE_URL\" -X -v ON_ERROR_STOP=1 -f plan/01-eval-sandbox-companies/phases/p01/docs/logs/p01-db-functional-smoke.sql",
+      "fixture": "Session-owned PostgreSQL 18.7 on 127.0.0.1:56834, open_bots_test and isolated per-test databases",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-db-functional-smoke.sql",
+          "sha256": "f0e77c2da0067a23f272078dd3b5b24b6c63be11ff96d92d301f557ec5699a55"
+        },
+        {
+          "path": "logs/p01-db-functional-smoke-with-ttl.txt",
+          "sha256": "eaae93f72dc5e2c3bfc7f6c4d0e06b87dd31603d282fc0f393fbbea848583a90"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "01A-model",
+        "01A-visibility",
+        "01B-source-role",
+        "01B-ceiling",
+        "01B-standin",
+        "01B-quota"
+      ],
+      "command": "CARGO_BUILD_JOBS=1 CARGO_PROFILE_TEST_DEBUG=0 scripts/test-network-isolation.sh cargo test --locked --offline --lib -- sandbox_model_ sandbox_visibility_ sandbox_auth_ sandbox_identity_ sandbox_quota_ onboarding_ company_crud_flow_works only_the_owner_may_update_or_delete_and_everyone_else_is_told_nothing blueprint_apply_creates_every_kind_in_one_operation_and_replans_to_nothing blueprint_apply_authorization_permitted_matches_apply blueprint_export_refuses_to_copy_restricted_skill_text blueprint_apply_competing_a_role_removed_while_waiting_refuses_the_apply_whole",
+      "fixture": "Session-owned PostgreSQL 18.7 on 127.0.0.1:56834, open_bots_test and isolated per-test databases",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-final-discovery.txt",
+          "sha256": "9f0e03db9115c0ab063795180303923e068a3afb8b6c57e563ad562c3e3cb34a"
+        },
+        {
+          "path": "logs/p01-final-counts.txt",
+          "sha256": "84c84856d285a74ed440ebedf6f985247b00b88c28f1d15f583209ec08647483"
+        },
+        {
+          "path": "logs/p01-final-focused-tests.txt",
+          "sha256": "2f0750091e6baeb47eff5fe7229d739cc5fc2b093859329bf2dccf234877bf4b"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "SQLx-regenerate"
+      ],
+      "command": "CARGO_BUILD_JOBS=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 SQLX_OFFLINE=false cargo sqlx prepare -- --all-targets",
+      "fixture": "Session-owned PostgreSQL 18.7 on 127.0.0.1:56834, open_bots_test and isolated per-test databases",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-sqlx-prepare.txt",
+          "sha256": "1d25fbf532a9a84b58b54e17807eaac53f8f9c4d50d0963f274dc25cdf091da3"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "SQLx-cache"
+      ],
+      "command": "CARGO_BUILD_JOBS=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets",
+      "fixture": "Session-owned PostgreSQL 18.7 on 127.0.0.1:56834, open_bots_test and isolated per-test databases",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-sqlx-prepare-check.txt",
+          "sha256": "e4058345ca86cef2ee6b7d76f4421096346fb1f269f1b253ec5af4913c5ecda5"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "offline-compile"
+      ],
+      "command": "CARGO_BUILD_JOBS=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 SQLX_OFFLINE=true cargo check --locked --offline --all-targets",
+      "fixture": "OpenBot worktree on Darwin arm64",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-final-offline-check.txt",
+          "sha256": "ee571070a6f1d71024324022f477617b84613436c3f0b72284c49e7a5904b2cc"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "source-modules"
+      ],
+      "command": "CARGO_BUILD_JOBS=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 SQLX_OFFLINE=true scripts/test-network-isolation.sh cargo test --locked --offline --test source_modules",
+      "fixture": "OpenBot worktree on Darwin arm64",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-source-modules-cargo.txt",
+          "sha256": "06dd05337933d01a98c2b88a3ba6593b2e208f6105b1d609716634614e37462c"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "format-and-whitespace"
+      ],
+      "command": "cargo fmt --all -- --check && git diff --check",
+      "fixture": "OpenBot worktree on Darwin arm64",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-final-format.txt",
+          "sha256": "a6c107770187d0b63479bdc301609595eef620a3e8255f6161a6ad30d294edbe"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "repository-boundaries"
+      ],
+      "command": "scripts/transport-boundary-check.sh && python3 scripts/integration-boundary.py && python3 scripts/check-integration-docs.py",
+      "fixture": "OpenBot worktree on Darwin arm64",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-r1-boundaries.txt",
+          "sha256": "cab1e90a2fb62fb09e2eebe23c0d968f94810f7f75053b9f1fdb0aa38239a73c"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "01A-HTML-assets"
+      ],
+      "command": "npm run check:css",
+      "fixture": "OpenBot worktree on Darwin arm64",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-r1-css.txt",
+          "sha256": "f366c7bbc773dda85c6bfa544e3e3b7eee8e28b79d93373dd26854c1114b472b"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "run-count-consumer"
+      ],
+      "command": "CHROME_PATH='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' PLAYWRIGHT_BROWSERS_PATH=/tmp/openbot-esc.ZHksuZgJ/verified-browser npm run test:run-counts",
+      "fixture": "Installed system Chrome on Darwin arm64",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-run-count-browser.txt",
+          "sha256": "e93d84c8977fc4d2acf99ac2e2ad717af33df59745520d92eaff437755830a35"
+        }
+      ]
+    }
+  ]
+}

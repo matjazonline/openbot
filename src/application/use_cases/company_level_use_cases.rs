@@ -24,7 +24,7 @@ impl CompanyInviteUseCases {
     ) -> AppResult<CompanyAccess> {
         let access = readable_company(self.company_persistence.as_ref(), actor, company).await?;
         // Not administering the company is an authority refusal: told nothing (Plan06 02A.4).
-        if !level_actor(&access).manages_levels() {
+        if !access.company.kind.is_production() || !level_actor(&access).manages_levels() {
             return Err(crate::use_cases::company::company_not_found());
         }
         Ok(access)
@@ -37,7 +37,14 @@ impl CompanyInviteUseCases {
         company_id: Uuid,
         member_user_id: Uuid,
     ) -> AppResult<Option<CompanyMember>> {
-        readable_company(self.company_persistence.as_ref(), user_id, company_id).await?;
+        if !readable_company(self.company_persistence.as_ref(), user_id, company_id)
+            .await?
+            .company
+            .kind
+            .is_production()
+        {
+            return Err(crate::use_cases::company::company_not_found());
+        }
         self.invite_persistence
             .get_member_by_user_id(company_id, member_user_id)
             .await

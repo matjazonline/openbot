@@ -65,6 +65,10 @@ struct OneIntegration {
 
 #[async_trait]
 impl CompanyResendApiAccounts for OneIntegration {
+    async fn require_mail_egress(&self, _: Uuid) -> AppResult<()> {
+        panic!("a Resend webhook does not send mail")
+    }
+
     async fn inbound_credentials(
         &self,
         token: &ResendApiWebhookToken,

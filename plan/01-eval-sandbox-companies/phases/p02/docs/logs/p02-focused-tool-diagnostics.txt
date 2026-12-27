@@ -1,0 +1,21 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 2 tests
+test adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_native_http_captures_no_fixture_and_replays_without_provider_entry ... 
+thread 'adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_native_http_captures_no_fixture_and_replays_without_provider_entry' (14065115) panicked at src/adapters/persistence/workflow/http_tests.rs:97:6:
+called `Result::unwrap()` on an `Err` value: NotFound("Workflow resource")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test adapters::persistence::workflow::tests::jev_runtime_tests::sandbox_tool_wall_local_agent_and_jev_capture_before_machine_or_provider_reservation ... 
+thread 'adapters::persistence::workflow::tests::jev_runtime_tests::sandbox_tool_wall_local_agent_and_jev_capture_before_machine_or_provider_reservation' (14065136) panicked at src/adapters/persistence/workflow/tests.rs:300:14:
+called `Result::unwrap()` on an `Err` value: Application(BadRequest("Selected TypeSafe connection or model is unavailable"))
+FAILED
+
+failures:
+
+failures:
+    adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_native_http_captures_no_fixture_and_replays_without_provider_entry
+    adapters::persistence::workflow::tests::jev_runtime_tests::sandbox_tool_wall_local_agent_and_jev_capture_before_machine_or_provider_reservation
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 6539 filtered out; finished in 5.37s
+

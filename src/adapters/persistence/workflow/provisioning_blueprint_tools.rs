@@ -284,6 +284,7 @@ async fn plan_on(
         catalogue: deployment.catalogue(),
         refused_kinds: deployment.refused_kinds(),
         agent_origin: true,
+        setup: false,
     };
     let inputs = match crate::adapters::persistence::blueprint_plan::read(
         db,

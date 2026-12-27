@@ -67,6 +67,19 @@ impl contract::LocalAgentWorkflow for PostgresLocalAgentWorkflow {
         policy: LeasePolicy,
     ) -> AppResult<contract::LocalRunProgress> {
         use super::persistence_bound::{Attempt, End, WriteBound};
+        if let Some(output) = self
+            .persistence
+            .dispatch_sandbox_step(
+                claim.fence,
+                policy,
+                SandboxEffectKind::LocalAgent,
+                "local_agent.run",
+                &claim.activation.inputs,
+            )
+            .await?
+        {
+            return Ok(contract::LocalRunProgress::Completed(output));
+        }
         let bound = WriteBound::start("local_agent.run", policy);
         let dispatch = Dispatch::new(self.persistence.clone(), LocalActionAuthority, ());
         let attempted = bound

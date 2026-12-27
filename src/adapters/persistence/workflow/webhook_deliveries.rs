@@ -60,6 +60,8 @@ impl PostgresPersistence {
             WebhookSecretSlot::Primary,
         );
         let mut tx = self.pool.begin().await?;
+        super::super::company::sandbox::require_live_credentials_on(&mut tx, company_id.as_uuid())
+            .await?;
         let existing: Option<(String, Option<String>)> = sqlx::query_as(
             "SELECT verifier_kind, encrypted_primary_secret \
              FROM workflow_webhook_triggers \
@@ -168,12 +170,14 @@ pub(super) const CLAIM_PENDING_SQL: &str = "WITH RECURSIVE due_companies AS ( \
                  (SELECT queued.company_id \
                     FROM workflow_webhook_deliveries AS queued \
                    WHERE queued.status IN ('pending', 'retryable') \
+                     AND company_is_production(queued.company_id) \
                    ORDER BY queued.company_id \
                    LIMIT 1) \
                  UNION ALL \
                  SELECT (SELECT queued.company_id \
                            FROM workflow_webhook_deliveries AS queued \
                           WHERE queued.status IN ('pending', 'retryable') \
+                            AND company_is_production(queued.company_id) \
                             AND queued.company_id > due.company_id \
                           ORDER BY queued.company_id \
                           LIMIT 1) \
@@ -355,6 +359,7 @@ impl WebhookIngressStore for PostgresPersistence {
                ON version_row.company_id = revision_row.company_id \
               AND version_row.id = revision_row.version_id \
              WHERE company_row.slug = $1 \
+               AND company_is_production(company_row.id) \
                AND trigger_row.endpoint_key = $2 \
                AND trigger_row.status = 'active' \
                AND trigger_row.encrypted_primary_secret IS NOT NULL",

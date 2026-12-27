@@ -1,0 +1,100 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 10m 24s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-c5619a10125f30c1)
+adapters::http::routes::ui_integrations::tests::google_tests::gmail_mcp_policy_live_schema_drift_disables_without_business_call: test
+adapters::http::routes::ui_integrations::tests::google_tests::gmail_mcp_policy_malformed_wire_schema_requires_fresh_review: test
+adapters::http::routes::ui_triggers::tests::triggers_inspector_and_dry_run_zero_mutation_metrics_and_work_attention: test
+adapters::persistence::company::sandbox::tests::sandbox_credential_wall_keyless_stubs_and_runtime_resolvers: test
+adapters::persistence::integrations::connect_tests::control_wire::integration_service_contract_control_binds_each_identity_and_original_local_context: test
+adapters::persistence::integrations::connect_tests::control_wire::integration_service_contract_control_cannot_decode_owner_deadline_or_cancellation_into_authority: test
+adapters::persistence::integrations::connect_tests::control_wire::integration_service_contract_control_connect_uses_original_browser_and_private_code_exchange: test
+adapters::persistence::integrations::connect_tests::control_wire::integration_service_contract_control_crud_preserves_owner_stale_versions_and_redaction: test
+adapters::persistence::integrations::observations::tests::integration_service_contract_lifecycle_observations_have_only_fixed_labels: test
+adapters::persistence::local_agents::management::tests::native_mcp_tests::limits_tests::native_mcp_operation_capacity_includes_resolved_calls_but_never_blocks_existing_identity_replay: test
+adapters::persistence::workflow::tests::change_watch_fixes_tests::a_slow_watcher_never_holds_another_watchers_lease: test
+adapters::persistence::workflow::tests::change_watch_fixes_tests::dry_runs_hide_transient_detail_and_are_rate_limited: test
+adapters::persistence::workflow::tests::change_watch_fixes_tests::sandbox_watcher_http_destination_refuses_keyless_dry_run_and_retained_lease: test
+adapters::persistence::workflow::tests::change_watch_fixes_tests::the_source_watermark_moves_only_with_recorded_polls: test
+adapters::persistence::workflow::tests::change_watchers_tests::change_watch_worker_backoff_3_auth_auto_pause_lease_reap_and_competing_claimants: test
+adapters::persistence::workflow::tests::change_watchers_tests::change_watch_worker_http_baseline_no_change_diff_skipped_removed_and_lru_prune: test
+adapters::persistence::workflow::tests::change_watchers_tests::change_watch_worker_per_item_mode_read_only_guard_and_sandbox_pre_fetch_block: test
+adapters::persistence::workflow::tests::change_watchers_tests::change_watch_worker_scripted_mcp_and_integration_connected_app_event: test
+adapters::persistence::workflow::tests::external_triggers_e2e_tests::external_triggers_e2e_adversarial_webhook_security_and_admission: test
+adapters::persistence::workflow::tests::external_triggers_e2e_tests::external_triggers_e2e_blueprint_portability_sandbox_wall_and_cross_unit_rbac: test
+adapters::persistence::workflow::tests::external_triggers_e2e_tests::external_triggers_e2e_change_watcher_crm_journey_and_refusal_work_queue: test
+adapters::persistence::workflow::tests::external_triggers_e2e_tests::external_triggers_e2e_competing_claimants_and_live_secret_rotation: test
+adapters::persistence::workflow::tests::http_tests::approval_tests::vault_approval_tests::vault_dispatch_authority_approval_is_required_and_cannot_authorize_a_rebound_account: test
+adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_integration_http_uses_frozen_keyless_classification: test
+adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_native_http_captures_no_fixture_and_replays_without_provider_entry: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::authority::vault_dispatch_authority_host_cannot_skip_or_substitute_the_module_callback: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::authority::vault_dispatch_authority_real_persisted_fence_and_exact_invocation_are_required: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::authority::vault_dispatch_authority_replacement_and_rebind_cannot_reuse_frozen_action: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::authority::vault_dispatch_authority_replacement_competes_before_the_final_check_and_sends_nothing: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::authority::vault_dispatch_authority_revoke_competes_before_the_final_check_and_sends_nothing: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::execution::integration_gateway_real_host_static_bearer_and_api_key_share_native_receipts: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::execution::native_portability::native_journeys::control::integration_service_contract_wire_grant_requires_original_host_consent_and_revoke_denies_native_dispatch: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::execution::wire::integration_service_contract_http_local_cancel_is_not_replaced_by_decoded_context: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::execution::wire::integration_service_contract_http_static_methods_keep_native_effect_and_redaction: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::google_mcp_oauth::calendar_mcp_oauth_g06_userinfo_for_cached_and_renewed_bearer: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::policies::vault_dispatch_authority_direct_http_tools_and_foreign_binding_cannot_mint_context: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::policies::vault_dispatch_authority_policy_changes_require_fresh_owner_consent: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::temporal::vault_dispatch_authority_cancellation_during_module_wait_denies: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::temporal::vault_dispatch_authority_invocation_expiring_during_module_wait_denies: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::temporal::vault_dispatch_authority_lease_expiring_during_module_wait_denies: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::temporal::vault_dispatch_authority_run_expiring_during_module_wait_denies: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::temporal::vault_dispatch_authority_unexpired_contested_gate_still_succeeds: test
+adapters::persistence::workflow::tests::http_tests::workflow_http_real_publication_admission_receipt_restart_and_competitors: test
+adapters::persistence::workflow::tests::http_tests::workflow_http_registered_tool_and_direct_model_call_share_receipt: test
+adapters::persistence::workflow::tests::jev_runtime_tests::sandbox_tool_wall_local_agent_and_jev_capture_before_machine_or_provider_reservation: test
+adapters::persistence::workflow::tests::local_agent_tests::native_mcp::history::native_mcp_workflow_unknown_history_survives_real_parent_cancel_machine_revoke_and_original_actor_removal: test
+adapters::persistence::workflow::tests::local_agent_tests::native_mcp::native_mcp_workflow_created_origin_obeys_original_knowledge_ceiling_and_parent_run_locks: test
+adapters::persistence::workflow::tests::local_agent_tests::native_mcp::native_mcp_workflow_parent_cancel_ends_real_broker_lease_and_preparation_before_any_effect: test
+adapters::persistence::workflow::tests::local_agent_tests::native_mcp::source_tests::entry_tests::integration_tests::native_mcp_workflow_final_credential_guard_locks_distinct_source_and_credential_owners: test
+adapters::persistence::workflow::tests::local_agent_tests::native_mcp::source_tests::entry_tests::native_mcp_workflow_dispatch_rechecks_source_after_approval_and_reservation: test
+adapters::persistence::workflow::tests::local_agent_tests::native_mcp::source_tests::entry_tests::native_mcp_workflow_fresh_action_and_credentials_use_original_account_prefix: test
+adapters::persistence::workflow::tests::local_agent_tests::native_mcp::source_tests::entry_tests::native_mcp_workflow_outer_preparation_never_waits_for_broker_run: test
+adapters::persistence::workflow::tests::local_agent_tests::native_mcp::source_tests::entry_tests::native_mcp_workflow_return_authority_rechecks_original_accounts: test
+adapters::persistence::workflow::tests::local_agent_tests::native_mcp::source_tests::native_mcp_workflow_actor_requester_and_revision_contention_rolls_back_and_retries: test
+adapters::persistence::workflow::tests::mcp_tests::agent_tests::autonomous_agent_dispatch_mcp_without_workflow_slot_and_replay: test
+adapters::persistence::workflow::tests::mcp_tests::catalog_tests::unit_resource_authority_mcp_operation_register_needs_the_connection_unit: test
+adapters::persistence::workflow::tests::mcp_tests::catalog_tests::workflow_mcp_operation_cas_cascades_and_tenant_constraints: test
+adapters::persistence::workflow::tests::mcp_tests::sandbox_tool_wall_integration_mcp_uses_frozen_keyless_classification: test
+adapters::persistence::workflow::tests::mcp_tests::sandbox_tool_wall_native_mcp_intercepts_before_the_eager_session_open: test
+adapters::persistence::workflow::tests::mcp_tests::support::renewal::gateway_tests::preparation_authority_tests::vault_workflow_mcp_actual_authority_is_rechecked_after_each_preparation_wait: test
+adapters::persistence::workflow::tests::mcp_tests::support::renewal::gateway_tests::projection_tests::vault_workflow_mcp_native_valid_oversized_projection_is_terminal_before_credentials: test
+adapters::persistence::workflow::tests::mcp_tests::support::renewal::gateway_tests::vault_workflow_mcp_another_administrator_cannot_discover_the_owners_account: test
+adapters::persistence::workflow::tests::mcp_tests::support::renewal::gateway_tests::vault_workflow_mcp_browser_expiring_during_catalog_prevents_configuration_save: test
+adapters::persistence::workflow::tests::mcp_tests::support::renewal::gateway_tests::vault_workflow_mcp_cancellation_drops_actual_call_then_awaits_session_close: test
+adapters::persistence::workflow::tests::mcp_tests::support::renewal::gateway_tests::vault_workflow_mcp_competing_catalog_refreshes_commit_one_current_revision: test
+adapters::persistence::workflow::tests::mcp_tests::support::renewal::gateway_tests::vault_workflow_mcp_credential_in_catalog_is_rejected_before_any_business_marker: test
+adapters::persistence::workflow::tests::mcp_tests::support::renewal::gateway_tests::vault_workflow_mcp_generation_change_during_catalog_closes_and_rebuilds_before_entry: test
+adapters::persistence::workflow::tests::mcp_tests::support::renewal::gateway_tests::vault_workflow_mcp_owner_configuration_discovers_without_a_business_invocation: test
+adapters::persistence::workflow::tests::mcp_tests::support::renewal::gateway_tests::vault_workflow_mcp_owner_disconnect_during_catalog_prevents_configuration_save: test
+adapters::persistence::workflow::tests::mcp_tests::support::renewal::gateway_tests::vault_workflow_mcp_private_session_uses_native_receipt_and_redacts_active_credential: test
+adapters::persistence::workflow::tests::mcp_tests::support::renewal::gateway_tests::vault_workflow_mcp_uncertain_tool_call_never_reopens_or_replays: test
+adapters::persistence::workflow::tests::mcp_tests::support::renewal::gateway_tests::wire_tests::integration_service_contract_mcp_deadline_cancels_preparation_and_closes_without_dispatch: test
+adapters::persistence::workflow::tests::mcp_tests::support::renewal::gateway_tests::wire_tests::integration_service_contract_mcp_real_host_receipts_survive_roundtrip_and_lost_replies: test
+adapters::persistence::workflow::tests::mcp_tests::support::renewal::gateway_tests::wire_tests::integration_service_contract_mcp_roundtrip_preserves_live_revocation_after_catalog_wait: test
+adapters::persistence::workflow::tests::mcp_tests::support::renewal::gateway_tests::wire_tests::integration_service_contract_mcp_stale_catalog_uses_the_original_live_host_authority: test
+adapters::persistence::workflow::tests::mcp_tests::support::renewal::gateway_tests::wire_tests::integration_service_contract_mcp_uncertain_effect_never_gains_a_retry_from_serialization: test
+adapters::persistence::workflow::tests::mcp_tests::support::renewal::gateway_tests::wire_tests::integration_service_contract_mcp_unknown_protocol_foreign_owner_and_local_cancel_send_nothing: test
+adapters::persistence::workflow::tests::mcp_tests::support::renewal::gateway_tests::wire_tests::integration_service_contract_owner_discovery_keeps_genuine_context_and_rejects_credential_echo: test
+adapters::persistence::workflow::tests::mcp_tests::vault_authority_tests::vault_dispatch_authority_generic_mcp_tool_cannot_borrow_a_workflow_run: test
+adapters::persistence::workflow::tests::mcp_tests::vault_authority_tests::vault_dispatch_authority_mcp_uses_the_real_step_and_fence_without_exposing_a_token: test
+application::integrations::tests::integration_service_contract_private_runtime_capabilities_cannot_implement_wire_traits: test
+application::integrations::tests::service_contract::integration_service_contract_execution_identity_is_bound_to_the_local_context_reference: test
+application::integrations::tests::service_contract::integration_service_contract_large_local_catalog_has_explicit_transport_overflow: test
+application::integrations::tests::service_contract::integration_service_contract_metadata_and_sensitive_submission_commands_round_trip: test
+application::integrations::tests::service_contract::integration_service_contract_outcomes_are_exclusive_bounded_and_identity_checked: test
+application::integrations::tests::service_contract::integration_service_contract_public_metadata_replies_round_trip_without_private_fields: test
+application::integrations::tests::service_contract::integration_service_contract_unknown_protocol_fields_depth_and_bounds_fail_closed: test
+application::workflow::mcp::tests::workflow_mcp_operation_requires_grant_review_and_reconcile_recovery: test
+infra::setup::tests::integration_logging::integration_service_contract_native_sdk_logs_cannot_bypass_production_filter: test
+
+89 tests, 0 benchmarks

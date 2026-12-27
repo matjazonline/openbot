@@ -71,7 +71,7 @@ pub(super) async fn desk_bindings(
     let rows: Vec<BindingRow> = sqlx::query_as(
         "SELECT binding.channel_id AS desk, binding.id, binding.state_revision, binding.active, \
                 configuration.version_id, version.draft_revision AS version_number, version.workflow_id, configuration.params, \
-                configuration.message_trigger, run_as.id AS run_as, configuration.resources, \
+                configuration.message_trigger, COALESCE(configuration.run_as_standin_principal_id,run_as.id) AS run_as, configuration.resources, \
                 configuration.escalation, definition.template_origin, version.source, \
                 responder.result ->> 'reply_mode' AS responder_reply, \
                 agent_principal.id AS responder_agent, \
@@ -347,11 +347,9 @@ pub(super) async fn holders(
                     .parse::<DepartmentRole>()
                     .map_err(|_| AppError::Internal("department_roles.role".into()))?,
                 principal: PrincipalId::new(principal),
-                kind: match kind.as_str() {
-                    "agent" => PrincipalKind::Agent,
-                    "person" => PrincipalKind::Person,
-                    _ => return Err(AppError::Internal("principals.kind".into())),
-                },
+                kind: kind
+                    .parse::<PrincipalKind>()
+                    .map_err(|error| AppError::Internal(error.to_string()))?,
                 decider,
             })
         })
@@ -547,6 +545,42 @@ pub(super) async fn managers(
     .bind(units)
     .fetch_all(&mut *db)
     .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(principal, owner_or_admin, units)| PersonManagement {
+            principal: PrincipalId::new(principal),
+            owner_or_admin,
+            units: units.into_iter().map(DepartmentId::new).collect(),
+        })
+        .collect())
+}
+
+/// A setup plan resolves only stand-ins already installed by its creating transaction.
+/// The sealed binding writer still checks the exact target association and live tenure.
+pub(super) async fn setup_managers(
+    db: &mut PgConnection,
+    company: Uuid,
+    slugs: &[String],
+    units: &[Uuid],
+) -> AppResult<Vec<PersonManagement>> {
+    if slugs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<(Uuid, bool, Vec<Uuid>)> = sqlx::query_as(
+        "SELECT seat.principal_id, scope.role='admin', ARRAY(SELECT unit FROM unnest($3::uuid[]) AS unit
+              WHERE unit_management_role_for_principal($1,unit,seat.principal_id,scope.role) IS NOT NULL)
+         FROM sandbox_standins AS seat
+         JOIN sandbox_companies AS setup ON setup.company_id=seat.company_id
+         JOIN departments AS root ON root.company_id=seat.company_id AND root.is_root
+         JOIN department_members AS member ON (member.company_id,member.department_id,member.principal_id)=
+              (seat.company_id,root.id,seat.principal_id)
+         CROSS JOIN LATERAL (SELECT CASE WHEN EXISTS (
+           SELECT 1 FROM department_roles AS role WHERE (role.company_id,role.department_id,role.principal_id)=
+             (seat.company_id,root.id,seat.principal_id) AND role.role='admin') THEN 'admin' ELSE '' END AS role) AS scope
+         WHERE seat.company_id=$1 AND seat.address::text=ANY($2) AND member.access_level IS NOT NULL
+           AND setup.status='creating' AND setup.creation_xact=pg_current_xact_id_if_assigned()
+           AND setup.expires_at>clock_timestamp() ORDER BY seat.principal_id",
+    ).bind(company).bind(slugs).bind(units).fetch_all(db).await?;
     Ok(rows
         .into_iter()
         .map(|(principal, owner_or_admin, units)| PersonManagement {
@@ -882,14 +916,14 @@ pub(super) async fn company_watcher_slugs(
 }
 
 #[derive(Default)]
-struct VersionSelections {
-    operations: Vec<ProcedureOperationSpec>,
-    missing: Vec<MissingProcedureOperation>,
+pub(in crate::adapters::persistence) struct VersionSelections {
+    pub operations: Vec<ProcedureOperationSpec>,
+    pub missing: Vec<MissingProcedureOperation>,
 }
 
 /// Shared batched reader for normalized publish-time HTTP and MCP selections of `version_ids`,
 /// joining live HTTP connections and non-deleted (`deleted_at IS NULL`) MCP connections.
-async fn version_selections_on(
+pub(in crate::adapters::persistence) async fn version_selections_on(
     db: &mut PgConnection,
     company: Uuid,
     version_ids: &[Uuid],

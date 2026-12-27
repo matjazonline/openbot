@@ -14,7 +14,8 @@ pub(super) struct Facts {
 }
 #[derive(sqlx::FromRow)]
 struct FactsRow {
-    actor_id: Uuid,
+    actor_id: Option<Uuid>,
+    actor_standin_principal_id: Option<Uuid>,
     workflow_id: Uuid,
     bundle: Vec<u8>,
     step_id: String,
@@ -30,10 +31,10 @@ struct FactsRow {
 pub(super) async fn facts_on(
     db: &mut PgConnection,
     action: ActionScope,
-    actor: WorkflowActor,
+    actor: BindingRunAs,
 ) -> AppResult<Facts> {
     let row = sqlx::query_as::<_, FactsRow>(
-        "SELECT run.actor_id,run.workflow_id,stored.bundle,execution.step_id,execution.activation,execution.frozen_inputs, \
+        "SELECT run.actor_id,run.actor_standin_principal_id,run.workflow_id,stored.bundle,execution.step_id,execution.activation,execution.frozen_inputs, \
          run.parent_run_id,run.channel_id,run.principal_id,run.thread_id FROM workflow_runs AS run \
          JOIN workflow_bundles AS stored ON stored.company_id=run.company_id AND stored.digest=run.bundle_digest \
          JOIN workflow_executions AS execution ON execution.company_id=run.company_id AND execution.run_id=run.id \
@@ -41,7 +42,7 @@ pub(super) async fn facts_on(
            AND execution.activated_at IS NOT NULL AND octet_length(stored.bundle)<=$4",
     ).bind(action.company.as_uuid()).bind(action.run.as_uuid()).bind(action.execution.as_uuid())
         .bind(MAX_BUNDLE_BYTES as i32).fetch_optional(db).await?.ok_or_else(missing)?;
-    if row.actor_id != actor.user_id() {
+    if (row.actor_id, row.actor_standin_principal_id) != actor.columns() {
         return Err(conflict());
     }
     let bundle = restore_bundle(
@@ -74,12 +75,23 @@ pub(super) async fn facts_on(
 pub(super) async fn boundary_on(
     db: &mut PgConnection,
     action: ActionScope,
-    actor: WorkflowActor,
+    actor: BindingRunAs,
     facts: &Facts,
 ) -> AppResult<AgentConversationBoundary> {
     if facts.parent.is_some() {
         return Ok(AgentConversationBoundary::ChildBranch { run: action.run });
     }
+    let BindingRunAs::User(actor) = actor else {
+        return Ok(
+            if let Some(boundary) = thread_boundary(facts)
+                && proven_on(db, action, facts).await?
+            {
+                boundary
+            } else {
+                AgentConversationBoundary::SandboxRun { run: action.run }
+            },
+        );
+    };
     let (session, public_input): (Uuid,bool) = sqlx::query_as(
         "SELECT session.id,mapping.thread_input_proven FROM workflow_agent_sessions AS mapping \
          JOIN agent_history_sessions AS session ON session.company_id=mapping.company_id AND session.id=mapping.session_id \
@@ -89,21 +101,22 @@ pub(super) async fn boundary_on(
     ).bind(action.company.as_uuid()).bind(action.run.as_uuid()).bind(actor.user_id())
         .bind(facts.channel_id).bind(facts.thread_id).bind(facts.principal_id).fetch_optional(&mut *db).await?.ok_or_else(missing)?;
     if public_input && proven_on(db, action, facts).await? {
-        let target = AddressTarget::from_parts(
+        return thread_boundary(facts).ok_or_else(invalid);
+    }
+    Ok(AgentConversationBoundary::PrivateSession {
+        session: AgentPrivateSessionId::new(session),
+    })
+}
+
+fn thread_boundary(facts: &Facts) -> Option<AgentConversationBoundary> {
+    Some(AgentConversationBoundary::Thread {
+        target: AddressTarget::from_parts(
             facts.channel_id,
             facts
                 .principal_id
                 .map(crate::entities::transport::PrincipalId::new),
-        )
-        .ok_or_else(invalid)?;
-        let thread = facts.thread_id.ok_or_else(invalid)?;
-        return Ok(AgentConversationBoundary::Thread {
-            target,
-            thread: RelatedThreadId::new(thread),
-        });
-    }
-    Ok(AgentConversationBoundary::PrivateSession {
-        session: AgentPrivateSessionId::new(session),
+        )?,
+        thread: RelatedThreadId::new(facts.thread_id?),
     })
 }
 

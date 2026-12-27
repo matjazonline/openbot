@@ -218,7 +218,7 @@ async fn http_catalog(
     let unit_field = pages::unit_picker(&units, default_unit);
     Ok(Html(pages::mcp::shell(
         "HTTP connections",
-        company,
+        &s.mcp_use_cases.connection_company(user.id, company).await?,
         &pages::connection_levels::http_catalog(
             company,
             &rows,
@@ -287,7 +287,7 @@ async fn http_create_form(
                 status,
                 Html(pages::mcp::shell(
                     "HTTP connections",
-                    company,
+                    &s.mcp_use_cases.connection_company(user.id, company).await?,
                     &pages::connection_levels::http_catalog(company, &rows, &draft, &unit_field),
                     Some(&message),
                 )),
@@ -379,7 +379,7 @@ async fn http_detail_page(
     );
     Ok(Html(pages::mcp::shell(
         "HTTP connection",
-        company,
+        &s.mcp_use_cases.connection_company(user, company).await?,
         &format!(
             "{}{unit_move}",
             pages::connection_levels::http_detail(&current, actor, requested, draft_slug)
@@ -500,10 +500,12 @@ async fn mcp_save(
         &units,
         current.unit_id,
     );
+    let context = s.mcp_use_cases.connection_company(user.id, company).await?;
     let body = format!(
         "{}{unit_move}{}",
         pages::mcp::detail(
             company,
+            context.kind,
             &current,
             &pages::mcp::DefinitionDraft::stored(&current)
         ),
@@ -511,7 +513,7 @@ async fn mcp_save(
     );
     Ok(Html(pages::mcp::shell(
         "MCP server",
-        company,
+        &context,
         &body,
         Some(&message),
     )))

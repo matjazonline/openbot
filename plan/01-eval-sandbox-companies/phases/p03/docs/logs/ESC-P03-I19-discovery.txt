@@ -1,0 +1,27 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+warning: type `persistence::blueprint_apply::sandbox_setup::workflow_graph::Pin` is more private than the item `WorkflowSelection::pin`
+  --> src/adapters/persistence/blueprint_apply/sandbox_setup/workflow_graph.rs:35:5
+   |
+35 |     pub pin: Pin,
+   |     ^^^^^^^^^^^^ field `WorkflowSelection::pin` is reachable at visibility `pub(in crate::adapters::persistence::blueprint_apply)`
+   |
+note: but type `persistence::blueprint_apply::sandbox_setup::workflow_graph::Pin` is only usable at visibility `pub(in crate::adapters::persistence::blueprint_apply::sandbox_setup)`
+  --> src/adapters/persistence/blueprint_apply/sandbox_setup/workflow_graph.rs:26:1
+   |
+26 | pub(super) struct Pin {
+   | ^^^^^^^^^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+warning: type `CapturedVersion` is more private than the item `persistence::blueprint_apply::sandbox_setup::workflow_graph::Graph::versions`
+   --> src/adapters/persistence/blueprint_apply/sandbox_setup/workflow_graph.rs:209:5
+    |
+209 |     pub versions: Vec<CapturedVersion>,
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ field `persistence::blueprint_apply::sandbox_setup::workflow_graph::Graph::versions` is reachable at visibility `pub(in crate::adapters::persistence::blueprint_apply)`
+    |
+note: but type `CapturedVersion` is only usable at visibility `pub(in crate::adapters::persistence::blueprint_apply::sandbox_setup)`
+   --> src/adapters/persistence/blueprint_apply/sandbox_setup/workflow_graph.rs:216:1
+    |
+216 | pub(super) struct CapturedVersion {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+

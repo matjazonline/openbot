@@ -1,0 +1,5 @@
+79b73712685edeb9a59c4886b618442050cc1eedba7834aa26787495aba6e6b2 Counter({'PASS': 12, 'FAIL': 4, 'NOT EXERCISED': 4})
+verified listed file digests 28
+R1 269 older discovery 409 new discovery 409 current 16 reused 396 missing prior set() missing current set() dropped set()
+extra {'adapters::http::routes::ui_integrations::tests::google_tests::gmail_mcp_policy_malformed_wire_schema_requires_fresh_review', 'adapters::http::routes::ui_integrations::tests::google_tests::gmail_mcp_policy_live_schema_drift_disables_without_business_call', 'adapters::persistence::workflow::tests::http_tests::vault_tests::google_mcp_oauth::calendar_mcp_oauth_g06_userinfo_for_cached_and_renewed_bearer'}
+Reviewer discovered 15 passed 15 missing set() outside main set()

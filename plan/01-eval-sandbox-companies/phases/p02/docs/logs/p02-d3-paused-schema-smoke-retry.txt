@@ -1,0 +1,6 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+BEGIN
+psql:/tmp/esc-01a2b250.JplGoXdQ/p02-d3-paused-schema-smoke-retry.sql:52: NOTICE:  credential SQL guards passed for eval_sandbox
+psql:/tmp/esc-01a2b250.JplGoXdQ/p02-d3-paused-schema-smoke-retry.sql:52: NOTICE:  credential SQL guards passed for eval_attempt
+DO
+ROLLBACK

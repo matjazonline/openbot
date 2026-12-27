@@ -57,12 +57,13 @@ impl OnboardingPersistence for PostgresOnboarding {
             .fetch_optional(&mut *tx)
             .await?
             .ok_or_else(company_not_found)?;
-        let owner: Uuid =
-            sqlx::query_scalar("SELECT user_id FROM companies WHERE id = $1 FOR NO KEY UPDATE")
-                .bind(company_id)
-                .fetch_optional(&mut *tx)
-                .await?
-                .ok_or_else(company_not_found)?;
+        let owner: Uuid = sqlx::query_scalar(
+            "SELECT user_id FROM companies WHERE id = $1 AND kind = 'production' FOR NO KEY UPDATE",
+        )
+        .bind(company_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(company_not_found)?;
         let role: String = sqlx::query_scalar(
             "SELECT facts.role FROM department_members AS member JOIN LATERAL membership_of(member.root_user_id, member.company_id) AS facts ON facts.id = member.id WHERE member.company_id = $1 AND member.root_user_id = $2 FOR SHARE OF member",
         )

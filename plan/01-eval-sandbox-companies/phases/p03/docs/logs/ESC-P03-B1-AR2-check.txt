@@ -1,0 +1,6 @@
+main
+10898718dcbe001edb5068faa6d5cd0078f10b57
+Coordination r15 match
+be518733f2f4784ed5775c5d56cacf9ac56c01cb3c409d5d426667f73ddd1da7  plan/01-eval-sandbox-companies/phases/p03/docs/logs/ESC-P03-B1-D2.txt
+base:   10898718dcbe001edb5068faa6d5cd0078f10b57
+digest: 7c71867a33654d7c137eea8d0ec7d7fdb4161f6f2959a8f12d4c1ad6e67a152e

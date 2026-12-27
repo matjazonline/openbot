@@ -245,6 +245,9 @@ async fn test_inter_channel_hop_limit_rejection() {
     let source_channel_id = Uuid::new_v4();
 
     let company_persistence = Arc::new(company_double(vec![Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         allow_agent_procedures: false,
         channel_defaults: Default::default(),
         id: company_id,
@@ -344,6 +347,9 @@ async fn test_spf_authentication_failure_rejection() {
     let channel_id = Uuid::new_v4();
 
     let company_persistence = Arc::new(company_double(vec![Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         allow_agent_procedures: false,
         channel_defaults: Default::default(),
         id: company_id,
@@ -417,6 +423,9 @@ async fn test_high_spam_score_rejection() {
     let channel_id = Uuid::new_v4();
 
     let company_persistence = Arc::new(company_double(vec![Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         allow_agent_procedures: false,
         channel_defaults: Default::default(),
         id: company_id,
@@ -488,6 +497,9 @@ async fn access_level_dmarc_failure_rejects_a_known_member_address() {
     let channel_id = Uuid::new_v4();
 
     let company_persistence = Arc::new(company_double(vec![Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         allow_agent_procedures: false,
         channel_defaults: Default::default(),
         id: company_id,
@@ -570,6 +582,9 @@ async fn test_unauthorized_sender_blocked_before_spam_checks() {
     let channel_id = Uuid::new_v4();
 
     let company_persistence = Arc::new(company_double(vec![Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         allow_agent_procedures: false,
         channel_defaults: Default::default(),
         id: company_id,
@@ -642,6 +657,9 @@ async fn test_participant_sender_bypasses_spam_checks() {
     let channel_id = Uuid::new_v4();
 
     let company_persistence = Arc::new(company_double(vec![Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         allow_agent_procedures: false,
         channel_defaults: Default::default(),
         id: company_id,
@@ -715,6 +733,9 @@ async fn test_channel_in_cc_resolves_properly() {
     let channel_id = Uuid::new_v4();
 
     let company_persistence = Arc::new(company_double(vec![Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         allow_agent_procedures: false,
         channel_defaults: Default::default(),
         id: company_id,
@@ -792,6 +813,9 @@ async fn test_multi_channel_to_and_cc_execution() {
     let wf2_id = Uuid::new_v4();
 
     let company_persistence = Arc::new(company_double(vec![Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         allow_agent_procedures: false,
         channel_defaults: Default::default(),
         id: company_id,
@@ -923,6 +947,9 @@ async fn test_pipeline_address_chaining_execution() {
     let wf3_id = Uuid::new_v4();
 
     let company_persistence = Arc::new(company_double(vec![Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         allow_agent_procedures: false,
         channel_defaults: Default::default(),
         id: company_id,
@@ -1053,6 +1080,9 @@ async fn test_misspelled_channel_bounce_and_strict_pipeline_validation() {
     let company_id = Uuid::new_v4();
 
     let company_persistence = Arc::new(company_double(vec![Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         allow_agent_procedures: false,
         channel_defaults: Default::default(),
         id: company_id,
@@ -1199,6 +1229,9 @@ async fn test_quote_stripping_rules_for_first_in_thread_and_forwarded_emails() {
     let channel_id = Uuid::new_v4();
 
     let company_persistence = Arc::new(company_double(vec![Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         allow_agent_procedures: false,
         channel_defaults: Default::default(),
         id: company_id,
@@ -1321,6 +1354,9 @@ async fn test_participant_modes_company_team_public_and_explicit() {
     let company_id = Uuid::new_v4();
     let company_persistence = Arc::new(company_double_with_team(
         vec![Company {
+            kind: crate::entities::company::CompanyKind::Production,
+            source_company_id: None,
+            sandbox_display: None,
             allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: company_id,
@@ -1494,6 +1530,9 @@ async fn test_sender_verification_refuses_strangers_replying_into_a_thread() {
     let channel_id = Uuid::new_v4();
 
     let company_persistence = Arc::new(company_double(vec![Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         allow_agent_procedures: false,
         channel_defaults: Default::default(),
         id: company_id,
@@ -1605,6 +1644,9 @@ async fn uncorrelated_inter_channel_cycle_is_rejected() {
     let channel_a_id = Uuid::new_v4();
     let channel_b_id = Uuid::new_v4();
     let company_persistence = Arc::new(company_double(vec![Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         allow_agent_procedures: false,
         channel_defaults: Default::default(),
         id: company_id,
@@ -1699,6 +1741,9 @@ async fn a_pure_workflow_hop_to_a_public_channel_is_relayed() {
     let channel_a_id = Uuid::new_v4();
     let channel_b_id = Uuid::new_v4();
     let company_persistence = Arc::new(company_double(vec![Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         allow_agent_procedures: false,
         channel_defaults: Default::default(),
         id: company_id,
@@ -1784,6 +1829,9 @@ async fn inter_channel_max_hops_exceeded_is_rejected() {
     let channel_a_id = Uuid::new_v4();
     let channel_b_id = Uuid::new_v4();
     let company_persistence = Arc::new(company_double(vec![Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         allow_agent_procedures: false,
         channel_defaults: Default::default(),
         id: company_id,
@@ -1874,6 +1922,9 @@ async fn test_third_party_thread_participants_addition_and_authorization() {
 
     let company_persistence = Arc::new(company_double_with_team(
         vec![Company {
+            kind: crate::entities::company::CompanyKind::Production,
+            source_company_id: None,
+            sandbox_display: None,
             allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: company_id,
@@ -2058,6 +2109,9 @@ async fn test_context_only_quiet_mode_ingestion() {
 
     let company_persistence = Arc::new(company_double_with_team(
         vec![Company {
+            kind: crate::entities::company::CompanyKind::Production,
+            source_company_id: None,
+            sandbox_display: None,
             allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: company_id,
@@ -2244,6 +2298,9 @@ fn channel_fixture_with_settings(spec: TestChannel, config: Arc<ThreadSettings>)
 
     let company_persistence = Arc::new(company_double_with_team(
         vec![Company {
+            kind: crate::entities::company::CompanyKind::Production,
+            source_company_id: None,
+            sandbox_display: None,
             allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: company_id,
@@ -3085,6 +3142,9 @@ fn use_cases_with_departments(
 
     let company_persistence = Arc::new(company_double_with_team(
         vec![Company {
+            kind: crate::entities::company::CompanyKind::Production,
+            source_company_id: None,
+            sandbox_display: None,
             allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: company_id,
@@ -3688,6 +3748,9 @@ async fn an_agent_cannot_use_help_to_enumerate_its_company() {
 async fn send_reply_in_thread_with_prior_agent_turn_stays_in_same_thread() {
     let company_id = Uuid::new_v4();
     let company_persistence = Arc::new(company_double(vec![Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         allow_agent_procedures: false,
         channel_defaults: Default::default(),
         id: company_id,
@@ -3791,6 +3854,9 @@ async fn send_reply_in_thread_with_prior_agent_turn_stays_in_same_thread() {
 async fn external_email_cannot_use_mailagents_thread_id_header_to_inject() {
     let company_id = Uuid::new_v4();
     let company_persistence = Arc::new(company_double(vec![Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         allow_agent_procedures: false,
         channel_defaults: Default::default(),
         id: company_id,
@@ -3874,6 +3940,9 @@ async fn external_email_cannot_use_mailagents_thread_id_header_to_inject() {
 async fn ingest_canonical_threads_correctly_with_target_thread_and_reply_to() {
     let company_id = Uuid::new_v4();
     let company_persistence = Arc::new(company_double(vec![Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         allow_agent_procedures: false,
         channel_defaults: Default::default(),
         id: company_id,

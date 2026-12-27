@@ -1,0 +1,92 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+    Blocking waiting for file lock on build directory
+   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 33m 17s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-c5619a10125f30c1)
+adapters::http::pages::workflow_decision::tests::sandbox_identity_decision_form_has_explicit_standin_and_control_path: test
+adapters::http::routes::connection_levels::tests::sandbox_company_route_tests::sandbox_auth_operator_cannot_replace_model_or_mcp_credentials: test
+adapters::http::routes::connection_levels::tests::sandbox_company_route_tests::sandbox_identity_control_http_uses_session_and_replays_canonical_injection: test
+adapters::http::routes::connection_levels::tests::sandbox_company_route_tests::sandbox_visibility_direct_ui_marks_only_an_operator_interactive_sandbox: test
+adapters::http::routes::onboarding::authorization_tests::sandbox_visibility_production_onboarding_refuses_a_current_sandbox_owner: test
+adapters::http::routes::ui_departments::blueprint::sandbox_setup::tests::blueprint_ui_root_clone_form_installs_and_reloads_an_owner_scoped_manifest: test
+adapters::persistence::blueprint_apply::sandbox_setup::cost::sandbox_instantiate_cost_exact_threshold_and_incomplete_pairs: test
+adapters::persistence::blueprint_apply::sandbox_setup::cost::sandbox_instantiate_cost_pairs_divergent_phase_outliers_before_ranking: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_hosted_agent_calls_the_local_desk_with_exact_seats: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_every_omission_has_an_explicit_outcome: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_root_setup_replays_and_keeps_source_authority: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_refuses_an_overwide_source_atomically: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_refuses_oversize_skill_assets_before_install: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_concurrent_same_key_has_one_commit_and_one_replay: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_principals_inherited_unit_lead_seats_stay_distinct_from_the_operator: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_selected_knowledge_preserves_stored_index_and_freeze_excludes_later_source_write: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_preserves_pending_google_origin_without_google_or_live_selectors: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_final_reply_installed_policy_is_controlled_through_mounted_operator_and_attempt: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_declared_seed_used_by_actual_local_memory_load: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_only_declared_memory_seeds_from_current_operators: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_instantiate_retains_old_projection_after_ordinary_sandbox_edit: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_instantiate_source_owned_replay_has_distinct_physical_company: test
+adapters::persistence::company::sandbox::tests::authority::sandbox_auth_direct_resolvers_deny_retained_demoted_expired_and_attempt_owners: test
+adapters::persistence::company::sandbox::tests::authority::sandbox_model_host_account_deletion_keeps_demoted_creators_retained_tenant: test
+adapters::persistence::company::sandbox::tests::authority::sandbox_model_ready_lifecycle_cannot_be_replaced_over_retained_content: test
+adapters::persistence::company::sandbox::tests::identity_quota::sandbox_identity_concurrent_retirement_fences_a_new_standin_mapping: test
+adapters::persistence::company::sandbox::tests::identity_quota::sandbox_identity_maps_only_local_standins_and_source_people: test
+adapters::persistence::company::sandbox::tests::identity_quota::sandbox_identity_original_witness_survives_replacement_retirement_and_source_principal_deletion: test
+adapters::persistence::company::sandbox::tests::identity_quota::sandbox_identity_standin_cannot_authenticate_or_be_invited_as_a_real_member: test
+adapters::persistence::company::sandbox::tests::identity_quota::sandbox_quota_attempts_compete_for_eighth_slot_and_bound_ttl: test
+adapters::persistence::company::sandbox::tests::identity_quota::sandbox_quota_competing_sources_share_the_deployment_limit: test
+adapters::persistence::company::sandbox::tests::identity_quota::sandbox_quota_same_source_competing_creators_leave_one_winner: test
+adapters::persistence::company::sandbox::tests::sandbox_auth_creator_cannot_write_a_skill_above_the_ceiling: test
+adapters::persistence::company::sandbox::tests::sandbox_auth_entry_revocation_and_ceiling_share_one_gate: test
+adapters::persistence::company::sandbox::tests::sandbox_credential_wall_keyless_stubs_and_runtime_resolvers: test
+adapters::persistence::company::sandbox::tests::sandbox_model_content_fence_bounds_internal_knowledge_and_messages: test
+adapters::persistence::company::sandbox::tests::sandbox_model_enforces_kind_provenance_slug_and_root: test
+adapters::persistence::company::sandbox::tests::sandbox_visibility_keeps_company_lists_and_attribution_production_only: test
+adapters::persistence::delivery::tests::sandbox_egress_tests::sandbox_egress_mail_transport_refuses_deployment_fallback: test
+adapters::persistence::delivery::tests::sandbox_egress_tests::sandbox_egress_mail_worker_captures_frozen_mail_and_keeps_production_sender_live: test
+adapters::persistence::knowledge::tests::search::sandbox_memory_wall_knowledge_ranks_only_sandbox_owned_rows_within_ceiling: test
+adapters::persistence::notification::tests::sandbox_egress_mail_notification_worker_skips_retained_sandbox_events: test
+adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_controlled_review_replays_one_submission_and_successor: test
+adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_park_records_standin_review_without_email_or_opt_out: test
+adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_role_admission_parks_only_the_mapped_holder_in_both_review_modes: test
+adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::visibility::sandbox_visibility_activity_uses_current_scope_and_production_rollups: test
+adapters::persistence::workflow::tests::change_watch_fixes_tests::sandbox_watcher_http_destination_refuses_keyless_dry_run_and_retained_lease: test
+adapters::persistence::workflow::tests::change_watchers_tests::change_watch_worker_per_item_mode_read_only_guard_and_sandbox_pre_fetch_block: test
+adapters::persistence::workflow::tests::external_triggers_e2e_tests::external_triggers_e2e_blueprint_portability_sandbox_wall_and_cross_unit_rbac: test
+adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_integration_http_uses_frozen_keyless_classification: test
+adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_native_http_captures_no_fixture_and_replays_without_provider_entry: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::authority::sandbox_credential_wall_vault_rejects_production_user_grant_at_sandbox_host_scope: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::execution::sandbox_clone_stubs_installed_integration_http_uses_local_fixture_in_clone_and_attempt: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::google_mcp_oauth::sandbox_clone_stubs_installed_reviewed_google_operation_uses_the_local_dispatcher: test
+adapters::persistence::workflow::tests::jev_runtime_tests::sandbox_tool_wall_local_agent_and_jev_capture_before_machine_or_provider_reservation: test
+adapters::persistence::workflow::tests::mcp_tests::sandbox_tool_wall_integration_mcp_uses_frozen_keyless_classification: test
+adapters::persistence::workflow::tests::mcp_tests::sandbox_tool_wall_native_mcp_intercepts_before_the_eager_session_open: test
+adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::private_agent::smtp::sandbox_ingress_refusal_smtp_data_refuses_both_sandbox_kinds_and_accepts_production: test
+adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_identity_controlled_reply_settles_exact_wait_and_replays: test
+adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_identity_cross_desk_call_uses_destination_seat_and_original_controller: test
+adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_memory_wall_workflow_load_and_save_use_scoped_fixtures_without_memory_service: test
+adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers: test
+adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_schedule_exclusion_worker_leaves_recurrence_and_explicit_fire_reuses_occurrence: test
+adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_auth_creating_binding_writer_rejects_reuse_and_mismatched_facts: test
+adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_auth_creating_binding_writer_serializes_publication_and_revocation: test
+adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_auth_creating_binding_writer_uses_exact_source_and_editor: test
+adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_attempt_cross_desk_call_preserves_its_three_seats_and_eval_run: test
+adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_controlled_execution_keeps_binding_seat_and_controller_distinct: test
+adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_room_turn_uses_agreed_local_standin: test
+adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_scripted_attempt_decision_requires_its_bound_eval_run: test
+adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_auth_room_roster_audits_the_local_subject_and_actual_operator: test
+adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_message_claim_error_cannot_lose_production_claim: test
+adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_message_claims_bound_siblings_and_preserve_production: test
+adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_poll_skips_saturated_siblings_and_withdraws_sticky_demand: test
+adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_activation_reservation_survives_lease_expiry: test
+adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_cleanup_commit_cannot_lose_production_claim: test
+application::workflow::trigger_admission::tests::trigger_admission_spine_unit_sandbox_policy_blocks_before_preflight: test
+
+80 tests, 0 benchmarks

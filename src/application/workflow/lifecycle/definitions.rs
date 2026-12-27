@@ -224,9 +224,23 @@ impl<
         let decoded = self.decoder.decode(draft.source())?;
         let captured = self.directory.capture(actor, draft).await?;
         let selections = captured.selections.clone();
-        let bundle = compile_bundle(decoded, draft, version, captured, self.refused_kinds)?;
+        let local = match &self.memory_gate {
+            Some(gate) => gate.uses_local_memory(draft.company()).await?,
+            None => false,
+        };
+        let bundle = compile_bundle_with_policy(
+            decoded,
+            draft,
+            version,
+            captured,
+            RefusedStepKinds {
+                allow_local_memory: local,
+                ..RefusedStepKinds::deployment(self.refused_kinds)
+            },
+        )?;
         if let Some(gate) = &self.memory_gate
             && let Some(path) = memory_step_path(&bundle)
+            && !local
             && !gate.memory_enabled(draft.company()).await?
         {
             return Err(compiler::Diagnostic::at(
@@ -293,6 +307,7 @@ fn memory_scopes_resolve(bundle: &PublishedBundle) -> LifecycleResult<()> {
 pub struct RefusedStepKinds {
     pub deployment: &'static [&'static str],
     pub agent_only: &'static [&'static str],
+    allow_local_memory: bool,
 }
 
 impl RefusedStepKinds {
@@ -300,6 +315,15 @@ impl RefusedStepKinds {
         Self {
             deployment: kinds,
             agent_only: &[],
+            allow_local_memory: false,
+        }
+    }
+
+    pub(crate) const fn sandbox_setup(deployment: &'static [&'static str]) -> Self {
+        Self {
+            deployment,
+            agent_only: &[],
+            allow_local_memory: true,
         }
     }
 
@@ -307,6 +331,7 @@ impl RefusedStepKinds {
         Self {
             deployment,
             agent_only: &["local_agent.run"],
+            allow_local_memory: false,
         }
     }
 }
@@ -379,8 +404,10 @@ pub fn compile_bundle_with_policy(
             .steps
             .iter()
             .find(|(_, step)| {
-                refused.deployment.contains(&step.step_type.as_str())
-                    || refused.agent_only.contains(&step.step_type.as_str())
+                let kind = step.step_type.as_str();
+                let local =
+                    refused.allow_local_memory && matches!(kind, "memory.load" | "memory.save");
+                (refused.deployment.contains(&kind) && !local) || refused.agent_only.contains(&kind)
             })
     {
         let kind = step.step_type.as_str();

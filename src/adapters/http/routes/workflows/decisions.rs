@@ -286,14 +286,7 @@ pub async fn ui_submit(
         .decisions()
         .read_decision(company(company_id), actor(&user)?, DecisionId(decision))
         .await?;
-    let fields = super::ui::FormFields::parse(&body);
-    let mut inputs = DecisionInputs::default();
-    for (name, value) in fields.pairs() {
-        inputs
-            .values
-            .entry(name.to_owned())
-            .or_insert_with(|| value.to_owned());
-    }
+    let inputs = form_inputs(&body);
     let result = match submission_body(&view, &inputs) {
         Ok(body) => submit_command(&engine, company_id, &user, decision, body)
             .await
@@ -306,6 +299,82 @@ pub async fn ui_submit(
             }),
         Err(error) => Err(error),
     };
+    section_after(
+        &engine,
+        company_id,
+        &user,
+        decision,
+        result,
+        Some(&DecisionFormInputs::Submission(inputs)),
+    )
+    .await
+}
+
+fn form_inputs(body: &[u8]) -> DecisionInputs {
+    let mut inputs = DecisionInputs::default();
+    for (name, value) in super::ui::FormFields::parse(body).pairs() {
+        inputs
+            .values
+            .entry(name.to_owned())
+            .or_insert_with(|| value.to_owned());
+    }
+    inputs
+}
+
+pub async fn ui_submit_sandbox(
+    State(engine): State<Engine>,
+    user: AuthenticatedUser,
+    Path(decision): Path<Uuid>,
+    body: Bytes,
+) -> AppResult<Html<String>> {
+    use crate::{
+        application::workflow::sandbox_control::{SandboxController, SandboxDecision},
+        entities::transport::PrincipalId,
+    };
+    let company_id = page_company(&engine, decision).await?;
+    let viewer = actor(&user)?;
+    let view = engine
+        .decisions()
+        .read_decision(company(company_id), viewer, DecisionId(decision))
+        .await?;
+    if !view.sandbox_control {
+        return Err(AppError::NotFound(
+            "Eligible sandbox decision not found".into(),
+        ));
+    }
+    let inputs = form_inputs(&body);
+    let result = async {
+        let body = submission_body(&view, &inputs)?;
+        let reviewer = inputs
+            .get("reviewer")
+            .and_then(|value| Uuid::parse_str(value).ok())
+            .ok_or_else(|| AppError::BadRequest("Choose a local reviewer".into()))?;
+        let content_level = inputs
+            .get("content_level")
+            .and_then(|value| value.parse::<i16>().ok())
+            .and_then(|value| value.try_into().ok())
+            .ok_or_else(|| AppError::BadRequest("Choose a valid content level".into()))?;
+        engine
+            .sandbox_decisions()
+            .submit_sandbox_decision(
+                SandboxController::Operator(viewer),
+                SandboxDecision {
+                    company: company(company_id),
+                    decision: DecisionId(decision),
+                    reviewer: PrincipalId::new(reviewer),
+                    key: DecisionCommandKey::parse(body.command_key)?,
+                    revision: body.expected_revision,
+                    artifact: body.expected_artifact,
+                    choice: body.choice,
+                    feedback: body.feedback,
+                    data: body.data,
+                    content_level,
+                },
+            )
+            .await?;
+        Ok("Sandbox decision submitted")
+    }
+    .await;
     section_after(
         &engine,
         company_id,

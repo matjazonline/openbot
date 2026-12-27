@@ -42,18 +42,7 @@ pub fn rebase_workflow_id(
     })?;
     // Preserve ordinary quoted scalar style; unusual YAML scalar forms are
     // replaced as one complete scalar, never by searching for UUID text.
-    let mut replacement = match scalar.as_bytes().first() {
-        Some(b'\'') => format!("'{destination}'"),
-        Some(b'"') => format!("\"{destination}\""),
-        _ => destination.to_string(),
-    };
-    // Block-scalar spans include their final line break, while their YAML
-    // indicator and indentation precede the span. Keep that token separator.
-    if scalar.ends_with("\r\n") {
-        replacement.push_str("\r\n");
-    } else if scalar.ends_with('\n') {
-        replacement.push('\n');
-    }
+    let replacement = replacement_scalar(scalar, &destination.to_string());
     let size = source.len() - scalar.len() + replacement.len();
     if size > MAX_SOURCE_BYTES {
         return Err(error(
@@ -140,4 +129,103 @@ pub fn retarget_agent(
 
 fn error(code: &'static str, message: &str, span: SourceSpan) -> Diagnostic {
     Diagnostic::at(code, message, "/workflow_id", span)
+}
+
+/// Rebase only a setup's parsed workflow and child pin identities. All child targets must
+/// already have exact graph mappings. Literal UUID strings are outside these typed fields.
+pub(crate) fn rebase_setup_workflow_pins(
+    decoder: &impl SourceDecoder,
+    source: &str,
+    destination: WorkflowId,
+    mapped: &std::collections::BTreeMap<(WorkflowId, VersionId), (WorkflowId, VersionId)>,
+) -> Result<String, Diagnostic> {
+    let version = VersionId::new(uuid::Uuid::nil());
+    let original = parse_workflow(&decoder.decode(source)?, version)?;
+    let mut result = if original.definition.workflow_id == destination {
+        source.to_owned()
+    } else {
+        rebase_workflow_id(decoder, source, destination)?
+    };
+    if original.controls.is_empty() {
+        return Ok(result);
+    }
+    let parsed = parse_workflow(&decoder.decode(&result)?, version)?;
+    let mut expected = std::collections::BTreeMap::new();
+    let mut replacements = Vec::new();
+    for (step, control) in &parsed.controls {
+        let prefix = format!("/steps/{}", step.as_str());
+        let workflow_path = format!("{prefix}/child_workflow_id");
+        let version_path = format!("{prefix}/child_version_id");
+        let workflow_span = parsed.locations[&workflow_path];
+        let version_span = parsed.locations[&version_path];
+        let Some(&(workflow, version)) =
+            mapped.get(&(control.child_workflow_id, control.child_version_id))
+        else {
+            return Err(Diagnostic::at(
+                "setup.child_pin",
+                "A child has no exact setup mapping",
+                &version_path,
+                version_span,
+            ));
+        };
+        if workflow.as_uuid().is_nil() || version.as_uuid().is_nil() {
+            return Err(Diagnostic::at(
+                "setup.child_pin",
+                "A mapped child pin must have complete identities",
+                &version_path,
+                version_span,
+            ));
+        }
+        expected.insert(step.clone(), (workflow, version));
+        replacements.push((workflow_span, workflow.to_string(), workflow_path));
+        replacements.push((version_span, version.to_string(), version_path));
+    }
+    replacements.sort_by_key(|(span, _, _)| std::cmp::Reverse(span.start));
+    for (span, value, path) in replacements {
+        let scalar = result.get(span.start..span.end).ok_or_else(|| {
+            Diagnostic::at(
+                "copy.span",
+                "Decoder returned an invalid scalar byte span",
+                &path,
+                span,
+            )
+        })?;
+        let replacement = replacement_scalar(scalar, &value);
+        result.replace_range(span.start..span.end, &replacement);
+    }
+    let checked = parse_workflow(&decoder.decode(&result)?, version)?;
+    if checked.definition.workflow_id != destination || checked.controls.len() != expected.len() {
+        return Err(error(
+            "setup.child_pin",
+            "Rebased workflow differs from its setup mapping",
+            checked.locations["/workflow_id"],
+        ));
+    }
+    for (step, control) in checked.controls {
+        if expected.get(&step) != Some(&(control.child_workflow_id, control.child_version_id)) {
+            let path = format!("/steps/{}/child_version_id", step.as_str());
+            return Err(Diagnostic::at(
+                "setup.child_pin",
+                "Rebased child differs from its setup mapping",
+                &path,
+                checked.locations[&path],
+            ));
+        }
+    }
+    Ok(result)
+}
+
+/// Preserve ordinary scalar quotation and any line separator included in a block span.
+fn replacement_scalar(scalar: &str, value: &str) -> String {
+    let mut replacement = match scalar.as_bytes().first() {
+        Some(b'\'') => format!("'{value}'"),
+        Some(b'"') => format!("\"{value}\""),
+        _ => value.to_owned(),
+    };
+    if scalar.ends_with("\r\n") {
+        replacement.push_str("\r\n");
+    } else if scalar.ends_with('\n') {
+        replacement.push('\n');
+    }
+    replacement
 }

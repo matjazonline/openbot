@@ -1,0 +1,8 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 2 tests
+test adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_activation_reservation_survives_lease_expiry ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 6543 filtered out; finished in 13.07s
+

@@ -1,0 +1,5 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::workflow::tests::admission_tests::batch_tests::child_runtime_tests::workflow_call_child_inherits_the_parents_delivery_policy: test
+adapters::persistence::workflow::tests::message_tests::intent_tests::channel_reply_tests::completion_tests::publication_tests::channel_reply_publication_email_and_in_app_commit_exact_content_and_replay: test
+
+2 tests, 0 benchmarks

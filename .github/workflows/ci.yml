@@ -135,6 +135,10 @@ jobs:
         run: scripts/tests/transport-boundary.sh
       - name: Transport abstraction boundary
         run: scripts/transport-boundary-check.sh
+      - name: Sandbox egress boundary self-tests
+        run: scripts/tests/sandbox-egress-boundary.sh
+      - name: Sandbox egress boundary
+        run: scripts/sandbox-egress-boundary-check.sh
       - name: Workflow sample boundary self-tests
         run: python3 scripts/tests/workflow-sample-boundary.py
       - name: Workflow sample boundary
@@ -195,6 +199,13 @@ jobs:
         run: cargo sqlx prepare --check -- --all-targets
       - name: Compile tests before denying network access
         run: cargo test --locked --offline --all-targets --no-run
+      - name: Sandbox reference mutation and statement bounds
+        run: |
+          reference_case=sandbox_instantiate_cost_reference_statement_and_row_bounds
+          scripts/test-network-isolation.sh cargo test --locked --offline --lib "$reference_case" -- --ignored --list \
+            | tee /tmp/sandbox-reference-inventory
+          grep -Eq "(^|::)$reference_case: test$" /tmp/sandbox-reference-inventory
+          scripts/test-network-isolation.sh cargo test --locked --offline --lib "$reference_case" -- --ignored --test-threads=1 --nocapture
       - name: Integration conformance families are registered
         run: |
           for family in integration_portability_ integration_service_contract_ vault_google_e2e_; do

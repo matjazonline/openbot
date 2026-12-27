@@ -68,6 +68,10 @@ mod message;
 pub fn router() -> Router<AppState> {
     mailbox_routes()
         .route("/ui/message", get(message::page))
+        .route(
+            "/ui/message/sandbox-reply",
+            axum::routing::post(message::sandbox_reply),
+        )
         .merge(super::ui_internal_notes::router())
 }
 

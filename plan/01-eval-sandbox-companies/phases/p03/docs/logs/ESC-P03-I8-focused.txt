@@ -1,0 +1,50 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 22m 07s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-c5619a10125f30c1)
+adapters::persistence::blueprint_apply::sandbox_setup::cost::sandbox_instantiate_cost_exact_threshold_and_incomplete_pairs: test
+adapters::persistence::blueprint_apply::sandbox_setup::cost::sandbox_instantiate_cost_pairs_divergent_phase_outliers_before_ranking: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_every_omission_has_an_explicit_outcome: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_root_setup_replays_and_keeps_source_authority: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_refuses_an_overwide_source_atomically: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_instantiate_source_owned_replay_has_distinct_physical_company: test
+
+7 tests, 0 benchmarks
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 1.01s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-c5619a10125f30c1)
+
+running 7 tests
+test adapters::persistence::blueprint_apply::sandbox_setup::cost::sandbox_instantiate_cost_exact_threshold_and_incomplete_pairs ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::cost::sandbox_instantiate_cost_pairs_divergent_phase_outliers_before_ranking ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_every_omission_has_an_explicit_outcome ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_root_setup_replays_and_keeps_source_authority ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_refuses_an_overwide_source_atomically ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance ... FAILED
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_instantiate_source_owned_replay_has_distinct_physical_company ... ok
+
+failures:
+
+---- adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance stdout ----
+
+thread 'adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance' (17229132) panicked at src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:196:10:
+called `Result::unwrap()` on an `Err` value: Database("error returned from database: cannot execute SELECT FOR SHARE in a read-only transaction")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 6551 filtered out; finished in 1.89s
+
+error: test failed, to rerun pass `--lib`

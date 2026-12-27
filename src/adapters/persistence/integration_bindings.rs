@@ -185,6 +185,7 @@ async fn destination_on(
     id: Uuid,
     kind: BindingKind,
 ) -> AppResult<DestinationRow> {
+    super::company::sandbox::require_production_on(tx, company).await?;
     let sql = match kind {
         BindingKind::Http => {
             "SELECT origin AS destination,revision,enabled,integration_account_id,unit_id FROM workflow_http_connections WHERE company_id=$1 AND id=$2 FOR UPDATE"

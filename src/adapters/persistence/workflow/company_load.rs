@@ -57,7 +57,7 @@ fn load_sql(scope: Scope) -> String {
               LEFT JOIN running ON running.company_id=company.id
               LEFT JOIN ready ON ready.company_id=company.id
               LEFT JOIN workflow_company_capacity AS capacity ON capacity.company_id=company.id
-             WHERE {companies}
+             WHERE company.kind = 'production' AND ({companies})
              ORDER BY running_jobs DESC,ready_jobs DESC,lower(company.name),company.id
              {page}
         )
@@ -74,7 +74,7 @@ fn load_sql(scope: Scope) -> String {
 
 static COMPANIES_SQL: LazyLock<String> = LazyLock::new(|| {
     load_sql(Scope {
-        jobs: "",
+        jobs: "AND company_is_production(job.company_id)",
         companies: "$1::text IS NULL OR strpos(lower(company.name),lower($1))>0 \
                     OR strpos(lower(company.slug::text),lower($1))>0",
         page: "LIMIT $2 OFFSET $3",
@@ -107,7 +107,7 @@ const OPEN_RUNS_SQL: &str = r#"
              ORDER BY execution.activation DESC LIMIT 1) AS step ON true
       LEFT JOIN background_tasks AS job
         ON job.company_id=run.company_id AND job.workflow_execution_id=step.id
-     WHERE run.company_id=$1 AND run.state IN ('queued','running','waiting')
+     WHERE run.company_id=$1 AND company_is_production($1) AND run.state IN ('queued','running','waiting')
      ORDER BY (run.state='waiting'),run.created_at,run.id
      LIMIT $2"#;
 
@@ -243,9 +243,11 @@ struct WorkerSlotsRow {
 #[async_trait]
 impl CompanyLoadReader for PostgresPersistence {
     async fn deployment_load(&self) -> AppResult<DeploymentLoad> {
-        let running_jobs = sqlx::query_scalar(&format!("SELECT count(*) {LIVE_JOBS}"))
-            .fetch_one(self.pool())
-            .await?;
+        let running_jobs = sqlx::query_scalar(&format!(
+            "SELECT count(*) {LIVE_JOBS} AND company_is_production(job.company_id)"
+        ))
+        .fetch_one(self.pool())
+        .await?;
         let workers: WorkerSlotsRow = sqlx::query_as(WORKER_SLOTS_SQL)
             .fetch_one(self.pool())
             .await?;
@@ -280,6 +282,13 @@ impl CompanyLoadReader for PostgresPersistence {
     }
 
     async fn company_activity(&self, company: Uuid) -> AppResult<CompanyActivity> {
+        let production: bool = sqlx::query_scalar("SELECT company_is_production($1)")
+            .bind(company)
+            .fetch_one(self.pool())
+            .await?;
+        if !production {
+            return Err(crate::use_cases::company::company_not_found());
+        }
         let finished: FinishedRow = sqlx::query_as(FINISHED_SQL)
             .bind(company)
             .fetch_one(self.pool())

@@ -21,6 +21,10 @@ const QUERY_CHARS: usize = 1024;
 
 #[async_trait]
 impl MemoryRecallPersistence for PostgresPersistence {
+    async fn uses_local_recall(&self, company: CompanyId) -> AppResult<bool> {
+        sandbox_run::is_sandbox_on(&mut *self.pool().acquire().await?, company).await
+    }
+
     async fn recall_plan(
         &self,
         claim: &ClaimedWorkflow,
@@ -91,6 +95,56 @@ impl MemoryRecallPersistence for PostgresPersistence {
             }))
             .await;
         finished(&bound, attempt)
+    }
+}
+
+pub(super) async fn freeze_local_memory_on(
+    db: &mut PgConnection,
+    fence: WorkflowFence,
+    prepared: &PreparedAgent,
+) -> AppResult<FrozenMemory> {
+    use crate::app_error::SandboxFailure;
+    let ceiling = super::super::memory_steps::read_ceiling_for(db, fence).await?;
+    let content: i16 = sqlx::query_scalar(
+        "SELECT content_level::smallint FROM workflow_runs WHERE company_id=$1 AND id=$2",
+    )
+    .bind(fence.scope.company.as_uuid())
+    .bind(fence.scope.run.as_uuid())
+    .fetch_one(&mut *db)
+    .await?;
+    let level = AccessLevel::try_from(content).map_err(|_| invalid())?;
+    let namespace = crate::application::memory::NamespaceExternalId(fence.scope.run.as_uuid());
+    let query = query_on(db, fence, prepared).await?;
+    let args = serde_json::json!({"query":query,"max_tokens":prepared.recall_tokens()?});
+    let frozen = sandbox_dispatch::capture_memory_on(
+        db,
+        fence,
+        format!("{}:memory.recall", fence.scope.execution.as_uuid()),
+        "memory.recall",
+        &args,
+        |value| {
+            let pack: FrozenMemory =
+                serde_json::from_value(value.clone()).map_err(|_| invalid())?;
+            if pack.read_ceiling > ceiling
+                || pack.exposed_level > level
+                || pack.namespaces.iter().any(|id| *id != namespace)
+                || pack.items.iter().any(|item| item.namespace != namespace)
+            {
+                return Err(invalid());
+            }
+            Ok(value)
+        },
+    )
+    .await?;
+    match frozen {
+        Ok(value) => serde_json::from_value(value).map_err(|_| invalid()),
+        Err(SandboxFailure::NoFixture) => Ok(FrozenMemory::without_items(
+            RecallState::Unavailable {
+                code: SandboxFailure::NoFixture.code().to_owned(),
+            },
+            ceiling,
+        )),
+        Err(error) => Err(error.into()),
     }
 }
 

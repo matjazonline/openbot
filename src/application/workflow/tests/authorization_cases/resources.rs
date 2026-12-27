@@ -27,7 +27,8 @@ fn unresolved_resources_cannot_enter_admission_configuration() {
         run_as: crate::application::workflow::WorkflowActor::authenticated(uuid::Uuid::from_u128(
             0xA5,
         ))
-        .unwrap(),
+        .unwrap()
+        .into(),
         message_trigger: None,
     };
     assert!(binding::ConfiguredBinding::new(config, bundle.clone()).is_err());
@@ -44,7 +45,8 @@ fn unresolved_resources_cannot_enter_admission_configuration() {
         run_as: crate::application::workflow::WorkflowActor::authenticated(uuid::Uuid::from_u128(
             0xA5,
         ))
-        .unwrap(),
+        .unwrap()
+        .into(),
         message_trigger: None,
     };
     assert!(binding::ConfiguredBinding::new(config, bundle).is_err());

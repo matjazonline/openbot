@@ -2403,6 +2403,7 @@ async fn builder_authored_procedure_runtime_reads_grammar_fixes_compile_and_exec
         catalogue: templates2.catalogue(),
         refused_kinds: templates2.refused_kinds(),
         agent_origin: true,
+        setup: false,
     };
     let inputs2 = crate::adapters::persistence::blueprint_plan::read(
         &mut conn2,
@@ -2804,6 +2805,7 @@ async fn builder_procedure_e2e_full_lifecycle_from_default_off_through_update_re
             catalogue: templates.catalogue(),
             refused_kinds: templates.refused_kinds(),
             agent_origin: true,
+            setup: false,
         };
         let inputs = crate::adapters::persistence::blueprint_plan::read(
             &mut conn,

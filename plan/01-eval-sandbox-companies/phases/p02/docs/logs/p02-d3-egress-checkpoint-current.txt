@@ -1,0 +1,3 @@
+Sandbox egress inventory matched 80 outbound anchors.
+Sandbox egress inventory matched 1 outbound anchors.
+Sandbox egress boundary self-tests passed.

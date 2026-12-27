@@ -48,6 +48,28 @@ pub(super) async fn registration_on(
     registration_with_locks_on(db, company, name, super::row_locks::RowLocks::Wait).await
 }
 
+/// A checked setup recapture locks the same owner row as publication. Preview only reads it.
+pub(in crate::adapters::persistence) async fn setup_registration_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    name: &TypeName,
+    lock: bool,
+) -> AppResult<Option<WorkflowToolRegistration>> {
+    if lock {
+        return registration_on(db, company, name).await;
+    }
+    sqlx::query_as::<_, RegistrationRow>(
+        "SELECT name,workflow_id,version_id,params,revision FROM workflow_tool_registrations
+         WHERE company_id=$1 AND name=$2 AND revoked_at IS NULL",
+    )
+    .bind(company.as_uuid())
+    .bind(name.as_str())
+    .fetch_optional(db)
+    .await?
+    .map(RegistrationRow::decode)
+    .transpose()
+}
+
 async fn registration_with_locks_on(
     db: &mut PgConnection,
     company: CompanyId,
@@ -203,6 +225,124 @@ fn refused(message: &str) -> AppError {
     AppError::BadRequest(message.into())
 }
 
+fn validate_registration(write: &WorkflowToolWrite) -> AppResult<()> {
+    if crate::application::workflow::provisioning::is_reserved_tool_name(write.name.as_str()) {
+        return Err(refused(
+            "Built-in tool names (message.*, list_company_agents, create_agent) are reserved",
+        ));
+    }
+    if !write.params.is_object()
+        || serde_json::to_vec(&write.params)
+            .map_err(|_| invalid())?
+            .len()
+            > MAX_TOOL_PARAMS_BYTES
+    {
+        return Err(refused(
+            "Workflow tool parameters must be an object of at most 64 KiB",
+        ));
+    }
+    Ok(())
+}
+
+/// The ordinary and installation paths share validation and the revision-checked owner write.
+async fn write_registration_on(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    company: CompanyId,
+    write: WorkflowToolWrite,
+) -> AppResult<WorkflowToolRegistration> {
+    let bundle = pinned_bundle(tx, company, write.workflow, write.version)
+        .await?
+        .ok_or_else(missing)?;
+    bundle
+        .compiled()
+        .validate_params(&write.params)
+        .map_err(|diagnostic| AppError::BadRequest(diagnostic.message.into()))?;
+    let written = match write.expected {
+        None => {
+            let count: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM workflow_tool_registrations WHERE revoked_at IS NULL AND company_id=$1",
+            )
+            .bind(company.as_uuid())
+            .fetch_one(&mut **tx)
+            .await?;
+            if count >= MAX_WORKFLOW_TOOLS as i64 {
+                return Err(refused("At most 256 workflow tools are allowed"));
+            }
+            sqlx::query_as::<_, RegistrationRow>(
+                "INSERT INTO workflow_tool_registrations(company_id,name,workflow_id,version_id,params) \
+                 VALUES($1,$2,$3,$4,$5) ON CONFLICT (company_id,name) DO UPDATE SET workflow_id=EXCLUDED.workflow_id,version_id=EXCLUDED.version_id,params=EXCLUDED.params,revision=workflow_tool_registrations.revision+1,revoked_at=NULL WHERE workflow_tool_registrations.revoked_at IS NOT NULL \
+                 RETURNING name, workflow_id, version_id, params, revision",
+            )
+            .bind(company.as_uuid())
+            .bind(write.name.as_str())
+            .bind(write.workflow.as_uuid())
+            .bind(write.version.as_uuid())
+            .bind(&write.params)
+            .fetch_optional(&mut **tx)
+            .await?
+        }
+        Some(revision) => {
+            sqlx::query_as::<_, RegistrationRow>(
+                "UPDATE workflow_tool_registrations SET workflow_id=$3, version_id=$4, params=$5, \
+             revision=revision+1, updated_at=clock_timestamp() \
+             WHERE company_id=$1 AND name=$2 AND revision=$6 AND revoked_at IS NULL \
+             RETURNING name, workflow_id, version_id, params, revision",
+            )
+            .bind(company.as_uuid())
+            .bind(write.name.as_str())
+            .bind(write.workflow.as_uuid())
+            .bind(write.version.as_uuid())
+            .bind(&write.params)
+            .bind(revision)
+            .fetch_optional(&mut **tx)
+            .await?
+        }
+    };
+    written.ok_or_else(conflict)?.decode()
+}
+
+async fn reject_ordinary_sandbox_edit_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+) -> AppResult<()> {
+    if super::sandbox_run::is_sandbox_on(db, company).await? {
+        return Err(AppError::CloneOnlySetup);
+    }
+    Ok(())
+}
+
+/// The installer alone may reconstruct a captured registration inside its creating transaction.
+/// The compiled selection and expected revision still pass through the normal owner checks.
+pub(in crate::adapters::persistence) async fn register_setup_workflow_tool_on(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    installation: &crate::adapters::persistence::company::sandbox::BindingSetupAuthority,
+    selection: &crate::adapters::persistence::blueprint_apply::sandbox_setup::SetupToolSelection<
+        '_,
+    >,
+) -> AppResult<WorkflowToolRegistration> {
+    let (company, actor, unit, write) = selection.command();
+    installation
+        .verify_unit_on(tx, company, actor, unit)
+        .await?;
+    validate_registration(&write)?;
+    let same_workflow: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM workflow_definitions WHERE company_id=$1 AND id=$2
+                         AND managing_department_id=$3 AND NOT archived)
+           AND NOT EXISTS (SELECT 1 FROM workflow_tool_registrations WHERE company_id=$1 AND name=$4
+                            AND (workflow_id<>$2 OR revoked_at IS NOT NULL))",
+    )
+    .bind(company.as_uuid())
+    .bind(write.workflow.as_uuid())
+    .bind(unit.as_uuid())
+    .bind(write.name.as_str())
+    .fetch_one(&mut **tx)
+    .await?;
+    if !same_workflow {
+        return Err(missing());
+    }
+    write_registration_on(tx, company, write).await
+}
+
 #[async_trait]
 impl WorkflowTools for PostgresPersistence {
     async fn register_workflow_tool(
@@ -211,71 +351,12 @@ impl WorkflowTools for PostgresPersistence {
         actor: WorkflowActor,
         write: WorkflowToolWrite,
     ) -> AppResult<WorkflowToolRegistration> {
-        if crate::application::workflow::provisioning::is_reserved_tool_name(write.name.as_str()) {
-            return Err(refused(
-                "Built-in tool names (message.*, list_company_agents, create_agent) are reserved",
-            ));
-        }
-        if !write.params.is_object()
-            || serde_json::to_vec(&write.params)
-                .map_err(|_| invalid())?
-                .len()
-                > MAX_TOOL_PARAMS_BYTES
-        {
-            return Err(refused(
-                "Workflow tool parameters must be an object of at most 64 KiB",
-            ));
-        }
+        validate_registration(&write)?;
         let mut tx = begin_http(self).await?;
-        // Serializes this company's registration writes (the company row lock) before the count.
+        // Serialize the owning company's registration before counting or checking its lifecycle.
         authority::authorize_company_admin(&mut tx, company, actor).await?;
-        let bundle = pinned_bundle(&mut tx, company, write.workflow, write.version)
-            .await?
-            .ok_or_else(missing)?;
-        bundle
-            .compiled()
-            .validate_params(&write.params)
-            .map_err(|diagnostic| AppError::BadRequest(diagnostic.message.into()))?;
-        let written = match write.expected {
-            None => {
-                let count: i64 = sqlx::query_scalar(
-                    "SELECT count(*) FROM workflow_tool_registrations WHERE revoked_at IS NULL AND company_id=$1",
-                )
-                .bind(company.as_uuid())
-                .fetch_one(&mut *tx)
-                .await?;
-                if count >= MAX_WORKFLOW_TOOLS as i64 {
-                    return Err(refused("At most 256 workflow tools are allowed"));
-                }
-                sqlx::query_as::<_, RegistrationRow>(
-                    "INSERT INTO workflow_tool_registrations(company_id,name,workflow_id,version_id,params) \
-                     VALUES($1,$2,$3,$4,$5) ON CONFLICT (company_id,name) DO UPDATE SET workflow_id=EXCLUDED.workflow_id,version_id=EXCLUDED.version_id,params=EXCLUDED.params,revision=workflow_tool_registrations.revision+1,revoked_at=NULL WHERE workflow_tool_registrations.revoked_at IS NOT NULL \
-                     RETURNING name, workflow_id, version_id, params, revision",
-                )
-                .bind(company.as_uuid())
-                .bind(write.name.as_str())
-                .bind(write.workflow.as_uuid())
-                .bind(write.version.as_uuid())
-                .bind(&write.params)
-                .fetch_optional(&mut *tx)
-                .await?
-            }
-            Some(revision) => sqlx::query_as::<_, RegistrationRow>(
-                "UPDATE workflow_tool_registrations SET workflow_id=$3, version_id=$4, params=$5, \
-                 revision=revision+1, updated_at=clock_timestamp() \
-                 WHERE company_id=$1 AND name=$2 AND revision=$6 AND revoked_at IS NULL \
-                 RETURNING name, workflow_id, version_id, params, revision",
-            )
-            .bind(company.as_uuid())
-            .bind(write.name.as_str())
-            .bind(write.workflow.as_uuid())
-            .bind(write.version.as_uuid())
-            .bind(&write.params)
-            .bind(revision)
-            .fetch_optional(&mut *tx)
-            .await?,
-        };
-        let registration = written.ok_or_else(conflict)?.decode()?;
+        reject_ordinary_sandbox_edit_on(&mut tx, company).await?;
+        let registration = write_registration_on(&mut tx, company, write).await?;
         tx.commit().await?;
         Ok(registration)
     }
@@ -289,6 +370,7 @@ impl WorkflowTools for PostgresPersistence {
     ) -> AppResult<()> {
         let mut tx = begin_http(self).await?;
         authority::authorize_company_admin(&mut tx, company, actor).await?;
+        reject_ordinary_sandbox_edit_on(&mut tx, company).await?;
         let current: Option<i64> = sqlx::query_scalar(
             "SELECT revision FROM workflow_tool_registrations WHERE revoked_at IS NULL AND company_id=$1 AND name=$2 FOR UPDATE",
         )

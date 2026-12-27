@@ -1,0 +1,19 @@
+runtime boundary gate regression tests passed
+transport boundary check passed
+integration boundary: production custody, DTO dependencies, nonserializable private results PASS
+integration docs: 3 link sets, 317 startup reset notices, configuration and CI inventory PASS
+workflow sample capability boundary passed
+Sandbox egress inventory matched 1 outbound anchors.
+Sandbox egress boundary self-tests passed.
+Sandbox egress inventory matched 80 outbound anchors.
+
+> openbots@1.0.0 check:css
+> bash scripts/check-css.sh
+
+≈ tailwindcss v4.1.12
+
+(node:76871) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+/*! 🌼 daisyUI 5.0.50 */
+Done in 550ms
+Formatting and whitespace checks passed.

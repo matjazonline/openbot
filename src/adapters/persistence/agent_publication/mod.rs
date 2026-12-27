@@ -154,6 +154,39 @@ pub(in crate::adapters::persistence) async fn publish_current_on(
     .await
 }
 
+/// Publish the scoped new agent of a setup transaction with its checked content ceiling.
+pub(in crate::adapters::persistence) async fn publish_setup_agent_on(
+    tx: &mut Transaction<'_, Postgres>,
+    setup: &super::company_agent::SetupAgent<'_>,
+    key: AgentPublicationKey,
+) -> AppResult<PublishedAgentRevision> {
+    let scope = setup.scope();
+    let ceiling = setup.lock_on(tx, scope).await?;
+    if has_publication_history_on(tx, scope.company, scope.agent).await? {
+        return Err(conflict());
+    }
+    let draft: i64 =
+        sqlx::query_scalar("SELECT draft_revision FROM agents WHERE company_id=$1 AND id=$2")
+            .bind(scope.company.as_uuid())
+            .bind(scope.agent.as_uuid())
+            .fetch_one(&mut **tx)
+            .await?;
+    let expected_draft_revision =
+        AgentDraftRevision::new(u64::try_from(draft).map_err(|_| invalid())?)
+            .map_err(|_| invalid())?;
+    commands::publish_with_ceiling_on(
+        tx,
+        &PublishAgent {
+            scope,
+            key,
+            expected_draft_revision,
+            expected_active_revision: None,
+        },
+        Some(ceiling),
+    )
+    .await
+}
+
 /// Trusted resource creators publish once, on their resource transaction. An ordinary draft
 /// save never calls this, and a deactivated agent with history is deliberately left inactive.
 pub(in crate::adapters::persistence) async fn publish_initial_on(
@@ -182,6 +215,43 @@ pub(in crate::adapters::persistence) async fn publish_initial_on(
     };
     locked.publish(&request).await?;
     Ok(())
+}
+
+/// The installed workflow-only slice is read-only for a ready sandbox, including an empty slice.
+/// The caller has already locked this company and agent through its ordinary owner.
+pub(in crate::adapters::persistence) async fn check_setup_tool_projection(
+    db: &mut PgConnection,
+    scope: AgentPublicationScope,
+    projection: SetupToolProjection<'_>,
+) -> AppResult<()> {
+    let (surface, supplied, from_draft) = match projection {
+        SetupToolProjection::Draft(choices) => ("draft", choices, false),
+        SetupToolProjection::PublishFromDraft => ("active", &[][..], true),
+        SetupToolProjection::ClearActive => ("active", &[][..], false),
+    };
+    let matches: bool = sqlx::query_scalar(
+        "SELECT NOT EXISTS(SELECT 1 FROM sandbox_companies WHERE company_id=$1 AND status='ready')
+            OR ARRAY(SELECT fact.binding_id FROM sandbox_setup_agent_workflow_tools AS fact
+                      WHERE fact.company_id=$1 AND fact.agent_id=$2 AND fact.projection=$3 ORDER BY fact.position)
+                 = CASE WHEN $5 THEN ARRAY(
+                     SELECT draft.binding_id FROM agent_draft_bindings AS draft
+                     JOIN agent_capability_bindings AS binding
+                       ON (binding.company_id,binding.agent_id,binding.id)=(draft.company_id,draft.agent_id,draft.binding_id)
+                     WHERE draft.company_id=$1 AND draft.agent_id=$2 AND binding.kind='workflow'
+                     ORDER BY draft.position) ELSE $4::uuid[] END",
+    ).bind(scope.company.as_uuid()).bind(scope.agent.as_uuid()).bind(surface)
+        .bind(supplied).bind(from_draft).fetch_one(db).await?;
+    if matches {
+        Ok(())
+    } else {
+        Err(AppError::CloneOnlySetup)
+    }
+}
+
+pub(in crate::adapters::persistence) enum SetupToolProjection<'a> {
+    Draft(&'a [Uuid]),
+    PublishFromDraft,
+    ClearActive,
 }
 
 pub(in crate::adapters::persistence) async fn has_publication_history_on(

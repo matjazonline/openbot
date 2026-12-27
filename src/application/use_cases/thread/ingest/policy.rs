@@ -133,6 +133,7 @@ pub enum IngressOrigin {
     ExternalTransport,
     /// Composed by a signed-in principal through an application route.
     TrustedApplication,
+    Sandbox(crate::application::workflow::sandbox_control::SandboxIngressProof),
     /// Relayed from another channel of this platform over the in-process transport.
     Internal {
         company_id: uuid::Uuid,
@@ -153,13 +154,14 @@ impl IngressOrigin {
     pub const fn internal_target(self) -> Option<crate::entities::address::AddressTarget> {
         match self {
             Self::Internal { source_target, .. } => Some(source_target),
-            Self::ExternalTransport | Self::TrustedApplication => None,
+            Self::ExternalTransport | Self::TrustedApplication | Self::Sandbox(_) => None,
         }
     }
 
-    pub const fn internal_company(self) -> Option<uuid::Uuid> {
+    pub fn internal_company(self) -> Option<uuid::Uuid> {
         match self {
             Self::Internal { company_id, .. } => Some(company_id),
+            Self::Sandbox(proof) => Some(proof.company().as_uuid()),
             Self::ExternalTransport | Self::TrustedApplication => None,
         }
     }
@@ -180,6 +182,14 @@ impl IngressOrigin {
     }
 
     pub fn internal_context(self) -> Option<crate::entities::participant::PrincipalAccessContext> {
+        if let Self::Sandbox(proof) = self {
+            return Some(crate::entities::participant::PrincipalAccessContext {
+                principal_id: Some(proof.author()),
+                membership: crate::entities::company_member::CompanyMembership::Member,
+                access_level: proof.level(),
+                grant_authority: crate::entities::participant::PrincipalGrantAuthority::Available,
+            });
+        }
         let Self::Internal {
             agent_principal, ..
         } = self

@@ -1,0 +1,19 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_final_reply_installed_policy_is_controlled_through_mounted_operator_and_attempt: test
+
+1 test, 0 benchmarks
+
+running 1 test
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_final_reply_installed_policy_is_controlled_through_mounted_operator_and_attempt ... 
+thread 'adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_final_reply_installed_policy_is_controlled_through_mounted_operator_and_attempt' (17388922) panicked at src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:1303:10:
+called `Result::unwrap()` on an `Err` value: BadRequest("Blueprint setup refused: Refusals { list: [Refusal { code: Invalid, path: \"unit.desks[protected-reply].bindings[0].run_as\", message: \"a binding runs as a person who manages the desk's unit\" }], truncated: false }")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_final_reply_installed_policy_is_controlled_through_mounted_operator_and_attempt
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6564 filtered out; finished in 2.53s
+

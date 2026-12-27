@@ -16,7 +16,8 @@ struct BindingRow {
     version_id: Uuid,
     params: Value,
     resources: Value,
-    run_as_user_id: Uuid,
+    run_as_user_id: Option<Uuid>,
+    run_as_standin_principal_id: Option<Uuid>,
     message_trigger: Option<String>,
     escalation: Option<Value>,
 }
@@ -46,7 +47,7 @@ pub(super) async fn read_binding_at(
         "SELECT binding.company_id, binding.id, binding.state_revision, \
          configuration.revision AS configuration_revision, binding.active, binding.channel_id, binding.principal_id, binding.thread_id, \
          configuration.version_id, configuration.params, configuration.resources, \
-         configuration.run_as_user_id, configuration.message_trigger, configuration.escalation \
+         configuration.run_as_user_id, configuration.run_as_standin_principal_id, configuration.message_trigger, configuration.escalation \
          FROM workflow_bindings AS binding JOIN workflow_binding_revisions AS configuration \
            ON configuration.company_id = binding.company_id AND configuration.binding_id = binding.id \
            AND configuration.revision = COALESCE($3,binding.configuration_revision) \
@@ -76,7 +77,10 @@ pub(super) async fn read_binding_at(
             .ok_or_else(invalid)?,
             params: row.params,
             resources: serde_json::from_value(row.resources).map_err(|_| invalid())?,
-            run_as: WorkflowActor::authenticated(row.run_as_user_id).map_err(|_| invalid())?,
+            run_as: crate::application::workflow::binding::BindingRunAs::from_columns(
+                row.run_as_user_id,
+                row.run_as_standin_principal_id,
+            )?,
             message_trigger: message_trigger(row.message_trigger.as_deref())?,
         },
         bundle,

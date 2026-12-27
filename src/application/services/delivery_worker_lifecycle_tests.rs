@@ -18,6 +18,13 @@ struct LifecycleQueue {
 
 #[async_trait::async_trait]
 impl DeliveryQueue for LifecycleQueue {
+    async fn dispatch_boundary(
+        &self,
+        _: &ExecutionLease<DeliveryId>,
+    ) -> AppResult<crate::transport::queue::DeliveryBoundary> {
+        Ok(crate::transport::queue::DeliveryBoundary::Production)
+    }
+
     async fn census_stuck_deliveries(
         &self,
         after: Duration,

@@ -52,6 +52,8 @@ pub(crate) mod room_addressing;
 pub(crate) mod room_timeline;
 pub mod run_counts;
 pub mod runtime_metrics;
+mod sandbox_control;
+mod sandbox_effects;
 mod session;
 pub mod skill;
 #[cfg(test)]
@@ -183,6 +185,20 @@ pub(crate) fn refused_for_archived_unit(error: &sqlx::Error) -> bool {
 
 impl From<sqlx::Error> for AppError {
     fn from(value: sqlx::Error) -> Self {
+        if value
+            .as_database_error()
+            .and_then(|error| error.constraint())
+            == Some("sandbox_content_ceiling")
+        {
+            return AppError::Forbidden("Content exceeds the sandbox access-level ceiling.".into());
+        }
+        if value
+            .as_database_error()
+            .and_then(|error| error.constraint())
+            == Some("sandbox_clone_only_setup")
+        {
+            return AppError::CloneOnlySetup;
+        }
         let gave_up_waiting = value
             .as_database_error()
             .and_then(|error| error.code())

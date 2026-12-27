@@ -21,11 +21,27 @@ impl WorkflowFairPolling for PostgresPersistence {
                 .execute(&mut *tx).await?;
             let after: Option<Uuid> = sqlx::query_scalar("INSERT INTO workflow_poll_workers (worker_id) VALUES ($1) ON CONFLICT (worker_id) DO UPDATE SET touched_at=clock_timestamp() RETURNING after_company")
                 .bind(worker.0).fetch_one(&mut *tx).await?;
-            let sticky = sqlx::query_as::<_, StickyRow>(&format!("SELECT demand.ticket,demand.company_id,demand.run_id,demand.execution_id,demand.job_id,'job'::text AS work FROM workflow_dispatch_demand AS demand WHERE demand.worker_id=$1 AND {}", fairness::VALID_HINT))
+            let mut buckets = fairness::observed_buckets(&mut tx).await?;
+            let sticky = sqlx::query_as::<_, StickyRow>(&format!(
+                "SELECT demand.ticket,demand.company_id,demand.run_id,demand.execution_id,demand.job_id,
+                        'job'::text AS work,tenant.source_company_id
+                   FROM workflow_dispatch_demand AS demand JOIN companies AS tenant ON tenant.id=demand.company_id
+                  WHERE demand.worker_id=$1 AND {}", fairness::VALID_HINT))
                 .bind(worker.0).fetch_optional(&mut *tx).await?;
+            let mut sticky = sticky;
+            if sticky.as_ref().is_some_and(|row| row.sandbox_saturated(&buckets)) {
+                let policy = capacity::lock(&mut tx).await?;
+                let live = capacity::live_jobs(&mut tx, policy.global()).await?;
+                buckets = fairness::full_buckets(policy, &live)?;
+                if let Some(row) = sticky.as_ref().filter(|row| row.sandbox_saturated(&buckets)) {
+                    sqlx::query("DELETE FROM workflow_dispatch_demand WHERE worker_id=$1 AND ticket=$2")
+                        .bind(worker.0).bind(row.ticket).execute(&mut *tx).await?;
+                    sticky = None;
+                }
+            }
             let (rows, demand) = match sticky {
                 Some(row) => (vec![row.candidate], Some(DemandTicket(row.ticket))),
-                None => (discover(&mut tx, worker, after, limit).await?, None),
+                None => (discover(&mut tx, worker, after, limit, buckets).await?, None),
             };
             clean_cursors(&mut tx).await?;
             tx.commit().await?;
@@ -57,9 +73,12 @@ async fn discover(
     worker: WorkflowWorkerId,
     after: Option<Uuid>,
     limit: u16,
+    buckets: fairness::FullBuckets,
 ) -> AppResult<Vec<CandidateRow>> {
     let company: Option<Uuid> = sqlx::query_scalar(&company_query())
         .bind(after)
+        .bind(buckets.sandbox_full)
+        .bind(buckets.sandbox_sources)
         .fetch_optional(&mut *db)
         .await?;
     let Some(company) = company else {
@@ -84,7 +103,11 @@ async fn discover(
 
 pub(super) fn company_query() -> String {
     format!(
-        "SELECT company_id FROM ({CANDIDATES_SQL}) AS eligible GROUP BY company_id ORDER BY ($1::uuid IS NOT NULL AND company_id<=$1),company_id LIMIT 1"
+        "SELECT eligible.company_id FROM ({CANDIDATES_SQL}) AS eligible
+          JOIN companies AS tenant ON tenant.id=eligible.company_id
+         WHERE tenant.source_company_id IS NULL OR (NOT $2 AND NOT(tenant.source_company_id=ANY($3)))
+         GROUP BY eligible.company_id
+         ORDER BY ($1::uuid IS NOT NULL AND eligible.company_id<=$1),eligible.company_id LIMIT 1"
     )
 }
 
@@ -101,7 +124,15 @@ async fn clean_cursors(db: &mut PgConnection) -> AppResult<()> {
 
 #[derive(sqlx::FromRow)]
 struct StickyRow {
+    source_company_id: Option<Uuid>,
     ticket: i64,
     #[sqlx(flatten)]
     candidate: CandidateRow,
+}
+
+impl StickyRow {
+    fn sandbox_saturated(&self, buckets: &fairness::FullBuckets) -> bool {
+        self.source_company_id
+            .is_some_and(|source| buckets.sandbox_full || buckets.sandbox_sources.contains(&source))
+    }
 }

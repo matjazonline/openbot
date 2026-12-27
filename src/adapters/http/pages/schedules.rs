@@ -25,6 +25,7 @@ pub struct ScheduleRunsColumnProps<'a> {
     pub runs: &'a [ScheduleRun],
     pub page: usize,
     pub has_next: bool,
+    pub sandbox_control: bool,
 }
 
 pub struct ScheduleFormPaneProps<'a> {
@@ -249,21 +250,35 @@ pub(crate) fn schedule_runs_column_fragment(props: &ScheduleRunsColumnProps<'_>)
     let prev_page = props.page.saturating_sub(1).max(1);
     let next_page = props.page + 1;
 
+    let (run_route, run_label) = if props.sandbox_control {
+        ("sandbox-fire", "Fire in sandbox")
+    } else {
+        ("run-now", "Run Now")
+    };
+    let run_action = format!(
+        r##"<form hx-post="/ui/schedules/{schedule_id}/{run_route}"
+                        hx-target="#schedule-runs-live" hx-swap="outerHTML" class="inline">
+                        <input type="hidden" name="company_id" value="{company_id}">
+                        <input type="hidden" name="page" value="{page}">
+                        <input type="hidden" name="command_key" value="{command_key}">
+                        <button type="submit" class="btn btn-outline btn-xs">{run_label}</button>
+                    </form>"##,
+        schedule_id = schedule.id,
+        page = props.page,
+        command_key = Uuid::new_v4(),
+    );
     let actions = if let Some(dept_id) = schedule.learning_department_id {
+        let run_action = if props.sandbox_control {
+            run_action.as_str()
+        } else {
+            ""
+        };
         format!(
-            r##"<a class="btn btn-outline btn-xs" href="/ui/departments/{dept_id}?company_id={company_id}&amp;tab=learning">Manage in Department Learning</a>"##,
+            r##"{run_action}<a class="btn btn-outline btn-xs" href="/ui/departments/{dept_id}?company_id={company_id}&amp;tab=learning">Manage in Department Learning</a>"##,
         )
     } else {
         format!(
-            r##"<form hx-post="/ui/schedules/{schedule_id}/run-now"
-                            hx-target="#schedule-runs-live" hx-swap="outerHTML" class="inline">
-                            <input type="hidden" name="company_id" value="{company_id}">
-                            <input type="hidden" name="page" value="{page}">
-                            <input type="hidden" name="command_key" value="{command_key}">
-                            <button type="submit" class="btn btn-outline btn-xs" title="Run schedule immediately">
-                                Run Now
-                            </button>
-                        </form>
+            r##"{run_action}
                         <form hx-post="/ui/schedules/{schedule_id}/toggle"
                             hx-target="#schedule-runs-live" hx-swap="outerHTML" class="inline">
                             <input type="hidden" name="company_id" value="{company_id}">
@@ -280,7 +295,6 @@ pub(crate) fn schedule_runs_column_fragment(props: &ScheduleRunsColumnProps<'_>)
                         </button>"##,
             schedule_id = schedule.id,
             page = props.page,
-            command_key = Uuid::new_v4(),
         )
     };
 

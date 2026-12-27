@@ -143,7 +143,8 @@ impl From<ReconciliationRow> for ReconciliationRecord {
 struct EventRow {
     sequence: i64,
     event_kind: String,
-    actor_id: Uuid,
+    actor: sqlx::types::Json<crate::application::workflow::actions::ExecutionActor>,
+    sandbox_control_id: Option<Uuid>,
     execution_id: Option<Uuid>,
     decision_id: Option<Uuid>,
     terminal_state: Option<String>,
@@ -155,7 +156,8 @@ impl From<EventRow> for RunEvent {
         Self {
             sequence: row.sequence,
             kind: row.event_kind,
-            actor: row.actor_id,
+            actor: row.actor.0,
+            sandbox_control: row.sandbox_control_id,
             execution: row.execution_id,
             decision: row.decision_id,
             terminal_state: row.terminal_state,
@@ -189,6 +191,7 @@ struct ModelCallRow {
     input_tokens: Option<i64>,
     output_tokens: Option<i64>,
     usage_source: Option<String>,
+    synthetic: bool,
 }
 
 impl From<ModelCallRow> for ModelCall {
@@ -201,6 +204,7 @@ impl From<ModelCallRow> for ModelCall {
             input_tokens: row.input_tokens,
             output_tokens: row.output_tokens,
             usage_source: row.usage_source,
+            synthetic: row.synthetic,
         }
     }
 }
@@ -284,7 +288,10 @@ const RECONCILIATIONS_SQL: &str = "SELECT reconciliation.execution_id, \
     AND reconciliation.invocation_id = dispatch.invocation_id \
   WHERE dispatch.company_id = $1 AND dispatch.run_id = $2 \
   ORDER BY reconciliation.observed_at DESC, reconciliation.dispatch_id DESC LIMIT $3";
-const EVENTS_SQL: &str = "SELECT sequence, event_kind, actor_id, execution_id, decision_id, \
+const EVENTS_SQL: &str =
+    "SELECT sequence, event_kind, CASE WHEN actor_id IS NOT NULL THEN to_jsonb(actor_id)
+        ELSE jsonb_build_object('standin_principal',actor_standin_principal_id) END AS actor,
+        sandbox_control_id, execution_id, decision_id, \
         terminal_state, created_at \
    FROM workflow_run_events WHERE company_id = $1 AND run_id = $2 \
   ORDER BY sequence DESC LIMIT $3";
@@ -292,7 +299,7 @@ const EVENTS_SQL: &str = "SELECT sequence, event_kind, actor_id, execution_id, d
 /// One execution's model calls, receipts and worker attempts, oldest first (`$1` company, `$2`
 /// run, `$3` execution, `$4` limit).
 const MODEL_CALLS_SQL: &str = "SELECT provider, model, requested_at, settled_at, input_tokens, \
-        output_tokens, usage_source \
+        output_tokens, usage_source, synthetic \
    FROM model_usage_calls WHERE company_id = $1 AND run_id = $2 AND execution_id = $3 \
   ORDER BY requested_at, request_id LIMIT $4";
 const RECEIPTS_SQL: &str = "SELECT receipt.dispatch_id, receipt.invocation_id, \

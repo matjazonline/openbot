@@ -239,6 +239,7 @@ async fn snapshot(
     db: &mut PgConnection,
     c: ConnectionIdentity<'_>,
 ) -> AppResult<AuthorizationSnapshot> {
+    super::super::company::sandbox::require_live_credentials_on(db, c.company).await?;
     let grant = PostgresVault::grant_metadata_on(db, c.reference.grant).await?;
     let destination = ApprovedDestination::parse(c.destination)?;
     if !grant.enabled
@@ -320,6 +321,16 @@ struct HostDispatchAuthority {
 }
 impl HostDispatchAuthority {
     async fn current(&self, tx: &mut Transaction<'_, Postgres>) -> AppResult<FrozenAction> {
+        super::super::company::sandbox::require_business_destination_on(
+            tx,
+            self.request.scope().company.as_uuid(),
+        )
+        .await?;
+        super::super::company::sandbox::require_live_credentials_on(
+            tx,
+            self.request.scope().company.as_uuid(),
+        )
+        .await?;
         let prefix = action_authority::prelock_dispatch_with_owner_on(
             tx,
             &self.request,
@@ -391,6 +402,31 @@ impl HostDispatchAuthority {
         Ok(authorized.action)
     }
 }
+#[cfg(test)]
+pub(crate) async fn retained_sandbox_http_authority_for_test(
+    persistence: &PostgresPersistence,
+    request: ActionDispatchRequest,
+    expected: AuthorizedInvocation,
+    owner: Uuid,
+) -> Arc<dyn DispatchAuthority> {
+    let authority = HostDispatchAuthority {
+        persistence: persistence.clone(),
+        request,
+        expected,
+        owner,
+        kind: BindingKind::Http,
+    };
+    let mut tx = http::begin_http(persistence).await.unwrap();
+    // At the real gateway callback the credential fence also refuses this request. Check the
+    // exact error here to verify destination denial wins before that independent fence.
+    assert!(matches!(
+        authority.current(&mut tx).await,
+        Err(AppError::BadRequest(reason)) if reason == "Sandbox business destination is prohibited"
+    ));
+    tx.rollback().await.unwrap();
+    Arc::new(authority)
+}
+
 #[async_trait]
 impl DispatchAuthority for HostDispatchAuthority {
     async fn check(
@@ -453,12 +489,15 @@ impl DispatchAuthority for HostDispatchAuthority {
         Ok(())
     }
 }
-fn host_error(error: AppError) -> integration::IntegrationError {
+pub(super) fn host_error(error: AppError) -> integration::IntegrationError {
     match error {
         AppError::NotFound(_)
         | AppError::Forbidden(_)
         | AppError::Conflict(_)
-        | AppError::BadRequest(_) => integration::IntegrationError::Denied,
+        | AppError::BadRequest(_)
+        | AppError::Execution(crate::app_error::ExecutionFailure::Sandbox(_)) => {
+            integration::IntegrationError::Denied
+        }
         _ => integration::IntegrationError::Storage,
     }
 }
@@ -498,6 +537,18 @@ impl PostgresPersistence {
         deadline: DateTime<Utc>,
         cancel: CancellationToken,
     ) -> AppResult<(AuthorizedInvocation, ExecutionContext)> {
+        let mut db = self.pool().acquire().await?;
+        super::super::company::sandbox::require_business_destination_on(
+            &mut db,
+            request.scope().company.as_uuid(),
+        )
+        .await?;
+        super::super::company::sandbox::require_live_credentials_on(
+            &mut db,
+            request.scope().company.as_uuid(),
+        )
+        .await?;
+        drop(db);
         let (operation,run_deadline,correlation):(Value,DateTime<Utc>,String)=sqlx::query_as("SELECT intent.operation,run.deadline,run.correlation_id::text FROM workflow_action_intents AS intent JOIN workflow_runs AS run ON run.company_id=intent.company_id AND run.id=intent.run_id WHERE intent.company_id=$1 AND intent.run_id=$2 AND intent.execution_id=$3 AND intent.id=$4 AND intent.argument_digest=$5")
             .bind(request.scope().company.as_uuid()).bind(request.scope().run.as_uuid()).bind(request.scope().execution.as_uuid()).bind(request.subject.invocation.as_uuid()).bind(request.subject.argument_digest.as_str()).fetch_optional(self.pool()).await?.ok_or_else(missing)?;
         let action = FrozenAction::restore(operation)?;

@@ -2,8 +2,8 @@
 use super::*;
 use crate::application::agent::{ChannelFinalOrigin, ToolCallOrigin};
 use crate::application::workflow::{
-    actions::*, activation::*, batch::PureCompletion, channel_reply::*, decisions::DecisionNotices,
-    message::*,
+    actions::*, activation::*, batch::PureCompletion, binding::BindingRunAs, channel_reply::*,
+    decisions::DecisionNotices, message::*,
 };
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
@@ -17,7 +17,8 @@ pub(super) struct RootReply {
     pub channel_id: Option<Uuid>,
     pub principal_id: Option<Uuid>,
     pub thread_id: Uuid,
-    pub actor_id: Uuid,
+    actor_id: Option<Uuid>,
+    actor_standin_principal_id: Option<Uuid>,
     pub contract: Value,
     pub approval_policy: Option<Value>,
     pub source: Value,
@@ -28,6 +29,9 @@ pub(super) struct RootReply {
 }
 
 impl RootReply {
+    pub(super) fn actor(&self) -> AppResult<BindingRunAs> {
+        BindingRunAs::from_columns(self.actor_id, self.actor_standin_principal_id)
+    }
     /// A channel call owns this response, rather than ingress.
     pub(super) fn is_call(&self) -> bool {
         self.owner_kind == "call"
@@ -47,7 +51,7 @@ pub(super) async fn root_on(
     db: &mut PgConnection,
     scope: ActivationRequest,
 ) -> AppResult<Option<RootReply>> {
-    Ok(sqlx::query_as("SELECT owner.owner_id,owner.owner_kind,owner.message_id,owner.channel_id,owner.principal_id,owner.thread_id,owner.actor_id, \
+    Ok(sqlx::query_as("SELECT owner.owner_id,owner.owner_kind,owner.message_id,owner.channel_id,owner.principal_id,owner.thread_id,owner.actor_id,owner.actor_standin_principal_id, \
         owner.contract,owner.approval_policy,owner.source,run.deadline,run.binding_id,owner.member_principal_id \
         FROM channel_reply_owners AS owner \
         JOIN workflow_runs AS run ON run.company_id=owner.company_id AND run.id=owner.run_id \
@@ -90,7 +94,15 @@ pub(super) async fn authorize_source_on(
     scope: ActivationRequest,
     root: &RootReply,
 ) -> AppResult<()> {
-    let actor = WorkflowActor::authenticated(root.actor_id)?;
+    let seat = root.actor()?;
+    let BindingRunAs::User(actor) = seat else {
+        let current = sandbox_run::current_seat_on(db, scope.company, scope.run).await?;
+        return if current.0 == seat {
+            Ok(())
+        } else {
+            Err(missing())
+        };
+    };
     message::current_message_on(
         db,
         ActionScope {
@@ -385,7 +397,7 @@ async fn stage_on(
             .await?;
     let document = json!({"company":scope.company.as_uuid(),"run":scope.run.as_uuid(),"execution":scope.execution.as_uuid(),
         "proposal":proposal,"owner":root.owner_id,"owner_kind":root.owner_kind,"source":root.source,"source_message":root.message_id,
-        "actor":root.actor_id,"target":root.target()?,"thread":root.thread_id,"output":completion.output,
+        "actor":ExecutionActor::from(root.actor()?),"target":root.target()?,"thread":root.thread_id,"output":completion.output,
         "content":content,"closure":closure.as_str(),"handed_off_run_id":closure.handed_off_run().map(|run|run.as_uuid()),"fields":fields,"recipients":recipients,"room_recipients":room,"route_snapshot":route_snapshot,"approval_policy":root.approval_policy,"approval_deadline":approval.as_ref().map(|a|a.deadline)});
     let integrity = integrity_on(db, &document).await?;
     let action = final_action(action_scope, root, proposal, integrity, content.clone())?;
@@ -480,7 +492,8 @@ fn final_action(
             sheets: None,
             gmail: None,
             integration: None,
-            actor: root.actor_id,
+            sandbox_integration: false,
+            actor: root.actor()?.into(),
             capability_ceiling: vec![TypeName::parse("message.reply").map_err(|_| invalid())?],
             approval_required: root.approval_policy.is_some(),
             origin: ToolCallOrigin::ChannelFinal(ChannelFinalOrigin {

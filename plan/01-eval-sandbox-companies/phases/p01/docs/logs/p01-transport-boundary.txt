@@ -1,0 +1,4 @@
+transport boundary check failed:
+src/adapters/persistence/company/sandbox_identity_quota_tests.rs:46:    assert_eq!(mapped.1, format!("standin-{standin}@sandbox.invalid"));
+src/adapters/persistence/company/sandbox_tests.rs:89:        .create_user(&name, &format!("{name}@example.invalid"), "hash")
+synthetic email identity escaped the email adapter

@@ -195,9 +195,8 @@ async fn load_learning_review_on(
                 .await?;
                 match live {
                     Some((text, lvl))
-                        if viewer_level.membership.is_owner()
-                            || AccessLevel::try_from(lvl)
-                                .is_ok_and(|l| viewer_level.access_level >= l) =>
+                        if AccessLevel::try_from(lvl)
+                            .is_ok_and(|l| viewer_level.access_level >= l) =>
                     {
                         Some(text)
                     }
@@ -356,9 +355,7 @@ async fn load_learning_review_on(
             .and_then(Value::as_i64)
             .and_then(|level| i16::try_from(level).ok())
             .unwrap_or(0);
-        if !viewer_level.membership.is_owner()
-            && viewer_level.access_level.as_i16() < required_access_level
-        {
+        if viewer_level.access_level.as_i16() < required_access_level {
             return Ok(None);
         }
         let target_in_scope = match (target_kind.as_str(), &fold_scope, dept_id, target_skill) {
@@ -459,9 +456,7 @@ async fn load_learning_review_on(
                         if lvl > max_absorbed_level {
                             max_absorbed_level = lvl;
                         }
-                        if viewer_level.membership.is_owner()
-                            || AccessLevel::try_from(lvl)
-                                .is_ok_and(|l| viewer_level.access_level >= l)
+                        if AccessLevel::try_from(lvl).is_ok_and(|l| viewer_level.access_level >= l)
                         {
                             absorbed_summaries.push(text);
                         } else {
@@ -629,7 +624,7 @@ pub(in crate::adapters::persistence::workflow) async fn mask_source_ids_on(
               AND person.kind = 'person' AND person.user_id = $3
            JOIN LATERAL public.membership_of($3, signal.company_id) AS member ON true
           WHERE signal.company_id = $1 AND signal.id = ANY($2)
-            AND (member.role = 'owner' OR member.access_level >= signal.access_level)
+            AND member.content_access_level >= signal.access_level
             AND public.notification_principal_can_view($1, signal.channel_id, person.id)",
     )
     .bind(company.as_uuid())
@@ -679,7 +674,7 @@ async fn resolve_source_visibility_on(
     let Ok(sig_level) = AccessLevel::try_from(sig.access_level) else {
         return Ok(LearningReviewSource::Restricted);
     };
-    if !viewer_level.membership.is_owner() && viewer_level.access_level < sig_level {
+    if viewer_level.access_level < sig_level {
         return Ok(LearningReviewSource::Restricted);
     }
     // Only a denial restricts the source; any other failure propagates (`src/AGENTS.md`).
@@ -705,7 +700,7 @@ async fn resolve_source_visibility_on(
               AND person.kind = 'person' AND person.user_id = $3
             JOIN LATERAL public.membership_of($3, run.company_id) AS member ON true
             WHERE run.company_id = $1 AND run.id = $2
-              AND (member.role = 'owner' OR member.access_level >= run.content_level)
+              AND member.content_access_level >= run.content_level
               AND public.workflow_run_person_can_view($1, run.id, person.id)
         )",
     )

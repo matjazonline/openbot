@@ -122,6 +122,10 @@ impl ResendApiCompanyTransports {
 
 #[async_trait]
 impl CompanyMailTransports for ResendApiCompanyTransports {
+    async fn require_delivery_company(&self, company_id: Uuid) -> AppResult<()> {
+        self.clients.accounts.require_mail_egress(company_id).await
+    }
+
     async fn transport_for(&self, company_id: Option<Uuid>) -> AppResult<Arc<dyn MailTransport>> {
         // A platform notice belongs to the deployment rather than to a tenant, so there is no
         // account to look up: it goes out the way it always has.

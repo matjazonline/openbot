@@ -2767,6 +2767,7 @@ async fn learning_pass_interval_validation_authority_next_run_at_and_generic_sch
         runs: &[],
         page: 1,
         has_next: false,
+        sandbox_control: false,
     });
     assert!(
         runs_html.contains(&expected_href),

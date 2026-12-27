@@ -198,7 +198,6 @@ async fn memory_privacy_admission_two_acting_agents_only_the_private_one_loses_i
         &mut tx,
         super::super::agent_manifest::CaptureScope {
             company: f.company(),
-            actor: f.admission.binding.target.actor,
             binding: command.binding(),
             association: RelatedAssociation::Company,
             scope_root: run,

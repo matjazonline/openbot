@@ -281,6 +281,7 @@ impl HostConfigurationAuthority {
         tx: &mut Transaction<'_, Postgres>,
     ) -> AppResult<(CompanyMcpConnection, AuthorizationSnapshot)> {
         self.identity(tx).await?;
+        super::require_mcp_destination_on(tx, self.expected.company_id).await?;
         sqlx::query(
             "SELECT id FROM company_mcp_connections WHERE company_id=$1 AND id=$2 FOR UPDATE",
         )

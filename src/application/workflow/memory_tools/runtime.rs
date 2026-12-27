@@ -20,15 +20,28 @@ use uuid::Uuid;
 /// is returned toward the model (E6).
 pub struct MemoryToolRuntime {
     persistence: Arc<dyn MemoryToolPersistence>,
-    client: Arc<dyn MemoryClient>,
+    client: Option<Arc<dyn MemoryClient>>,
 }
 
 impl MemoryToolRuntime {
     pub fn new(persistence: Arc<dyn MemoryToolPersistence>, client: Arc<dyn MemoryClient>) -> Self {
         Self {
             persistence,
-            client,
+            client: Some(client),
         }
+    }
+
+    pub fn unconfigured(persistence: Arc<dyn MemoryToolPersistence>) -> Self {
+        Self {
+            persistence,
+            client: None,
+        }
+    }
+
+    fn client(&self) -> AppResult<&dyn MemoryClient> {
+        self.client.as_deref().ok_or_else(|| {
+            AppError::ServiceUnavailable("Memory tools are unavailable to this worker".into())
+        })
     }
 }
 
@@ -39,6 +52,10 @@ impl MemoryToolDispatch for MemoryToolRuntime {
         fence: WorkflowFence,
         call: MemoryToolCall,
     ) -> AppResult<AgentToolObservation> {
+        if let Some(result) = self.persistence.sandbox_memory_tool(fence, &call).await? {
+            return Ok(AgentToolObservation::Completed(result));
+        }
+        self.client()?;
         // p06 A2-2: the execution's reads share one correlation id with its recall.
         let correlation = crate::application::memory::read_correlation(
             fence.scope.run.as_uuid(),
@@ -175,7 +192,7 @@ impl MemoryToolRuntime {
                 },
             })
             .collect();
-        let results = match self.client.search_scopes(&searches).await {
+        let results = match self.client()?.search_scopes(&searches).await {
             Ok(results) => results,
             Err(error) => return Ok(Answer::Refused(service_refusal(&error))),
         };
@@ -221,7 +238,7 @@ impl MemoryToolRuntime {
         let mut exposed = AccessLevel::PUBLIC;
         for entry in chosen {
             let answer = match self
-                .client
+                .client()?
                 .timeline(
                     &entry.credential,
                     &MemoryTimeline {
@@ -310,7 +327,7 @@ impl MemoryToolRuntime {
                 continue;
             }
             let answer = match self
-                .client
+                .client()?
                 .fetch(&entry.credential, entry.namespace, ceiling, &ids)
                 .await
             {

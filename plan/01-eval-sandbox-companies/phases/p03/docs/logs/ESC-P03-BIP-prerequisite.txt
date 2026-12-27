@@ -1,0 +1,1 @@
+0bbaa083386b44b86f130d4683e46b4d4d2232a5 feat(blueprints): portable HTTP/MCP integration slugs, grants, and slot bindings (plan blueprint-integration-portability)

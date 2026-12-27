@@ -1,0 +1,9 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+BEGIN
+CREATE FUNCTION
+psql:plan/01-eval-sandbox-companies/phases/p01/docs/logs/ESC-P01-B1-R1-B-demotion.sql:85: NOTICE:  after demotion membership f, direct inbox f, direct participate t, target visibility t
+psql:plan/01-eval-sandbox-companies/phases/p01/docs/logs/ESC-P01-B1-R1-B-demotion.sql:85: NOTICE:  actual direct inbox t
+psql:plan/01-eval-sandbox-companies/phases/p01/docs/logs/ESC-P01-B1-R1-B-demotion.sql:85: NOTICE:  ordinary account delete removes sandbox t
+DO
+SET CONSTRAINTS
+ROLLBACK

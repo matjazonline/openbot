@@ -23,6 +23,7 @@ pub(super) async fn assignment_on(
 struct ReviewerLabel {
     principal_id: Uuid,
     reviewer_label: String,
+    standin: bool,
 }
 
 pub(super) async fn reviewers_on(
@@ -48,8 +49,12 @@ pub(super) async fn reviewers_on(
         .map(|id| id.as_uuid())
         .collect();
     let labels: Vec<ReviewerLabel> = sqlx::query_as(
-        "SELECT id AS principal_id,left(display_label,256) AS reviewer_label FROM principals \
-        WHERE company_id=$1 AND id=ANY($2) AND kind='person' ORDER BY id FOR SHARE",
+        "SELECT principal.id AS principal_id, left(principal.display_label,256) AS reviewer_label,
+                principal.kind='standin' AS standin
+         FROM principals AS principal
+         WHERE principal.company_id=$1 AND principal.id=ANY($2)
+           AND principal.kind IN ('person','standin')
+         ORDER BY principal.id FOR SHARE",
     )
     .bind(current.company_id)
     .bind(&new)
@@ -70,8 +75,8 @@ pub(super) async fn reviewers_on(
             principal_id: PrincipalId::new(label.principal_id),
             ordinal: u8::try_from(ordinal).map_err(|_| invalid())?,
             reviewer_label: label.reviewer_label,
-            notice_event_id: NotificationEventId::random(),
-            notice_assignment_revision: revision,
+            notice_event_id: (!label.standin).then(NotificationEventId::random),
+            notice_assignment_revision: (!label.standin).then_some(revision),
         });
     }
     reviewers.sort_unstable_by_key(|reviewer| reviewer.ordinal);
@@ -102,7 +107,12 @@ pub(super) async fn persist_on(
     sqlx::query("DELETE FROM workflow_decision_reviewers WHERE company_id=$1 AND decision_id=$2 AND NOT (principal_id=ANY($3))")
         .bind(current.company_id).bind(current.decision_id).bind(&principals).execute(&mut *db).await?;
     for reviewer in &assignment.reviewers {
-        if reviewer.notice_assignment_revision != assignment.assignment_revision {
+        if previous.is_some_and(|original| {
+            original
+                .reviewers
+                .iter()
+                .any(|retained| retained.principal_id == reviewer.principal_id)
+        }) {
             continue;
         }
         insert_reviewer_on(db, current, reviewer).await?;
@@ -115,16 +125,41 @@ async fn insert_reviewer_on(
     current: &FollowDecision,
     reviewer: &AssignmentReviewer,
 ) -> AppResult<()> {
+    let proof = match (
+        reviewer.notice_event_id,
+        reviewer.notice_assignment_revision,
+    ) {
+        (Some(event), Some(revision)) => {
+            let revision = i64::try_from(revision.get()).map_err(|_| limit())?;
+            insert_notice_on(db, current, reviewer.principal_id, event, revision).await?;
+            Some((event.as_uuid(), revision))
+        }
+        (None, None) => None,
+        _ => return Err(invalid()),
+    };
+    sqlx::query("INSERT INTO workflow_decision_reviewers(company_id,decision_id,ordinal,principal_id,
+                 notice_event_id,notice_assignment_revision,sandbox_standin) VALUES($1,$2,$3,$4,$5,$6,$7)")
+        .bind(current.company_id).bind(current.decision_id).bind(i16::from(reviewer.ordinal))
+        .bind(reviewer.principal_id.as_uuid()).bind(proof.map(|(event, _)| event))
+        .bind(proof.map(|(_, revision)| revision)).bind(proof.is_none()).execute(db).await?;
+    Ok(())
+}
+
+async fn insert_notice_on(
+    db: &mut PgConnection,
+    current: &FollowDecision,
+    principal: PrincipalId,
+    event: NotificationEventId,
+    revision: i64,
+) -> AppResult<()> {
     let source = Uuid::new_v4();
-    let revision = i64::try_from(reviewer.notice_assignment_revision.get()).map_err(|_| limit())?;
-    sqlx::query("INSERT INTO notification_events(id,company_id,source_kind,source_id,action_kind,source_generation) VALUES($1,$2,'decision_reviewer',$3,'decision_review',$4)")
-        .bind(reviewer.notice_event_id.as_uuid()).bind(current.company_id).bind(source).bind(revision).execute(&mut *db).await?;
-    sqlx::query("INSERT INTO workflow_reviewer_notices(company_id,id,decision_id,principal_id,assignment_revision,event_id) VALUES($1,$2,$3,$4,$5,$6)")
-        .bind(current.company_id).bind(source).bind(current.decision_id).bind(reviewer.principal_id.as_uuid()).bind(revision)
-        .bind(reviewer.notice_event_id.as_uuid()).execute(&mut *db).await?;
-    sqlx::query("INSERT INTO workflow_decision_reviewers(company_id,decision_id,ordinal,principal_id,notice_event_id,notice_assignment_revision) VALUES($1,$2,$3,$4,$5,$6)")
-        .bind(current.company_id).bind(current.decision_id).bind(i16::from(reviewer.ordinal)).bind(reviewer.principal_id.as_uuid())
-        .bind(reviewer.notice_event_id.as_uuid()).bind(revision).execute(db).await?;
+    sqlx::query("INSERT INTO notification_events(id,company_id,source_kind,source_id,action_kind,source_generation)
+                 VALUES($1,$2,'decision_reviewer',$3,'decision_review',$4)")
+        .bind(event.as_uuid()).bind(current.company_id).bind(source).bind(revision).execute(&mut *db).await?;
+    sqlx::query("INSERT INTO workflow_reviewer_notices(company_id,id,decision_id,principal_id,assignment_revision,event_id)
+                 VALUES($1,$2,$3,$4,$5,$6)")
+        .bind(current.company_id).bind(source).bind(current.decision_id).bind(principal.as_uuid())
+        .bind(revision).bind(event.as_uuid()).execute(db).await?;
     Ok(())
 }
 

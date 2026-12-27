@@ -1,0 +1,11 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+Traceback (most recent call last):
+  File "<stdin>", line 22, in <module>
+  File "<stdin>", line 15, in sql
+AssertionError: ERROR:  23503: insert or update on table "principals" violates foreign key constraint "principals_company_user_fk"
+DETAIL:  Key (company_id, user_id)=(02cf0c38-a1ea-420b-8ea0-fd0797d15582, 07a02c37-4105-4273-87af-a4fb36ecb241) is not present in table "department_members".
+SCHEMA NAME:  public
+TABLE NAME:  principals
+CONSTRAINT NAME:  principals_company_user_fk
+LOCATION:  ri_ReportViolation, ri_triggers.c:2837
+

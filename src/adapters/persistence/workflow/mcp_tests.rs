@@ -45,6 +45,380 @@ fn code(failure: &WorkflowFailure) -> &str {
 }
 
 #[tokio::test]
+async fn sandbox_tool_wall_native_mcp_intercepts_before_the_eager_session_open() {
+    Box::pin(verify_sandbox_mcp_effect(false)).await;
+}
+
+#[tokio::test]
+async fn sandbox_tool_wall_integration_mcp_uses_frozen_keyless_classification() {
+    Box::pin(verify_sandbox_mcp_effect(true)).await;
+}
+
+async fn verify_sandbox_mcp_effect(integration: bool) {
+    use crate::{
+        application::workflow::{
+            binding::BindingRunAs,
+            lifecycle::{
+                BindingLifecycle, StatedConfiguration, WorkflowDefinitions, prepared_configuration,
+                provisioned_activation,
+            },
+            sandbox_control::{
+                SandboxController, SandboxEffectFixture, SandboxFixtureScope, SandboxFixtureStore,
+                SandboxScheduleFire,
+            },
+        },
+        entities::schedule::{ScheduleTimezone, ScheduleType, ScheduleWrite},
+        infra::workflow::WorkflowEngine,
+        use_cases::schedule::SchedulePersistence,
+    };
+
+    let remote = mcp_server(Call::Json).await;
+    let (fixture, seat, desk) =
+        Box::pin(super::sandbox_binding_setup_tests::ready_standin_desk()).await;
+    let p = &fixture.persistence;
+    let company = fixture.target.company;
+    let actor = fixture.target.actor;
+    let native = p
+        .create_mcp_connection(
+            company.as_uuid(),
+            p.test_root_unit(company.as_uuid()).await,
+            connection_write(&remote.url),
+        )
+        .await
+        .unwrap();
+    let (connection, effect) = if integration {
+        let id = Uuid::new_v4();
+        let mut tx = p.pool().begin().await.unwrap();
+        sqlx::query(
+            "INSERT INTO company_mcp_connections(company_id,id,unit_id,slug,endpoint_url,enabled,auth_type,discovery_json,sandbox_integration_stub)
+             SELECT company_id,$3,unit_id,'integration-stub',endpoint_url,enabled,'none',discovery_json,true
+               FROM company_mcp_connections WHERE company_id=$1 AND id=$2",
+        ).bind(company.as_uuid()).bind(native.id).bind(id).execute(&mut *tx).await.unwrap();
+        sqlx::query(
+            "INSERT INTO company_mcp_tool_grants(company_id,connection_id,tool_name)
+             SELECT company_id,$3,tool_name FROM company_mcp_tool_grants WHERE company_id=$1 AND connection_id=$2",
+        ).bind(company.as_uuid()).bind(native.id).bind(id).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        let refusal = sqlx::query(
+            "UPDATE company_mcp_connections SET sandbox_integration_stub=false
+            WHERE company_id=$1 AND id=$2",
+        )
+        .bind(company.as_uuid())
+        .bind(id)
+        .execute(p.pool())
+        .await
+        .unwrap_err();
+        assert_eq!(
+            refusal
+                .as_database_error()
+                .and_then(|error| error.constraint()),
+            Some("sandbox_integration_stub_immutable")
+        );
+        (id, SandboxEffectKind::Integration)
+    } else {
+        (native.id, SandboxEffectKind::Mcp)
+    };
+    p.register_mcp_operation(
+        company,
+        actor,
+        McpOperationWrite {
+            connection,
+            catalog_revision: native.revision,
+            expected_version: None,
+            operation: operation(company),
+        },
+    )
+    .await
+    .unwrap();
+    let mut definition = source();
+    definition["input_schema"] = json!({"type":"object"});
+    definition["steps"]["lookup"]["with"]["arguments"] =
+        json!({"literal":{"customer_id":"local-example"}});
+    let version = Box::pin(published_source(&fixture, connection, definition)).await;
+    let bundle = p
+        .selectable_version(company, version)
+        .await
+        .unwrap()
+        .unwrap();
+    let binding = WorkflowBindingId::new(Uuid::new_v4());
+    let target = BindingTarget {
+        company,
+        actor,
+        binding,
+    };
+    p.save_binding(
+        prepared_configuration(
+            target,
+            RelatedAssociation::Channel(RelatedChannelId::new(desk)),
+            None,
+            bundle,
+            StatedConfiguration {
+                params: json!({}),
+                resources: Some(BTreeMap::from([(
+                    ResourceName::parse("service").unwrap(),
+                    RuntimeResourceId::new(connection),
+                )])),
+                run_as: BindingRunAs::StandIn(seat),
+                message_trigger: None,
+            },
+        )
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    let state = p.binding(company, binding).await.unwrap().unwrap();
+    p.save_binding(provisioned_activation(actor, &state, true).unwrap())
+        .await
+        .unwrap();
+    let schedule = SchedulePersistence::create(
+        p,
+        actor,
+        company,
+        desk,
+        ScheduleWrite {
+            name: "MCP fixture".into(),
+            schedule_type: ScheduleType::Interval,
+            interval_seconds: Some(3600),
+            scheduled_at: None,
+            timezone: ScheduleTimezone::utc(),
+            binding_id: binding.as_uuid(),
+            enabled: false,
+        },
+    )
+    .await
+    .unwrap();
+    let services = WorkflowEngine::for_tests(p.clone()).services();
+    let run_scope = |key| {
+        let services = &services;
+        async move {
+            let occurrence = services
+                .fire_sandbox_schedule(
+                    SandboxController::Operator(actor),
+                    &SandboxScheduleFire {
+                        company,
+                        schedule: schedule.id,
+                        key: IdempotencyKey::parse(key).unwrap(),
+                    },
+                )
+                .await
+                .unwrap();
+            let run: Uuid = sqlx::query_scalar(
+                "SELECT run_id FROM schedule_runs WHERE company_id=$1 AND id=$2",
+            )
+            .bind(company.as_uuid())
+            .bind(occurrence)
+            .fetch_one(p.pool())
+            .await
+            .unwrap();
+            job_scope(p, company, RunId::new(run), "lookup").await
+        }
+    };
+    let scope = run_scope("sandbox-mcp-run").await;
+    let first = claim(p, scope).await;
+    let request = p.mcp_step_request(&first, &kind()).await.unwrap();
+    assert_eq!(request.context.sandbox_integration, integration);
+    assert!(request.context.integration.is_none());
+    crate::application::workflow::mcp::assert_mcp_destination_refused(
+        p.clone(),
+        guarded_client(&remote.url),
+        request.clone(),
+    )
+    .await;
+    assert!(matches!(
+        p.mcp_use(&request).await,
+        Err(AppError::Execution(
+            crate::app_error::ExecutionFailure::Sandbox(
+                crate::app_error::SandboxFailure::CredentialRefused
+            )
+        ))
+    ));
+    let adapter = McpRuntime::new(p.clone(), guarded_client(&remote.url), lease());
+    for _ in 0..2 {
+        let refusal = adapter
+            .run(&kind(), &first)
+            .await
+            .completed_result()
+            .unwrap_err();
+        assert_eq!(refusal.failure.code().as_str(), "sandbox_no_fixture");
+    }
+    let capture: (String, String) = sqlx::query_as(
+        "SELECT operation,payload->>'outcome' FROM sandbox_intercepted_effects
+          WHERE company_id=$1 AND kind=$3 AND source_execution_id=$2",
+    )
+    .bind(company.as_uuid())
+    .bind(scope.execution.as_uuid())
+    .bind(effect.as_str())
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    assert_eq!(capture, (TOOL.into(), "sandbox_no_fixture".into()));
+    if integration {
+        p.release_io(first.fence, lease(), LeaseReleaseCause::LocalInterruption)
+            .await
+            .unwrap();
+        let scope = run_scope("sandbox-mcp-integration-fixture").await;
+        let configured = claim(p, scope).await;
+        let request = p.mcp_step_request(&configured, &kind()).await.unwrap();
+        let intent = ActionService::new(p.clone())
+            .prepare_step(request)
+            .await
+            .unwrap();
+        let result = json!({"isError":false,"content":[{"type":"text","text":"Local"}],"structuredContent":{"name":"Local"}});
+        p.attach_effect_fixture(
+            SandboxController::Operator(actor),
+            SandboxEffectFixture {
+                scope: SandboxFixtureScope {
+                    company,
+                    run: scope.run,
+                    execution: scope.execution,
+                    level: crate::entities::access_level::AccessLevel::PUBLIC,
+                },
+                kind: effect,
+                operation: TypeName::parse(TOOL).unwrap(),
+                logical_key: IdempotencyKey::parse(intent.invocation.as_uuid().to_string())
+                    .unwrap(),
+                argument_digest: intent.approval_subject().argument_digest,
+                result: result.clone(),
+            },
+        )
+        .await
+        .unwrap();
+        for _ in 0..2 {
+            assert_eq!(
+                adapter
+                    .run(&kind(), &configured)
+                    .await
+                    .completed_result()
+                    .unwrap(),
+                result
+            );
+        }
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM sandbox_intercepted_effects WHERE company_id=$1
+              AND source_execution_id=$2 AND kind='integration' AND payload->>'outcome'='fixture'",
+        )
+        .bind(company.as_uuid())
+        .bind(scope.execution.as_uuid())
+        .fetch_one(p.pool())
+        .await
+        .unwrap();
+        assert_eq!(count, 1);
+        p.release_io(
+            configured.fence,
+            lease(),
+            LeaseReleaseCause::LocalInterruption,
+        )
+        .await
+        .unwrap();
+        Box::pin(
+            super::sandbox_binding_setup_tests::assert_hosted_integration_class(
+                &fixture,
+                seat,
+                desk,
+                TOOL,
+                json!({"customer_id":"local-example"}),
+                &remote.url,
+                result,
+            ),
+        )
+        .await;
+    }
+    assert!(
+        remote.log().is_empty(),
+        "sandbox cannot initialize or discover a live MCP session"
+    );
+    assert_eq!(action_counts(p).await, counts(0, 0, 0));
+
+    let production = Box::pin(mcp_setup(Call::Json)).await;
+    McpActionUse::require_mcp_destination(
+        &production.fixture.persistence,
+        production.fixture.target.company,
+    )
+    .await
+    .unwrap();
+    if !integration {
+        // The attempt arm has no ordinary user membership. Exercise the same policy at the
+        // cold and warm entry before any execution or credential gate can conceal it.
+        use crate::application::ports::sandbox::{CreateSandbox, SandboxPersistence};
+        let source: Uuid = sqlx::query_scalar(
+            "SELECT source_company_id FROM sandbox_companies WHERE company_id=$1",
+        )
+        .bind(company.as_uuid())
+        .fetch_one(p.pool())
+        .await
+        .unwrap();
+        let (attempt, _) = p
+            .create_sandbox(&CreateSandbox {
+                source: CompanyId::new(source),
+                creator: actor.user_id(),
+                kind: crate::entities::company::SandboxKind::Attempt,
+                label: "MCP policy attempt".into(),
+                ttl: chrono::Duration::minutes(10),
+                ceiling: crate::entities::access_level::AccessLevel::PUBLIC,
+            })
+            .await
+            .unwrap();
+        let mut attempt_request = request.clone();
+        attempt_request.scope.company = CompanyId::new(attempt.id);
+        attempt_request.contract.company_id = CompanyId::new(attempt.id);
+        crate::application::workflow::mcp::assert_mcp_destination_refused(
+            p.clone(),
+            guarded_client(&remote.url),
+            attempt_request,
+        )
+        .await;
+
+        let storage = Arc::new(p.clone());
+        let mcp = crate::use_cases::mcp::McpUseCases::new(
+            storage.clone(),
+            storage.clone(),
+            storage,
+            guarded_client(&remote.url),
+            Arc::new(crate::use_cases::mcp::UnavailableMcpDiscovery),
+        );
+        assert!(matches!(mcp.refresh(
+            actor.user_id(), &native,
+            crate::application::integrations::VerifiedOwner::from_verified_client(crate::adapters::integrations::owner::owner_for_user(actor.user_id())),
+        ).await, Err(AppError::BadRequest(reason)) if reason == "MCP destination is prohibited or unavailable"));
+        assert!(remote.log().is_empty());
+    }
+    let claim = claimed(&production).await;
+    assert!(
+        production
+            .runtime()
+            .run(&kind(), &claim)
+            .await
+            .completed_result()
+            .is_ok()
+    );
+    assert_eq!(production.server.calls(), 1);
+    if !integration {
+        let client = guarded_client(&production.server.url);
+        let storage = Arc::new(production.fixture.persistence.clone());
+        let refresh = crate::use_cases::mcp::McpUseCases::new(
+            storage.clone(),
+            storage.clone(),
+            storage,
+            client,
+            Arc::new(crate::use_cases::mcp::UnavailableMcpDiscovery),
+        );
+        let before = production.server.log().len();
+        let operator = production.fixture.target.actor.user_id();
+        refresh
+            .refresh(
+                operator,
+                &production.connection,
+                crate::application::integrations::VerifiedOwner::from_verified_client(
+                    crate::adapters::integrations::owner::owner_for_user(operator),
+                ),
+            )
+            .await
+            .unwrap();
+        assert!(production.server.log().len() > before);
+    }
+}
+
+#[tokio::test]
 async fn workflow_mcp_json_and_sse_run_end_to_end_with_typed_refs() {
     for call in [Call::Json, Call::Sse] {
         let setup = Box::pin(mcp_setup(call)).await;

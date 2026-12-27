@@ -1,0 +1,83 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+    Blocking waiting for file lock on build directory
+   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+error[E0425]: cannot find type `AdmissionResult` in this scope
+   --> src/application/workflow/schedule_admission.rs:118:27
+    |
+118 |     ) -> AppResult<Option<AdmissionResult>>;
+    |                           ^^^^^^^^^^^^^^^ not found in this scope
+    |
+help: consider importing this enum through its public re-export
+    |
+  6 + use crate::application::workflow::AdmissionResult;
+    |
+
+error[E0433]: cannot find type `AdmissionResult` in this scope
+   --> src/application/workflow/schedule_admission.rs:216:21
+    |
+216 |             Ok(Some(AdmissionResult::Created(run) | AdmissionResult::Replayed(run))) => {
+    |                     ^^^^^^^^^^^^^^^ use of undeclared type `AdmissionResult`
+    |
+help: consider importing this enum through its public re-export
+    |
+  6 + use crate::application::workflow::AdmissionResult;
+    |
+
+error[E0433]: cannot find type `AdmissionResult` in this scope
+   --> src/application/workflow/schedule_admission.rs:216:53
+    |
+216 |             Ok(Some(AdmissionResult::Created(run) | AdmissionResult::Replayed(run))) => {
+    |                                                     ^^^^^^^^^^^^^^^ use of undeclared type `AdmissionResult`
+    |
+help: consider importing this enum through its public re-export
+    |
+  6 + use crate::application::workflow::AdmissionResult;
+    |
+
+error[E0433]: cannot find type `AdmissionResult` in this scope
+   --> src/application/workflow/schedule_admission.rs:222:21
+    |
+222 |             Ok(Some(AdmissionResult::Stale)) => return Ok(self.lost(claim)),
+    |                     ^^^^^^^^^^^^^^^ use of undeclared type `AdmissionResult`
+    |
+help: consider importing this enum through its public re-export
+    |
+  6 + use crate::application::workflow::AdmissionResult;
+    |
+
+error[E0609]: no field `actor_standin_principal_id` on type `SavedBindingRow`
+   --> src/adapters/persistence/workflow/admission_binding.rs:322:74
+    |
+322 |             run_as: binding::BindingRunAs::from_columns(row.actor_id,row.actor_standin_principal_id)?,
+    |                                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available fields are: `workflow_id`, `version_id`, `binding_revision`, `bundle`, `params` ... and 3 others
+
+error[E0308]: mismatched types
+   --> src/adapters/persistence/workflow/admission_binding.rs:322:57
+    |
+322 |             run_as: binding::BindingRunAs::from_columns(row.actor_id,row.actor_standin_principal_id)?,
+    |                     ----------------------------------- ^^^^^^^^^^^^ expected `Option<Uuid>`, found `Uuid`
+    |                     |
+    |                     arguments to this function are incorrect
+    |
+    = note: expected enum `std::option::Option<Uuid>`
+             found struct `Uuid`
+note: associated function defined here
+   --> src/application/workflow/binding/mod.rs:36:12
+    |
+ 36 |     pub fn from_columns(user: Option<uuid::Uuid>, standin: Option<uuid::Uuid>) -> AppResult<Self> {
+    |            ^^^^^^^^^^^^ ------------------------
+help: try wrapping the expression in `Some`
+    |
+322 |             run_as: binding::BindingRunAs::from_columns(Some(row.actor_id),row.actor_standin_principal_id)?,
+    |                                                         +++++            +
+
+error[E0560]: struct `persistence::workflow::admission_write::RunRow<'_>` has no field named `actor_id`
+   --> src/adapters/persistence/workflow/channel_call_snapshot_tests.rs:654:13
+    |
+654 |             actor_id: s.run_as,
+    |             ^^^^^^^^ `persistence::workflow::admission_write::RunRow<'_>` does not have this field
+    |
+    = note: available fields are: `seat`
+

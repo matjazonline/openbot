@@ -109,7 +109,7 @@ impl ExternalTriggerAdmissionStore for PostgresPersistence {
             }
         }
 
-        let run_as = current.configuration.run_as();
+        let run_as = current.configuration.run_as().require_user()?;
         match management::authorize_association_on(&mut tx, company, run_as, association).await {
             Ok(_) => {}
             Err(AppError::NotFound(_) | AppError::Forbidden(_)) => {

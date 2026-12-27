@@ -1,0 +1,35 @@
+direct
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+BEGIN
+CREATE FUNCTION
+psql:plan/01-eval-sandbox-companies/phases/p01/docs/logs/ESC-P01-B1-R1-B-direct.sql:54: NOTICE:  kind eval_sandbox, membership f, direct view f, direct inbox f, direct participate f, target visibility f
+psql:plan/01-eval-sandbox-companies/phases/p01/docs/logs/ESC-P01-B1-R1-B-direct.sql:54: NOTICE:  kind eval_attempt, membership f, direct view f, direct inbox f, direct participate f, target visibility f
+DO
+SET CONSTRAINTS
+ROLLBACK
+scope
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+BEGIN
+CREATE FUNCTION
+psql:plan/01-eval-sandbox-companies/phases/p01/docs/logs/ESC-P01-B1-R1-B-scope.sql:53: ERROR:  sandbox lifecycle can only be removed with its company
+CONTEXT:  PL/pgSQL function guard_sandbox_lifecycle_removal() line 4 at RAISE
+SQL statement "DELETE FROM sandbox_companies WHERE company_id=sandbox_id"
+PL/pgSQL function inline_code_block line 22 at SQL statement
+retarget
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+BEGIN
+CREATE FUNCTION
+psql:plan/01-eval-sandbox-companies/phases/p01/docs/logs/ESC-P01-B1-R1-B-retarget.sql:119: NOTICE:  old 88c04896-7be4-41c9-aeab-fef3994ad57c, new 500eeb34-9bfd-48b5-ae43-430cb3cb3516, changed t
+DO
+psql:plan/01-eval-sandbox-companies/phases/p01/docs/logs/ESC-P01-B1-R1-B-retarget.sql:120: ERROR:  stand-in provenance must remain with its principal
+CONTEXT:  PL/pgSQL function guard_sandbox_standin_removal() line 5 at RAISE
+demotion
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+BEGIN
+CREATE FUNCTION
+psql:plan/01-eval-sandbox-companies/phases/p01/docs/logs/ESC-P01-B1-R1-B-demotion.sql:85: NOTICE:  after demotion membership f, direct inbox f, direct participate f, target visibility f
+psql:plan/01-eval-sandbox-companies/phases/p01/docs/logs/ESC-P01-B1-R1-B-demotion.sql:85: NOTICE:  actual direct inbox f
+psql:plan/01-eval-sandbox-companies/phases/p01/docs/logs/ESC-P01-B1-R1-B-demotion.sql:85: NOTICE:  ordinary account delete removes sandbox t
+DO
+SET CONSTRAINTS
+ROLLBACK

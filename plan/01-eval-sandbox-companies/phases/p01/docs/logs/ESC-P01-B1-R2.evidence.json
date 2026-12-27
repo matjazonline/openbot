@@ -1,0 +1,257 @@
+{
+  "version": 1,
+  "round": "ESC-P01-B1-R2",
+  "artifact": "0506cc9fef1a646cb377bb5405ed9758f5455baa7813410f1e71eb1b85534f82",
+  "checks": [
+    {
+      "criteria": [
+        "01A schema",
+        "F3"
+      ],
+      "command": "SQLX_OFFLINE=false cargo sqlx migrate run; guarded psql ESC-P01-B1-R1-B-direct.sql",
+      "fixture": "Session-owned PostgreSQL 18.7 on loopback 50243, open_bots_test. DB tests allocate disposable databases on this cluster.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-r2-sql-smoke.txt",
+          "sha256": "6fbec4cc7964aa07cef825a57270ef77b5966ff44bdd34716e2db836daae1fb7"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F4",
+        "F5"
+      ],
+      "command": "Guarded rollback-only psql replays of the B lifecycle replacement and stand-in retarget cases with SET CONSTRAINTS ALL IMMEDIATE",
+      "fixture": "Session-owned PostgreSQL 18.7 on loopback 50243, open_bots_test. DB tests allocate disposable databases on this cluster.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-r2-scope-replay.txt",
+          "sha256": "9068eab607a298cd3a458204634dac20c472c40d263275a2b773952937776b66"
+        },
+        {
+          "path": "logs/p01-r2-standin-replay.txt",
+          "sha256": "64640d03cfae63214a0892470b6ff6bbf3216ff3c1a9674bd0823ced9ed9fd8c"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F5",
+        "01B stand-in provenance race"
+      ],
+      "command": "scripts/test-network-isolation.sh python3 plan/01-eval-sandbox-companies/phases/p01/docs/logs/p01-r2-standin-race-smoke.py",
+      "fixture": "Session-owned PostgreSQL 18.7 on loopback 50243, open_bots_test. DB tests allocate disposable databases on this cluster.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-r2-standin-race-smoke.py",
+          "sha256": "e87834ff87b68c6483c44fd06de724fd6c7b57f07cf9b19ae70319611087cc1c"
+        },
+        {
+          "path": "logs/p01-r2-standin-race-smoke.txt",
+          "sha256": "51595f9cb9aa4b57905e42d79554e82d914d94171adea16daac5a76b4f042368"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F3",
+        "F4",
+        "F5",
+        "F6",
+        "F7",
+        "F8",
+        "F9",
+        "F10",
+        "F11",
+        "01A visibility",
+        "01B authority and limits"
+      ],
+      "command": "scripts/test-network-isolation.sh cargo test --locked --offline --lib -- sandbox_model_ sandbox_visibility_ sandbox_auth_ sandbox_identity_ sandbox_quota_ workflow_reviewer_follow_ workflow_escalation_person_ workflow_escalation_agent_ workflow_escalation_notification_actual_ root_role_consumer_ company_access_ company_invite_ workflow_direct_ dashboard_ blueprint_apply_authorization_ blueprint_export_refuses_to_copy_restricted_skill_text knowledge_run_level_ learning_fold_effectiveness_counts_idle_and_review_view memory_scope_competing_account_deletion_and_company_delete_never_deadlock model_usage_workflow_exact_provenance_and_grouping permissions_are_shared_rechecked_and_scoped_to_the_managed_company access_mode_grants_removal_revokes_access_and_notifications_in_one_commit vault_binding_same_private_account_has_separate_http_and_mcp_grants vault_binding_missing_consent_destination_and_shape_denials_are_non_mutating a_company_skill_round_trips skill_revision_history_masks_restricted_revisions_and_rejects_restore --list; scripts/test-network-isolation.sh cargo test --locked --offline --lib -- sandbox_model_ sandbox_visibility_ sandbox_auth_ sandbox_identity_ sandbox_quota_ workflow_reviewer_follow_ workflow_escalation_person_ workflow_escalation_agent_ workflow_escalation_notification_actual_ root_role_consumer_ company_access_ company_invite_ workflow_direct_ dashboard_ blueprint_apply_authorization_ blueprint_export_refuses_to_copy_restricted_skill_text knowledge_run_level_ learning_fold_effectiveness_counts_idle_and_review_view memory_scope_competing_account_deletion_and_company_delete_never_deadlock model_usage_workflow_exact_provenance_and_grouping permissions_are_shared_rechecked_and_scoped_to_the_managed_company access_mode_grants_removal_revokes_access_and_notifications_in_one_commit vault_binding_same_private_account_has_separate_http_and_mcp_grants vault_binding_missing_consent_destination_and_shape_denials_are_non_mutating a_company_skill_round_trips skill_revision_history_masks_restricted_revisions_and_rejects_restore",
+      "fixture": "Session-owned PostgreSQL 18.7 on loopback 50243, open_bots_test. DB tests allocate disposable databases on this cluster.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-r2-final-discovery.txt",
+          "sha256": "c2f7644af58eca9620cd7c1423e73cc8b510bc2e17a5d9bce1d9625b7dbe12d7"
+        },
+        {
+          "path": "logs/p01-r2-final-tests.txt",
+          "sha256": "d63e61d0c2ec9d17efbe961aa8313a2c849b59b6e32cf94d807241b7a64d00e9"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F7 learning-manager selection",
+        "F8 effective content"
+      ],
+      "command": "scripts/test-network-isolation.sh cargo test --locked --offline --lib -- sandbox_auth_learning_review_uses_simulated_managers_and_effective_operator_clearance",
+      "fixture": "Session-owned PostgreSQL 18.7 on loopback 50243, open_bots_test. DB tests allocate disposable databases on this cluster.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-r2-final-learning.txt",
+          "sha256": "f12709f1a4cd7092a4d530082adcad8d9b9032ba95f3509fd6ff6687db271e3f"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "01A browser run-count protocol"
+      ],
+      "command": "CHROME_PATH='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' npm run test:run-counts",
+      "fixture": "Local Chrome, static protocol fixture with real HTMX and SSE",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-r2-run-count-browser.txt",
+          "sha256": "37977d927ad9a83445080b70a03f6a936c119f95561d59a83df01921fb038f5a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "p01 SQLx preparation and cache"
+      ],
+      "command": "SQLX_OFFLINE=false scripts/test-network-isolation.sh cargo sqlx prepare -- --all-targets; SQLX_OFFLINE=false scripts/test-network-isolation.sh cargo sqlx prepare --check -- --all-targets",
+      "fixture": "Session-owned PostgreSQL 18.7 on loopback 50243, open_bots_test. DB tests allocate disposable databases on this cluster.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-r2-sqlx-prepare.txt",
+          "sha256": "38c66fbd2b0e3f89e022425c116bed0b769f5e9239d2adae1a9e8490a9ea2fa8"
+        },
+        {
+          "path": "logs/p01-r2-sqlx-prepare-check.txt",
+          "sha256": "2e70042c8cd1b8c4fc87dffcb9a87a4ac2e15c44df7f7b973ea59fe4d67daa98"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "p01 locked offline all-target compilation"
+      ],
+      "command": "SQLX_OFFLINE=true scripts/test-network-isolation.sh cargo check --locked --offline --all-targets",
+      "fixture": "openbot main at the recorded base and retained R2 working tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-r2-offline-all-targets.txt",
+          "sha256": "d045ef6876bb8fca0522ae16ce74d676b632a5406b3616b76efaf3c03e1a9518"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "p01 source-module connectivity"
+      ],
+      "command": "SQLX_OFFLINE=true scripts/test-network-isolation.sh cargo test --locked --offline --test source_modules -- --list; SQLX_OFFLINE=true scripts/test-network-isolation.sh cargo test --locked --offline --test source_modules",
+      "fixture": "openbot main at the recorded base and retained R2 working tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-r2-source-modules-discovery.txt",
+          "sha256": "bee488880b71b2f25e4cb2ed073f3ea923a96d090ce23cbed4f1b1270bf4a33d"
+        },
+        {
+          "path": "logs/p01-r2-source-modules.txt",
+          "sha256": "aecf7f3c8f3851b2df489883ce9d126d6a710f0d26a419fc960c666414c268bf"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "p01 formatting and whitespace"
+      ],
+      "command": "cargo fmt --all -- --check; git diff --check",
+      "fixture": "openbot main at the recorded base and retained R2 working tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-r2-format-final.txt",
+          "sha256": "7ffddc8cc0ca530beb89d33858e6b85920e274a7914ee927682443e5ac118691"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "p01 transport and integration boundaries"
+      ],
+      "command": "bash scripts/tests/transport-boundary.sh; scripts/transport-boundary-check.sh; python3 scripts/integration-boundary.py; python3 scripts/check-integration-docs.py",
+      "fixture": "openbot main at the recorded base and retained R2 working tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-r2-boundaries.txt",
+          "sha256": "27d48cabf13285ed5c85c05d4291c6b601c98ecc3bd1bbacfd0cf9c2671ef277"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "p01 generated CSS"
+      ],
+      "command": "npm run check:css",
+      "fixture": "openbot main at the recorded base and retained R2 working tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-r2-css.txt",
+          "sha256": "12ff6c34c5b63faff5aa593cc003cfa958ebf72cfef28dc004f350654061a9a2"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "p01 Trail graph refresh"
+      ],
+      "command": "trail build",
+      "fixture": "openbot main at the recorded base and retained R2 working tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p01-r2-trail-build-final.txt",
+          "sha256": "2e37822cd829d998cfd9df8aa05fce9072275853edc65fe53e2ae1a91a48f562"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "p01 Trail heuristic check"
+      ],
+      "command": "trail check",
+      "fixture": "openbot main at the recorded base and retained R2 working tree",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/p01-r2-trail-check-final.txt",
+          "sha256": "7959301e21629d5fe3dfe75fc9692d2919ca0d1f2e490d798aa35684cc6de283"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "01B dual-identity control",
+        "p02 runtime credential and secret wall"
+      ],
+      "command": "p02 focused checks",
+      "fixture": "openbot main at the recorded base and retained R2 working tree",
+      "status": "NOT EXERCISED",
+      "reason": "The p02 control endpoint and runtime credential/storage boundary have their own acceptance criteria."
+    },
+    {
+      "criteria": [
+        "01B clone selection",
+        "p03 full repository gate"
+      ],
+      "command": "p03 locked offline repository verification and database-backed suite",
+      "fixture": "openbot main at the recorded base and retained R2 working tree",
+      "status": "NOT EXERCISED",
+      "reason": "The clone checks and requested full repository stopping gate belong to p03 after p01 and p02 are accepted."
+    }
+  ]
+}

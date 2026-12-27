@@ -92,7 +92,7 @@ fn feedback(error: &AppError) -> String {
         _ => "MCP operation failed. Reload and try again.".into(),
     }
 }
-async fn catalog(
+pub(super) async fn catalog(
     State(s): State<std::sync::Arc<crate::use_cases::mcp::McpUseCases>>,
     user: AuthenticatedUser,
     Path(company): Path<Uuid>,
@@ -101,7 +101,7 @@ async fn catalog(
     let (units, default_unit) = s.unit_choices(user.id, company).await?;
     Ok(Html(mcp::shell(
         "MCP servers",
-        company,
+        &s.connection_company(user.id, company).await?,
         &mcp::catalog(
             company,
             &connections,
@@ -135,13 +135,15 @@ async fn detail_page(
         actor,
         None,
     );
+    let context = s.connection_company(user, company).await?;
     Ok(Html(mcp::shell(
         "MCP server",
-        company,
+        &context,
         &format!(
             "{}{}{}",
             mcp::detail(
                 company,
+                context.kind,
                 &current,
                 draft.unwrap_or(&DefinitionDraft::stored(&current)),
             ),
@@ -178,7 +180,7 @@ async fn create(
         ),
         Err(e) => Ok(Html(mcp::shell(
             "MCP servers",
-            company,
+            &s.connection_company(user.id, company).await?,
             &mcp::catalog(
                 company,
                 &connections,

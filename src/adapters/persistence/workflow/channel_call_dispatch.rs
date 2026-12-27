@@ -87,6 +87,7 @@ pub(super) async fn dispatch_on(
 struct RecordRow {
     channel_id: Uuid,
     binding_id: Uuid,
+    child_run_id: Uuid,
     wait_state: String,
     /// The child's frozen ceiling, which the allowance must still cover (plan 11 D1.5, F3).
     child_ceiling: i16,
@@ -123,7 +124,7 @@ async fn consume_on(
 ) -> AppResult<Value> {
     let scope = dispatch.fence.scope;
     let record = sqlx::query_as::<_, RecordRow>(
-        "SELECT call.channel_id, call.binding_id, wait.state AS wait_state, \
+        "SELECT call.channel_id, call.binding_id, call.child_run_id, wait.state AS wait_state, \
            child.knowledge_ceiling::smallint AS child_ceiling \
          FROM workflow_channel_calls AS call JOIN workflow_waits AS wait ON wait.company_id=call.company_id \
            AND wait.run_id=call.run_id AND wait.execution_id=call.execution_id \
@@ -336,11 +337,15 @@ async fn still_authorized_on(
     };
     let proven = async {
         let actor = channel_call_target::caller_actor_on(tx, scope).await?;
+        if actor.user().is_none() {
+            sandbox_run::require_live_on(tx, scope.company, scope.run).await?;
+            sandbox_run::require_live_on(tx, scope.company, RunId::new(record.child_run_id))
+                .await?;
+        }
         let caller = channel_call_target::caller_binding_on(tx, scope, actor).await?;
         let selection = agent_origin::channel_call_on(
             tx,
             action,
-            actor,
             caller.bundle(),
             dispatch.origin,
             dispatch.call,

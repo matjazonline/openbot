@@ -1,5 +1,6 @@
 use super::super::{
-    CompanyId, RelatedThreadId, WorkflowActor,
+    CompanyId, RelatedThreadId,
+    binding::BindingRunAs,
     lease::{LeasePolicy, WorkflowFence},
 };
 use crate::app_error::AppResult;
@@ -59,6 +60,9 @@ pub enum AgentConversationBoundary {
     ChildBranch {
         run: RunId,
     },
+    SandboxRun {
+        run: RunId,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,7 +72,7 @@ pub struct AgentConversationIdentity {
     pub conversation: AgentConversationId,
     pub boundary: AgentConversationBoundary,
     /// Actual persisted execution actor, not a mutable binding's run-as setting.
-    pub actor: WorkflowActor,
+    pub actor: BindingRunAs,
 }
 
 #[derive(Debug, Clone, Copy)]

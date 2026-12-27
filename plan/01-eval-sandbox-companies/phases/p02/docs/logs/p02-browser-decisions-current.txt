@@ -1,0 +1,25 @@
+✖ comment preserves the unfinished exact decision; queued submission settles without stale replacement (4592.058ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 46693.066584
+
+✖ failing tests:
+
+test at scripts/tests/workflow-decisions.mjs:14:1
+✖ comment preserves the unfinished exact decision; queued submission settles without stale replacement (4592.058ms)
+  Error: ENOENT: no such file or directory, open '/tmp/esc-01a2b250.JplGoXdQ/p02-decision-browser/source-old.html'
+      at readFileSync (node:fs:627:20)
+      at Server.<anonymous> (file:///Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-decisions.mjs:32:94)
+      at Server.emit (node:events:514:20)
+      at parserOnIncoming (node:internal/http/server:1476:12)
+      at HTTPParser.parserOnHeadersComplete (node:internal/http/common:125:17) {
+    errno: -2,
+    code: 'ENOENT',
+    syscall: 'open',
+    path: '/tmp/esc-01a2b250.JplGoXdQ/p02-decision-browser/source-old.html'
+  }

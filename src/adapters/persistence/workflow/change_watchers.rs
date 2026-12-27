@@ -635,6 +635,7 @@ impl ChangeWatchQueue for PostgresPersistence {
                         ROW_NUMBER() OVER (PARTITION BY company_id ORDER BY next_check_at ASC, id ASC) AS company_rank \
                  FROM workflow_change_watchers \
                  WHERE status = 'active' \
+                   AND company_is_production(company_id) \
                    AND next_check_at <= clock_timestamp() \
                    AND lease_owner_worker_id IS NULL \
              ), \

@@ -393,9 +393,9 @@ async fn check_principal_on(
     let kind =
         PrincipalKind::from_str(&kind).map_err(|error| AppError::Internal(error.to_string()))?;
     match kind {
-        PrincipalKind::Person | PrincipalKind::Agent => Ok(()),
+        PrincipalKind::Person | PrincipalKind::Agent | PrincipalKind::Standin => Ok(()),
         PrincipalKind::External | PrincipalKind::System => Err(AppError::BadRequest(
-            "Only people and agents can belong to or hold a role in a department.".into(),
+            "This principal kind cannot belong to or hold a role in a department.".into(),
         )),
     }
 }
@@ -531,6 +531,8 @@ async fn require_agent_manager_on(
 const AGENT_HAS_A_HOME: &str = "An agent always belongs to one unit. Add it to another unit to move \
      it there, or delete the agent.";
 
+use super::company::sandbox::BindingSetupAuthority;
+
 async fn write_placement_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
@@ -539,6 +541,7 @@ async fn write_placement_on(
     principal: PrincipalId,
     member: bool,
     role: Option<DepartmentRoleAssignment>,
+    setup: Option<&BindingSetupAuthority>,
 ) -> AppResult<Placed> {
     active(lock_department_on(tx, company, department).await?)?;
     // The holder a single-holder role replaces loses a row: lock them with the new one, first.
@@ -566,7 +569,11 @@ async fn write_placement_on(
     let mut placed = Placed::default();
     let home = agent_home_on(tx, company, principal).await?;
     if let Some((agent, _)) = home {
-        require_agent_manager_on(tx, company, actor, agent).await?;
+        if let Some(proof) = setup {
+            proof.verify_unit_on(tx, company, actor, department).await?;
+        } else {
+            require_agent_manager_on(tx, company, actor, agent).await?;
+        }
     }
     if member {
         // An agent has one membership: joining another unit moves it out of its home.
@@ -620,7 +627,7 @@ pub(crate) async fn add_department_member_on(
     department: DepartmentId,
     principal: PrincipalId,
 ) -> AppResult<Placed> {
-    write_placement_on(tx, company, actor, department, principal, true, None).await
+    write_placement_on(tx, company, actor, department, principal, true, None, None).await
 }
 
 /// Remove `principal` from the department. The caller holds the company write lock.
@@ -739,6 +746,101 @@ pub(crate) async fn create_unit_on(
         lead,
     )
     .await
+}
+
+pub(in crate::adapters::persistence) async fn create_setup_unit_on(
+    tx: &mut Transaction<'_, Postgres>,
+    proof: &BindingSetupAuthority,
+    templates: &ProvisioningDeployment,
+    scope: DepartmentScope,
+    write: &DepartmentWrite,
+) -> AppResult<Department> {
+    let parent = write.parent_id.ok_or_else(department_not_found)?;
+    let acting = proof
+        .verify_unit_on(tx, scope.company, scope.actor, parent)
+        .await?;
+    if write
+        .goal
+        .as_ref()
+        .is_some_and(|goal| !goal.sponsors.is_empty())
+    {
+        return Err(AppError::BadRequest(
+            "A setup unit assigns its roles separately".into(),
+        ));
+    }
+    create_department_on(
+        tx,
+        templates,
+        scope.company,
+        scope.actor,
+        acting,
+        write,
+        None,
+    )
+    .await
+}
+
+pub(in crate::adapters::persistence) async fn update_setup_unit_on(
+    tx: &mut Transaction<'_, Postgres>,
+    proof: &BindingSetupAuthority,
+    scope: DepartmentScope,
+    department: DepartmentId,
+    edit: &DepartmentEdit,
+) -> AppResult<()> {
+    let acting = proof
+        .verify_unit_on(tx, scope.company, scope.actor, department)
+        .await?;
+    if edit.parent_id.is_some() || edit.slug.is_some() {
+        return Err(AppError::BadRequest(
+            "Setup unit identity is already established".into(),
+        ));
+    }
+    update_department_on(tx, scope.company, department, edit).await?;
+    audit::record_on(
+        tx,
+        scope.company,
+        scope.actor,
+        acting,
+        department,
+        AdministrationEvent::Updated,
+    )
+    .await
+}
+
+/// The verified setup graph and its owning manifest record stand-in placements. Ordinary
+/// administration events only describe authenticated directory operations.
+pub(in crate::adapters::persistence) async fn setup_placement_on(
+    tx: &mut Transaction<'_, Postgres>,
+    proof: &BindingSetupAuthority,
+    scope: DepartmentScope,
+    unit: DepartmentId,
+    principal: PrincipalId,
+    role: Option<DepartmentRoleAssignment>,
+) -> AppResult<()> {
+    proof
+        .verify_unit_on(tx, scope.company, scope.actor, unit)
+        .await?;
+    if role
+        .as_ref()
+        .is_some_and(|role| role.role == DepartmentRole::Owner)
+    {
+        return Err(AppError::BadRequest(
+            "The sandbox already has its root owner".into(),
+        ));
+    }
+    let member = role.is_none();
+    write_placement_on(
+        tx,
+        scope.company,
+        scope.actor,
+        unit,
+        principal,
+        member,
+        role,
+        Some(proof),
+    )
+    .await?;
+    Ok(())
 }
 
 /// Edit (or move) a department its parent's manager admits.

@@ -120,7 +120,7 @@ fn command(action: &FrozenAction, subject: &ApprovalSubject) -> AppResult<Submit
         serde_json::from_value(request.arguments.clone()).map_err(|_| invalid())?;
     Ok(SubmitEscalation {
         company: request.scope.company,
-        actor: WorkflowActor::authenticated(request.context.actor)?,
+        actor: WorkflowActor::authenticated(request.context.actor.user_id()?)?,
         decision: input.decision_id,
         choice: input.choice,
         command: DecisionCommandKey::parse(format!(
@@ -181,7 +181,7 @@ impl SqlLocalAction for EscalationEffects {
             EscalationTool::Read => {
                 let input: ReadInput =
                     serde_json::from_value(request.arguments.clone()).map_err(|_| invalid())?;
-                let actor = WorkflowActor::authenticated(request.context.actor)?;
+                let actor = WorkflowActor::authenticated(request.context.actor.user_id()?)?;
                 escalations::read_prelocked_on(
                     &mut savepoint,
                     request.scope.company,

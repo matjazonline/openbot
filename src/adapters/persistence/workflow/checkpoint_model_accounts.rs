@@ -123,6 +123,15 @@ pub(super) async fn prepare_on(
         run: write.fence.scope.run,
         execution: write.fence.scope.execution,
     };
+    if super::sandbox_run::is_sandbox_on(db, scope.company).await? {
+        lease::lock_lease_company_on(db, scope.company).await?;
+        super::sandbox_run::require_live_on(db, scope.company, scope.run).await?;
+        token_budget::lock_on(db, write.fence).await?;
+        return Ok(Preparation::Current(ModelAuthority {
+            actor: None,
+            reviewers_available: false,
+        }));
+    }
     let Some(actors) = action_authority::actor_hints_on(db, scope, None).await? else {
         return Ok(Preparation::Current(ModelAuthority {
             actor: None,

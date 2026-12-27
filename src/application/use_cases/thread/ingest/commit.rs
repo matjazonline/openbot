@@ -202,6 +202,7 @@ const fn inbound_origin(origin: IngressOrigin) -> InboundOrigin {
     match origin {
         IngressOrigin::ExternalTransport => InboundOrigin::External,
         IngressOrigin::TrustedApplication => InboundOrigin::Application,
+        IngressOrigin::Sandbox(proof) => InboundOrigin::Sandbox(proof),
         IngressOrigin::Internal { proof, .. } => InboundOrigin::Internal(proof),
     }
 }
@@ -230,6 +231,9 @@ mod tests {
 
     fn company() -> Company {
         Company {
+            kind: crate::entities::company::CompanyKind::Production,
+            source_company_id: None,
+            sandbox_display: None,
             allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: Uuid::new_v4(),

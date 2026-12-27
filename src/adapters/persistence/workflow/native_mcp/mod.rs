@@ -141,7 +141,7 @@ pub(in crate::adapters::persistence) async fn admit_on(
             run,
             binding: prepared.binding(),
             association: owner.association,
-            actor_id: owner.actor.user_id(),
+            seat: admission_write::RunSeat::User(owner.actor.user_id()),
             trigger: trigger.trigger_id(),
             correlation,
             input: prepared.input(),
@@ -180,7 +180,7 @@ pub(in crate::adapters::persistence) async fn admit_on(
         run,
     )
     .await?;
-    admission_write::insert_admitted(db, owner.company, run, owner.actor.user_id()).await?;
+    admission_write::insert_admitted(db, owner.company, run, Some(owner.actor.user_id())).await?;
     reads::response_on(db, owner.company, call, Some(owner)).await
 }
 

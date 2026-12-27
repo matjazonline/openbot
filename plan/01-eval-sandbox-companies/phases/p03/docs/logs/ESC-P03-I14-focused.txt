@@ -1,0 +1,94 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 28m 11s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-c5619a10125f30c1)
+adapters::http::routes::ui_departments::blueprint::sandbox_setup::tests::blueprint_ui_root_clone_form_installs_and_reloads_an_owner_scoped_manifest: test
+adapters::persistence::blueprint_apply::sandbox_setup::cost::sandbox_instantiate_cost_exact_threshold_and_incomplete_pairs: test
+adapters::persistence::blueprint_apply::sandbox_setup::cost::sandbox_instantiate_cost_pairs_divergent_phase_outliers_before_ranking: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_hosted_agent_calls_the_local_desk_with_exact_seats: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_every_omission_has_an_explicit_outcome: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_root_setup_replays_and_keeps_source_authority: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_refuses_an_overwide_source_atomically: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_concurrent_same_key_has_one_commit_and_one_replay: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_selected_knowledge_preserves_stored_index_and_freeze_excludes_later_source_write: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_final_reply_installed_policy_is_controlled_through_mounted_operator_and_attempt: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_instantiate_source_owned_replay_has_distinct_physical_company: test
+adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_controlled_review_replays_one_submission_and_successor: test
+adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_park_records_standin_review_without_email_or_opt_out: test
+adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_role_admission_parks_only_the_mapped_holder_in_both_review_modes: test
+adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::visibility::sandbox_visibility_activity_uses_current_scope_and_production_rollups: test
+adapters::persistence::workflow::tests::message_tests::intent_tests::channel_reply_tests::completion_tests::channel_reply_completion_policy_change_after_approval_fails_saved_step: test
+adapters::persistence::workflow::tests::message_tests::intent_tests::channel_reply_tests::policy_tests::channel_reply_completion_policy_rejects_unprivileged_reviewers_and_invalid_sql_shape: test
+adapters::persistence::workflow::tests::message_tests::intent_tests::channel_reply_tests::policy_tests::channel_reply_completion_policy_settings_freeze_duration_for_ingress: test
+application::blueprint::plan::tests::blueprint_setup_plan_refuses_an_overcost_graph_before_applying: test
+application::workflow::channel_reply::approval::tests::channel_reply_completion_policy_enforces_review_and_duration_bounds: test
+application::workflow::channel_reply::approval::tests::channel_reply_completion_policy_materializes_relative_to_each_response_and_caps_run: test
+application::workflow::channel_reply::approval::tests::channel_reply_completion_policy_roundtrips_only_static_user_reviewers: test
+
+25 tests, 0 benchmarks
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 0.98s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-c5619a10125f30c1)
+
+running 25 tests
+test adapters::http::routes::ui_departments::blueprint::sandbox_setup::tests::blueprint_ui_root_clone_form_installs_and_reloads_an_owner_scoped_manifest ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::cost::sandbox_instantiate_cost_exact_threshold_and_incomplete_pairs ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::cost::sandbox_instantiate_cost_pairs_divergent_phase_outliers_before_ranking ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds ... ignored, database-wide counters require a serial run on a quiet dedicated fixture
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing ... ignored, dedicated quiet PostgreSQL CI-class timing run
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_hosted_agent_calls_the_local_desk_with_exact_seats ... FAILED
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_every_omission_has_an_explicit_outcome ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_root_setup_replays_and_keeps_source_authority ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_refuses_an_overwide_source_atomically ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_concurrent_same_key_has_one_commit_and_one_replay ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_selected_knowledge_preserves_stored_index_and_freeze_excludes_later_source_write ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_final_reply_installed_policy_is_controlled_through_mounted_operator_and_attempt ... FAILED
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_instantiate_source_owned_replay_has_distinct_physical_company ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_controlled_review_replays_one_submission_and_successor ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_park_records_standin_review_without_email_or_opt_out ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_role_admission_parks_only_the_mapped_holder_in_both_review_modes ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::visibility::sandbox_visibility_activity_uses_current_scope_and_production_rollups ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::channel_reply_tests::completion_tests::channel_reply_completion_policy_change_after_approval_fails_saved_step ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::channel_reply_tests::policy_tests::channel_reply_completion_policy_rejects_unprivileged_reviewers_and_invalid_sql_shape ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::channel_reply_tests::policy_tests::channel_reply_completion_policy_settings_freeze_duration_for_ingress ... ok
+test application::blueprint::plan::tests::blueprint_setup_plan_refuses_an_overcost_graph_before_applying ... ok
+test application::workflow::channel_reply::approval::tests::channel_reply_completion_policy_enforces_review_and_duration_bounds ... ok
+test application::workflow::channel_reply::approval::tests::channel_reply_completion_policy_materializes_relative_to_each_response_and_caps_run ... ok
+test application::workflow::channel_reply::approval::tests::channel_reply_completion_policy_roundtrips_only_static_user_reviewers ... ok
+
+failures:
+
+---- adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_hosted_agent_calls_the_local_desk_with_exact_seats stdout ----
+
+thread 'adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_hosted_agent_calls_the_local_desk_with_exact_seats' (17471863) panicked at src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:1613:10:
+called `Result::unwrap()` on an `Err` value: Database("error returned from database: syntax error at or near \"grant\"")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_final_reply_installed_policy_is_controlled_through_mounted_operator_and_attempt stdout ----
+
+thread 'adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_final_reply_installed_policy_is_controlled_through_mounted_operator_and_attempt' (17472202) panicked at src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:1453:17:
+assertion `left == right` failed: null
+  left: 500
+ right: 200
+
+
+failures:
+    adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_hosted_agent_calls_the_local_desk_with_exact_seats
+    adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_final_reply_installed_policy_is_controlled_through_mounted_operator_and_attempt
+
+test result: FAILED. 21 passed; 2 failed; 2 ignored; 0 measured; 6541 filtered out; finished in 29.07s
+
+error: test failed, to rerun pass `--lib`

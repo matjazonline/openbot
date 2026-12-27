@@ -1,0 +1,16 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+ absent_managers 
+-----------------
+ {}
+(1 row)
+
+ excessive_level_allowed 
+-------------------------
+ f
+(1 row)
+
+ absent_definition_role 
+------------------------
+ 
+(1 row)
+

@@ -1,0 +1,36 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::http::pages::workflow_decision::tests::sandbox_identity_decision_form_has_explicit_standin_and_control_path: test
+adapters::http::routes::connection_levels::tests::sandbox_company_route_tests::sandbox_identity_control_http_uses_session_and_replays_canonical_injection: test
+adapters::persistence::company::sandbox::tests::identity_quota::sandbox_identity_concurrent_retirement_fences_a_new_standin_mapping: test
+adapters::persistence::company::sandbox::tests::identity_quota::sandbox_identity_maps_only_local_standins_and_source_people: test
+adapters::persistence::company::sandbox::tests::identity_quota::sandbox_identity_original_witness_survives_replacement_retirement_and_source_principal_deletion: test
+adapters::persistence::company::sandbox::tests::identity_quota::sandbox_identity_standin_cannot_authenticate_or_be_invited_as_a_real_member: test
+adapters::persistence::company::sandbox::tests::sandbox_credential_wall_keyless_stubs_and_runtime_resolvers: test
+adapters::persistence::delivery::tests::sandbox_egress_tests::sandbox_egress_mail_transport_refuses_deployment_fallback: test
+adapters::persistence::delivery::tests::sandbox_egress_tests::sandbox_egress_mail_worker_captures_frozen_mail_and_keeps_production_sender_live: test
+adapters::persistence::knowledge::tests::search::sandbox_memory_wall_knowledge_ranks_only_sandbox_owned_rows_within_ceiling: test
+adapters::persistence::notification::tests::sandbox_egress_mail_notification_worker_skips_retained_sandbox_events: test
+adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_controlled_review_replays_one_submission_and_successor: test
+adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_park_records_standin_review_without_email_or_opt_out: test
+adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_role_admission_parks_only_the_mapped_holder_in_both_review_modes: test
+adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_native_http_captures_no_fixture_and_replays_without_provider_entry: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::authority::sandbox_credential_wall_vault_rejects_production_user_grant_at_sandbox_host_scope: test
+adapters::persistence::workflow::tests::jev_runtime_tests::sandbox_tool_wall_local_agent_and_jev_capture_before_machine_or_provider_reservation: test
+adapters::persistence::workflow::tests::mcp_tests::sandbox_tool_wall_native_mcp_intercepts_before_the_eager_session_open: test
+adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::private_agent::smtp::sandbox_ingress_refusal_smtp_data_refuses_both_sandbox_kinds_and_accepts_production: test
+adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_identity_controlled_reply_settles_exact_wait_and_replays: test
+adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_identity_cross_desk_call_uses_destination_seat_and_original_controller: test
+adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_memory_wall_workflow_load_and_save_use_scoped_fixtures_without_memory_service: test
+adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers: test
+adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_schedule_exclusion_worker_leaves_recurrence_and_explicit_fire_reuses_occurrence: test
+adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_auth_creating_binding_writer_rejects_reuse_and_mismatched_facts: test
+adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_auth_creating_binding_writer_serializes_publication_and_revocation: test
+adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_auth_creating_binding_writer_uses_exact_source_and_editor: test
+adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_attempt_cross_desk_call_preserves_its_three_seats_and_eval_run: test
+adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_controlled_execution_keeps_binding_seat_and_controller_distinct: test
+adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_room_turn_uses_agreed_local_standin: test
+adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_scripted_attempt_decision_requires_its_bound_eval_run: test
+adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_message_claims_bound_siblings_and_preserve_production: test
+adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_activation_reservation_survives_lease_expiry: test
+
+33 tests, 0 benchmarks

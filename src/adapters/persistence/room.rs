@@ -162,6 +162,26 @@ pub(crate) async fn create_room_on(
     company_id: Uuid,
     room: RoomCreate,
 ) -> AppResult<Uuid> {
+    create_with_roster_on(tx, actor, company_id, room, None).await
+}
+
+pub(in crate::adapters::persistence) async fn create_setup_room_on(
+    tx: &mut Transaction<'_, Postgres>,
+    proof: &super::company::sandbox::BindingSetupAuthority,
+    actor: WorkflowActor,
+    company: CompanyId,
+    room: RoomCreate,
+) -> AppResult<Uuid> {
+    create_with_roster_on(tx, actor, company.as_uuid(), room, Some(proof)).await
+}
+
+async fn create_with_roster_on(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: WorkflowActor,
+    company_id: Uuid,
+    room: RoomCreate,
+    proof: Option<&super::company::sandbox::BindingSetupAuthority>,
+) -> AppResult<Uuid> {
     let company = CompanyId::new(company_id);
     let settings = room.settings;
     let unit = settings
@@ -178,9 +198,12 @@ pub(crate) async fn create_room_on(
                 .into(),
         ));
     }
-    let role = room_authority_on(tx, company, actor, Some(unit))
-        .await?
-        .ok_or_else(department_not_found)?;
+    let role = match proof {
+        Some(proof) => proof.verify_unit_on(tx, company, actor, unit).await?,
+        None => room_authority_on(tx, company, actor, Some(unit))
+            .await?
+            .ok_or_else(department_not_found)?,
+    };
     prelock_room_owner_on(tx, company, unit).await?;
     lock_principals_on(tx, company, &room.members).await?;
     let id = Uuid::new_v4();
@@ -220,18 +243,47 @@ pub(crate) async fn create_room_on(
     .await?;
     for member in &room.members {
         insert_member_on(tx, company, id, *member, &created_by).await?;
-        provision_room_member_on(tx, company, actor, id, *member).await?;
-        record_administration_on(
-            tx,
-            company,
-            actor,
-            role,
-            unit,
-            AdministrationEvent::RoomMemberAdded(id, *member),
-        )
-        .await?;
+        if proof.is_none() {
+            provision_room_member_on(tx, company, actor, id, *member).await?;
+            record_administration_on(
+                tx,
+                company,
+                actor,
+                role,
+                unit,
+                AdministrationEvent::RoomMemberAdded(id, *member),
+            )
+            .await?;
+        }
     }
     Ok(id)
+}
+
+/// Stage a roster entry. The setup binding/response pass installs responders with their mapped
+/// seat after the entire local roster is present.
+pub(in crate::adapters::persistence) async fn add_setup_room_member_on(
+    tx: &mut Transaction<'_, Postgres>,
+    proof: &super::company::sandbox::BindingSetupAuthority,
+    actor: WorkflowActor,
+    company: CompanyId,
+    room: Uuid,
+    principal: PrincipalId,
+) -> AppResult<()> {
+    let unit: Uuid = sqlx::query_scalar(
+        "SELECT department_id FROM channels WHERE company_id=$1 AND id=$2 AND kind='room'",
+    )
+    .bind(company.as_uuid())
+    .bind(room)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(channel_not_found)?;
+    proof
+        .verify_unit_on(tx, company, actor, DepartmentId::new(unit))
+        .await?;
+    lock_principals_on(tx, company, &[principal]).await?;
+    let provenance = serde_json::to_value(CreationProvenance::user(actor.user_id()))
+        .map_err(|error| AppError::Internal(error.to_string()))?;
+    insert_member_on(tx, company, room, principal, &provenance).await
 }
 
 pub(super) async fn change_room_roster(

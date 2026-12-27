@@ -956,3 +956,428 @@ async fn assert_blocked_sse_is_not_replayed(
     assert_eq!(fixture.counts().calls, 1);
     client.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn sandbox_clone_stubs_installed_reviewed_google_operation_uses_the_local_dispatcher() {
+    Box::pin(verify_installed_google_operation()).await;
+}
+
+async fn verify_installed_google_operation() {
+    use crate::{
+        adapters::{
+            integrations::execution::IntegrationTransports,
+            mcp::{HttpMcpClient, preparation_test_server::Server},
+            persistence::{
+                blueprint_apply::{PostgresBlueprintApply, sandbox_setup::PostgresSandboxSetup},
+                department::tests::blueprint_carried::indented,
+                test_support::{insert_root_member, provisioning_templates},
+                workflow::tests::counted_integration_credentials::CountedCredentials,
+            },
+            workflow_mcp::McpRuntime,
+        },
+        application::{
+            blueprint::{BlueprintUseCases, Encoding},
+            integrations::{execute::AuthenticatedExecution, manifests::GMAIL_MCP_ENDPOINT},
+            ports::sandbox_setup::{
+                CloneCompanySetup, FreezeSandboxSetup, InstantiateAttemptSetup, SandboxSetup,
+            },
+            use_cases::agent::SpamScanning,
+            workflow::{
+                actions::SandboxEffectKind,
+                activation::{ActivationRequest, WorkflowJobId},
+                mcp::McpActionPreparation,
+                sandbox_control::{
+                    EvalAttemptControl, SandboxController, SandboxEffectFixture,
+                    SandboxFixtureScope, SandboxFixtureStore, SandboxScheduleFire,
+                },
+            },
+        },
+        entities::{
+            access_level::AccessLevel, company_member::CompanyAccessRole, department::DepartmentId,
+        },
+        infra::workflow::WorkflowEngine,
+    };
+    use std::sync::atomic::AtomicUsize;
+
+    let fixture = Box::pin(google_workflow_fixture()).await;
+    let token = TokenServer::new().await;
+    let config = crate::infra::config::IntegrationOAuthConfig::from_lookup(|key| match key {
+        "INTEGRATION_GOOGLE_MCP_CLIENT_ID" => Some("sandbox-google-fixture".into()),
+        "INTEGRATION_GOOGLE_MCP_CLIENT_SECRET" => Some("synthetic-oauth-secret".into()),
+        _ => None,
+    })
+    .unwrap();
+    let registry = Arc::new(
+        crate::infra::integrations::registry_with_scripted_oauth(
+            &crate::infra::config::AppConfig::for_test(),
+            &config,
+            Arc::new(OAuthHttpClient::scripted(token.url.clone(), None)),
+        )
+        .unwrap(),
+    );
+    let app = AppId::parse("gmail_mcp-read_only").unwrap();
+    let entry = registry.get(&app).unwrap();
+    let p = &fixture.persistence;
+    let actor = fixture.target.actor;
+    let company = fixture.target.company;
+    let vault = PostgresVault::with_registry(p.clone(), registry.clone());
+    let payload = google_v1_payload(
+        "sandbox-google-fixture",
+        "sandbox-google-owner",
+        "sandbox-google@example.test",
+        &[
+            "openid",
+            "email",
+            "https://www.googleapis.com/auth/gmail.messages.readonly",
+        ],
+        "synthetic-gmail-bearer",
+        "synthetic-gmail-refresh",
+        Utc::now() + ChronoDuration::hours(1),
+    );
+    let account = vault
+        .create(
+            &owner_for_user(actor.user_id()),
+            AccountWrite {
+                key: AccountKey::parse("sandbox-google-owner").unwrap(),
+                provider: entry.provider.id.clone(),
+                config: entry.config.id.clone(),
+                method: entry.provider.method,
+                schema: entry.provider.schema.clone(),
+                identity: entry.adapter.validate(&payload).unwrap(),
+                metadata: AccountMetadata::new("Synthetic mailbox".into(), None).unwrap(),
+                payload,
+            },
+        )
+        .await
+        .unwrap();
+    let current = Box::pin(mcp_renewal_support::search_setup(
+        &fixture, &vault, &account, app,
+    ))
+    .await;
+    let connection = current.current().await;
+    let root = DepartmentId::new(p.test_root_unit(company.as_uuid()).await);
+    let root_slug: String =
+        sqlx::query_scalar("SELECT slug::text FROM departments WHERE company_id=$1 AND id=$2")
+            .bind(company.as_uuid())
+            .bind(root.as_uuid())
+            .fetch_one(p.pool())
+            .await
+            .unwrap();
+    let admin_user = Uuid::new_v4();
+    let label = format!("google-seat-{}", admin_user.simple());
+    sqlx::query("INSERT INTO users (id,username,email,email_verified_at) VALUES($1,$2,$3,now())")
+        .bind(admin_user)
+        .bind(&label)
+        .bind(format!("{label}@example.test"))
+        .execute(p.pool())
+        .await
+        .unwrap();
+    insert_root_member(
+        p.pool(),
+        company,
+        admin_user,
+        CompanyAccessRole::Admin,
+        AccessLevel::MAX,
+    )
+    .await;
+    let seat = WorkflowActor::authenticated(admin_user).unwrap();
+    let mut definition: serde_json::Value = serde_json::from_str(
+        &sqlx::query_scalar::<_, String>(
+            "SELECT source FROM workflow_versions WHERE company_id=$1 AND id=$2",
+        )
+        .bind(company.as_uuid())
+        .bind(current.version.as_uuid())
+        .fetch_one(p.pool())
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    let workflow = Uuid::new_v4();
+    definition["workflow_id"] = json!(workflow);
+    definition["input_schema"] = json!(true);
+    definition["steps"]["lookup"]["with"]["arguments"]["object"]["query"] =
+        json!({"literal":"synthetic invoice"});
+    let body = indented(&serde_json::to_string_pretty(&definition).unwrap(), 8);
+    let slug = connection.slug.as_str();
+    let yaml = format!(
+        "format_version: 1\nunit:\n  slug: {root_slug}\n  procedures:\n    - id: {workflow}\n      title: Reviewed Gmail lookup\n      source: |\n{body}      operations:\n        - slot: service\n          mcp: {{connection: {slug}, operation: search_threads}}\n  desks:\n    - slug: setup-gmail\n      name: Reviewed Gmail fixture\n      access: public\n"
+    );
+    let templates = provisioning_templates();
+    let apply = PostgresBlueprintApply::new(p.clone(), templates.clone());
+    let blueprints = BlueprintUseCases::new(
+        Arc::new(p.clone()),
+        Arc::new(p.clone()),
+        Arc::new(apply.clone()),
+        SpamScanning::Available,
+        templates.blueprint(),
+    );
+    let preview = blueprints
+        .preview(
+            actor.user_id(),
+            company.as_uuid(),
+            root,
+            yaml.as_bytes(),
+            Encoding::Yaml,
+        )
+        .await
+        .unwrap();
+    assert!(preview.refusals.is_empty(), "{:?}", preview.refusals);
+    blueprints
+        .apply(
+            actor.user_id(),
+            company.as_uuid(),
+            root,
+            yaml.as_bytes(),
+            Encoding::Yaml,
+            preview.plan_digest.unwrap(),
+            "reviewed-google-source".into(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    use crate::{
+        application::workflow::{
+            RelatedAssociation, RelatedChannelId,
+            lifecycle::{BindingTarget, ConfigureBinding, SetBindingActivity},
+        },
+        entities::schedule::{ScheduleTimezone, ScheduleType, ScheduleWrite},
+        use_cases::schedule::SchedulePersistence,
+    };
+    let (version,desk):(Uuid,Uuid)=sqlx::query_as(
+        "SELECT version.id,address.channel_id FROM workflow_versions AS version
+         JOIN addresses AS address ON address.company_id=version.company_id AND address.slug='setup-gmail'
+         WHERE version.company_id=$1 AND version.workflow_id=$2",
+    ).bind(company.as_uuid()).bind(workflow).fetch_one(p.pool()).await.unwrap();
+    let binding = WorkflowBindingId::new(Uuid::new_v4());
+    let target = BindingTarget {
+        company,
+        actor,
+        binding,
+    };
+    let engine = WorkflowEngine::for_tests(p.clone());
+    let bindings = engine.services().bindings();
+    let command = || ConfigureBinding {
+        target,
+        expected: None,
+        association: RelatedAssociation::Channel(RelatedChannelId::new(desk)),
+        version: VersionId::new(version),
+        params: json!({}),
+        resources: [(
+            ResourceName::parse("service").unwrap(),
+            RuntimeResourceId::new(connection.id),
+        )]
+        .into(),
+        run_as: Some(seat),
+        message_trigger: None,
+        escalation: None,
+    };
+    let mut automated = command();
+    automated.message_trigger = Some(MessageTrigger::Direct);
+    assert!(
+        matches!(bindings.configure(automated).await,Err(LifecycleError::Application(AppError::BadRequest(reason)))
+        if reason.contains("requires a manually started workflow")||reason.contains("require a manually started workflow"))
+    );
+    let configured = bindings.configure(command()).await.unwrap();
+    bindings
+        .activate(SetBindingActivity {
+            target,
+            expected: configured.revision,
+        })
+        .await
+        .unwrap();
+    SchedulePersistence::create(
+        p,
+        seat,
+        company,
+        desk,
+        ScheduleWrite {
+            name: "run-sandbox-gmail".into(),
+            schedule_type: ScheduleType::Interval,
+            interval_seconds: Some(3600),
+            scheduled_at: None,
+            timezone: ScheduleTimezone::utc(),
+            binding_id: binding.as_uuid(),
+            enabled: true,
+        },
+    )
+    .await
+    .unwrap();
+    let setup = PostgresSandboxSetup::new(apply, SpamScanning::Available);
+    let clone = setup
+        .clone_setup(CloneCompanySetup {
+            source: company,
+            root,
+            actor,
+            key: IdempotencyKey::parse("reviewed-google-clone").unwrap(),
+            label: "Reviewed Google clone".into(),
+            ttl: ChronoDuration::minutes(10),
+            knowledge: Vec::new(),
+        })
+        .await
+        .unwrap();
+    let digest = setup
+        .freeze(FreezeSandboxSetup {
+            source: company,
+            sandbox: clone.company,
+            actor,
+        })
+        .await
+        .unwrap();
+    let eval = Uuid::new_v4();
+    let attempt = setup
+        .instantiate(InstantiateAttemptSetup {
+            source: company,
+            actor,
+            eval_run: eval,
+            snapshot_digest: digest,
+            label: "Reviewed Google attempt".into(),
+            ttl: ChronoDuration::minutes(10),
+        })
+        .await
+        .unwrap();
+    let response = json!({"isError":false,"content":[],"structuredContent":{"name":"Fixture thread","tier":1,"threads":[{"id":"fixture-thread"}]}});
+    let server =
+        Server::google_fixture(false, connection.discovered_tools.clone(), response.clone()).await;
+    let client = Arc::new(HttpMcpClient::for_scripted_http(
+        GMAIL_MCP_ENDPOINT,
+        &server.url,
+    ));
+    let credentials = Arc::new(AtomicUsize::new(0));
+    let gateway = Arc::new(AuthenticatedExecution {
+        registry,
+        credentials: Arc::new(CountedCredentials {
+            vault,
+            resolutions: credentials.clone(),
+        }),
+        transports: Arc::new(IntegrationTransports {
+            http: HttpDestinationPolicy::default(),
+            mcp: client.clone(),
+        }),
+    });
+    let engine = WorkflowEngine::for_tests_with_clients(p.clone(), gateway.clone(), client.clone());
+    let services = engine.services();
+    let runner = McpRuntime::with_integrations(p.clone(), client, lease(), None, gateway);
+    let kind = WorkflowStepKind("mcp.call".into());
+    for (tenant, eval) in [(clone.company, None), (attempt.company, Some(eval))] {
+        let local: (Uuid,bool) = sqlx::query_as(
+            "SELECT stub.connection_id,connection.enabled AND connection.sandbox_integration_stub
+                    AND connection.auth_type='none' AND connection.endpoint_url=$3
+                    AND num_nonnulls(connection.google_app_id,connection.google_setup_phase,connection.google_proposal_id,
+                        connection.integration_account_id,connection.integration_grant_id,connection.integration_authorization,
+                        connection.integration_grant_revision)=0 AND NOT connection.google_discovery_started
+             FROM sandbox_connection_stubs AS stub JOIN company_mcp_connections AS connection
+               ON (connection.company_id,connection.id)=(stub.company_id,stub.connection_id)
+             JOIN workflow_mcp_operations AS operation
+               ON (operation.company_id,operation.connection_id)=(connection.company_id,connection.id)
+             WHERE stub.company_id=$1 AND stub.source_connection_id=$2 AND stub.kind='mcp'
+                 AND operation.name='search_threads' AND operation.revoked_at IS NULL",
+        ).bind(tenant.as_uuid()).bind(connection.id).bind(GMAIL_MCP_ENDPOINT).fetch_one(p.pool()).await.unwrap();
+        assert_ne!(local.0, connection.id);
+        assert!(local.1);
+        let schedule: Uuid = sqlx::query_scalar(
+            "SELECT id FROM channel_schedules WHERE company_id=$1 AND name='run-sandbox-gmail'",
+        )
+        .bind(tenant.as_uuid())
+        .fetch_one(p.pool())
+        .await
+        .unwrap();
+        let capability = eval.map(|eval| EvalAttemptControl::for_fixture(tenant, eval));
+        let controller = || match &capability {
+            Some(capability) => SandboxController::Attempt(capability),
+            None => SandboxController::Operator(actor),
+        };
+        for (key, attachment, outcome) in [
+            ("google-missing", None, "sandbox_no_fixture"),
+            (
+                "google-wrong-kind",
+                Some(SandboxEffectKind::Mcp),
+                "sandbox_no_fixture",
+            ),
+            (
+                "google-local",
+                Some(SandboxEffectKind::Integration),
+                "fixture",
+            ),
+        ] {
+            let occurrence = services
+                .fire_sandbox_schedule(
+                    controller(),
+                    &SandboxScheduleFire {
+                        company: tenant,
+                        schedule,
+                        key: IdempotencyKey::parse(key).unwrap(),
+                    },
+                )
+                .await
+                .unwrap();
+            let (run,execution,job): (Uuid,Uuid,Uuid) = sqlx::query_as(
+                "SELECT occurrence.run_id,execution.id,job.id FROM schedule_runs AS occurrence
+                 JOIN workflow_executions AS execution ON (execution.company_id,execution.run_id)=(occurrence.company_id,occurrence.run_id)
+                 JOIN background_tasks AS job ON (job.company_id,job.workflow_execution_id)=(execution.company_id,execution.id)
+                 WHERE occurrence.company_id=$1 AND occurrence.id=$2",
+            ).bind(tenant.as_uuid()).bind(occurrence).fetch_one(p.pool()).await.unwrap();
+            let run = RunId::new(run);
+            let execution = ExecutionId::new(execution);
+            let claim = p
+                .claim_io(
+                    ActivationRequest {
+                        company: tenant,
+                        run,
+                        execution,
+                        job: WorkflowJobId(job),
+                    },
+                    WorkflowWorkerId(Uuid::new_v4()),
+                    lease(),
+                )
+                .await
+                .unwrap()
+                .unwrap();
+            let request = p.mcp_step_request(&claim, &kind).await.unwrap();
+            assert!(request.context.sandbox_integration && request.context.integration.is_none());
+            let intent = ActionService::new(p.clone())
+                .prepare_step(request)
+                .await
+                .unwrap();
+            if let Some(attachment) = attachment {
+                p.attach_effect_fixture(
+                    controller(),
+                    SandboxEffectFixture {
+                        scope: SandboxFixtureScope {
+                            company: tenant,
+                            run,
+                            execution,
+                            level: AccessLevel::PUBLIC,
+                        },
+                        kind: attachment,
+                        operation: TypeName::parse("search_threads").unwrap(),
+                        logical_key: IdempotencyKey::parse(intent.invocation.as_uuid().to_string())
+                            .unwrap(),
+                        argument_digest: intent.approval_subject().argument_digest,
+                        result: response.clone(),
+                    },
+                )
+                .await
+                .unwrap();
+            }
+            for _ in 0..2 {
+                let result = runner.run(&kind, &claim).await.completed_result();
+                if outcome == "fixture" {
+                    assert_eq!(result.unwrap(), response);
+                } else {
+                    assert_eq!(result.unwrap_err().failure.code().as_str(), outcome);
+                }
+            }
+            let captured: Vec<String> = sqlx::query_scalar(
+                "SELECT payload->>'outcome' FROM sandbox_intercepted_effects
+                 WHERE company_id=$1 AND source_execution_id=$2 AND kind='integration' AND operation='search_threads'",
+            ).bind(tenant.as_uuid()).bind(execution.as_uuid()).fetch_all(p.pool()).await.unwrap();
+            assert_eq!(captured, [outcome]);
+            p.release_io(claim.fence, lease(), LeaseReleaseCause::LocalInterruption)
+                .await
+                .unwrap();
+        }
+    }
+    assert_eq!(credentials.load(Ordering::SeqCst), 0);
+    assert!(server.gmail_calls().is_empty());
+    assert!(server.gmail_drafts().is_empty());
+}

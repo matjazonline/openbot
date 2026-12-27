@@ -47,6 +47,22 @@ impl WorkflowServices {
         Arc::new(self.authorizer())
     }
 
+    pub async fn fire_sandbox_schedule(
+        &self,
+        controller: crate::application::workflow::sandbox_control::SandboxController<'_>,
+        command: &crate::application::workflow::sandbox_control::SandboxScheduleFire,
+    ) -> crate::app_error::AppResult<Uuid> {
+        use crate::application::workflow::sandbox_control::SandboxScheduleStore;
+        let occurrence = self
+            .persistence
+            .reserve_schedule_fire(controller, command)
+            .await?;
+        self.schedule_materializer()
+            .materialize_now(command.company, occurrence)
+            .await?;
+        Ok(occurrence)
+    }
+
     pub(super) fn schedule_materializer(
         &self,
     ) -> ScheduleMaterializer<PostgresPersistence, ProductionWorkflowService> {
@@ -291,6 +307,12 @@ impl WorkflowServices {
         &self.persistence
     }
 
+    pub fn sandbox_decisions(
+        &self,
+    ) -> &dyn crate::application::workflow::sandbox_control::SandboxDecisionStore {
+        &self.persistence
+    }
+
     /// The decision page's plan of an `apply_blueprint` proposal for `viewer`, who has read the
     /// decision (plan 10 p05, 05C.3); `None` for any other decision.
     pub async fn blueprint_review(
@@ -488,6 +510,19 @@ impl WorkflowServices {
         )
     }
 
+    pub fn sandbox_setup(
+        &self,
+        spam: crate::application::use_cases::agent::SpamScanning,
+    ) -> Arc<dyn crate::application::ports::sandbox_setup::SandboxSetup> {
+        use crate::adapters::persistence::blueprint_apply::{
+            PostgresBlueprintApply, sandbox_setup::PostgresSandboxSetup,
+        };
+        Arc::new(PostgresSandboxSetup::new(
+            PostgresBlueprintApply::new(self.persistence.clone(), self.templates.clone()),
+            spam,
+        ))
+    }
+
     /// Departments, whose writes create and re-point the department desk (01DEP-P03-D7).
     pub fn departments(
         &self,
@@ -531,16 +566,13 @@ impl WorkflowServices {
                 },
             },
         };
-        let definitions = DefinitionService::new(
+        DefinitionService::new(
             self.authorizer(),
             p.clone(),
             WorkflowSourceDecoder,
             directory,
         )
-        .with_refused_kinds(self.refused_kinds());
-        match self.memory_provisioner {
-            Some(_) => definitions.with_memory_gate(Arc::new(p)),
-            None => definitions,
-        }
+        .with_refused_kinds(self.refused_kinds())
+        .with_memory_gate(Arc::new(p))
     }
 }

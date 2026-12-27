@@ -25,9 +25,11 @@ pub use authentication::{
 };
 pub use egress::{EmailRenderer, EmailSender, OUTBOUND_EMAIL_VERSION, OutboundEmailV1};
 pub use ingress::{EmailIngressAdapter, EmailIngressError, EmailIngressTrust, VerifiedEmailAuth};
+#[cfg(test)]
+pub use mail::DeploymentMailTransports;
 pub use mail::{
-    CompanyMailTransports, DeploymentMailTransports, DisabledMailTransport, MailHeader,
-    MailMessage, MailSendOutcome, MailTransport, SmtpConfirmationSender, display_name,
+    CompanyMailTransports, DisabledMailTransport, MailHeader, MailMessage, MailSendOutcome,
+    MailTransport, SmtpConfirmationSender, display_name,
 };
 pub use selector::{
     EmailAddressParser, EmailAddressSelection, EmailDeliveryHints, EmailDeliveryMode,

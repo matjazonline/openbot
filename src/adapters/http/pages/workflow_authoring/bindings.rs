@@ -225,7 +225,7 @@ fn binding_row(view: &BindingsView<'_>, binding: &BindingUse) -> String {
         </li>"#,
         association = escape_html_text(&super::versions::association_label(binding)),
         version = escape_html_text(&version_label(view.versions, summary.version.as_uuid())),
-        run_as = escape_html_text(&person_label(view.people, summary.run_as)),
+        run_as = escape_html_text(&run_as_label(view.people, summary.run_as)),
         short = short_id(id),
         revision = summary.state_revision,
     )
@@ -647,15 +647,27 @@ fn trigger_field(form: &BindingFormView<'_>) -> String {
 }
 
 fn run_as_field(form: &BindingFormView<'_>) -> String {
+    use crate::application::workflow::actions::ExecutionActor;
+    let saved = form.editing.map(|binding| binding.binding.run_as);
+    if let Some(seat @ ExecutionActor::StandIn { .. }) = saved {
+        return labelled(
+            "Runs as",
+            "",
+            &format!(
+                r#"<p class="py-2 text-sm">{}</p>"#,
+                escape_html_text(&run_as_label(form.people, seat))
+            ),
+        );
+    }
     let current = form
         .run_as
-        .or(form.editing.map(|binding| binding.binding.run_as))
+        .or_else(|| saved.and_then(|seat| seat.user_id().ok()))
         .unwrap_or(form.viewer);
     if !form.owner {
         let said = match form.editing {
             Some(binding) => format!(
                 "Runs as {}; only the company owner may change who a binding runs as.",
-                person_label(form.people, binding.binding.run_as)
+                run_as_label(form.people, binding.binding.run_as)
             ),
             None => "Runs as you; only the company owner may name somebody else.".to_owned(),
         };
@@ -687,6 +699,17 @@ fn run_as_field(form: &BindingFormView<'_>) -> String {
         "An owner or admin who can see the desk; automatic runs use their authority.",
         &format!(r#"<select class="select w-full" name="run_as">{options}</select>"#),
     )
+}
+
+fn run_as_label(
+    people: &[ChoiceOption],
+    actor: crate::application::workflow::actions::ExecutionActor,
+) -> String {
+    use crate::application::workflow::actions::ExecutionActor;
+    match actor {
+        ExecutionActor::User(user) => person_label(people, user),
+        ExecutionActor::StandIn { standin_principal } => format!("Stand-in {standin_principal}"),
+    }
 }
 
 pub struct ChannelBindingsCard<'a> {

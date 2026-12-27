@@ -1,0 +1,20 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds: test
+
+1 test, 0 benchmarks
+
+running 1 test
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds ... reference attempt pair failed: Database error: error returned from database: update or delete on table "departments" violates foreign key constraint "sandbox_connection_stubs_company_id_unit_id_fkey" on table "sandbox_connection_stubs"
+
+thread 'adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds' (17566828) panicked at src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:846:9:
+assertion failed: Box::pin(sample(&pool, &source, &digest)).await.is_some()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6571 filtered out; finished in 12.00s
+

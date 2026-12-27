@@ -1,0 +1,2 @@
+plan/01-eval-sandbox-companies/phases/p01/docs/logs/ESC-P01-B1-R2.evidence.json: retained evidence valid {"FAIL": 1, "NOT EXERCISED": 2, "PASS": 13}
+1 evidence manifest(s) validated; declared results are not acceptance

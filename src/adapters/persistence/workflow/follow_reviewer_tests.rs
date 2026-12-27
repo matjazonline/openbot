@@ -239,7 +239,13 @@ async fn workflow_reviewer_follow_empty_role_stays_parked_and_repair_has_a_fresh
         repaired.reviewers[0].notice_event_id,
         before.reviewers[0].notice_event_id
     );
-    assert_eq!(repaired.reviewers[0].notice_assignment_revision.get(), 3);
+    assert_eq!(
+        repaired.reviewers[0]
+            .notice_assignment_revision
+            .unwrap()
+            .get(),
+        3
+    );
     assert_eq!(f.proposal().await, proposal);
     let facts:Vec<Value>=sqlx::query_scalar("SELECT content FROM workflow_people_role_resolutions WHERE company_id=$1 AND root_run_id=$2 ORDER BY resolution_revision")
         .bind(f.scope.company.as_uuid()).bind(f.scope.run.as_uuid()).fetch_all(f.people.role.p().pool()).await.unwrap();

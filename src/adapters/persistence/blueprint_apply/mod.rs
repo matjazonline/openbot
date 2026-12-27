@@ -36,6 +36,7 @@ mod hold;
 mod http_operations;
 mod procedures;
 mod record;
+pub mod sandbox_setup;
 mod schedules;
 mod skills;
 mod triggers;
@@ -234,6 +235,7 @@ async fn planned_on(
             command.origin,
             crate::application::ports::blueprint::ApplyOrigin::Agent(_)
         ),
+        setup: false,
     };
     let inputs = super::blueprint_plan::read(tx, &scope, &names).await?;
     let change = match plan::plan(
@@ -259,8 +261,9 @@ async fn planned_on(
         inputs: &inputs,
         application: id,
         hold,
+        setup: None,
     };
-    if let Err(refusal) = run_on(tx, &context, &change).await? {
+    if let Err(refusal) = run_on(tx, &context, &change, &mut Bound::default()).await? {
         return Ok(Err(refusal));
     }
     if !hold.bound_statements_on(tx).await? {
@@ -288,6 +291,7 @@ struct Context<'a> {
     application: Uuid,
     /// How long the apply may still hold the company row.
     hold: Hold,
+    setup: Option<&'a sandbox_setup::ApplySetup<'a>>,
 }
 
 impl Context<'_> {
@@ -387,14 +391,14 @@ async fn run_on(
     tx: &mut Transaction<'_, Postgres>,
     context: &Context<'_>,
     change: &ChangePlan,
+    bound: &mut Bound,
 ) -> AppResult<Result<(), ApplyRefusal>> {
-    let mut bound = Bound::default();
     for (index, step) in change.steps.iter().enumerate() {
         // An owner may set its own bounds (`update_channel_on`); a later step never inherits them.
         if context.hold.past_deadline() || !context.hold.bound_statements_on(tx).await? {
             return Ok(Err(ApplyRefusal::Deadline));
         }
-        match apply_step(tx, context, &mut bound, &step.operation).await {
+        match apply_step(tx, context, bound, &step.operation).await {
             Ok(()) => {}
             // The hold's own end: the apply as a whole ran out of time (10B-C006).
             Err(error) if context.hold.ended_by(&error) => return Ok(Err(ApplyRefusal::Deadline)),
@@ -407,6 +411,7 @@ async fn run_on(
                 | AppError::Conflict(_)
                 | AppError::Forbidden(_)
                 | AppError::NotFound(_)
+                | AppError::CloneOnlySetup
                 | AppError::ResourceOutsideUnit(_)),
             ) => {
                 return Ok(Err(ApplyRefusal::Operation {

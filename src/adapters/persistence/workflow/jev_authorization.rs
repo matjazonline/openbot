@@ -90,6 +90,11 @@ pub(in crate::adapters::persistence::workflow) async fn authorize_on(
 ) -> AppResult<JevCredential> {
     let started = tokio::time::Instant::now();
     let scope = claim.fence.scope;
+    crate::adapters::persistence::company::sandbox::require_live_credentials_on(
+        tx,
+        scope.company.as_uuid(),
+    )
+    .await?;
     // JEV uses its actual effect actor/requester and never creates a final response here.
     let actor = action_authority::prelock_on(
         tx,

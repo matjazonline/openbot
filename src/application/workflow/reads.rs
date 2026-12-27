@@ -82,7 +82,7 @@ pub struct BindingSummary {
     pub workflow: WorkflowId,
     pub version: VersionId,
     pub params: Value,
-    pub run_as: Uuid,
+    pub run_as: super::actions::ExecutionActor,
     pub message_trigger: Option<MessageTrigger>,
     pub escalation: Option<super::binding::EscalationPolicy>,
 }
@@ -99,7 +99,8 @@ pub struct RunSummary {
     pub state: String,
     pub waiting_reason: Option<String>,
     pub revision: u64,
-    pub actor: Uuid,
+    pub actor: super::actions::ExecutionActor,
+    pub sandbox_control: Option<Uuid>,
     pub parent: Option<RunId>,
     pub rerun_of: Option<RunId>,
     pub created_at: DateTime<Utc>,

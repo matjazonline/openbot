@@ -107,7 +107,10 @@ pub(super) async fn status_on(
         readiness: if !connection.enabled || connection.tool_grants.is_empty() || !has_sheet_grants
         {
             ResourceReadiness::Revoked
-        } else if connection.auth == McpAuth::Bearer && !connection.secret_set {
+        } else if connection.auth == McpAuth::Bearer
+            && !connection.secret_set
+            && !sandbox_run::is_sandbox_on(db, CompanyId::new(connection.company_id)).await?
+        {
             ResourceReadiness::Unavailable
         } else {
             ResourceReadiness::Ready
@@ -328,7 +331,7 @@ async fn current_version(
         .bind(company.as_uuid()).bind(connection).bind(name).fetch_optional(&mut **tx).await?)
 }
 
-async fn register_on(
+pub(in crate::adapters::persistence) async fn register_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
     connection: Uuid,
@@ -488,21 +491,35 @@ impl McpOperations for PostgresPersistence {
 
 #[async_trait]
 impl McpActionUse for PostgresPersistence {
+    async fn require_mcp_destination(&self, company: CompanyId) -> AppResult<()> {
+        super::super::mcp::require_mcp_destination_on(
+            &mut *self.pool().acquire().await?,
+            company.as_uuid(),
+        )
+        .await
+    }
+
     /// Its own short transaction: current company authority of the frozen actor, live run,
     /// connection readiness and approval, then the tenant-and-connection-bound credential.
     async fn mcp_use(&self, request: &ActionRequest) -> AppResult<McpUse> {
         let company = request.scope.company;
         let mut tx = begin_http(self).await?;
+        super::super::company::sandbox::require_live_credentials_on(&mut tx, company.as_uuid())
+            .await?;
         let prefix = action_authority::prelock_native_on(&mut tx, request.scope).await?;
         if let Some(prefix) = prefix {
-            if prefix.actor != Some(WorkflowActor::authenticated(request.context.actor)?) {
+            if prefix.actor
+                != Some(WorkflowActor::authenticated(
+                    request.context.actor.user_id()?,
+                )?)
+            {
                 return Err(missing());
             }
         } else {
             super::resources::authorize_use_on(
                 &mut tx,
                 company,
-                WorkflowActor::authenticated(request.context.actor)?,
+                WorkflowActor::authenticated(request.context.actor.user_id()?)?,
                 mcp_target(&request.target)?,
             )
             .await?;

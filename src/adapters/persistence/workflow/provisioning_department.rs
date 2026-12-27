@@ -292,7 +292,7 @@ pub(crate) async fn follow_department_lead_on(
         ))
         .await?
     };
-    if state.configuration.run_as() != actor {
+    if state.configuration.run_as() != actor.into() {
         let bundle = state.configuration.bundle().clone();
         let change = provisioned_reconfiguration(actor, &state, bundle).map_err(lifecycle_error)?;
         super::bindings::save_binding_on(tx, &change).await?;

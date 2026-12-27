@@ -1,0 +1,30 @@
+Base e1c8c8e87a8610fba2ec2aa9710a1ff2b1847418. Read-only fixture and tool preflight.
+cargo 1.99.1 (5f94df478 2026-08-27)
+rustc 1.99.1 (58cf8f9c3 2026-10-13)
+sqlx-cli-sqlx 0.8.6
+Darwin arm64
+v26.15.0
+11.21.3
+Version 1.55.1
+Network guard and PostgreSQL loopback probe
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+open_bots_test
+18.7 (Homebrew)
+pg_stat_statements
+auto
+top
+off
+Network guard and SQL status 0
+Browser and image tool availability
+ENOENT: Playwright Chromium absent at configured path
+System Google Chrome installed
+Docker CLI absent from PATH
+Additional fixture prerequisites
+t
+0
+0
+citext|1.8
+pg_stat_statements|1.12
+pgcrypto|1.4
+Browser override check
+Google Chrome 159.0.8154.113 

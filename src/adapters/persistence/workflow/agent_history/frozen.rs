@@ -108,8 +108,13 @@ pub(super) async fn freeze_on(
         // its capture flag stays what the first freeze decided (U7).
         return Ok(saved);
     }
-    let prepared = prepared.with_capture(capture);
+    let sandbox = sandbox_run::is_sandbox_on(db, fence.scope.company).await?;
+    let prepared = prepared.with_capture(capture && !sandbox);
     let prepared = match recall {
+        _ if sandbox && prepared.binds_memory() => {
+            let memory = super::recall::freeze_local_memory_on(db, fence, &prepared).await?;
+            prepared.with_memory(memory)?
+        }
         Some(fetched) if prepared.binds_memory() => {
             let memory =
                 super::recall::freeze_memory_on(db, fence, prepared.agent_id(), fetched).await?;
@@ -174,7 +179,7 @@ pub(super) async fn freeze_on(
 
 #[derive(sqlx::FromRow)]
 struct Audience {
-    actor_id: Uuid,
+    actor_id: Option<Uuid>,
     channel_id: Option<Uuid>,
     principal_id: Option<Uuid>,
     thread_id: Option<Uuid>,
@@ -211,8 +216,9 @@ pub(in crate::adapters::persistence::workflow) async fn audience_on(
             )
             .await?
         }
-        (Some("private_session" | "child_branch"), _) => {
-            super::super::knowledge::actor_level_on(db, scope.company, Some(facts.actor_id)).await?
+        (Some("private_session" | "child_branch" | "sandbox_run"), _) => {
+            super::super::knowledge::run_seat_level_on(db, scope.company, scope.run, facts.actor_id)
+                .await?
         }
         _ => return Err(invalid()),
     };

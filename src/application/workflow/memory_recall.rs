@@ -96,6 +96,14 @@ pub enum RecallValidation {
 
 #[async_trait]
 pub trait MemoryRecallPersistence: Send + Sync {
+    /// Sandbox recall is frozen locally by the preparation owner.
+    async fn uses_local_recall(
+        &self,
+        _company: crate::domain::workflow::CompanyId,
+    ) -> AppResult<bool> {
+        Ok(false)
+    }
+
     async fn recall_plan(
         &self,
         claim: &ClaimedWorkflow,
@@ -228,6 +236,13 @@ impl MemoryRecall {
         claim: &ClaimedWorkflow,
         policy: LeasePolicy,
     ) -> AppResult<RecallStep> {
+        if self
+            .persistence
+            .uses_local_recall(claim.fence.scope.company)
+            .await?
+        {
+            return Ok(RecallStep::None);
+        }
         let Some(client) = &self.client else {
             return Ok(RecallStep::None);
         };
@@ -347,6 +362,14 @@ impl MemoryRecall {
         prepared: &PreparedAgent,
         resumed: bool,
     ) -> AppResult<RecallValidation> {
+        if self
+            .persistence
+            .uses_local_recall(claim.fence.scope.company)
+            .await?
+        {
+            // The preparation owner already rechecked the local scope and replayed the frozen pack.
+            return Ok(RecallValidation::Valid);
+        }
         let pack = prepared
             .frozen_memory()
             .filter(|memory| !memory.namespaces.is_empty())

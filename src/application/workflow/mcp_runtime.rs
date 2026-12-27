@@ -3,7 +3,7 @@ use crate::application::{
     services::mcp_client::{McpClient, McpSession},
     workflow::{actions::*, lease::*, polling::WorkflowStepKind, worker::WorkflowHandler},
 };
-use crate::domain::workflow::ResourceName;
+use crate::domain::workflow::{CompanyId, ResourceName};
 use crate::entities::mcp::McpEndpoint;
 use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
@@ -54,6 +54,7 @@ pub struct McpUse {
 }
 #[async_trait]
 pub trait McpActionUse: Send + Sync {
+    async fn require_mcp_destination(&self, company: CompanyId) -> AppResult<()>;
     async fn mcp_use(&self, request: &ActionRequest) -> AppResult<McpUse>;
 }
 
@@ -163,7 +164,10 @@ where
             client: self.client.clone(),
             opened: Mutex::new(None),
         };
-        if state == ActionEffectState::Prepared && request.context.integration.is_none() {
+        if state == ActionEffectState::Prepared
+            && request.context.integration.is_none()
+            && matches!(request.context.actor, ExecutionActor::User(_))
+        {
             tokio::select! {
                 biased;
                 _ = cancel.cancelled() => return Ok(RemoteDispatchObservation::Interrupted),
@@ -274,6 +278,10 @@ struct McpCall<P> {
 }
 impl<P: McpActionUse> McpCall<P> {
     async fn open(&self, request: &ActionRequest) -> Result<(), Failure> {
+        self.persistence
+            .require_mcp_destination(request.scope.company)
+            .await
+            .map_err(Failure::Preparation)?;
         let usage = self
             .persistence
             .mcp_use(request)
@@ -353,6 +361,14 @@ impl<P: McpActionUse> RemoteAction for McpCall<P> {
         invocation: &ProviderInvocation,
     ) -> AppResult<Value> {
         let request = action.request();
+        if let Err(error) = self
+            .persistence
+            .require_mcp_destination(request.scope.company)
+            .await
+        {
+            self.close_unused().await;
+            return Err(error);
+        }
         let opened = match self.take() {
             Some(opened) => opened,
             // Only an evidence-permitted re-reservation reaches this: after the marker, any
@@ -398,6 +414,67 @@ impl<P: McpActionUse> RemoteAction for McpCall<P> {
         close(opened.session).await;
         Ok(result?.envelope())
     }
+}
+
+#[cfg(test)]
+pub(crate) async fn assert_mcp_destination_refused<P: McpActionUse>(
+    persistence: P,
+    client: Arc<dyn McpClient>,
+    request: ActionRequest,
+) {
+    use crate::{
+        app_error::AppError,
+        entities::mcp::{McpDiscoveredTool, McpToolName},
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct IdleSession(Arc<AtomicUsize>);
+
+    #[async_trait]
+    impl McpSession for IdleSession {
+        async fn discover(&self) -> AppResult<Vec<McpDiscoveredTool>> {
+            panic!("a denied session cannot discover");
+        }
+
+        async fn call_keyed(
+            &self,
+            _name: &McpToolName,
+            _arguments: Value,
+            _idempotency_key: Option<&str>,
+        ) -> AppResult<crate::services::mcp_client::McpCallResult> {
+            panic!("a denied session cannot call");
+        }
+
+        async fn close(self: Box<Self>) -> AppResult<()> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    let adapter = McpCall {
+        persistence,
+        client,
+        opened: Mutex::new(None),
+    };
+    assert!(matches!(adapter.open(&request).await,
+        Err(Failure::Preparation(AppError::BadRequest(reason)))
+            if reason == "MCP destination is prohibited or unavailable"
+    ));
+    assert!(adapter.take().is_none());
+    // Inject only an idle transport to verify the independent reentry gate after session open.
+    // The guarded tenant and the frozen request remain unchanged.
+    let closed = Arc::new(AtomicUsize::new(0));
+    *adapter.opened.lock().unwrap() = Some(Opened {
+        session: Box::new(IdleSession(closed.clone())),
+        credential_revision: 1,
+    });
+    let action = FrozenAction::restore(serde_json::to_value(request).unwrap()).unwrap();
+    let invocation = prepare_provider(&action, None, std::time::Duration::from_secs(30)).unwrap();
+    assert!(matches!(adapter.invoke(&action, &invocation).await,
+        Err(AppError::BadRequest(reason)) if reason == "MCP destination is prohibited or unavailable"
+    ));
+    assert!(adapter.take().is_none());
+    assert_eq!(closed.load(Ordering::SeqCst), 1);
 }
 
 fn fail(outcome: ActionStepOutcome<'_>) -> WorkflowHandlerResult {

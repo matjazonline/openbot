@@ -1,0 +1,6 @@
+main
+10898718dcbe001edb5068faa6d5cd0078f10b57
+Coordination r16 match
+6ad47a4a81192e63932e444d27adb18c588da3cd90d1f19ba4822d83c14d6e28  plan/01-eval-sandbox-companies/phases/p03/docs/logs/ESC-P03-B1-D6.txt
+base:   10898718dcbe001edb5068faa6d5cd0078f10b57
+digest: 9c6ba60d4e7d59b59eef393344689d6615bc361256952e0683d47fd055e9ab44

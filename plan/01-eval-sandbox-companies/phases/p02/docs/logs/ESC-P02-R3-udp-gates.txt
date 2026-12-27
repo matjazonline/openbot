@@ -1,0 +1,11 @@
+Sandbox egress inventory matched 1 outbound anchors.
+Sandbox egress inventory matched 1 outbound anchors.
+Sandbox egress inventory matched 4 outbound anchors.
+Sandbox egress boundary self-tests passed.
+Sandbox egress inventory matched 78 outbound anchors.
+......................
+----------------------------------------------------------------------
+Ran 22 tests in 0.039s
+
+OK
+integration boundary: production custody, DTO dependencies, nonserializable private results PASS

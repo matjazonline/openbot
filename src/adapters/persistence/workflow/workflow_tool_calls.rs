@@ -61,28 +61,20 @@ async fn authorize_call_on(
         run: scope.run,
         execution: scope.execution,
     };
-    let actor = action_authority::prelock_on(db, action_scope)
-        .await?
-        .ok_or_else(missing)?;
-    let binding_id: Uuid = sqlx::query_scalar(
-        "SELECT binding_id FROM workflow_runs WHERE company_id=$1 AND id=$2 AND actor_id=$3",
-    )
-    .bind(scope.company.as_uuid())
-    .bind(scope.run.as_uuid())
-    .bind(actor.user_id())
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or_else(missing)?;
-    let binding = admission_binding::read_saved_binding(
-        db,
-        scope.company,
-        WorkflowBindingId::new(binding_id),
-        scope.run.as_uuid(),
-    )
-    .await?;
+    let actor = if sandbox_run::is_sandbox_on(db, scope.company).await? {
+        lease::lock_lease_company_on(db, scope.company).await?;
+        sandbox_run::current_seat_on(db, scope.company, scope.run)
+            .await?
+            .0
+    } else {
+        action_authority::prelock_on(db, action_scope)
+            .await?
+            .ok_or_else(missing)?
+            .into()
+    };
+    let binding = channel_call_target::caller_binding_on(db, scope, actor).await?;
     let origin =
-        super::agent_origin::workflow_tool_on(db, action_scope, call, actor, binding.bundle())
-            .await?;
+        super::agent_origin::workflow_tool_on(db, action_scope, call, binding.bundle()).await?;
     let registration = workflow_tools::registration_on(db, scope.company, &call.name).await?;
     Ok(AuthorizedCall {
         action_scope,

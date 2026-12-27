@@ -204,6 +204,12 @@ pub enum JevAdmissionResult {
 }
 #[async_trait]
 pub trait JevExecutions: Send + Sync {
+    async fn sandbox_jev(
+        &self,
+        claim: &ClaimedWorkflow,
+        policy: LeasePolicy,
+    ) -> AppResult<Option<Value>>;
+
     async fn replay_jev(
         &self,
         claim: &ClaimedWorkflow,
@@ -268,6 +274,14 @@ impl<P: JevExecutions + JevAuthorization> JevRuntime<P> {
     async fn run(&self, claim: &ClaimedWorkflow) -> WorkflowHandlerResult {
         let request = JevRequest::prepare(&claim.activation.inputs)
             .map_err(|_| failure("jev.invalid_request", false))?;
+        if let Some(output) = self
+            .persistence
+            .sandbox_jev(claim, self.policy)
+            .await
+            .map_err(storage_failure)?
+        {
+            return Ok(output);
+        }
         let started = Instant::now();
         let deadline = claim
             .window
@@ -400,6 +414,9 @@ fn invalid() -> AppError {
     AppError::BadRequest("Invalid Jev request".into())
 }
 fn storage_failure(error: AppError) -> WorkflowFailure {
+    if let AppError::Execution(crate::app_error::ExecutionFailure::Sandbox(error)) = error {
+        return crate::application::workflow::actions::sandbox_step_failure(error);
+    }
     let retryable = !matches!(
         error,
         AppError::BadRequest(_) | AppError::NotFound(_) | AppError::InvalidCredentials

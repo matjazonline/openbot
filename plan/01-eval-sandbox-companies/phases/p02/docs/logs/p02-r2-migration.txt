@@ -1,0 +1,7 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+DROP DATABASE
+CREATE DATABASE
+Recreated the exclusive PostgreSQL 18.7 loopback database 63996/open_bots_test.
+fd31969e5794e92103f5b88eed12c5875b778f90268ebb823f5be97b2e6c23b6  migrations/20260817000000_init_schema.sql
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+Applied 20260817000000/migrate init schema (582.710584ms)

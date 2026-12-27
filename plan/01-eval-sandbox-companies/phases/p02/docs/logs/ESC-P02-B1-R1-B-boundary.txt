@@ -1,0 +1,8 @@
+known 1  Unclassified outbound site in src/file.rs (reqwest::Client::new, count 1)
+
+default 0 Sandbox egress inventory matched 0 outbound anchors.
+ 
+trailing 0 Sandbox egress inventory matched 0 outbound anchors.
+ 
+udp 0 Sandbox egress inventory matched 0 outbound anchors.
+ 

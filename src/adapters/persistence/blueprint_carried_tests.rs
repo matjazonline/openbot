@@ -19,7 +19,7 @@ use crate::domain::workflow::{DraftRevision, VersionId, WorkflowId};
 use crate::use_cases::agent::SpamScanning;
 
 /// A procedure a desk's message and a schedule can both start: every input is optional.
-pub(super) fn schedulable(workflow: Uuid, body: &str) -> String {
+pub(in crate::adapters::persistence) fn schedulable(workflow: Uuid, body: &str) -> String {
     format!(
         r#"format_version: 1
 workflow_id: {workflow}
@@ -57,7 +57,7 @@ limits: {{max_steps: 10, max_context_bytes: 65536}}
     )
 }
 
-pub(super) fn indented(text: &str, spaces: usize) -> String {
+pub(in crate::adapters::persistence) fn indented(text: &str, spaces: usize) -> String {
     let pad = " ".repeat(spaces);
     text.lines().map(|line| format!("{pad}{line}\n")).collect()
 }

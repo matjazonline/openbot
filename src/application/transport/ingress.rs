@@ -611,6 +611,8 @@ pub enum InboundOrigin {
     Internal(crate::transport::InternalRelayProof),
     /// Posted by a signed-in member through the application.
     Application,
+    /// Sealed local command attribution.
+    Sandbox(crate::application::workflow::sandbox_control::SandboxIngressProof),
 }
 
 impl InboundOrigin {
@@ -619,13 +621,14 @@ impl InboundOrigin {
             Self::External => "external",
             Self::Internal(_) => "internal",
             Self::Application => "application",
+            Self::Sandbox(_) => "sandbox",
         }
     }
 
     pub const fn relay_proof(self) -> Option<crate::transport::InternalRelayProof> {
         match self {
             Self::Internal(proof) => Some(proof),
-            Self::External | Self::Application => None,
+            Self::External | Self::Application | Self::Sandbox(_) => None,
         }
     }
 }

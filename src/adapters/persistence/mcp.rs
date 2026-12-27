@@ -12,6 +12,17 @@ use secrecy::{ExposeSecret, SecretString};
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
+/// Company classification is independent of the existence of a usable credential.
+pub(super) async fn require_mcp_destination_on(
+    db: &mut PgConnection,
+    company: Uuid,
+) -> AppResult<()> {
+    if super::company::sandbox::company_is_production_on(db, company).await? {
+        return Ok(());
+    }
+    crate::adapters::mcp::policy::EndpointPolicy::deny_all().validate_scope()
+}
+
 #[derive(sqlx::FromRow)]
 struct ConnectionRow {
     access_level: i16,
@@ -33,7 +44,7 @@ const CONNECTION_SELECT: &str = "SELECT connection.company_id, connection.id, co
     connection.endpoint_url, connection.enabled, connection.auth_type,
     CASE WHEN connection.integration_grant_id IS NOT NULL THEN jsonb_build_object('account',connection.integration_account_id,'grant',connection.integration_grant_id,'authorization',connection.integration_authorization,'grant_revision',connection.integration_grant_revision) END AS integration, connection.revision,
     connection.credential_revision, connection.discovery_json,
-    EXISTS(SELECT 1 FROM company_mcp_credentials AS credential WHERE credential.company_id = connection.company_id AND credential.connection_id = connection.id) AS secret_set,
+    CASE WHEN company_is_production(connection.company_id) THEN EXISTS(SELECT 1 FROM company_mcp_credentials AS credential WHERE credential.company_id = connection.company_id AND credential.connection_id = connection.id) ELSE false END AS secret_set,
     ARRAY(SELECT grant_row.tool_name FROM company_mcp_tool_grants AS grant_row WHERE grant_row.company_id = connection.company_id AND grant_row.connection_id = connection.id AND grant_row.revoked_at IS NULL ORDER BY grant_row.tool_name) AS tool_grants
     FROM company_mcp_connections AS connection";
 impl TryFrom<ConnectionRow> for CompanyMcpConnection {
@@ -182,6 +193,30 @@ pub(super) async fn connection_on(
         .bind(company).bind(id).fetch_optional(db).await?.map(TryInto::try_into).transpose()
 }
 
+/// Strict catalog projection for a coherent, read-only setup capture.
+pub(super) async fn setup_connection_on(
+    db: &mut PgConnection,
+    company: Uuid,
+    id: Uuid,
+    lock: bool,
+) -> AppResult<Option<CompanyMcpConnection>> {
+    let scope = if lock { " FOR SHARE OF connection" } else { "" };
+    let row = sqlx::query_as::<_, ConnectionRow>(&format!(
+        "{CONNECTION_SELECT} WHERE connection.company_id=$1 AND connection.id=$2 AND connection.deleted_at IS NULL{scope}"
+    ))
+    .bind(company)
+    .bind(id)
+    .fetch_optional(db)
+    .await?;
+    row.map(decode_publication_catalog).transpose()
+}
+
+fn decode_publication_catalog(row: ConnectionRow) -> AppResult<CompanyMcpConnection> {
+    let catalog =
+        read_catalog(row.discovery_json.clone(), row.tool_grants.clone()).map_err(invalid)?;
+    row.into_connection(Some(catalog))
+}
+
 /// Publication cannot quarantine invalid stored discovery into an apparently empty catalogue.
 /// Keep the ordinary settings-page projection separate; capture locks and validates the source.
 pub(super) async fn publication_connection_on(
@@ -212,13 +247,7 @@ pub(super) async fn publication_connection_with_locks_on(
     .bind(id)
     .fetch_optional(db)
     .await?;
-    row.map(|row| {
-        let catalog =
-            read_catalog(row.discovery_json.clone(), row.tool_grants.clone()).map_err(invalid)?;
-        // This exact row's catalog has passed strict validation; convert it once.
-        row.into_connection(Some(catalog))
-    })
-    .transpose()
+    row.map(decode_publication_catalog).transpose()
 }
 
 pub(super) async fn replace_grants(
@@ -238,6 +267,10 @@ pub(super) async fn replace_grants(
 }
 #[async_trait]
 impl McpPersistence for PostgresPersistence {
+    async fn require_mcp_destination(&self, company: Uuid) -> AppResult<()> {
+        require_mcp_destination_on(&mut *self.pool().acquire().await?, company).await
+    }
+
     async fn set_mcp_level(
         &self,
         command: crate::application::workflow::connection_level::ConnectionLevelCommand,
@@ -455,6 +488,7 @@ impl McpCredentialPersistence for PostgresPersistence {
         }
         let mut tx = self.pool.begin().await?;
         lock_company(&mut tx, company_id).await?;
+        super::company::sandbox::require_production_on(&mut tx, company_id).await?;
         let connection = get_connection(&mut tx, company_id, id).await?;
         if connection.unit_id != Some(unit_id) {
             return Err(not_found());
@@ -495,6 +529,7 @@ impl McpCredentialPersistence for PostgresPersistence {
         expected_revision: i64,
     ) -> AppResult<Option<SecretString>> {
         let mut tx = self.pool.begin().await?;
+        super::company::sandbox::require_live_credentials_on(&mut tx, company_id).await?;
         lock_company(&mut tx, company_id).await?;
         let connection = get_connection(&mut tx, company_id, id).await?;
         if connection.revision != expected_revision {

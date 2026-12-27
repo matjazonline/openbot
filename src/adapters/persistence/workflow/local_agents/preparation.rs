@@ -23,8 +23,9 @@ pub(super) async fn prepare_on(
         return Ok(call);
     }
     let inputs: LocalRunInputs = serde_json::from_value(inputs).map_err(|_| contract::invalid())?;
-    authorize_run_on(tx, scope.company, scope.run.as_uuid(), facts.actor).await?;
-    let captured = selection_on(tx, scope, facts.actor, &inputs).await?;
+    let actor = facts.actor.require_user()?;
+    authorize_run_on(tx, scope.company, scope.run.as_uuid(), actor).await?;
+    let captured = selection_on(tx, scope, actor, &inputs).await?;
     let deadline: DateTime<Utc> = sqlx::query_scalar(
         "SELECT LEAST(deadline,clock_timestamp()+interval '30 minutes') FROM workflow_runs WHERE company_id=$1 AND id=$2",
     ).bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).fetch_one(&mut **tx).await?;

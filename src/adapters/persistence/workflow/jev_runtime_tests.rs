@@ -9,6 +9,222 @@ use crate::application::workflow::{jev::*, lease::*, polling::*, worker::*};
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
 use tokio_util::sync::CancellationToken;
+
+#[tokio::test]
+async fn sandbox_tool_wall_local_agent_and_jev_capture_before_machine_or_provider_reservation() {
+    use crate::{
+        application::workflow::{
+            binding::BindingRunAs,
+            lifecycle::{
+                BindingLifecycle, StatedConfiguration, WorkflowDefinitions, prepared_configuration,
+                provisioned_activation,
+            },
+            sandbox_control::{SandboxController, SandboxScheduleFire},
+        },
+        entities::schedule::{ScheduleTimezone, ScheduleType, ScheduleWrite},
+        infra::workflow::WorkflowEngine,
+        use_cases::schedule::SchedulePersistence,
+    };
+    use std::{
+        collections::BTreeMap,
+        sync::atomic::{AtomicUsize, Ordering},
+    };
+
+    #[derive(Default)]
+    struct Provider(AtomicUsize);
+    #[async_trait::async_trait]
+    impl JevProvider for Provider {
+        async fn acquire(
+            &self,
+            _: tokio::time::Instant,
+        ) -> Result<Box<dyn JevProviderSlot>, JevError> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Err(JevError::Timeout)
+        }
+    }
+
+    let (fixture, seat, desk) =
+        Box::pin(super::sandbox_binding_setup_tests::ready_standin_desk()).await;
+    let p = &fixture.persistence;
+    let company = fixture.target.company;
+    let actor = fixture.target.actor;
+    let typesafe = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO company_typesafe_connections(company_id,id,sandbox_stub,enabled,models)
+                 VALUES($1,$2,true,false,ARRAY['jev-1.14.0'])",
+    )
+    .bind(company.as_uuid())
+    .bind(typesafe)
+    .execute(p.pool())
+    .await
+    .unwrap();
+    let provider = Arc::new(Provider::default());
+    let engine = WorkflowEngine::for_tests(p.clone()).with_jev_test_provider(provider.clone());
+    let services = engine.services();
+    let worker = WorkflowWorker {
+        port: p,
+        handler: engine.handler(),
+        notices: None,
+        worker: WorkflowWorkerId(Uuid::new_v4()),
+        lease: policy(),
+        poll: PollPolicy::new(Duration::from_millis(50), 8).unwrap(),
+        active_jobs: None,
+        monitoring: None,
+    };
+    for (operation, family) in [("local_agent.run", "local_agent"), ("jev.evaluate", "jev")] {
+        let definition =
+            serde_json::from_str(&registry::example(operation).unwrap().source).unwrap();
+        let version = fixture
+            .publish_workflow(WorkflowId::new(Uuid::new_v4()), definition)
+            .await;
+        let bundle = p
+            .selectable_version(company, version)
+            .await
+            .unwrap()
+            .unwrap();
+        let binding = WorkflowBindingId::new(Uuid::new_v4());
+        let resources = (family == "jev").then(|| {
+            BTreeMap::from([(
+                ResourceName::parse("service").unwrap(),
+                RuntimeResourceId::new(typesafe),
+            )])
+        });
+        let prepared = prepared_configuration(
+            BindingTarget {
+                company,
+                actor,
+                binding,
+            },
+            RelatedAssociation::Channel(RelatedChannelId::new(desk)),
+            None,
+            bundle,
+            StatedConfiguration {
+                params: json!({}),
+                resources,
+                run_as: BindingRunAs::StandIn(seat),
+                message_trigger: None,
+            },
+        )
+        .unwrap();
+        p.save_binding(prepared).await.unwrap();
+        let state = p.binding(company, binding).await.unwrap().unwrap();
+        p.save_binding(provisioned_activation(actor, &state, true).unwrap())
+            .await
+            .unwrap();
+        let schedule = SchedulePersistence::create(
+            p,
+            actor,
+            company,
+            desk,
+            ScheduleWrite {
+                name: format!("{family} fixture"),
+                schedule_type: ScheduleType::Interval,
+                interval_seconds: Some(3600),
+                scheduled_at: None,
+                timezone: ScheduleTimezone::utc(),
+                binding_id: binding.as_uuid(),
+                enabled: false,
+            },
+        )
+        .await
+        .unwrap();
+        let occurrence = services
+            .fire_sandbox_schedule(
+                SandboxController::Operator(actor),
+                &SandboxScheduleFire {
+                    company,
+                    schedule: schedule.id,
+                    key: IdempotencyKey::parse(format!("sandbox-{family}-run")).unwrap(),
+                },
+            )
+            .await
+            .unwrap();
+        let scope = sandbox_scheduled_jev_scope(p, company, occurrence).await;
+        worker
+            .process(
+                PollCandidate {
+                    work: PollWork::Job,
+                    scope,
+                },
+                &CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        let (captured, failure): (String, String) = sqlx::query_as(
+            "SELECT capture.payload->>'outcome',attempt.workflow_failure_code
+             FROM sandbox_intercepted_effects AS capture CROSS JOIN task_attempts AS attempt
+             WHERE capture.company_id=$1 AND capture.kind=$2 AND capture.source_execution_id=$3 AND attempt.task_id=$4",
+        ).bind(company.as_uuid()).bind(family).bind(scope.execution.as_uuid()).bind(scope.job.0).fetch_one(p.pool()).await.unwrap();
+        assert_eq!(
+            (captured.as_str(), failure.as_str()),
+            ("sandbox_no_fixture", "sandbox_no_fixture")
+        );
+        if family == "jev" {
+            let occurrence = services
+                .fire_sandbox_schedule(
+                    SandboxController::Operator(actor),
+                    &SandboxScheduleFire {
+                        company,
+                        schedule: schedule.id,
+                        key: IdempotencyKey::parse("sandbox-jev-credential").unwrap(),
+                    },
+                )
+                .await
+                .unwrap();
+            let scope = sandbox_scheduled_jev_scope(p, company, occurrence).await;
+            let claim = p
+                .claim_io(scope, worker.worker, policy())
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(matches!(
+                p.authorize_jev(&claim).await,
+                Err(AppError::Execution(
+                    crate::app_error::ExecutionFailure::Sandbox(
+                        crate::app_error::SandboxFailure::CredentialRefused
+                    )
+                ))
+            ));
+        }
+    }
+    assert_eq!(provider.0.load(Ordering::SeqCst), 0);
+    let external: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM workflow_action_dispatches WHERE company_id=$1),
+                (SELECT count(*) FROM workflow_jev_invocations WHERE company_id=$1)",
+    )
+    .bind(company.as_uuid())
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    assert_eq!(external, (0, 0));
+}
+
+async fn sandbox_scheduled_jev_scope(
+    p: &PostgresPersistence,
+    company: CompanyId,
+    occurrence: Uuid,
+) -> crate::application::workflow::activation::ActivationRequest {
+    use crate::application::workflow::activation::{ActivationRequest, WorkflowJobId};
+
+    let (run, execution, job): (Uuid, Uuid, Uuid) = sqlx::query_as(
+        "SELECT occurrence.run_id,execution.id,task.id FROM schedule_runs AS occurrence
+         JOIN workflow_executions AS execution ON execution.company_id=occurrence.company_id AND execution.run_id=occurrence.run_id
+         JOIN background_tasks AS task ON task.company_id=execution.company_id AND task.workflow_execution_id=execution.id
+         WHERE occurrence.company_id=$1 AND occurrence.id=$2",
+    )
+    .bind(company.as_uuid())
+    .bind(occurrence)
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    ActivationRequest {
+        company,
+        run: RunId::new(run),
+        execution: ExecutionId::new(execution),
+        job: WorkflowJobId(job),
+    }
+}
+
 fn policy() -> LeasePolicy {
     LeasePolicy::new(Duration::from_secs(30)).unwrap()
 }

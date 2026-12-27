@@ -81,7 +81,7 @@ impl PreparedNativeMcp {
                 company_id: identity.company,
                 params: json!({}),
                 resources: BTreeMap::from([(slot()?, RuntimeResourceId::new(*connection))]),
-                run_as: identity.actor,
+                run_as: identity.actor.into(),
                 message_trigger: None,
                 escalation: None,
             },

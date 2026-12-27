@@ -457,6 +457,23 @@ async fn live(tx: &mut PgConnection, claim: &ClaimedWorkflow, bound: &WriteBound
 
 #[async_trait]
 impl crate::application::workflow::memory::MemoryStepStore for PostgresPersistence {
+    async fn sandbox_memory_step(
+        &self,
+        claim: &ClaimedWorkflow,
+        save: bool,
+    ) -> AppResult<Option<Value>> {
+        use crate::application::workflow::actions::{SandboxEffectDispatcher, SandboxEffectKind};
+        let policy = LeasePolicy::new(std::time::Duration::from_secs(6))?;
+        self.dispatch_sandbox_step(
+            claim.fence,
+            policy,
+            SandboxEffectKind::Memory,
+            if save { SAVE } else { LOAD },
+            &claim.activation.inputs,
+        )
+        .await
+    }
+
     async fn authorize_memory_load(&self, claim: &ClaimedWorkflow) -> AppResult<LoadAuthorization> {
         let bound = bound("memory.authorize", claim)?;
         let attempt = bound
@@ -595,4 +612,60 @@ pub(super) async fn confirm_suspension(
     .await
     .map_err(|_| lease::timed_out())?
     .map_err(Into::into)
+}
+
+/// Resolve only the admitted, frozen step and its pinned unit. This path uses no live memory
+/// namespace or credential, and never derives its target from a caller's unit selection.
+pub(in crate::adapters::persistence) async fn memory_seed_target_on(
+    db: &mut PgConnection,
+    scope: crate::application::workflow::sandbox_control::SandboxFixtureScope,
+) -> AppResult<(crate::entities::department::DepartmentId, String, Value)> {
+    let (binding, step, inputs, job): (Uuid, String, Value, Uuid) = sqlx::query_as(
+        "SELECT run.binding_id,execution.step_id,execution.frozen_inputs,task.id
+         FROM workflow_runs AS run JOIN workflow_executions AS execution
+           ON (execution.company_id,execution.run_id)=(run.company_id,run.id)
+         JOIN background_tasks AS task ON (task.company_id,task.workflow_execution_id)=(execution.company_id,execution.id)
+         WHERE run.company_id=$1 AND run.id=$2 AND execution.id=$3
+           AND execution.frozen_inputs IS NOT NULL AND run.content_level >= $4
+         FOR SHARE OF run,execution",
+    ).bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(scope.execution.as_uuid())
+        .bind(scope.level.as_i16()).fetch_optional(&mut *db).await?.ok_or_else(missing)?;
+    let binding = admission_binding::read_saved_binding(
+        db,
+        scope.company,
+        WorkflowBindingId::new(binding),
+        scope.run.as_uuid(),
+    )
+    .await?;
+    let bundle = binding.bundle();
+    let step = StepId::parse(step).map_err(|_| invalid())?;
+    let checked = bundle
+        .compiled()
+        .graph()
+        .definition()
+        .steps
+        .get(&step)
+        .ok_or_else(missing)?;
+    if checked.step_type.as_str() != LOAD {
+        return Err(missing());
+    }
+    let selector = step_scope(bundle, &inputs)?;
+    if !matches!(selector, MemoryStepScope::Unit(_)) {
+        return Err(missing());
+    }
+    let access = step_scope_access_on(
+        db,
+        ActivationRequest {
+            company: scope.company,
+            run: scope.run,
+            execution: scope.execution,
+            job: crate::application::workflow::activation::WorkflowJobId(job),
+        },
+        selector,
+    )
+    .await?;
+    let NamespaceOwner::Unit(unit) = access.owner else {
+        return Err(missing());
+    };
+    Ok((unit, access.label, inputs))
 }

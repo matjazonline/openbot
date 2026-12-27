@@ -36,14 +36,43 @@ pub(super) async fn create(
 ) -> AppResult<()> {
     let write = unit_write(unit, bound, context.actor())?;
     // Boxed: creation provisions the unit's desk and follows its lead.
-    let created = Box::pin(create_unit_on(
-        tx,
-        context.templates,
-        context.scope(),
-        &write,
-        unit.lead,
-    ))
-    .await?;
+    let created = if let Some(setup) = context.setup {
+        let created = Box::pin(
+            crate::adapters::persistence::department::create_setup_unit_on(
+                tx,
+                setup.authority,
+                context.templates,
+                context.scope(),
+                &write,
+            ),
+        )
+        .await?;
+        if let Some(principal) = unit.lead {
+            crate::adapters::persistence::department::setup_placement_on(
+                tx,
+                setup.authority,
+                context.scope(),
+                created.id,
+                principal,
+                Some(DepartmentRoleAssignment {
+                    role: DepartmentRole::Lead,
+                    principal,
+                    decider: false,
+                }),
+            )
+            .await?;
+        }
+        created
+    } else {
+        Box::pin(create_unit_on(
+            tx,
+            context.templates,
+            context.scope(),
+            &write,
+            unit.lead,
+        ))
+        .await?
+    };
     bound.units.insert(unit.slug.to_string(), created.id);
     Ok(())
 }
@@ -54,6 +83,16 @@ pub(super) async fn update(
     unit: Uuid,
     changes: &UnitChanges,
 ) -> AppResult<()> {
+    if let Some(setup) = context.setup {
+        return crate::adapters::persistence::department::update_setup_unit_on(
+            tx,
+            setup.authority,
+            context.scope(),
+            DepartmentId::new(unit),
+            &unit_edit(changes),
+        )
+        .await;
+    }
     update_unit_on(
         tx,
         context.scope(),
@@ -87,6 +126,17 @@ pub(super) async fn add_member(
     principal: &PrincipalRef,
 ) -> AppResult<()> {
     let (unit, principal) = (bound.unit(unit)?, bound.principal(principal)?);
+    if let Some(setup) = context.setup {
+        return crate::adapters::persistence::department::setup_placement_on(
+            tx,
+            setup.authority,
+            context.scope(),
+            unit,
+            principal,
+            None,
+        )
+        .await;
+    }
     add_member_on(tx, context.scope(), unit, principal).await?;
     Ok(())
 }
@@ -121,6 +171,17 @@ pub(super) async fn assign_role(
         principal: bound.principal(holder.principal)?,
         decider,
     };
+    if let Some(setup) = context.setup {
+        return crate::adapters::persistence::department::setup_placement_on(
+            tx,
+            setup.authority,
+            context.scope(),
+            bound.unit(holder.unit)?,
+            assignment.principal,
+            Some(assignment),
+        )
+        .await;
+    }
     // Boxed: an assignment follows the lead and refreshes reviewer routing.
     Box::pin(assign_department_role_on(
         tx,

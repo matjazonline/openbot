@@ -137,6 +137,8 @@ impl InboundEventInbox for PostgresPersistence {
         &self,
         event: AuthenticatedInboundEvent,
     ) -> AppResult<InboundEventStoreOutcome> {
+        let mut db = self.pool.acquire().await?;
+        super::company::sandbox::require_production_on(&mut db, event.company_id).await?;
         let id = InboundEventId::random();
         let digest = event.digest();
         let safe_header_facts = serde_json::to_value(&event.safe_header_facts)
@@ -162,7 +164,7 @@ impl InboundEventInbox for PostgresPersistence {
         .bind(digest.as_bytes().as_slice())
         .bind(safe_header_facts)
         .bind(event.received_at)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *db)
         .await
         .map_err(AppError::from)?;
 
@@ -183,7 +185,7 @@ impl InboundEventInbox for PostgresPersistence {
         .bind(event.company_id)
         .bind(event.transport.as_str())
         .bind(event.external_event_key.as_str())
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *db)
         .await
         .map_err(AppError::from)?;
         let Some((existing_id, installation_id, content_hash)) = existing else {
@@ -220,6 +222,7 @@ impl InboundEventQueue for PostgresPersistence {
                    SELECT event.id
                      FROM inbound_events AS event
                     WHERE event.status IN ('pending', 'retryable')
+                      AND company_is_production(event.company_id)
                       AND event.available_at <= CURRENT_TIMESTAMP
                     ORDER BY event.available_at, event.received_at, event.id
                       FOR UPDATE SKIP LOCKED

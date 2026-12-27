@@ -1,0 +1,39 @@
+    Checking open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+error[E0603]: struct import `ChannelWrite` is private
+  --> src/adapters/persistence/workflow/sandbox_reviewer_tests.rs:83:40
+   |
+83 |             crate::use_cases::channel::ChannelWrite {
+   |                                        ^^^^^^^^^^^^ private struct import
+   |
+note: the struct import `ChannelWrite` is defined here...
+  --> src/application/use_cases/channel.rs:4:40
+   |
+ 4 |     ChannelPersistence, ChannelUpdate, ChannelWrite, RoomCreate, RoomRosterChange,
+   |                                        ^^^^^^^^^^^^
+note: ...and refers to the struct `ChannelWrite` which is defined here
+  --> src/application/ports/channel.rs:19:1
+   |
+19 | pub struct ChannelWrite {
+   | ^^^^^^^^^^^^^^^^^^^^^^^ you could import this directly
+help: consider importing this struct instead
+   |
+83 -             crate::use_cases::channel::ChannelWrite {
+83 +             crate::ports::channel::ChannelWrite {
+   |
+
+error[E0308]: mismatched types
+  --> src/adapters/http/pages/mcp_tests.rs:23:23
+   |
+23 |     let html = detail(company, &c, &draft);
+   |                ------ ^^^^^^^ expected `&Company`, found `Uuid`
+   |                |
+   |                arguments to this function are incorrect
+   |
+note: function defined here
+  --> src/adapters/http/pages/mcp.rs:71:8
+   |
+71 | pub fn detail(
+   |        ^^^^^^
+72 |     context: &crate::entities::company::Company,
+   |     -------------------------------------------
+

@@ -17,6 +17,7 @@ use crate::domain::entities::schedule::{
     ChannelSchedule, ClaimedScheduleRun, OccurrenceStatus, ScheduleRun, ScheduleTimezone,
     ScheduleType, ScheduleWrite,
 };
+use crate::entities::department::DepartmentId;
 use chrono::{DateTime, Utc};
 use std::str::FromStr;
 
@@ -242,14 +243,18 @@ async fn incompatibility(
             "the workflow input schema does not accept the schedule input (scheduled_for)",
         ));
     }
-    match association::authorize_association(
-        tx,
-        company,
-        configuration.run_as(),
-        channel_association(channel),
-    )
-    .await
-    {
+    let association = channel_association(channel);
+    let access = match configuration.run_as() {
+        binding::BindingRunAs::User(actor) => {
+            association::authorize_association(tx, company, actor, association).await
+        }
+        binding::BindingRunAs::StandIn(standin) => {
+            bindings::check_standin_association_on(tx, company, standin, association)
+                .await
+                .map(drop)
+        }
+    };
+    match access {
         Ok(()) => Ok(None),
         Err(AppError::NotFound(_)) => Ok(Some(
             "binding.run_as_cannot_see_desk: the binding's run-as member cannot see the schedule's channel",
@@ -382,6 +387,35 @@ pub(in crate::adapters::persistence) async fn create_on(
     write: &ScheduleWrite,
 ) -> AppResult<ChannelSchedule> {
     authorize_channel(tx, company, actor, channel_id).await?;
+    insert_schedule_on(tx, company, channel_id, write).await
+}
+
+pub(in crate::adapters::persistence) async fn create_setup_schedule_on(
+    tx: &mut Transaction<'_, Postgres>,
+    proof: &crate::adapters::persistence::company::sandbox::BindingSetupAuthority,
+    company: CompanyId,
+    actor: WorkflowActor,
+    channel: Uuid,
+    write: &ScheduleWrite,
+) -> AppResult<ChannelSchedule> {
+    let unit: Uuid =
+        sqlx::query_scalar("SELECT department_id FROM channels WHERE company_id=$1 AND id=$2")
+            .bind(company.as_uuid())
+            .bind(channel)
+            .fetch_one(&mut **tx)
+            .await?;
+    proof
+        .verify_unit_on(tx, company, actor, DepartmentId::new(unit))
+        .await?;
+    insert_schedule_on(tx, company, channel, write).await
+}
+
+async fn insert_schedule_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    channel_id: Uuid,
+    write: &ScheduleWrite,
+) -> AppResult<ChannelSchedule> {
     require_active_desk_on(tx, company, channel_id).await?;
     refuse_room_on(tx, company, channel_id).await?;
     let binding_channel = check_binding(tx, company, write.binding_id, channel_id).await?;
@@ -502,7 +536,7 @@ async fn binding_run_as_on(
     company: CompanyId,
     binding_id: Uuid,
 ) -> AppResult<Option<Uuid>> {
-    Ok(sqlx::query_scalar(
+    Ok(sqlx::query_scalar::<_, Option<Uuid>>(
         "SELECT revision.run_as_user_id FROM workflow_bindings AS binding \
          JOIN workflow_binding_revisions AS revision \
            ON revision.company_id = binding.company_id \
@@ -513,7 +547,8 @@ async fn binding_run_as_on(
     .bind(company.as_uuid())
     .bind(binding_id)
     .fetch_optional(db)
-    .await?)
+    .await?
+    .flatten())
 }
 
 async fn schedule_run_as_on(
@@ -521,7 +556,7 @@ async fn schedule_run_as_on(
     company: CompanyId,
     schedule_id: Uuid,
 ) -> AppResult<Option<Uuid>> {
-    Ok(sqlx::query_scalar(
+    Ok(sqlx::query_scalar::<_, Option<Uuid>>(
         "SELECT revision.run_as_user_id FROM channel_schedules AS schedule \
          JOIN workflow_bindings AS binding \
            ON binding.company_id = schedule.company_id AND binding.id = schedule.binding_id \
@@ -534,7 +569,8 @@ async fn schedule_run_as_on(
     .bind(company.as_uuid())
     .bind(schedule_id)
     .fetch_optional(db)
-    .await?)
+    .await?
+    .flatten())
 }
 
 /// Plan 11 04D (`11A-P04-B1-F2`): pre-lock the target binding's `run_as` account alongside
@@ -673,6 +709,11 @@ impl SchedulePersistence for PostgresPersistence {
         command_key: &str,
     ) -> AppResult<Uuid> {
         let mut tx = super::management::begin(self, company, actor).await?;
+        crate::adapters::persistence::company::sandbox::require_production_on(
+            &mut tx,
+            company.as_uuid(),
+        )
+        .await?;
         let schedule = managed(&mut tx, company, actor, id).await?;
         association::authorize_association(
             &mut tx,
@@ -895,6 +936,7 @@ impl ScheduleOccurrences for PostgresPersistence {
             "SELECT schedule.id, schedule.company_id, schedule.channel_id, schedule.binding_id, \
                     schedule.next_run_at FROM channel_schedules AS schedule \
              WHERE schedule.enabled AND schedule.next_run_at IS NOT NULL \
+               AND company_is_production(schedule.company_id) \
                AND schedule.next_run_at <= CURRENT_TIMESTAMP \
                AND NOT EXISTS (SELECT 1 FROM channels AS desk JOIN departments AS unit \
                    ON unit.company_id = desk.company_id AND unit.id = desk.department_id \
@@ -950,12 +992,12 @@ impl ScheduleOccurrences for PostgresPersistence {
         let claimed = sqlx::query_as::<_, ClaimedRow>(&format!(
             "WITH candidates AS ( \
                SELECT id FROM schedule_runs \
-               WHERE (materialization_status = 'pending' \
+               WHERE company_is_production(company_id) AND ((materialization_status = 'pending' \
                       AND materialization_available_at <= CURRENT_TIMESTAMP \
                       AND materialization_attempts < 5) \
                   OR (materialization_status = 'materializing' \
                       AND materialization_lock_expires_at <= CURRENT_TIMESTAMP \
-                      AND materialization_attempts < 5) \
+                      AND materialization_attempts < 5)) \
                ORDER BY materialization_available_at, created_at, id \
                FOR UPDATE SKIP LOCKED LIMIT $1 \
              ) \
@@ -977,6 +1019,46 @@ impl ScheduleOccurrences for PostgresPersistence {
         Ok(claimed.into_iter().map(ClaimedScheduleRun::from).collect())
     }
 
+    async fn claim_sandbox_fires(
+        &self,
+        worker: ScheduleWorkerId,
+        lease_until: DateTime<Utc>,
+        page: i64,
+    ) -> AppResult<Vec<ClaimedScheduleRun>> {
+        let rows = sqlx::query_as::<_, ClaimedRow>(&format!(
+            "WITH candidates AS (
+                SELECT occurrence.id FROM schedule_runs AS occurrence
+                JOIN sandbox_control_receipts AS receipt
+                  ON receipt.company_id=occurrence.company_id AND receipt.id=occurrence.sandbox_control_id
+                 AND receipt.kind='fire_schedule' AND receipt.target_schedule_id=occurrence.schedule_id
+                 AND receipt.target_channel_id=occurrence.channel_id AND receipt.target_binding_id=occurrence.binding_id
+                WHERE NOT company_is_production(occurrence.company_id)
+                  AND occurrence.command_key='sandbox:' || receipt.id::text
+                  AND occurrence.materialization_attempts<5
+                  AND ((occurrence.materialization_status='pending'
+                        AND occurrence.materialization_available_at<=CURRENT_TIMESTAMP)
+                    OR (occurrence.materialization_status='materializing'
+                        AND occurrence.materialization_lock_expires_at<=CURRENT_TIMESTAMP))
+                ORDER BY occurrence.materialization_available_at, occurrence.created_at, occurrence.id
+                LIMIT $1 FOR UPDATE OF occurrence SKIP LOCKED
+            )
+            UPDATE schedule_runs AS run
+               SET materialization_status='materializing',
+                   materialization_attempts=materialization_attempts+1,
+                   materialization_worker_id=$2, materialization_generation=gen_random_uuid(),
+                   materialization_locked_at=CURRENT_TIMESTAMP, materialization_lock_expires_at=$3,
+                   updated_at=CURRENT_TIMESTAMP
+              FROM candidates WHERE run.id=candidates.id
+            {CLAIMED}"
+        ))
+        .bind(page.clamp(1, 100))
+        .bind(worker.0)
+        .bind(lease_until)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().map(ClaimedScheduleRun::from).collect())
+    }
+
     async fn claim_occurrence(
         &self,
         company: CompanyId,
@@ -992,6 +1074,7 @@ impl ScheduleOccurrences for PostgresPersistence {
                  materialization_locked_at = CURRENT_TIMESTAMP, materialization_lock_expires_at = $4, \
                  updated_at = CURRENT_TIMESTAMP \
              WHERE run.company_id = $1 AND run.id = $2 AND run.materialization_attempts < 5 \
+               AND (public.company_is_production(run.company_id) OR run.sandbox_control_id IS NOT NULL) \
                AND ((run.materialization_status = 'pending' \
                      AND run.materialization_available_at <= CURRENT_TIMESTAMP) \
                  OR (run.materialization_status = 'materializing' \
@@ -1006,6 +1089,99 @@ impl ScheduleOccurrences for PostgresPersistence {
         .await
         .map(|row| row.map(ClaimedScheduleRun::from))
         .map_err(Into::into)
+    }
+
+    async fn admit_sandbox_occurrence(
+        &self,
+        claim: OccurrenceClaim,
+    ) -> AppResult<Option<AdmissionResult>> {
+        let company = claim.company;
+        let sandbox: bool = sqlx::query_scalar("SELECT NOT public.company_is_production($1)")
+            .bind(company.as_uuid())
+            .fetch_one(self.pool())
+            .await?;
+        if !sandbox {
+            return Ok(None);
+        }
+        let mut tx = self.pool.begin().await?;
+        lease::lock_lease_company_on(&mut tx, company).await?;
+        #[derive(sqlx::FromRow)]
+        struct Accepted {
+            schedule_id: Uuid,
+            channel_id: Uuid,
+            binding_id: Uuid,
+            target_binding_revision: i64,
+            control: Uuid,
+            scheduled_for: DateTime<Utc>,
+        }
+        let owned: Option<Accepted> = sqlx::query_as(
+            "SELECT occurrence.schedule_id,occurrence.channel_id,occurrence.binding_id,
+                    receipt.target_binding_revision,receipt.id AS control,occurrence.scheduled_for
+               FROM schedule_runs AS occurrence
+               JOIN sandbox_control_receipts AS receipt ON receipt.company_id=occurrence.company_id
+                    AND receipt.id=occurrence.sandbox_control_id AND receipt.kind='fire_schedule'
+              WHERE occurrence.company_id=$1 AND occurrence.id=$2
+                AND occurrence.materialization_status='materializing'
+                AND occurrence.materialization_worker_id=$3 AND occurrence.materialization_generation=$4
+                AND occurrence.materialization_lock_expires_at>clock_timestamp() FOR UPDATE OF occurrence",
+        ).bind(company.as_uuid()).bind(claim.occurrence).bind(claim.worker.0).bind(claim.generation)
+            .fetch_optional(&mut *tx).await?;
+        let Some(owned) = owned else {
+            return Ok(Some(AdmissionResult::Stale));
+        };
+        let association = channel_association(owned.channel_id);
+        let selected = BindingRevision::new(
+            u64::try_from(owned.target_binding_revision).map_err(|_| invalid())?,
+        )
+        .ok_or_else(invalid)?;
+        let binding = binding_rows::read_binding_at(
+            &mut tx,
+            company,
+            WorkflowBindingId::new(owned.binding_id),
+            Some(selected),
+        )
+        .await?
+        .ok_or_else(missing)?;
+        if binding.association != association || !binding.active {
+            return Err(missing());
+        }
+        let run = sandbox_run::admit_on(
+            &mut tx,
+            sandbox_run::ControlledAdmission {
+                company,
+                binding: &binding.configuration,
+                association,
+                content: crate::entities::access_level::AccessLevel::PUBLIC,
+                exact: true,
+                trigger: TriggerRef::new(
+                    company,
+                    TriggerId::new(claim.occurrence),
+                    TriggerSource::Schedule {
+                        schedule_id: crate::domain::workflow::ScheduleId::new(owned.schedule_id),
+                        occurrence_id: crate::domain::workflow::ScheduleOccurrenceId::new(
+                            claim.occurrence,
+                        ),
+                    },
+                )
+                .map_err(|_| invalid())?,
+                correlation: owned.control,
+                input: &crate::application::workflow::triggers::ScheduleTriggerInput {
+                    scheduled_for: owned.scheduled_for,
+                }
+                .to_value(),
+                control: owned.control,
+                room: None,
+            },
+        )
+        .await?;
+        sqlx::query(
+            "UPDATE schedule_runs SET run_id=$3,last_error=NULL,materialization_status='materialized',
+                    materialization_worker_id=NULL,materialization_generation=NULL,
+                    materialization_locked_at=NULL,materialization_lock_expires_at=NULL,updated_at=clock_timestamp()
+              WHERE company_id=$1 AND id=$2",
+        ).bind(company.as_uuid()).bind(claim.occurrence).bind(run.as_uuid()).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(Some(AdmissionResult::Created(run)))
     }
 
     async fn schedule_binding(

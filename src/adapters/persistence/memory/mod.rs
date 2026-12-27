@@ -71,6 +71,20 @@ pub(crate) async fn memory_enabled_on(
     .await?)
 }
 
+/// A live sandbox's authored memory contracts use its local fixtures.
+pub(crate) async fn local_memory_on(
+    db: &mut sqlx::PgConnection,
+    company: crate::domain::workflow::CompanyId,
+) -> AppResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sandbox_companies WHERE company_id=$1
+                       AND status IN ('creating','ready') AND expires_at>clock_timestamp())",
+    )
+    .bind(company.as_uuid())
+    .fetch_one(db)
+    .await?)
+}
+
 #[cfg(test)]
 #[path = "delivery_tests.rs"]
 mod delivery_tests;

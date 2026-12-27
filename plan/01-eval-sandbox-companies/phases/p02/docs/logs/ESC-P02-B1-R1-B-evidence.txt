@@ -1,0 +1,4 @@
+7550ce507679e9484eee7dc2d3aefacb706381763f2d84aee93c1a53d039f7f5 Counter({'PASS': 12, 'NOT EXERCISED': 5, 'FAIL': 3})
+Verified 34 listed output hashes
+Main inventory 266 passed including supplemental 269 missing set()
+Independent focused test names 33

@@ -1450,3 +1450,6 @@ async fn jsonb_row_context_delivery_reports_id_before_creating_queue_rows() {
         DeliveryStatus::Pending
     );
 }
+
+#[path = "sandbox_egress_tests.rs"]
+mod sandbox_egress_tests;

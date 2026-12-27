@@ -1,0 +1,6 @@
+main
+10898718dcbe001edb5068faa6d5cd0078f10b57
+Coordination r12 match
+whitespace pass
+base:   10898718dcbe001edb5068faa6d5cd0078f10b57
+digest: 7550ce507679e9484eee7dc2d3aefacb706381763f2d84aee93c1a53d039f7f5

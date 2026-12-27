@@ -1,0 +1,27 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 3 tests
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::private_agent::smtp::sandbox_ingress_refusal_smtp_data_refuses_both_sandbox_kinds_and_accepts_production ... 
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::private_agent::smtp::sandbox_ingress_refusal_smtp_data_refuses_both_sandbox_kinds_and_accepts_production' (14069972) panicked at src/adapters/persistence/workflow/public_desk_private_agent_smtp_tests.rs:224:10:
+called `Result::unwrap()` on an `Err` value: NotFound("Workflow resource")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_identity_cross_desk_call_uses_destination_seat_and_original_controller ... 
+thread 'adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_identity_cross_desk_call_uses_destination_seat_and_original_controller' (14070240) panicked at src/adapters/persistence/workflow/sandbox_learning_tests.rs:438:10:
+called `Result::unwrap()` on an `Err` value: Conflict("Workflow lifecycle revision or command conflict")
+FAILED
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers ... 2026-12-26T18:46:52.946326Z  WARN open_bots::adapters::persistence::workflow::learning_steps: learning step storage error step="learning.gather" error=Database("error occurred while decoding column \"run_as_user_id\": unexpected null; try decoding as an `Option`")
+
+thread 'adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers' (14070436) panicked at src/adapters/persistence/workflow/sandbox_learning_tests.rs:952:5:
+the real gather and branch steps should schedule a model execution
+FAILED
+
+failures:
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::private_agent::smtp::sandbox_ingress_refusal_smtp_data_refuses_both_sandbox_kinds_and_accepts_production
+    adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_identity_cross_desk_call_uses_destination_seat_and_original_controller
+    adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers
+
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 6538 filtered out; finished in 13.06s
+

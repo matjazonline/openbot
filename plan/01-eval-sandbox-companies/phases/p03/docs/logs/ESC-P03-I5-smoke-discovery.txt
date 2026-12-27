@@ -1,0 +1,65 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+warning: type `ActiveAgent` is more private than the item `ApplySetup::agents`
+  --> src/adapters/persistence/blueprint_apply/sandbox_setup/mod.rs:54:5
+   |
+54 |     pub agents: &'a BTreeMap<String, Option<document::ActiveAgent>>,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ field `ApplySetup::agents` is reachable at visibility `pub(in crate::adapters::persistence::blueprint_apply)`
+   |
+note: but type `ActiveAgent` is only usable at visibility `pub(in crate::adapters::persistence::blueprint_apply::sandbox_setup)`
+  --> src/adapters/persistence/blueprint_apply/sandbox_setup/document.rs:49:1
+   |
+49 | pub(super) struct ActiveAgent {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: `#[warn(private_interfaces)]` on by default
+
+error: type `ActiveAgent` is private
+   --> src/adapters/persistence/blueprint_apply/agents.rs:103:18
+    |
+103 |     let active = setup.agents.get(agent.slug.as_str()).ok_or_else(unbound)?;
+    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ private type
+
+error: type `ActiveAgent` is private
+   --> src/adapters/persistence/blueprint_apply/agents.rs:110:27
+    |
+110 |     if let Some(active) = active {
+    |                           ^^^^^^ private type
+
+error: type `ActiveAgent` is private
+   --> src/adapters/persistence/blueprint_apply/agents.rs:110:12
+    |
+110 |     if let Some(active) = active {
+    |            ^^^^^^^^^^^^ private type
+
+error: type `ActiveAgent` is private
+   --> src/adapters/persistence/blueprint_apply/agents.rs:112:21
+    |
+112 |         let model = active.model.as_ref().ok_or_else(|| {
+    |                     ^^^^^^ private type
+
+error: type `ActiveAgent` is private
+   --> src/adapters/persistence/blueprint_apply/agents.rs:117:40
+    |
+117 |         published.system_prompt = Some(active.instructions.clone());
+    |                                        ^^^^^^ private type
+
+error: type `ActiveAgent` is private
+   --> src/adapters/persistence/blueprint_apply/agents.rs:118:40
+    |
+118 |         published.native_permissions = active.native_permissions;
+    |                                        ^^^^^^ private type
+
+error: type `ActiveAgent` is private
+   --> src/adapters/persistence/blueprint_apply/agents.rs:119:31
+    |
+119 |         published.skill_ids = active
+    |                               ^^^^^^ private type
+
+error: type `ActiveAgent` is private
+   --> src/adapters/persistence/blueprint_apply/agents.rs:125:31
+    |
+125 |         let published_tools = active
+    |                               ^^^^^^ private type
+
+warning: `open_bots` (lib test) generated 1 warning
+error: could not compile `open_bots` (lib test) due to 8 previous errors; 1 warning emitted

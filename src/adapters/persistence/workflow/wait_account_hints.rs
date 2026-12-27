@@ -145,14 +145,13 @@ pub(super) async fn prelock_on(
 ) -> AppResult<Accounts> {
     let observed = Box::pin(purpose_on(db, scope)).await?;
     let owned = if observed == Accounts::Reply {
-        let reply = action_authority::prelock_reply_on(
+        let reply = action_authority::prelock_final_response_on(
             db,
             ActionScope {
                 company: scope.company,
                 run: scope.run,
                 execution: scope.execution,
             },
-            None,
         )
         .await;
         match reply {

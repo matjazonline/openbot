@@ -1414,6 +1414,9 @@ mod tests {
         let channel_id = Uuid::new_v4();
         let company_persistence = Arc::new(
             MockCompanyPersistence::new(vec![Company {
+                kind: crate::entities::company::CompanyKind::Production,
+                source_company_id: None,
+                sandbox_display: None,
                 allow_agent_procedures: false,
                 id: company_id,
                 user_id: owner_id,
@@ -1482,6 +1485,9 @@ mod tests {
         let other_company_id = Uuid::new_v4();
 
         let company = |id| Company {
+            kind: crate::entities::company::CompanyKind::Production,
+            source_company_id: None,
+            sandbox_display: None,
             allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id,
@@ -1589,6 +1595,9 @@ mod tests {
         let company_id = Uuid::new_v4();
         let company_persistence = Arc::new(
             MockCompanyPersistence::new(vec![Company {
+                kind: crate::entities::company::CompanyKind::Production,
+                source_company_id: None,
+                sandbox_display: None,
                 allow_agent_procedures: false,
                 channel_defaults: Default::default(),
                 id: company_id,
@@ -1687,6 +1696,9 @@ mod tests {
 
         let company_persistence = Arc::new(
             MockCompanyPersistence::new(vec![Company {
+                kind: crate::entities::company::CompanyKind::Production,
+                source_company_id: None,
+                sandbox_display: None,
                 allow_agent_procedures: false,
                 channel_defaults: Default::default(),
                 id: company_id,
@@ -2003,6 +2015,9 @@ mod tests {
 
         let company_persistence = Arc::new(
             MockCompanyPersistence::new(vec![Company {
+                kind: crate::entities::company::CompanyKind::Production,
+                source_company_id: None,
+                sandbox_display: None,
                 allow_agent_procedures: false,
                 channel_defaults: Default::default(),
                 id: company_id,
@@ -2115,6 +2130,9 @@ mod tests {
 
         let company_persistence = Arc::new(
             MockCompanyPersistence::new(vec![Company {
+                kind: crate::entities::company::CompanyKind::Production,
+                source_company_id: None,
+                sandbox_display: None,
                 allow_agent_procedures: false,
                 channel_defaults: Default::default(),
                 id: company_id,

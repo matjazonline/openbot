@@ -648,6 +648,10 @@ struct CompanyAccount {
 
 #[async_trait]
 impl crate::adapters::protocols::email::mail::CompanyMailTransports for CompanyAccount {
+    async fn require_delivery_company(&self, _: Uuid) -> AppResult<()> {
+        Ok(())
+    }
+
     async fn transport_for(
         &self,
         company_id: Option<Uuid>,

@@ -216,3 +216,6 @@ async fn workflow_reviewer_principal_insert_derives_label_and_decision_ui_escape
     assert_eq!(actual, expected);
     assert_ne!(actual, "forged");
 }
+
+#[path = "sandbox_reviewer_tests.rs"]
+mod sandbox_reviewer_tests;

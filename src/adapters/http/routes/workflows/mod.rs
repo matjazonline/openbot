@@ -90,6 +90,10 @@ pub fn router() -> Router<AppState> {
         )
         .route("/ui/workflow-decisions/{decision_id}", get(decisions::page))
         .route(
+            "/ui/workflow-decisions/{decision_id}/sandbox-submit",
+            post(decisions::ui_submit_sandbox),
+        )
+        .route(
             &format!("{company}/workflow-escalations/{{decision_id}}"),
             get(escalations::read),
         )

@@ -63,8 +63,7 @@ async fn decision_card_audience_is_the_reviewers_conversation_only() {
     let reviewers = PreparedReviewers::Synchronous {
         reviewers: vec![Reviewer {
             principal_id: reviewer.as_uuid(),
-            email: "reviewer@example.test".into(),
-            decision_email: false,
+            notice: ReviewerNotice::OptedOut,
         }],
         composed: Vec::new(),
     };

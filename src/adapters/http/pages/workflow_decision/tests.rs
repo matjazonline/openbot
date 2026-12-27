@@ -21,6 +21,7 @@ fn view() -> DecisionView {
         ),
         feedback_required: vec!["revise".into()],
         can_submit: true,
+        sandbox_control: false,
         history: vec![],
         history_truncated: false,
         decision: DecisionId(Uuid::new_v4()),
@@ -39,6 +40,25 @@ fn view() -> DecisionView {
         comments: vec![],
         teach_options: None,
     }
+}
+
+#[test]
+fn sandbox_identity_decision_form_has_explicit_standin_and_control_path() {
+    let mut view = view();
+    view.can_submit = false;
+    view.sandbox_control = true;
+    let principal = Uuid::new_v4();
+    view.reviewer_labels = vec![DecisionReviewer {
+        principal,
+        label: "Review <lead>".into(),
+    }];
+    let page = workflow_decision_page(&view, None, None);
+    assert!(page.contains("/sandbox-submit"));
+    assert!(page.contains(&format!(r#"value="{principal}">Review &lt;lead&gt;"#)));
+    assert!(page.contains("Simulate the decision as"));
+    assert!(page.contains(r#"name="content_level""#));
+    view.payload_restricted = true;
+    assert!(!workflow_decision_page(&view, None, None).contains("/sandbox-submit"));
 }
 
 #[test]

@@ -1,0 +1,3 @@
+cargo fmt --all -- --check
+git diff --check
+Formatting and whitespace checks passed.

@@ -1,0 +1,21 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 15 tests
+test adapters::persistence::company::sandbox::tests::sandbox_credential_wall_keyless_stubs_and_runtime_resolvers ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_controlled_review_replays_one_submission_and_successor ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_park_records_standin_review_without_email_or_opt_out ... ok
+test adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_native_http_captures_no_fixture_and_replays_without_provider_entry ... ok
+test adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_integration_http_uses_frozen_keyless_classification ... ok
+test adapters::persistence::workflow::tests::jev_runtime_tests::sandbox_tool_wall_local_agent_and_jev_capture_before_machine_or_provider_reservation ... ok
+test adapters::persistence::workflow::tests::mcp_tests::sandbox_tool_wall_native_mcp_intercepts_before_the_eager_session_open ... ok
+test adapters::persistence::workflow::tests::mcp_tests::sandbox_tool_wall_integration_mcp_uses_frozen_keyless_classification ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers ... ok
+test adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_message_claim_error_cannot_lose_production_claim ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_schedule_exclusion_worker_leaves_recurrence_and_explicit_fire_reuses_occurrence ... ok
+test adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_message_claims_bound_siblings_and_preserve_production ... ok
+test adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_poll_skips_saturated_siblings_and_withdraws_sticky_demand ... ok
+test adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_cleanup_commit_cannot_lose_production_claim ... ok
+test adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_activation_reservation_survives_lease_expiry ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 6535 filtered out; finished in 45.75s
+

@@ -259,6 +259,18 @@ async fn insert_skill_on(
     fetch_skill_on(tx, skill_id).await
 }
 
+pub(in crate::adapters::persistence) async fn create_setup_skill_on(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &super::company::sandbox::BindingSetupAuthority,
+    actor: WorkflowActor,
+    company: CompanyId,
+    unit: DepartmentId,
+    write: &SkillWrite,
+) -> AppResult<Skill> {
+    authority.verify_unit_on(tx, company, actor, unit).await?;
+    insert_skill_on(tx, Some((company.as_uuid(), unit.as_uuid())), write).await
+}
+
 fn copied_slug(original: &str, suffix: u8) -> String {
     if suffix == 1 {
         return original.to_string();

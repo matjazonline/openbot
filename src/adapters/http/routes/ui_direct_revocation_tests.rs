@@ -61,6 +61,7 @@ fn request(
 ) -> BoxFuture<'static, AppResult<String>> {
     let companies = Arc::new(CompanyUseCases::new(s.h.persistence.clone()));
     let channels = s.h.channels.clone();
+    let pool = s.h.persistence.pool().clone();
     let threads = s.h.threads.clone();
     let account = users(&s.h);
     let config = s.h.config.clone();
@@ -92,7 +93,7 @@ fn request(
             }
             Surface::ExactMessage => super::super::super::message::page(
                 State(companies),
-                State(channels),
+                State(pool),
                 State(threads),
                 State(activity),
                 actor,

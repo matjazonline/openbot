@@ -132,7 +132,13 @@ impl CompanyInviteUseCases {
     }
 
     async fn verify_company_owner(&self, user_id: Uuid, company_id: Uuid) -> AppResult<()> {
-        owned_company(self.company_persistence.as_ref(), user_id, company_id).await?;
+        if !owned_company(self.company_persistence.as_ref(), user_id, company_id)
+            .await?
+            .kind
+            .is_production()
+        {
+            return Err(crate::use_cases::company::company_not_found());
+        }
         Ok(())
     }
 
@@ -321,7 +327,14 @@ impl CompanyInviteUseCases {
     ) -> AppResult<Vec<CompanyMember>> {
         // Every member may see who else is on the team; a stranger is told exactly what someone
         // asking about a nonexistent company is told.
-        readable_company(self.company_persistence.as_ref(), user_id, company_id).await?;
+        if !readable_company(self.company_persistence.as_ref(), user_id, company_id)
+            .await?
+            .company
+            .kind
+            .is_production()
+        {
+            return Err(crate::use_cases::company::company_not_found());
+        }
         self.invite_persistence
             .list_members_by_company(company_id)
             .await

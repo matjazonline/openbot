@@ -47,6 +47,10 @@ pub(crate) mod native_mcp_remote_fixture {
 mod message_tests;
 #[path = "run_schema_tests.rs"]
 mod run_schema_tests;
+#[path = "sandbox_binding_setup_tests.rs"]
+mod sandbox_binding_setup_tests;
+#[path = "sandbox_room_fairness_tests.rs"]
+mod sandbox_room_fairness_tests;
 #[path = "schedule_tests.rs"]
 mod schedule_tests;
 #[path = "watch_skip_tests.rs"]

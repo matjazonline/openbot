@@ -62,7 +62,7 @@ fn validate(
     actor: WorkflowActor,
     bundle: &PublishedBundle,
 ) -> AppResult<()> {
-    if actor.user_id() != origin.actor_id || request.context.actor != origin.actor_id {
+    if actor.user_id() != origin.actor_id || request.context.actor != origin.actor_id.into() {
         return Err(missing());
     }
     let tool: ResolvedAgentTool = serde_json::from_value(origin.contract).map_err(|_| invalid())?;

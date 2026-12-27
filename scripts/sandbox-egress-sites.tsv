@@ -1,0 +1,65 @@
+# Path	Normalized anchor	Count	Scope	Authority or boundary	Owner
+Cargo.toml	dependency:hickory-resolver:hickory-resolver	1	deployment	Tracks dependency aliases used by classified Openbot sources	Openbot adapters
+Cargo.toml	dependency:lettre:lettre	1	deployment	Tracks dependency aliases used by classified Openbot sources	Openbot adapters
+Cargo.toml	dependency:mail-auth:mail-auth	1	deployment	Tracks dependency aliases used by classified Openbot sources	Openbot adapters
+Cargo.toml	dependency:reqwest:reqwest	1	deployment	Tracks dependency aliases used by classified Openbot sources	Openbot adapters
+Cargo.toml	dependency:rig-agent:rig-agent	1	deployment	Tracks dependency aliases used by classified Openbot sources	Openbot adapters
+Cargo.toml	dependency:rig-core:rig-core	1	deployment	Tracks dependency aliases used by classified Openbot sources	Openbot adapters
+Cargo.toml	dependency:rmcp:rmcp	1	deployment	Tracks dependency aliases used by classified Openbot sources	Openbot adapters
+Cargo.toml	dependency:tokio-tungstenite:tokio-tungstenite	1	deployment	Tracks dependency aliases used by classified Openbot sources	Openbot adapters
+services/attribution/Cargo.toml	dependency:hickory-resolver:hickory-resolver	1	separate-service	Own attribution service configuration and endpoint authorization	attribution service
+services/attribution/Cargo.toml	dependency:reqwest:reqwest	1	separate-service	Own attribution service configuration and endpoint authorization	attribution service
+services/attribution/src/adapters/catalog/wire_proxy.rs	TcpStream::connect	1	separate-service	Own attribution service configuration and endpoint authorization	attribution service
+services/attribution/src/adapters/identity/authority.rs	.send()	2	separate-service	Own attribution service configuration and endpoint authorization	attribution service
+services/attribution/src/adapters/identity/authority.rs	Client::builder	1	separate-service	Own attribution service configuration and endpoint authorization	attribution service
+services/attribution/src/adapters/setup/dns.rs	Resolver::builder_with_config	1	separate-service	Own attribution service configuration and endpoint authorization	attribution service
+services/attribution/src/adapters/setup/dns.rs	txt_lookup	1	separate-service	Own attribution service configuration and endpoint authorization	attribution service
+services/memory/Cargo.toml	dependency:reqwest:reqwest	1	separate-service	Own memory service configuration and namespace authorization	memory service
+services/memory/Cargo.toml	dependency:rmcp:rmcp	1	separate-service	Own memory service configuration and namespace authorization	memory service
+services/memory/src/adapters/anthropic/mod.rs	.send()	1	separate-service	Own memory service configuration and namespace authorization	memory service
+services/memory/src/adapters/anthropic/mod.rs	reqwest::Client::builder	1	separate-service	Own memory service configuration and namespace authorization	memory service
+src/adapters/guarded_http.rs	.send()	2	tenant-business	Workflow dispatch or admin context before an origin-pinned request	guarded HTTP
+src/adapters/guarded_http.rs	PinnedClient::new	1	tenant-business	Workflow dispatch or admin context before an origin-pinned request	guarded HTTP
+src/adapters/guarded_http.rs	crate::adapters::mcp::policy::EndpointPolicy::new	1	tenant-business	Workflow dispatch or admin context before an origin-pinned request	guarded HTTP
+src/adapters/harness/rig/http.rs	.execute(request	1	tenant-business	Production hosted-agent launch and provider endpoint seal	Rig runtime
+src/adapters/harness/rig/providers.rs	ProviderHttp::google	1	tenant-business	Production hosted-agent launch with credential-owned provider selection	Rig runtime
+src/adapters/harness/rig/providers.rs	ProviderHttp::new	1	tenant-business	Production hosted-agent launch with credential-owned provider selection	Rig runtime
+src/adapters/harness/rig/providers.rs	completion_model	2	tenant-business	Production hosted-agent launch with credential-owned provider selection	Rig runtime
+src/adapters/harness/rig/providers.rs	provider::Client::builder	1	tenant-business	Production hosted-agent launch with credential-owned provider selection	Rig runtime
+src/adapters/harness/rig/providers.rs	providers::gemini::Client::builder	1	tenant-business	Production hosted-agent launch with credential-owned provider selection	Rig runtime
+src/adapters/harness/rig/providers.rs	reqwest::Client::builder	1	tenant-business	Production hosted-agent launch with credential-owned provider selection	Rig runtime
+src/adapters/http/attribution/mod.rs	reqwest::Client::builder	1	deployment	Attribution deployment bridge and production lifecycle scope	attribution bridge
+src/adapters/http/attribution/worker.rs	.send()	1	deployment	Production lifecycle outbox claim or retained verified production deletion	attribution bridge
+src/adapters/http/routes/apple_auth.rs	.send()	2	account	Apple account callback and configured OAuth endpoints	account authentication
+src/adapters/http/routes/apple_auth.rs	reqwest::Client::new	2	account	Apple account callback and configured OAuth endpoints	account authentication
+src/adapters/http/routes/user.rs	.send()	2	account	Signed-in account authentication flow and configured destination	account authentication
+src/adapters/http/routes/user.rs	reqwest::Client::new	1	account	Signed-in account authentication flow and configured destination	account authentication
+src/adapters/integrations/catalog.rs	.send()	1	tenant-business	Connected owner configuration authority and pinned endpoint	integration catalog
+src/adapters/integrations/oauth_engine/http.rs	.send()	1	account	Registered integration or account OAuth configuration and owner authorization	integration OAuth
+src/adapters/integrations/spec_import.rs	.send()	1	tenant-business	Authorized connection configuration and pinned import destination	connection authoring
+src/adapters/mcp/http.rs	.send()	4	tenant-business	Live connection and normalized endpoint gate; bounded cleanup of admitted sessions	MCP transport
+src/adapters/mcp/policy.rs	client_resolved	2	tenant-business	Pinned origin policy and validated addresses before any scoped MCP or workflow HTTP request	endpoint policy
+src/adapters/mcp/policy.rs	lookup_host	1	tenant-business	Pinned origin policy and validated addresses before any scoped MCP or workflow HTTP request	endpoint policy
+src/adapters/mcp/policy.rs	reqwest::Client::builder	1	tenant-business	Pinned origin policy and validated addresses before any scoped MCP or workflow HTTP request	endpoint policy
+src/adapters/memory_service/mod.rs	.send()	1	deployment	Memory deployment credential or current production namespace authorization	memory client
+src/adapters/memory_service/mod.rs	reqwest::Client::builder	1	deployment	Memory deployment credential or current production namespace authorization	memory client
+src/adapters/protocols/chat_kit/http.rs	.send()	1	tenant-business	Transport installation scope and configured provider endpoint	chat transport
+src/adapters/protocols/email/authentication.rs	mail_auth::MessageAuthenticator::new_quad9	1	deployment	Production ingress mail authentication and configured DNS	mail authentication
+src/adapters/protocols/email/egress.rs	.send(email	1	tenant-business	Delivery worker production scope or explicit deployment account mail	email transport
+src/adapters/resend_api/client.rs	.send()	3	tenant-business	Production tenant Resend credentials or explicit deployment account transport	Resend client
+src/adapters/resend_api/client.rs	Client::builder	1	tenant-business	Production tenant Resend credentials or explicit deployment account transport	Resend client
+src/adapters/smtp/server.rs	lookup_host	1	deployment	Public SMTP session control and DNS for external ingress	SMTP ingress
+src/adapters/smtp/transport.rs	.send(message	1	tenant-business	Production delivery scope or explicit deployment account mail	SMTP transport
+src/adapters/smtp/transport.rs	AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous	1	tenant-business	Production delivery scope or explicit deployment account mail	SMTP transport
+src/adapters/smtp/transport.rs	AsyncSmtpTransport::<Tokio1Executor>::relay	1	tenant-business	Production delivery scope or explicit deployment account mail	SMTP transport
+src/adapters/smtp/transport.rs	lookup_host	1	tenant-business	Production delivery scope or explicit deployment account mail	SMTP transport
+src/adapters/spam_scanner/mod.rs	.send()	1	deployment	Configured anti-abuse service for external ingress	message screening
+src/adapters/spam_scanner/mod.rs	TcpStream::connect	1	deployment	Configured anti-abuse service for external ingress	message screening
+src/adapters/spam_scanner/mod.rs	reqwest::Client::builder	1	deployment	Configured anti-abuse service for external ingress	message screening
+src/adapters/storage/gcs.rs	.send()	3	deployment	Configured object store and authorized operation scope	asset storage
+src/adapters/storage/gcs.rs	Client::builder	1	deployment	Configured object store and authorized operation scope	asset storage
+src/adapters/workflow_jev/mod.rs	.send()	1	tenant-business	Production execution and current TypeSafe connection credential	JEV runtime
+src/adapters/workflow_jev/mod.rs	.send(request	1	tenant-business	Production execution and current TypeSafe connection credential	JEV runtime
+src/adapters/workflow_jev/mod.rs	reqwest::Client::builder	1	tenant-business	Production execution and current TypeSafe connection credential	JEV runtime
+src/infra/events.rs	PgListener::connect_with	1	internal	PostgreSQL application notifications and scoped SSE reconciliation	event infrastructure
+src/infra/setup/clients.rs	crate::adapters::mcp::policy::EndpointPolicy::new	1	deployment	Startup-configured trusted provider endpoint policy	application startup

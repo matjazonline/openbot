@@ -209,7 +209,9 @@ async fn channel_step(
     let account = load_account(&user_use_cases, user.id).await?;
     let email = EmailAddress::from(account.email.as_str());
     let mailbox_user = workspace_user(&account, &email, &config);
-    let company = company_use_cases.owned_company(user.id, company_id).await?;
+    let company = company_use_cases
+        .owned_production_company(user.id, company_id)
+        .await?;
     let library_agents = agent_use_cases.list_library_agents().await?;
     Ok(Html(pages::onboarding_channel_page(
         &mailbox_user,
@@ -241,7 +243,9 @@ async fn create_agents(
     let email = EmailAddress::from(account.email.as_str());
     let mailbox_user = workspace_user(&account, &email, &config);
     let outcome = onboarding.onboard(user.id, company_id, submission).await?;
-    let company = companies.owned_company(user.id, company_id).await?;
+    let company = companies
+        .owned_production_company(user.id, company_id)
+        .await?;
     let html = match outcome {
         OnboardingOutcome::Rejected(message) => pages::onboarding_channel_draft_page(
             &mailbox_user,
@@ -305,7 +309,9 @@ async fn complete(
     let account = load_account(&user_use_cases, user.id).await?;
     let email = EmailAddress::from(account.email.as_str());
     let mailbox_user = workspace_user(&account, &email, &config);
-    let company = company_use_cases.owned_company(user.id, company_id).await?;
+    let company = company_use_cases
+        .owned_production_company(user.id, company_id)
+        .await?;
     let agents = agent_use_cases
         .list_company_agents(user.id, company_id)
         .await?;
@@ -344,6 +350,9 @@ mod tests {
 
     fn company() -> Company {
         Company {
+            kind: crate::entities::company::CompanyKind::Production,
+            source_company_id: None,
+            sandbox_display: None,
             allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: Uuid::new_v4(),

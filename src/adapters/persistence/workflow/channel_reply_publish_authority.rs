@@ -19,7 +19,7 @@ pub(super) async fn lock_run_on(
     db: &mut PgConnection,
     row: &PublicationRow,
 ) -> AppResult<RunAuthority> {
-    let actor = action_authority::prelock_reply_on(db, row.scope(), None).await?;
+    let authorized = action_authority::prelock_final_response_on(db, row.scope()).await?;
     let succeeded: Option<bool> = sqlx::query_scalar(
         // The response owner is a root run for ingress and a room turn, and the call's child for
         // a call (AWC-P04-D1 D1); the guard on `channel_reply_runs` holds each arm's shape.
@@ -33,9 +33,9 @@ pub(super) async fn lock_run_on(
     .bind(row.execution_id)
     .fetch_optional(db)
     .await?;
-    Ok(match (succeeded, actor) {
-        (Some(true), Some(_)) => RunAuthority::Available,
-        (Some(true), None) => RunAuthority::Revoked,
+    Ok(match (succeeded, authorized) {
+        (Some(true), true) => RunAuthority::Available,
+        (Some(true), false) => RunAuthority::Revoked,
         _ => RunAuthority::Unavailable,
     })
 }
@@ -56,7 +56,7 @@ pub(super) async fn validate_on(
     };
     if root.owner_id != row.owner_id
         || root.message_id != artifact.draft.source.as_uuid()
-        || root.actor_id != artifact.action.request().context.actor
+        || artifact.action.request().context.actor != root.actor()?.into()
         || root.approval_policy != row.approval_policy
         || artifact.action.request().context.approval_required != row.approval_policy.is_some()
     {
@@ -131,14 +131,17 @@ async fn approval_on(
     {
         return Ok(Some(Failure::AuthorityRevoked));
     }
-    for reviewer in policy.reviewers() {
-        if let Err(error) =
-            channel_reply_approvals::require_principal_clearance_on(db, row.activation(), *reviewer)
-                .await
-        {
-            return Ok(Some(classify_refusal(error, Failure::AuthorityRevoked)?));
-        }
-    }
+    let protected = match channel_reply_approvals::verify_policy_clearance_on(
+        db,
+        row.activation(),
+        &policy,
+        Some(decision),
+    )
+    .await
+    {
+        Ok(protected) => protected,
+        Err(error) => return Ok(Some(classify_refusal(error, Failure::AuthorityRevoked)?)),
+    };
     let digest = crate::application::workflow::decisions::hex_digest(
         &decisions::approvals::proposal(row.invocation_id, &artifact.action),
     )?;
@@ -155,8 +158,16 @@ async fn approval_on(
     .bind(row.company_id).bind(row.run_id).bind(row.execution_id).bind(decision)
     .bind(identity.proposal.as_uuid()).bind(row.invocation_id)
     .bind(artifact.action.argument_digest().as_str()).bind(artifact.action.operation_digest().as_str())
-    .bind(digest).bind(row.job_id).bind(deadline).fetch_one(db).await?;
-    Ok((!approved).then_some(Failure::InvalidProposal))
+    .bind(digest).bind(row.job_id).bind(deadline).fetch_one(&mut *db).await?;
+    if !approved {
+        return Ok(Some(Failure::InvalidProposal));
+    }
+    if protected
+        && !super::sandbox_reply_policy::approved_receipt_on(db, row.activation(), decision).await?
+    {
+        return Ok(Some(Failure::InvalidProposal));
+    }
+    Ok(None)
 }
 
 fn classify_refusal(

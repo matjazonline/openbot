@@ -6,9 +6,9 @@ use crate::adapters::persistence::workflow::source_metadata::{BoundModelSteps, W
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-use super::rows::actor_provenance_on;
+use super::{LearningWriter, rows::actor_provenance_on};
 use crate::adapters::persistence::{
-    PostgresPersistence, administration,
+    PostgresPersistence,
     skill::layer_skills::compact_positions_on,
     workflow::{authority, management},
 };
@@ -61,18 +61,18 @@ pub(crate) fn scope_to_layer_target(scope: &LearningScope) -> LayerSkillTarget {
 
 async fn require_unit_manager_on(
     tx: &mut Transaction<'_, Postgres>,
-    actor_user_id: Uuid,
+    writer: &LearningWriter,
     company: CompanyId,
     unit_id: Uuid,
 ) -> AppResult<()> {
-    let role = administration::management_role_on(
-        tx,
-        actor_user_id,
-        company,
-        ManagementTarget::Unit(DepartmentId::new(unit_id)),
-    )
-    .await?;
-    if role.is_none() {
+    if !writer
+        .manages_on(
+            tx,
+            company,
+            ManagementTarget::Unit(DepartmentId::new(unit_id)),
+        )
+        .await?
+    {
         return Err(AppError::Forbidden(
             "You do not manage the unit that owns this skill.".into(),
         ));
@@ -96,8 +96,7 @@ pub(crate) struct ReviewedFold {
 pub(in crate::adapters::persistence) async fn apply_fold_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
-    actor_user_id: Uuid,
-    actor_level: LevelActor,
+    writer: &LearningWriter,
     review: Option<ReviewedFold>,
     scope: &LearningScope,
     target: &FoldTarget,
@@ -128,7 +127,7 @@ pub(in crate::adapters::persistence) async fn apply_fold_on(
     }
 
     let layer_target = scope_to_layer_target(scope);
-    let actor_provenance = actor_provenance_on(tx, actor_user_id).await?;
+    let actor_provenance = writer.provenance_on(tx).await?;
     let provenance_json = serde_json::to_value(&actor_provenance)
         .map_err(|err| AppError::Internal(err.to_string()))?;
 
@@ -184,7 +183,7 @@ pub(in crate::adapters::persistence) async fn apply_fold_on(
                     "Library skills cannot be edited by a fold.".into(),
                 ));
             };
-            require_unit_manager_on(tx, actor_user_id, company, unit_id).await?;
+            require_unit_manager_on(tx, writer, company, unit_id).await?;
 
             if skill.current_revision_id != *expected_revision_id {
                 return Err(learning_changed(
@@ -278,7 +277,7 @@ pub(in crate::adapters::persistence) async fn apply_fold_on(
                 .map_err(|error| AppError::Internal(error.into()))?;
             if shared {
                 let unit_id = fold_target_unit_on(tx, company, scope).await?;
-                require_unit_manager_on(tx, actor_user_id, company, unit_id).await?;
+                require_unit_manager_on(tx, writer, company, unit_id).await?;
                 let suffix = format!("-fold-{}", Uuid::new_v4().simple());
                 let stem_limit = SkillSlug::MAX_CHARS - suffix.len();
                 let stem = skill.slug[..skill.slug.len().min(stem_limit)].trim_end_matches('-');
@@ -327,7 +326,7 @@ pub(in crate::adapters::persistence) async fn apply_fold_on(
                 ));
             }
             let unit_id = fold_target_unit_on(tx, company, scope).await?;
-            require_unit_manager_on(tx, actor_user_id, company, unit_id).await?;
+            require_unit_manager_on(tx, writer, company, unit_id).await?;
 
             // Enforce layer skill count cap (< 8) and model-only step 4 KiB cap.
             let existing_count = compact_positions_on(tx, company, &layer_target).await?;
@@ -423,7 +422,7 @@ pub(in crate::adapters::persistence) async fn apply_fold_on(
             .as_ref()
             .map_or(AccessLevel::PUBLIC, |review| review.input_level),
     );
-    if !actor_level.membership.is_owner() && actor_level.access_level < access_level {
+    if !writer.cleared(access_level) {
         return Err(AppError::Forbidden(
             "The folded skill exceeds your access level.".into(),
         ));
@@ -866,8 +865,10 @@ pub(super) async fn fold_manual(
     let result = apply_fold_on(
         &mut tx,
         company,
-        actor.user_id(),
-        actor_level,
+        &LearningWriter::Person {
+            actor,
+            level: Some(actor_level),
+        },
         None,
         &input.scope,
         &input.target,

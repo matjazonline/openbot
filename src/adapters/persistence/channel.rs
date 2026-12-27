@@ -355,6 +355,30 @@ pub(crate) async fn create_channel_on(
             .map_or(ManagementTarget::Root, ManagementTarget::Unit),
     )
     .await?;
+    insert_channel_with_addresses_on(tx, company_id, id, write).await
+}
+
+pub(in crate::adapters::persistence) async fn create_setup_channel_on(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    authority: &super::company::sandbox::BindingSetupAuthority,
+    actor: crate::application::workflow::WorkflowActor,
+    company: crate::domain::workflow::CompanyId,
+    id: Uuid,
+    write: &ChannelWrite,
+) -> AppResult<()> {
+    let unit = write
+        .department_id
+        .ok_or_else(crate::use_cases::department::department_not_found)?;
+    authority.verify_unit_on(tx, company, actor, unit).await?;
+    insert_channel_with_addresses_on(tx, company.as_uuid(), id, write).await
+}
+
+async fn insert_channel_with_addresses_on(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    company_id: Uuid,
+    id: Uuid,
+    write: &ChannelWrite,
+) -> AppResult<()> {
     let participants = insert_channel_row_on(tx, company_id, id, write).await?;
     insert_desk_addresses(tx, company_id, id, &write.slug, &write.alias_slugs).await?;
     write_channel_email_binding(tx, company_id, id, write).await?;

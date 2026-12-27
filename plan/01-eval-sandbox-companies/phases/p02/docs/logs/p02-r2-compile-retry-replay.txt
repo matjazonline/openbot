@@ -1,0 +1,57 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 9 tests
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_controlled_review_replays_one_submission_and_successor ... FAILED
+test adapters::persistence::company::sandbox::tests::sandbox_credential_wall_keyless_stubs_and_runtime_resolvers ... ok
+test adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_integration_http_uses_frozen_keyless_classification ... FAILED
+test adapters::persistence::workflow::tests::mcp_tests::sandbox_tool_wall_integration_mcp_uses_frozen_keyless_classification ... FAILED
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_schedule_exclusion_worker_leaves_recurrence_and_explicit_fire_reuses_occurrence ... FAILED
+test adapters::persistence::workflow::tests::mcp_tests::sandbox_tool_wall_native_mcp_intercepts_before_the_eager_session_open ... FAILED
+test adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_message_claim_error_cannot_lose_production_claim ... ok
+test adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_poll_skips_saturated_siblings_and_withdraws_sticky_demand ... FAILED
+test adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_cleanup_commit_cannot_lose_production_claim ... ok
+
+failures:
+
+---- adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_controlled_review_replays_one_submission_and_successor stdout ----
+
+thread 'adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_controlled_review_replays_one_submission_and_successor' (16570236) panicked at src/adapters/persistence/workflow/sandbox_reviewer_tests.rs:313:6:
+called `Result::unwrap()` on an `Err` value: NotFound("Eligible sandbox operation not found")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_integration_http_uses_frozen_keyless_classification stdout ----
+
+thread 'adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_integration_http_uses_frozen_keyless_classification' (16570619) panicked at src/adapters/persistence/workflow/tests.rs:322:14:
+called `Result::unwrap()` on an `Err` value: Validation(Diagnostic { code: "publication.agent", message: "Supply exactly the declared finite agent reference universe", field_path: "/steps", span: SourceSpan { start: 190, end: 191, line: 1, column: 191 }, instance_path: None, schema_path: None })
+
+---- adapters::persistence::workflow::tests::mcp_tests::sandbox_tool_wall_integration_mcp_uses_frozen_keyless_classification stdout ----
+
+thread 'adapters::persistence::workflow::tests::mcp_tests::sandbox_tool_wall_integration_mcp_uses_frozen_keyless_classification' (16570623) panicked at src/adapters/persistence/workflow/tests.rs:322:14:
+called `Result::unwrap()` on an `Err` value: Validation(Diagnostic { code: "publication.agent", message: "Supply exactly the declared finite agent reference universe", field_path: "/steps", span: SourceSpan { start: 190, end: 191, line: 1, column: 191 }, instance_path: None, schema_path: None })
+
+---- adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_schedule_exclusion_worker_leaves_recurrence_and_explicit_fire_reuses_occurrence stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_schedule_exclusion_worker_leaves_recurrence_and_explicit_fire_reuses_occurrence' (16570717) panicked at src/adapters/persistence/workflow/sandbox_learning_tests.rs:405:6:
+called `Result::unwrap()` on an `Err` value: RowNotFound
+
+---- adapters::persistence::workflow::tests::mcp_tests::sandbox_tool_wall_native_mcp_intercepts_before_the_eager_session_open stdout ----
+
+thread 'adapters::persistence::workflow::tests::mcp_tests::sandbox_tool_wall_native_mcp_intercepts_before_the_eager_session_open' (16570714) panicked at src/application/workflow/mcp_runtime.rs:471:80:
+called `Result::unwrap()` on an `Err` value: BadRequest("Invalid or oversized action operation")
+
+---- adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_poll_skips_saturated_siblings_and_withdraws_sticky_demand stdout ----
+
+thread 'adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_poll_skips_saturated_siblings_and_withdraws_sticky_demand' (16570755) panicked at src/adapters/persistence/workflow/sandbox_room_fairness_tests.rs:218:51:
+called `Result::unwrap()` on an `Err` value: BadRequest("invalid workflow idempotency key")
+
+
+failures:
+    adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_controlled_review_replays_one_submission_and_successor
+    adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_integration_http_uses_frozen_keyless_classification
+    adapters::persistence::workflow::tests::mcp_tests::sandbox_tool_wall_integration_mcp_uses_frozen_keyless_classification
+    adapters::persistence::workflow::tests::mcp_tests::sandbox_tool_wall_native_mcp_intercepts_before_the_eager_session_open
+    adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_schedule_exclusion_worker_leaves_recurrence_and_explicit_fire_reuses_occurrence
+    adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_poll_skips_saturated_siblings_and_withdraws_sticky_demand
+
+test result: FAILED. 3 passed; 6 failed; 0 ignored; 0 measured; 6541 filtered out; finished in 11.90s
+

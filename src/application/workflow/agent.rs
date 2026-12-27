@@ -645,10 +645,62 @@ impl PreparedAgent {
     }
 }
 
-/// The prepared contract plus the current provider credential for this attempt only.
+/// The prepared contract and the model source resolved for this attempt.
 pub struct AgentLaunch {
     pub prepared: PreparedAgent,
-    pub secret: SecretString,
+    pub source: AgentModelSource,
+}
+
+pub enum AgentModelSource {
+    Production(SecretString),
+    Sandbox(SandboxModelScript),
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SandboxModelScript {
+    turns: Vec<SandboxModelTurn>,
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SandboxModelTurn {
+    Text { text: String },
+    ToolCalls { calls: Vec<SandboxModelCall> },
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SandboxModelCall {
+    pub tool: crate::application::agent::AgentModelToolName,
+    pub arguments: serde_json::Value,
+}
+
+impl SandboxModelScript {
+    pub fn from_stored(script: serde_json::Value) -> AppResult<Self> {
+        use crate::app_error::SandboxFailure;
+        if serde_json::to_vec(&script).map_or(true, |value| value.len() > 262144) {
+            return Err(SandboxFailure::UnexpectedFixture.into());
+        }
+        let script: Self =
+            serde_json::from_value(script).map_err(|_| SandboxFailure::UnexpectedFixture)?;
+        if !(1..=32).contains(&script.turns.len())
+            || script.turns.iter().any(|turn| match turn {
+                SandboxModelTurn::Text { text } => text.is_empty() || text.len() > 65536,
+                SandboxModelTurn::ToolCalls { calls } => {
+                    !(1..=16).contains(&calls.len())
+                        || calls.iter().any(|call| !call.arguments.is_object())
+                }
+            })
+        {
+            return Err(SandboxFailure::UnexpectedFixture.into());
+        }
+        Ok(script)
+    }
+
+    pub fn turn(&self, index: usize) -> Option<&SandboxModelTurn> {
+        self.turns.get(index)
+    }
 }
 
 /// Turn admission completes before credentials, checkpoint creation or provider entry.

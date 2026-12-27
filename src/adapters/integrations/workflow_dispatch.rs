@@ -50,11 +50,14 @@ impl<A: SqlActionAuthority + 'static, L: SqlLocalAction + 'static> ActionDispatc
         provider: &dyn RemoteAction,
         cancel: &CancellationToken,
     ) -> AppResult<RemoteDispatchObservation> {
-        if !self.persistence.action_uses_integration(request).await? {
-            return self.native.remote(request, provider, cancel).await;
-        }
         if cancel.is_cancelled() {
             return Ok(RemoteDispatchObservation::Interrupted);
+        }
+        if let Some(receipt) = self.persistence.dispatch_sandbox_action(request).await? {
+            return Ok(RemoteDispatchObservation::Committed(receipt));
+        }
+        if !self.persistence.action_uses_integration(request).await? {
+            return supervise_remote(self.native.as_ref(), request, provider, cancel).await;
         }
         // HTTP/MCP currently advertise no provider replay guarantee. A new registration must
         // actually transmit its proof before this adapter can accept it.

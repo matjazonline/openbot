@@ -153,7 +153,7 @@ pub fn workflow_decision_section(
                 </div>"#
             )
         };
-        let readonly_items = if !(view.can_submit && open) {
+        let readonly_items = if !((view.can_submit || view.sandbox_control) && open) {
             learning_review_summary(lr)
         } else {
             String::new()
@@ -308,7 +308,7 @@ pub fn workflow_decision_section(
             .filter(|_| open && shows_blueprint_review(view))
             .map(blueprint_plan)
             .unwrap_or_default(),
-        form = if view.can_submit && open {
+        form = if (view.can_submit || view.sandbox_control) && open {
             forms::submission(view, submission, approvable, learning_view)
         } else {
             settled(view, submission, open)
@@ -659,7 +659,38 @@ pub fn workflow_source_message_page(
     viewer_email: &crate::entities::value_objects::EmailAddress,
     scope: MessageScope,
     run_access: RunLinkAccess<'_>,
+    sandbox_repliers: &[(Uuid, String)],
 ) -> String {
+    let company = scope.company_id;
+    let target_query = super::inbox_target_query(scope.target);
+    let thread = message.thread_id;
+    let id = message.canonical_id.as_uuid();
+    let reply_form = if sandbox_repliers.is_empty() {
+        String::new()
+    } else {
+        let choices = sandbox_repliers
+            .iter()
+            .map(|(principal, label)| {
+                format!(
+                    r#"<option value="{principal}">{}</option>"#,
+                    escape_html_text(label)
+                )
+            })
+            .collect::<String>();
+        let key = Uuid::new_v4();
+        format!(
+            r#"<form method="post" action="/ui/message/sandbox-reply?company_id={company}&amp;{target_query}&amp;thread_id={thread}&amp;message_id={id}" class="space-y-2">
+            <input type="hidden" name="command_key" value="{key}">
+            <label class="fieldset"><span class="fieldset-legend">Simulate a reply as</span>
+            <select class="select" name="author" required>{choices}</select></label>
+            <label class="fieldset"><span class="fieldset-legend">Reply</span>
+            <textarea class="textarea w-full" name="body" required></textarea></label>
+            <label class="fieldset"><span class="fieldset-legend">Reply content level</span>
+            <input class="input" type="number" name="content_level" min="0" max="9" value="0" required></label>
+            <button type="submit" class="btn btn-outline">Submit sandbox reply</button>
+        </form>"#
+        )
+    };
     base_layout(
         "Source message",
         &format!(
@@ -667,13 +698,10 @@ pub fn workflow_source_message_page(
         <h1 class="text-xl font-bold">Source message</h1>
         <p class="break-all text-xs">Message {id}</p>
         <article id="source-message" tabindex="-1" autofocus>{bubble}</article>
+        {reply_form}
         <a class="link" href="/ui?company_id={company}&amp;{target_query}&amp;thread_id={thread}">Open latest conversation</a>
         </main>"#,
-            id = message.canonical_id.as_uuid(),
             bubble = message_bubble_readonly(message, Some(viewer_email), scope, run_access),
-            company = scope.company_id,
-            target_query = super::inbox_target_query(scope.target),
-            thread = message.thread_id
         ),
     )
 }

@@ -10,7 +10,7 @@ async fn setup() -> (AdmissionFixture, ActionRequest) {
         run: execution.run,
         execution: execution.execution,
     });
-    request.context.actor = fixture.binding.target.actor.user_id();
+    request.context.actor = fixture.binding.target.actor.user_id().into();
     (fixture, request)
 }
 
@@ -197,7 +197,7 @@ async fn workflow_action_authority_sql_scope_actor_and_current_membership() {
     crate::adapters::persistence::test_support::revoke_membership_now(
         f.persistence().pool(),
         request.scope.company.as_uuid(),
-        request.context.actor,
+        request.context.actor.user_id().unwrap(),
     )
     .await;
     assert!(matches!(
@@ -225,7 +225,7 @@ async fn workflow_action_authority_revocation_contender_blocks_then_rechecks() {
     crate::adapters::persistence::test_support::revoke_membership(
         &mut revoke,
         request.scope.company.as_uuid(),
-        request.context.actor,
+        request.context.actor.user_id().unwrap(),
     )
     .await;
     let commit = async {

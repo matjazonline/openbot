@@ -164,6 +164,7 @@ impl NotificationPersistence for PostgresPersistence {
             r#"WITH claimable AS (
                    SELECT id FROM notification_events
                     WHERE status = 'pending' AND available_at <= CURRENT_TIMESTAMP
+                      AND public.company_is_production(company_id)
                       AND attempt_count < max_attempts
                     ORDER BY available_at, occurred_at, id
                     FOR UPDATE SKIP LOCKED LIMIT $1
@@ -194,6 +195,8 @@ impl NotificationPersistence for PostgresPersistence {
         event: &NotificationEvent,
     ) -> AppResult<NotificationProjection> {
         let mut connection = self.pool.acquire().await.map_err(AppError::from)?;
+        super::company::sandbox::require_live_credentials_on(&mut connection, event.company_id)
+            .await?;
         resolve_projection_on(&mut connection, event).await
     }
 
@@ -204,6 +207,13 @@ impl NotificationPersistence for PostgresPersistence {
         NotificationProjectionCommitOutcome,
         NotificationProjectionResult,
     )> {
+        let mut connection = self.pool.acquire().await.map_err(AppError::from)?;
+        super::company::sandbox::require_live_credentials_on(
+            &mut connection,
+            commit.expected.event.company_id,
+        )
+        .await?;
+        drop(connection);
         if matches!(
             commit.expected.disposition,
             NotificationDisposition::Agent { .. }
@@ -419,8 +429,9 @@ impl NotificationPersistence for PostgresPersistence {
                  JOIN principals AS principal
                    ON principal.company_id = notification.company_id
                   AND principal.id = notification.recipient_principal_id
+                 JOIN companies AS company ON company.id = notification.company_id
                 WHERE notification.id = $1 AND notification.recipient_user_id = $2
-                  AND principal.user_id = $2"#,
+                  AND company.kind = 'production' AND principal.user_id = $2"#,
         )
         .bind(notification_id.as_uuid())
         .bind(user_id)

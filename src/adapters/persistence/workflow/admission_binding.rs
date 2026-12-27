@@ -270,7 +270,8 @@ struct SavedBindingRow {
     bundle: Vec<u8>,
     params: Value,
     resources: Value,
-    actor_id: Uuid,
+    actor_id: Option<Uuid>,
+    actor_standin_principal_id: Option<Uuid>,
     escalation: Option<Value>,
 }
 
@@ -284,7 +285,7 @@ pub(super) async fn read_saved_binding(
     run: Uuid,
 ) -> AppResult<Arc<ConfiguredBinding>> {
     let row = sqlx::query_as::<_, SavedBindingRow>(
-        "SELECT workflow_id, version_id, binding_revision, stored.bundle AS bundle, params, resources, actor_id, run.escalation \
+        "SELECT workflow_id, version_id, binding_revision, stored.bundle AS bundle, params, resources, actor_id, actor_standin_principal_id, run.escalation \
          FROM workflow_runs AS run LEFT JOIN workflow_bundles AS stored ON stored.company_id=run.company_id AND stored.digest=run.bundle_digest WHERE run.company_id = $1 AND id = $2 AND binding_id = $3",
     )
     .bind(company.as_uuid())
@@ -319,7 +320,10 @@ pub(super) async fn read_saved_binding(
             revision,
             params: row.params,
             resources: serde_json::from_value(row.resources).map_err(|_| invalid())?,
-            run_as: WorkflowActor::authenticated(row.actor_id).map_err(|_| invalid())?,
+            run_as: binding::BindingRunAs::from_columns(
+                row.actor_id,
+                row.actor_standin_principal_id,
+            )?,
             message_trigger: None,
         },
         bundle,

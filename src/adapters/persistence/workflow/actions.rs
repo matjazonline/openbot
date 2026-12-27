@@ -33,10 +33,17 @@ impl ActionIntents for PostgresPersistence {
         let scope = action.scope();
         // Authority before run, matching dispatch and company/member writers. Existing immutable
         // intents can replay even after closure; only a new freeze needs current authority.
+        let sandbox = sandbox_run::is_sandbox_on(&mut tx, scope.company).await?;
         let prefix = if read(&mut tx, action).await?.is_none() {
-            let prefix = super::action_authority::prelock_live_on(&mut tx, scope, None).await?;
-            prefix.actor.ok_or_else(missing)?;
-            Some(prefix)
+            if sandbox {
+                lease::lock_lease_company_on(&mut tx, scope.company).await?;
+                sandbox_run::require_live_on(&mut tx, scope.company, scope.run).await?;
+                None
+            } else {
+                let prefix = super::action_authority::prelock_live_on(&mut tx, scope, None).await?;
+                prefix.actor.ok_or_else(missing)?;
+                Some(prefix)
+            }
         } else {
             None
         };
@@ -58,7 +65,7 @@ impl ActionIntents for PostgresPersistence {
         if existing.is_none() && !active {
             return Err(conflict());
         }
-        if existing.is_none() {
+        if existing.is_none() && !sandbox {
             super::native_mcp::live_on(&mut tx, action.request()).await?;
         }
         let intent = match existing {

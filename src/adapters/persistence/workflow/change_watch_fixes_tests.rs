@@ -21,9 +21,16 @@ use crate::adapters::persistence::workflow::triggers_admin::dry_run_watcher_with
 use crate::adapters::workflow_change_watch::PostgresChangeWatchFetcher;
 use crate::application::agent::ActionEffect;
 use crate::application::transport::WorkerId;
+use crate::application::workflow::change_watch::{
+    ChangeWatchFetchError, ChangeWatchFetchRequest, ChangeWatchSourceFetcher, ChangeWatcherLease,
+};
 use crate::application::workflow::change_watch_worker::ChangeWatchWorker;
 use crate::application::workflow::triggers_admin::TriggerAuthoringScope;
-use crate::domain::workflow::{ChangeWatcherId, CompanyId};
+use crate::domain::workflow::change_watch::ResolvedWatchQuery;
+use crate::domain::workflow::{
+    ChangeWatchSourceKind, ChangeWatcherId, CompanyId, TriggerConnectionSlug, TriggerOperationName,
+};
+use crate::entities::company::SandboxKind;
 
 /// A desk bound to the example workflow, with the `tracker-api` connection serving `server`.
 struct Watching {
@@ -33,6 +40,110 @@ struct Watching {
     desk: Uuid,
     binding: Uuid,
     server: ScriptedHttpServer,
+}
+
+#[tokio::test]
+async fn sandbox_watcher_http_destination_refuses_keyless_dry_run_and_retained_lease() {
+    let response = json!({"items": [{"id": "production", "title": "Live"}]});
+    let live = Box::pin(Watching::new(response.clone())).await;
+    let fetcher = make_fetcher(&live.p, &live.server.origin);
+    let cancel = CancellationToken::new();
+    let query = ResolvedWatchQuery {
+        values: json!({}),
+        raw_request: json!({"method": "GET", "path": "/items"}),
+    };
+    for kind in [SandboxKind::Interactive, SandboxKind::Attempt] {
+        let leased = Box::pin(retained_sandbox_watcher(&live, kind, query.clone())).await;
+        let company = leased.company_id;
+        let watcher = leased.watcher_id;
+        assert!(matches!(
+            fetcher.fetch(&leased, &cancel).await,
+            Err(ChangeWatchFetchError::PermanentConfig(reason))
+                if reason == "Sandbox business destination is prohibited"
+        ));
+        for source in ["http_operation", "connected_app_event"] {
+            sqlx::query(
+                "UPDATE workflow_change_watchers SET source_kind=$3 WHERE company_id=$1 AND id=$2",
+            )
+            .bind(company.as_uuid())
+            .bind(watcher.as_uuid())
+            .bind(source)
+            .execute(&live.pool)
+            .await
+            .unwrap();
+            assert!(matches!(
+                fetcher.fetch_dry_run(company, watcher, query.clone(), &cancel).await,
+                Err(ChangeWatchFetchError::PermanentConfig(reason))
+                    if reason == "Sandbox business destination is prohibited"
+            ));
+        }
+    }
+    assert_eq!(live.server.hits(), 0);
+
+    let watcher = ChangeWatcherId::new(live.watcher("production-destination-control", 10).await);
+    let result = fetcher
+        .fetch_dry_run(CompanyId::new(live.company()), watcher, query, &cancel)
+        .await
+        .unwrap();
+    assert_eq!(result, response);
+    assert_eq!(live.server.hits(), 1);
+}
+
+async fn retained_sandbox_watcher(
+    live: &Watching,
+    kind: SandboxKind,
+    query: ResolvedWatchQuery,
+) -> ChangeWatchFetchRequest {
+    let (company, desk, binding) = Box::pin(
+        super::sandbox_binding_setup_tests::active_sandbox_desk_binding(&live.fixture, kind),
+    )
+    .await;
+    seed_http_connection_and_op(
+        &live.pool,
+        company.as_uuid(),
+        "tracker-api",
+        &live.server.origin,
+        "list_items",
+        ActionEffect::Read,
+        false,
+    )
+    .await;
+    // The current claim path never leases a sandbox watcher. Retain the exact old watcher and
+    // lease shapes directly to exercise the underlying public fetcher without changing that guard.
+    let lease = ChangeWatcherLease {
+        watcher_id: ChangeWatcherId::new(Uuid::new_v4()),
+        owner_worker_id: WorkerId::random(),
+        lease_generation: Uuid::new_v4(),
+        expires_at: Utc::now() + chrono::Duration::minutes(1),
+    };
+    sqlx::query(
+        "INSERT INTO workflow_change_watchers (
+            company_id, id, channel_id, workflow_binding_id, slug, source_kind, connection_slug,
+            operation_name, diff_mode, lease_owner_worker_id, lease_generation, lease_expires_at
+         ) VALUES ($1,$2,$3,$4,'retained-keyless','http_operation','tracker-api','list_items',
+                   'whole_snapshot_hash',$5,$6,$7)",
+    )
+    .bind(company.as_uuid())
+    .bind(lease.watcher_id.as_uuid())
+    .bind(desk)
+    .bind(binding.as_uuid())
+    .bind(lease.owner_worker_id.as_uuid())
+    .bind(lease.lease_generation)
+    .bind(lease.expires_at)
+    .execute(&live.pool)
+    .await
+    .unwrap();
+    ChangeWatchFetchRequest {
+        company_id: company,
+        watcher_id: lease.watcher_id,
+        channel_id: Some(desk),
+        run_as: live.fixture.target.actor,
+        source_kind: ChangeWatchSourceKind::HttpOperation,
+        connection_slug: TriggerConnectionSlug::parse("tracker-api").unwrap(),
+        operation_name: TriggerOperationName::parse("list_items").unwrap(),
+        resolved_query: query,
+        lease,
+    }
 }
 
 impl Watching {

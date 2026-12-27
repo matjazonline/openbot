@@ -1,0 +1,2 @@
+    Checking open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+    Finished `dev` profile [unoptimized] target(s) in 5m 37s

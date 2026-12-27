@@ -4,6 +4,8 @@ use thiserror::Error;
 /// out a successful one. See `services::dashboard_snapshot`.
 #[derive(Error, Debug, Clone)]
 pub enum AppError {
+    #[error("This setup is read-only in a sandbox")]
+    CloneOnlySetup,
     #[error("{0}")]
     WorkflowRole(crate::entities::department::RoleAdmissionRefusal),
     #[error("The triggering message exceeds this audience's access level")]
@@ -147,6 +149,8 @@ impl From<anyhow::Error> for AppError {
 /// Terminal execution categories never become an agent reply or an automatic provider retry.
 #[derive(Error, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExecutionFailure {
+    #[error("{0}")]
+    Sandbox(SandboxFailure),
     #[error("structured final response is invalid")]
     InvalidOutput,
     #[error("MCP tool failed under the workflow completion policy")]
@@ -165,6 +169,42 @@ pub enum ExecutionFailure {
     OwnershipLost,
     #[error("room discussion token allowance exhausted")]
     RoomTokenLimit,
+}
+
+/// A sandbox business action deliberately takes no live provider path.
+#[derive(Error, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SandboxFailure {
+    #[error("sandbox.credential_refused")]
+    CredentialRefused,
+    #[error("sandbox.model_not_configured")]
+    ModelNotConfigured,
+    #[error("sandbox_no_fixture")]
+    NoFixture,
+    #[error("sandbox.unexpected_fixture")]
+    UnexpectedFixture,
+    #[error("sandbox.capture_limit")]
+    CaptureLimit,
+    #[error("sandbox.unsupported_effect")]
+    UnsupportedEffect,
+}
+
+impl SandboxFailure {
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::CredentialRefused => "sandbox.credential_refused",
+            Self::ModelNotConfigured => "sandbox.model_not_configured",
+            Self::NoFixture => "sandbox_no_fixture",
+            Self::UnexpectedFixture => "sandbox.unexpected_fixture",
+            Self::CaptureLimit => "sandbox.capture_limit",
+            Self::UnsupportedEffect => "sandbox.unsupported_effect",
+        }
+    }
+}
+
+impl From<SandboxFailure> for AppError {
+    fn from(error: SandboxFailure) -> Self {
+        Self::Execution(ExecutionFailure::Sandbox(error))
+    }
 }
 
 /// Prefix of the constraint name every workflow guard `RAISE` in the init schema reports

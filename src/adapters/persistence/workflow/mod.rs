@@ -38,6 +38,8 @@ mod batch;
 mod batch_commit;
 pub(in crate::adapters::persistence) mod binding_rows;
 mod bindings;
+pub(in crate::adapters::persistence) use bindings::check_standin_association_on as check_sandbox_binding_seat_on;
+pub(in crate::adapters::persistence) use bindings::save_setup_binding_on;
 mod board_reads;
 mod budget;
 mod bundle_store;
@@ -52,6 +54,10 @@ mod channel_call_source;
 mod channel_call_target;
 mod channel_question_replies;
 mod channel_reply;
+pub(in crate::adapters::persistence) use channel_reply::validate_reviewers as validate_reply_reviewers;
+pub(in crate::adapters::persistence) use channel_reply::{
+    save_setup_response_on, save_setup_response_with_policy_on,
+};
 mod channel_reply_approvals;
 mod channel_reply_binding_authority;
 mod channel_reply_completion;
@@ -77,6 +83,12 @@ pub(crate) mod decisions;
 pub(in crate::adapters::persistence) mod definitions;
 mod gmail_runtime;
 pub(crate) mod google_selection;
+mod sandbox_dispatch;
+pub(in crate::adapters::persistence) use sandbox_dispatch::{
+    sandbox_step_fixture_identity, validate_memory_result as validate_sandbox_memory_result,
+};
+mod sandbox_reply_policy;
+pub(in crate::adapters::persistence) mod sandbox_run;
 mod sheets_runtime;
 pub(crate) mod triggers_admin;
 pub(in crate::adapters::persistence) use definitions::selectable_version_on;
@@ -109,20 +121,21 @@ pub(in crate::adapters::persistence) mod management;
 pub mod mcp;
 mod member_dependents;
 mod memory_steps;
+pub(in crate::adapters::persistence) use memory_steps::memory_seed_target_on;
 mod run_scopes;
 mod webhook_deliveries;
 pub(crate) use member_dependents::{
     prelock_account_companies_on, refresh_account_dependents_on, refresh_member_dependents_on,
 };
 pub mod message;
-mod message_intents;
+pub(in crate::adapters::persistence) mod message_intents;
 mod metrics;
 pub(in crate::adapters::persistence) mod native_mcp;
 mod people_resolutions;
 mod persistence_bound;
 pub mod provisioning;
 mod reads;
-mod reply_waits;
+pub(in crate::adapters::persistence) mod reply_waits;
 mod resources;
 mod reviewer_accounts;
 pub(crate) mod role_binding;

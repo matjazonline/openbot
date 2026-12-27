@@ -1,0 +1,19 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds: test
+
+1 test, 0 benchmarks
+
+running 1 test
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds ... 
+thread 'adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds' (17474165) panicked at src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:689:10:
+called `Result::unwrap()` on an `Err` value: BadRequest("blueprint.too_large: the unit's setup does not fit the document format (blueprint.invalid: unit.rooms[0].roster[0]: `standin-ab11fe49-7c40-4ac1-a202-430845643b3f@sandbox.invalid` is not an address: use lowercase letters, digits and inner hyphens)")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6565 filtered out; finished in 16.60s
+

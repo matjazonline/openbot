@@ -1,0 +1,6 @@
+Existing accepted p01 R2 runner, before the p02 destination changes.
+base:   e1c8c8e87a8610fba2ec2aa9710a1ff2b1847418
+digest: 0506cc9fef1a646cb377bb5405ed9758f5455baa7813410f1e71eb1b85534f82
+     Running unittests src/lib.rs (target/debug/deps/open_bots-88e963ee157f2b28)
+target/debug/deps/open_bots-88e963ee157f2b28 last modified 2026-12-26 15:27:33 +0100; 678461984 bytes
+b74f98c75f8efc6463bfd953cbfcbd47b36bbc28873a4dbf382061178a699ff5  target/debug/deps/open_bots-88e963ee157f2b28

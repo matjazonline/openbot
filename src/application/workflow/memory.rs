@@ -98,6 +98,12 @@ pub struct MemoryLoadObservation<'a> {
 /// The persistence the memory steps need. Every method is a fenced, live-checked transition.
 #[async_trait]
 pub trait MemoryStepStore: Send + Sync {
+    async fn sandbox_memory_step(
+        &self,
+        claim: &ClaimedWorkflow,
+        save: bool,
+    ) -> AppResult<Option<Value>>;
+
     async fn authorize_memory_load(&self, claim: &ClaimedWorkflow) -> AppResult<LoadAuthorization>;
     /// One transaction: the exposed level checked against the ceiling used, the run's level
     /// raised and the consumption recorded, before the output is returned to the engine.
@@ -155,6 +161,9 @@ fn service_failure(error: &MemoryServiceError) -> WorkflowFailure {
 
 fn host_failure(error: &AppError) -> WorkflowFailure {
     match error {
+        AppError::Execution(crate::app_error::ExecutionFailure::Sandbox(error)) => {
+            super::actions::sandbox_step_failure(*error)
+        }
         AppError::KnowledgeRelease { .. } => failure(
             FailureClass::Terminal,
             crate::app_error::KNOWLEDGE_AUDIENCE_BELOW_CONTENT,
@@ -227,15 +236,25 @@ pub fn save_output(receipt: &crate::application::memory::MemorySaveReceipt) -> V
     })
 }
 
-/// Both memory step kinds, composed only while the memory service is configured.
+/// Both memory step kinds, with a local sandbox branch before remote service resolution.
 pub struct MemoryStepRuntime<P> {
     store: P,
-    client: Arc<dyn MemoryClient>,
+    client: Option<Arc<dyn MemoryClient>>,
 }
 
 impl<P: MemoryStepStore> MemoryStepRuntime<P> {
     pub fn new(store: P, client: Arc<dyn MemoryClient>) -> Self {
-        Self { store, client }
+        Self {
+            store,
+            client: Some(client),
+        }
+    }
+
+    pub fn unconfigured(store: P) -> Self {
+        Self {
+            store,
+            client: None,
+        }
     }
 
     async fn load(&self, claim: &ClaimedWorkflow) -> Result<Value, WorkflowFailure> {
@@ -250,8 +269,11 @@ impl<P: MemoryStepStore> MemoryStepRuntime<P> {
             Err(error) => return Err(host_failure(&error)),
         };
         let ceiling = authority.read_ceiling.as_i16() as u8;
-        let hits = self
+        let client = self
             .client
+            .as_ref()
+            .expect("execute checks memory configuration");
+        let hits = client
             .search(
                 &authority.credential,
                 &MemorySearch {
@@ -267,8 +289,7 @@ impl<P: MemoryStepStore> MemoryStepRuntime<P> {
         let (items, exposed) = if ids.is_empty() {
             (Vec::new(), AccessLevel::PUBLIC)
         } else {
-            let fetched = self
-                .client
+            let fetched = client
                 .fetch(&authority.credential, authority.namespace, ceiling, &ids)
                 .await
                 .map_err(|error| service_failure(&error))?;
@@ -319,6 +340,17 @@ impl<P: MemoryStepStore> WorkflowHandler for MemoryStepRuntime<P> {
         kind: &WorkflowStepKind,
         claim: &ClaimedWorkflow,
     ) -> WorkflowHandlerOutcome {
+        match self.store.sandbox_memory_step(claim, kind.0 == SAVE).await {
+            Ok(Some(output)) => return WorkflowHandlerOutcome::Completed(Ok(output)),
+            Err(error) => return WorkflowHandlerOutcome::Completed(Err(host_failure(&error))),
+            Ok(None) => {}
+        }
+        if self.client.is_none() {
+            return WorkflowHandlerOutcome::Completed(Err(failure(
+                FailureClass::Terminal,
+                "memory.not_enabled",
+            )));
+        }
         if kind.0 == LOAD {
             return WorkflowHandlerOutcome::Completed(self.load(claim).await);
         }

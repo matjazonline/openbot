@@ -1,0 +1,2 @@
+   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+Stopped the session-owned baseline compile after more than 11 minutes; no inventory emitted. No tests were removed or moved.

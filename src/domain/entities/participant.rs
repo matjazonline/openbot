@@ -19,6 +19,7 @@ pub enum PrincipalKind {
     Agent,
     External,
     System,
+    Standin,
 }
 
 impl PrincipalKind {
@@ -28,6 +29,7 @@ impl PrincipalKind {
             Self::Agent => "agent",
             Self::External => "external",
             Self::System => "system",
+            Self::Standin => "standin",
         }
     }
 }
@@ -41,6 +43,7 @@ impl FromStr for PrincipalKind {
             "agent" => Ok(Self::Agent),
             "external" => Ok(Self::External),
             "system" => Ok(Self::System),
+            "standin" => Ok(Self::Standin),
             _ => Err(InvalidParticipantValue::new("principal kind", value)),
         }
     }
@@ -74,7 +77,7 @@ impl Principal {
                 trusted && (context.membership.is_owner() || context.principal_id == Some(self.id))
             }
             PrincipalKind::Agent => trusted || self.open_to_public,
-            PrincipalKind::External | PrincipalKind::System => false,
+            PrincipalKind::External | PrincipalKind::System | PrincipalKind::Standin => false,
         };
         super::channel::ParticipantAccess {
             authorized,
@@ -96,7 +99,7 @@ impl Principal {
             PrincipalKind::External => {
                 self.historical_person_user_id.is_some() && context.membership.is_owner()
             }
-            PrincipalKind::System => false,
+            PrincipalKind::System | PrincipalKind::Standin => false,
         }
     }
 

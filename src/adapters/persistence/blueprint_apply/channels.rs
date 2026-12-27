@@ -53,8 +53,20 @@ pub(super) async fn create_desk(
     let mut write = new_write(slug, bound.unit(unit)?, context.actor());
     settle(&mut write, settings);
     interlock(context, &write)?;
-    channel::create_channel_on(tx, context.actor(), context.company().as_uuid(), id, &write)
+    if let Some(setup) = context.setup {
+        channel::create_setup_channel_on(
+            tx,
+            setup.authority,
+            context.actor(),
+            context.company(),
+            id,
+            &write,
+        )
         .await?;
+    } else {
+        channel::create_channel_on(tx, context.actor(), context.company().as_uuid(), id, &write)
+            .await?;
+    }
     bound.channels.insert(slug.to_string(), id);
     Ok(())
 }
@@ -88,13 +100,24 @@ pub(super) async fn create_room(
         members: Vec::new(),
     };
     // Boxed: a room's creation provisions its thread and roster.
-    let id = Box::pin(room::create_room_on(
-        tx,
-        context.actor(),
-        context.company().as_uuid(),
-        create,
-    ))
-    .await?;
+    let id = if let Some(setup) = context.setup {
+        Box::pin(room::create_setup_room_on(
+            tx,
+            setup.authority,
+            context.actor(),
+            context.company(),
+            create,
+        ))
+        .await?
+    } else {
+        Box::pin(room::create_room_on(
+            tx,
+            context.actor(),
+            context.company().as_uuid(),
+            create,
+        ))
+        .await?
+    };
     bound.channels.insert(slug.to_string(), id);
     Ok(())
 }
@@ -106,6 +129,17 @@ pub(super) async fn add_room_member(
     room: &ChannelRef,
     principal: &PrincipalRef,
 ) -> AppResult<()> {
+    if let Some(setup) = context.setup {
+        return room::add_setup_room_member_on(
+            tx,
+            setup.authority,
+            context.actor(),
+            context.company(),
+            bound.channel(room)?,
+            bound.principal(principal)?,
+        )
+        .await;
+    }
     let change = RoomRosterChange::Add(bound.principal(principal)?);
     Box::pin(room::change_room_roster_on(
         tx,
@@ -152,6 +186,16 @@ async fn update_on(
         channel_id: desk,
         write,
     };
+    if let Some(setup) = context.setup {
+        return Box::pin(channel_edit::update_setup_channel_on(
+            tx,
+            &update,
+            context.hold.edit_budget(),
+            setup.authority,
+        ))
+        .await
+        .map(|_| ());
+    }
     // Boxed: a settings edit refreshes reviewer routing.
     Box::pin(channel_edit::update_channel_on(
         tx,

@@ -18,15 +18,19 @@ use crate::{
 
 mod member_retirement;
 mod root;
+pub(crate) mod sandbox;
 pub(crate) use member_retirement::retire_member_on;
 pub(crate) use root::{
     RootJoin, bootstrap_root_on, join_root_on, root_member_on, root_on, set_admin_on,
 };
+pub use sandbox::SandboxBindingSetup;
 
 #[derive(sqlx::FromRow, Debug, Serialize)]
 pub struct CompanyDb {
     pub id: Uuid,
     pub user_id: Uuid,
+    pub kind: String,
+    pub source_company_id: Option<Uuid>,
     pub name: String,
     pub slug: String,
     pub default_add_3rd_party: bool,
@@ -35,11 +39,21 @@ pub struct CompanyDb {
     pub created_at: DateTime<Utc>,
 }
 
-impl From<CompanyDb> for Company {
-    fn from(db: CompanyDb) -> Self {
-        Company {
+impl TryFrom<CompanyDb> for Company {
+    type Error = AppError;
+
+    fn try_from(db: CompanyDb) -> AppResult<Self> {
+        Ok(Company {
             id: db.id,
             user_id: db.user_id,
+            kind: db
+                .kind
+                .parse()
+                .map_err(|error: &str| AppError::Internal(error.into()))?,
+            source_company_id: db
+                .source_company_id
+                .map(crate::domain::workflow::CompanyId::new),
+            sandbox_display: None,
             name: db.name,
             slug: CompanySlug::from(db.slug),
             channel_defaults: CompanyChannelDefaults {
@@ -48,7 +62,7 @@ impl From<CompanyDb> for Company {
             allow_agent_procedures: db.allow_agent_procedures,
             avatar_url: db.avatar_url.map(AvatarUrl::from),
             created_at: db.created_at,
-        }
+        })
     }
 }
 
@@ -59,7 +73,10 @@ struct AccessibleCompanyDb {
     company: CompanyDb,
     role: String,
     access_level: i16,
+    content_access_level: i16,
     administers_units: bool,
+    sandbox_expires_at: Option<DateTime<Utc>>,
+    sandbox_base_digest: Option<String>,
 }
 
 impl TryFrom<AccessibleCompanyDb> for CompanyAccess {
@@ -92,18 +109,29 @@ impl TryFrom<AccessibleCompanyDb> for CompanyAccess {
                 db.company.id
             )));
         }
+        let mut company: Company = db.company.try_into()?;
+        company.sandbox_display =
+            db.sandbox_expires_at
+                .map(|expires_at| crate::entities::company::SandboxDisplay {
+                    expires_at,
+                    base_blueprint_digest: db.sandbox_base_digest,
+                });
         Ok(CompanyAccess {
-            company: db.company.into(),
+            company,
             membership,
-            access_level,
+            access_level: crate::entities::access_level::AccessLevel::try_from(
+                db.content_access_level,
+            )
+            .map_err(|error| AppError::Internal(error.into()))?,
             administers_units: db.administers_units,
         })
     }
 }
 
 /// The columns of [`AccessibleCompanyDb`], joined from `company` and `member`.
-const ACCESSIBLE_COMPANY_COLUMNS: &str = "company.id, company.user_id, company.name, company.slug, \
+const ACCESSIBLE_COMPANY_COLUMNS: &str = "company.id, company.user_id, company.kind, company.source_company_id, company.name, company.slug, \
      company.default_add_3rd_party, company.allow_agent_procedures, company.avatar_url, company.created_at, member.role, member.access_level::smallint AS access_level, \
+     member.content_access_level::smallint AS content_access_level, \
      any_unit_management_role($1, company.id) IS NOT NULL AS administers_units";
 
 /// How many dependent agents a rejected model-connection change names before it stops listing
@@ -119,7 +147,7 @@ async fn delete_company_with_cleanup(
     // Lock the company first (memory E2): an enable or a lazy provisioning either committed
     // before this, so its lifecycle is retired below, or waits and then finds no company.
     let locked: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM companies WHERE id = $1 AND ($2::uuid IS NULL OR user_id = $2) FOR UPDATE",
+        "SELECT id FROM companies WHERE id = $1 AND ($2::uuid IS NULL OR (kind = 'production' AND EXISTS (SELECT 1 FROM membership_of($2, $1) AS member WHERE member.role = 'owner'))) FOR UPDATE",
     )
     .bind(id)
     .bind(owner_id)
@@ -159,7 +187,7 @@ impl CompanyPersistence for PostgresPersistence {
         let db = sqlx::query_as::<_, CompanyDb>(
             r#"INSERT INTO companies (id, user_id, name, slug, avatar_url, default_add_3rd_party, allow_agent_procedures)
                VALUES ($1, $2, $3, $4, $5, $6, $7)
-               RETURNING id, user_id, name, slug, default_add_3rd_party, allow_agent_procedures, avatar_url, created_at"#,
+               RETURNING id, user_id, name, slug, default_add_3rd_party, allow_agent_procedures, avatar_url, created_at, kind, source_company_id"#,
         )
         .bind(uuid)
         .bind(user_id)
@@ -172,7 +200,7 @@ impl CompanyPersistence for PostgresPersistence {
         .await
         .map_err(AppError::from)?;
 
-        let company: Company = db.into();
+        let company = Company::try_from(db)?;
         bootstrap_root_on(&mut transaction, &company).await?;
         transaction.commit().await.map_err(AppError::from)?;
         Ok(company)
@@ -180,7 +208,7 @@ impl CompanyPersistence for PostgresPersistence {
 
     async fn get_by_id(&self, id: Uuid) -> AppResult<Option<Company>> {
         let db = sqlx::query_as::<_, CompanyDb>(
-            r#"SELECT id, user_id, name, slug, default_add_3rd_party, allow_agent_procedures, avatar_url, created_at
+            r#"SELECT id, user_id, name, slug, default_add_3rd_party, allow_agent_procedures, avatar_url, created_at, kind, source_company_id
                FROM companies WHERE id = $1"#,
         )
         .bind(id)
@@ -188,26 +216,26 @@ impl CompanyPersistence for PostgresPersistence {
         .await
         .map_err(AppError::from)?;
 
-        Ok(db.map(Into::into))
+        db.map(TryInto::try_into).transpose()
     }
 
     async fn get_by_slug(&self, slug: &str) -> AppResult<Option<Company>> {
         let db = sqlx::query_as::<_, CompanyDb>(
-            r#"SELECT id, user_id, name, slug, default_add_3rd_party, allow_agent_procedures, avatar_url, created_at
-               FROM companies WHERE slug = $1"#,
+            r#"SELECT id, user_id, name, slug, default_add_3rd_party, allow_agent_procedures, avatar_url, created_at, kind, source_company_id
+               FROM companies WHERE slug = $1 AND kind = 'production'"#,
         )
         .bind(slug)
         .fetch_optional(&self.pool)
         .await
         .map_err(AppError::from)?;
 
-        Ok(db.map(Into::into))
+        db.map(TryInto::try_into).transpose()
     }
 
     async fn list_by_user_id(&self, user_id: Uuid) -> AppResult<Vec<Company>> {
         let db_list = sqlx::query_as::<_, CompanyDb>(
-            r#"SELECT id, user_id, name, slug, default_add_3rd_party, allow_agent_procedures, avatar_url, created_at
-               FROM companies WHERE user_id = $1
+            r#"SELECT id, user_id, name, slug, default_add_3rd_party, allow_agent_procedures, avatar_url, created_at, kind, source_company_id
+               FROM companies WHERE user_id = $1 AND kind = 'production'
                ORDER BY created_at DESC, id DESC LIMIT 200"#,
         )
         .bind(user_id)
@@ -215,18 +243,19 @@ impl CompanyPersistence for PostgresPersistence {
         .await
         .map_err(AppError::from)?;
 
-        Ok(db_list.into_iter().map(Into::into).collect())
+        db_list.into_iter().map(TryInto::try_into).collect()
     }
 
     async fn list_accessible_by_user_id(&self, user_id: Uuid) -> AppResult<Vec<CompanyAccess>> {
         // Feeds switchers and default selection only: an explicitly requested company is
         // authorized by `company_access`, so this cap never denies anything.
         let db_list = sqlx::query_as::<_, AccessibleCompanyDb>(&format!(
-            r#"SELECT {ACCESSIBLE_COMPANY_COLUMNS}
+            r#"SELECT {ACCESSIBLE_COMPANY_COLUMNS}, NULL::timestamptz AS sandbox_expires_at,
+                      NULL::text AS sandbox_base_digest
                FROM department_members AS current_member
                JOIN companies AS company ON company.id = current_member.company_id
                JOIN LATERAL membership_of($1, company.id) AS member ON member.id = current_member.id
-               WHERE current_member.root_user_id = $1
+               WHERE current_member.root_user_id = $1 AND company.kind = 'production'
                ORDER BY company.created_at DESC, company.id DESC LIMIT 200"#
         ))
         .bind(user_id)
@@ -242,10 +271,13 @@ impl CompanyPersistence for PostgresPersistence {
         user_id: Uuid,
         company_id: Uuid,
     ) -> AppResult<Option<CompanyAccess>> {
+        sandbox::enter_operator(self, user_id, company_id).await?;
         let db = sqlx::query_as::<_, AccessibleCompanyDb>(&format!(
-            r#"SELECT {ACCESSIBLE_COMPANY_COLUMNS}
+            r#"SELECT {ACCESSIBLE_COMPANY_COLUMNS}, sandbox.expires_at AS sandbox_expires_at,
+                      sandbox.base_blueprint_digest AS sandbox_base_digest
                FROM companies AS company
                JOIN LATERAL membership_of($1, company.id) AS member ON true
+               LEFT JOIN sandbox_companies AS sandbox ON sandbox.company_id = company.id
                WHERE company.id = $2"#
         ))
         .bind(user_id)
@@ -262,7 +294,7 @@ impl CompanyPersistence for PostgresPersistence {
             r#"UPDATE companies SET name = $1, slug = $2, avatar_url = $3,
                       default_add_3rd_party = $4, allow_agent_procedures = $5
                WHERE id = $6
-               RETURNING id, user_id, name, slug, default_add_3rd_party, allow_agent_procedures, avatar_url, created_at"#,
+               RETURNING id, user_id, name, slug, default_add_3rd_party, allow_agent_procedures, avatar_url, created_at, kind, source_company_id"#,
         )
         .bind(&write.name)
         .bind(&write.slug)
@@ -274,7 +306,7 @@ impl CompanyPersistence for PostgresPersistence {
         .await
         .map_err(AppError::from)?;
 
-        Ok(db.into())
+        db.try_into()
     }
 
     async fn delete(&self, id: Uuid) -> AppResult<()> {
@@ -292,8 +324,9 @@ impl CompanyPersistence for PostgresPersistence {
             r#"UPDATE companies
                SET name = $1, slug = $2, avatar_url = $3, default_add_3rd_party = $4,
                    allow_agent_procedures = $5
-               WHERE id = $6 AND user_id = $7
-               RETURNING id, user_id, name, slug, default_add_3rd_party, allow_agent_procedures, avatar_url, created_at"#,
+               WHERE id = $6 AND kind = 'production'
+                 AND EXISTS (SELECT 1 FROM membership_of($7, $6) AS member WHERE member.role = 'owner')
+               RETURNING id, user_id, name, slug, default_add_3rd_party, allow_agent_procedures, avatar_url, created_at, kind, source_company_id"#,
         )
         .bind(&write.name)
         .bind(&write.slug)
@@ -306,7 +339,7 @@ impl CompanyPersistence for PostgresPersistence {
         .await
         .map_err(AppError::from)?
         .ok_or_else(company_not_found)?;
-        Ok(db.into())
+        db.try_into()
     }
 
     async fn delete_for_user(&self, user_id: Uuid, id: Uuid) -> AppResult<()> {
@@ -508,6 +541,7 @@ async fn replace_unit_model_connections(
         AppError::NotFound(_) => crate::use_cases::company::company_not_found(),
         other => other,
     })?;
+    sandbox::require_production_on(&mut transaction, company_id).await?;
     let root: Uuid =
         sqlx::query_scalar("SELECT id FROM departments WHERE company_id = $1 AND is_root")
             .bind(company_id)
@@ -745,11 +779,12 @@ pub(crate) async fn model_api_key_on(
     company_id: Uuid,
     provider: &ModelProvider,
 ) -> AppResult<Option<String>> {
+    sandbox::require_live_credentials_on(db, company_id).await?;
     // Folded by `ModelProvider::canonical` before it gets here, so the column is compared as
     // stored rather than through a function that would also hide a miscased write.
     let stored: Option<String> = sqlx::query_scalar(
         r#"SELECT api_key FROM company_model_connections
-               WHERE company_id = $1 AND provider = $2"#,
+               WHERE company_id = $1 AND provider = $2 AND NOT sandbox_stub"#,
     )
     .bind(company_id)
     .bind(provider.as_str())

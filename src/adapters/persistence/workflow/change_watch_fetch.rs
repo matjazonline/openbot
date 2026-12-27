@@ -467,6 +467,12 @@ impl DispatchAuthority for WatcherDispatchAuthority {
         let mut tx = super::http::begin_http(&self.persistence)
             .await
             .map_err(|_| integration::IntegrationError::Storage)?;
+        super::super::company::sandbox::require_business_destination_on(
+            &mut tx,
+            self.target.company_id.as_uuid(),
+        )
+        .await
+        .map_err(super::integration_authority::host_error)?;
         if let Some(lease) = self.target.lease {
             verify_watcher_lease_active_on(&mut tx, self.target.company_id, lease)
                 .await
@@ -637,6 +643,11 @@ impl PostgresPersistence {
             }
         };
 
+        super::super::company::sandbox::require_business_destination_on(
+            &mut tx,
+            target.company_id.as_uuid(),
+        )
+        .await?;
         let assoc = watcher_association(target.channel_id);
         let reach =
             super::resources::association_reach_on(&mut tx, target.company_id, assoc).await?;

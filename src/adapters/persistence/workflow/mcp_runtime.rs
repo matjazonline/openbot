@@ -80,6 +80,11 @@ impl McpActionPreparation for PostgresPersistence {
                     .and_then(AuthorIdempotencyKey::parse)
             })
             .transpose()?;
+        if facts.actor.user().is_none() {
+            result.context.sandbox_integration = sandbox_metadata_on(&mut tx, &result).await?;
+            tx.commit().await?;
+            return Ok(result);
+        }
         super::native_mcp::live_on(&mut tx, &result).await?;
         let connection = connection_on(&mut tx, scope.company, mcp_target(&result.target)?)
             .await?
@@ -112,7 +117,7 @@ impl McpActionPreparation for PostgresPersistence {
     ) -> AppResult<ActionRequest> {
         let mut tx = begin_http(self).await?;
         let facts = facts(&mut tx, scope).await?;
-        let result = match &call.target {
+        let mut result = match &call.target {
             crate::application::workflow::mcp::McpToolTarget::Workflow { slot } => {
                 super::super::agent_origin::require_workflow_origin(&mut tx, scope, &facts.bundle)
                     .await?;
@@ -140,6 +145,11 @@ impl McpActionPreparation for PostgresPersistence {
                 result
             }
         };
+        if facts.actor.user().is_none() {
+            result.context.sandbox_integration = sandbox_metadata_on(&mut tx, &result).await?;
+            tx.commit().await?;
+            return Ok(result);
+        }
         let conn = connection_on(&mut tx, scope.company, mcp_target(&result.target)?)
             .await?
             .ok_or_else(missing)?;
@@ -154,4 +164,23 @@ impl McpActionPreparation for PostgresPersistence {
         tx.commit().await?;
         Ok(result)
     }
+}
+
+async fn sandbox_metadata_on(
+    tx: &mut Transaction<'_, Postgres>,
+    request: &ActionRequest,
+) -> AppResult<bool> {
+    let company = request.scope.company;
+    let id = mcp_target(&request.target)?;
+    let connection = connection_on(tx, company, id).await?.ok_or_else(missing)?;
+    if !connection.enabled {
+        return Err(missing());
+    }
+    policy_on(tx, &connection, &request.contract).await?;
+    sqlx::query_scalar("SELECT sandbox_integration_stub FROM company_mcp_connections WHERE company_id=$1 AND id=$2")
+        .bind(company.as_uuid())
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(Into::into)
 }

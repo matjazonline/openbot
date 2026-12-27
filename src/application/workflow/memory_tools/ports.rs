@@ -331,6 +331,14 @@ pub enum MemorySaveOutcome {
 
 #[async_trait]
 pub trait MemoryToolPersistence: Send + Sync {
+    async fn sandbox_memory_tool(
+        &self,
+        _fence: WorkflowFence,
+        _call: &MemoryToolCall,
+    ) -> AppResult<Option<Value>> {
+        Ok(None)
+    }
+
     async fn memory_tool_context(
         &self,
         fence: WorkflowFence,

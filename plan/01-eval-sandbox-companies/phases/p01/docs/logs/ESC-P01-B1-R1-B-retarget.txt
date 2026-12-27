@@ -1,0 +1,7 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+BEGIN
+CREATE FUNCTION
+psql:plan/01-eval-sandbox-companies/phases/p01/docs/logs/ESC-P01-B1-R1-B-retarget.sql:119: NOTICE:  old 8a4fd244-b076-4079-8b8b-0f9b1b4d9ff9, new 634a16a4-5ca9-4603-83c7-dca1b97a02df, changed t
+DO
+SET CONSTRAINTS
+ROLLBACK

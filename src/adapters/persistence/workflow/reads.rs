@@ -88,14 +88,15 @@ pub(super) struct BindingRow {
     workflow_id: Uuid,
     version_id: Uuid,
     params: Value,
-    run_as_user_id: Uuid,
+    run_as_user_id: Option<Uuid>,
+    run_as_standin_principal_id: Option<Uuid>,
     message_trigger: Option<String>,
     escalation: Option<Value>,
 }
 
 pub(super) const BINDING_COLUMNS: &str = "binding.id, binding.state_revision, binding.configuration_revision, \
     binding.active, binding.channel_id,binding.principal_id, binding.thread_id, version.workflow_id, revision.version_id, \
-    revision.params, revision.run_as_user_id, revision.message_trigger, revision.escalation";
+    revision.params, revision.run_as_user_id, revision.run_as_standin_principal_id, revision.message_trigger, revision.escalation";
 pub(super) const BINDING_FROM: &str = "FROM workflow_bindings AS binding \
     JOIN workflow_binding_revisions AS revision ON revision.company_id = binding.company_id \
       AND revision.binding_id = binding.id AND revision.revision = binding.configuration_revision \
@@ -121,7 +122,11 @@ pub(super) fn binding_summary(row: BindingRow) -> AppResult<BindingSummary> {
         workflow: WorkflowId::new(row.workflow_id),
         version: VersionId::new(row.version_id),
         params: row.params,
-        run_as: row.run_as_user_id,
+        run_as: binding::BindingRunAs::from_columns(
+            row.run_as_user_id,
+            row.run_as_standin_principal_id,
+        )?
+        .into(),
         message_trigger: row
             .message_trigger
             .map(|trigger| trigger.parse().map_err(|_| invalid()))
@@ -142,7 +147,9 @@ pub(super) struct RunRow {
     state: String,
     waiting_reason: Option<String>,
     revision: i64,
-    actor_id: Uuid,
+    actor_id: Option<Uuid>,
+    actor_standin_principal_id: Option<Uuid>,
+    origin_sandbox_control_id: Option<Uuid>,
     parent_run_id: Option<Uuid>,
     rerun_of_run_id: Option<Uuid>,
     created_at: DateTime<Utc>,
@@ -151,7 +158,7 @@ pub(super) struct RunRow {
 }
 
 pub(super) const RUN_COLUMNS: &str = "id, binding_id, workflow_id, version_id, channel_id, principal_id, thread_id, state, \
-    waiting_reason, revision, actor_id, parent_run_id, rerun_of_run_id, created_at, deadline, \
+    waiting_reason, revision, actor_id, actor_standin_principal_id, origin_sandbox_control_id, parent_run_id, rerun_of_run_id, created_at, deadline, \
     finished_at";
 
 pub(super) fn run_summary(row: RunRow) -> AppResult<RunSummary> {
@@ -170,7 +177,9 @@ pub(super) fn run_summary(row: RunRow) -> AppResult<RunSummary> {
         state: row.state,
         waiting_reason: row.waiting_reason,
         revision: revision_of(row.revision)?,
-        actor: row.actor_id,
+        actor: binding::BindingRunAs::from_columns(row.actor_id, row.actor_standin_principal_id)?
+            .into(),
+        sandbox_control: row.origin_sandbox_control_id,
         parent: row.parent_run_id.map(RunId::new),
         rerun_of: row.rerun_of_run_id.map(RunId::new),
         created_at: row.created_at,

@@ -1,0 +1,8 @@
+7c71867a33654d7c137eea8d0ec7d7fdb4161f6f2959a8f12d4c1ad6e67a152e Counter({'PASS': 8, 'NOT EXERCISED': 4, 'FAIL': 3})
+verified listed file digests 29
+all cases 93 passed 93 missing set() extra set()
+Reviewer discovered 10 passed 10 missing set() outside R3 set()
+target/debug/deps/open_bots-88e963ee157f2b28 b74f98c75f8efc6463bfd953cbfcbd47b36bbc28873a4dbf382061178a699ff5
+parallel 4 discovered thread 'adapters::persistence::workflow::tests::http_tests::vault_tests::execution::native_portability::shared_runtime::vault_google_e2e_two_pools_http_mcp_share_one_refresh_and_cache_without_sharing_a_session' (16904833) panicked at src/adapters/persistence/workflow/vault_tests/shared_runtime.rs:111:9: assertion failed: log.contains(event) test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 6514 filtered out; finished in 9.28s
+target/debug/deps/open_bots-c5619a10125f30c1 7e4960c39294d9d88a3d449fa150020340d345a0272a4a0f6a66f138ca52409c
+parallel 4 discovered thread 'adapters::persistence::workflow::tests::http_tests::vault_tests::execution::native_portability::shared_runtime::vault_google_e2e_two_pools_http_mcp_share_one_refresh_and_cache_without_sharing_a_session' (16905613) panicked at src/adapters/persistence/workflow/vault_tests/shared_runtime.rs:111:9: assertion failed: log.contains(event) test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 6547 filtered out; finished in 11.99s

@@ -1,0 +1,12 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::http::routes::department_workspace::tests::department_workspace_export_browser_fixtures: test
+adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::live::department_workspace_export_browser_fixtures_live: test
+
+2 tests, 0 benchmarks
+
+running 2 tests
+test adapters::http::routes::department_workspace::tests::department_workspace_export_browser_fixtures ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::live::department_workspace_export_browser_fixtures_live ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 6562 filtered out; finished in 16.25s
+

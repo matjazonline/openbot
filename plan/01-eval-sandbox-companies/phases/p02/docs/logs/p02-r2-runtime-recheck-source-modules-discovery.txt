@@ -1,0 +1,19 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (bin "open_bots") generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 2m 28s
+     Running tests/source_modules.rs (target/debug/deps/source_modules-f44e26b0ee8f0f98)
+cfg_attr_paths_and_literal_includes_are_connected: test
+comments_and_strings_do_not_declare_modules: test
+conditional_inline_paths_keep_the_ordinary_directory_reachable: test
+every_rust_source_is_connected_to_a_cargo_target: test
+included_files_resolve_nested_modules_and_includes_like_rustc: test
+inline_path_and_conditional_modules_are_connected: test
+removed_module_and_removed_ancestor_leave_detectable_orphans: test
+unresolved_forms_and_recursive_includes_fail_explicitly: test
+
+8 tests, 0 benchmarks

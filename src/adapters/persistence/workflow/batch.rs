@@ -146,14 +146,13 @@ async fn reply_accounts_on(
     db: &mut PgConnection,
     request: ActivationRequest,
 ) -> AppResult<Option<AppError>> {
-    let result = action_authority::prelock_reply_on(
+    let result = action_authority::prelock_final_response_on(
         db,
         crate::application::workflow::actions::ActionScope {
             company: request.company,
             run: request.run,
             execution: request.execution,
         },
-        None,
     )
     .await;
     match result {

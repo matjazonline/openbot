@@ -89,6 +89,7 @@ fn reconciliation_is_offered_as_an_annotation_and_a_step_shows_usage_and_receipt
             input_tokens: Some(12),
             output_tokens: Some(34),
             usage_source: Some("reported".into()),
+            synthetic: false,
         }],
         receipts: vec![Receipt {
             dispatch: Uuid::new_v4(),
@@ -182,7 +183,8 @@ fn sample_view(
                 state: state.into(),
                 waiting_reason: waiting_reason.map(Into::into),
                 revision: 7,
-                actor: Uuid::new_v4(),
+                actor: Uuid::new_v4().into(),
+                sandbox_control: None,
                 parent: None,
                 rerun_of: None,
                 created_at: now,

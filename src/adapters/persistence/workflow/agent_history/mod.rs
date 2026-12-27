@@ -1,7 +1,8 @@
 //! Native identity, original input capture and checkpoint-owned logical exchanges.
 use super::*;
 use crate::application::workflow::{
-    actions::ActionScope, agent_history::*, lease::WorkflowFence, registry::ModelStep,
+    actions::ActionScope, agent_history::*, binding::BindingRunAs, lease::WorkflowFence,
+    registry::ModelStep,
 };
 use crate::entities::agent_capability::AgentId;
 use persistence_bound::{Attempt, End, Evidence, WriteBound};
@@ -74,7 +75,7 @@ impl AgentHistoryIdentity for PostgresPersistence {
 
 struct Context {
     company: CompanyId,
-    actor: WorkflowActor,
+    actor: BindingRunAs,
     agent: AgentId,
     boundary: AgentConversationBoundary,
 }
@@ -97,6 +98,7 @@ impl Context {
                 thread: Some(thread.as_uuid()),
                 session: None,
                 child: None,
+                sandbox_run: None,
             },
             AgentConversationBoundary::PrivateSession { session } => ScopeColumns {
                 kind: "private_session",
@@ -105,10 +107,21 @@ impl Context {
                 principal: None,
                 thread: None,
                 child: None,
+                sandbox_run: None,
             },
             AgentConversationBoundary::ChildBranch { run } => ScopeColumns {
                 kind: "child_branch",
                 child: Some(run.as_uuid()),
+                channel: None,
+                principal: None,
+                thread: None,
+                session: None,
+                sandbox_run: None,
+            },
+            AgentConversationBoundary::SandboxRun { run } => ScopeColumns {
+                kind: "sandbox_run",
+                sandbox_run: Some(run.as_uuid()),
+                child: None,
                 channel: None,
                 principal: None,
                 thread: None,
@@ -124,6 +137,7 @@ struct ScopeColumns {
     thread: Option<Uuid>,
     session: Option<Uuid>,
     child: Option<Uuid>,
+    sandbox_run: Option<Uuid>,
 }
 
 async fn resolve_on(
@@ -161,8 +175,8 @@ async fn conversation_on(tx: &mut PgConnection, context: &Context) -> AppResult<
     let columns = context.columns();
     sqlx::query(
         "INSERT INTO agent_history_conversations \
-         (company_id,id,agent_id,scope_kind,channel_id,thread_id,session_id,child_run_id,principal_id) \
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING",
+         (company_id,id,agent_id,scope_kind,channel_id,thread_id,session_id,child_run_id,principal_id,sandbox_run_id) \
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING",
     )
     .bind(context.company.as_uuid())
     .bind(proposed)
@@ -173,6 +187,7 @@ async fn conversation_on(tx: &mut PgConnection, context: &Context) -> AppResult<
     .bind(columns.session)
     .bind(columns.child)
     .bind(columns.principal)
+    .bind(columns.sandbox_run)
     .execute(&mut *tx)
     .await?;
     let id = find_on(tx, context).await?.ok_or_else(invalid)?;
@@ -186,7 +201,7 @@ async fn find_on(db: &mut PgConnection, context: &Context) -> AppResult<Option<U
          AND scope_kind=$3 AND channel_id IS NOT DISTINCT FROM $4::uuid \
          AND thread_id IS NOT DISTINCT FROM $5::uuid AND session_id IS NOT DISTINCT FROM $6::uuid \
          AND child_run_id IS NOT DISTINCT FROM $7::uuid \
-         AND principal_id IS NOT DISTINCT FROM $8::uuid",
+         AND principal_id IS NOT DISTINCT FROM $8::uuid AND sandbox_run_id IS NOT DISTINCT FROM $9::uuid",
     )
     .bind(context.company.as_uuid())
     .bind(context.agent.as_uuid())
@@ -196,6 +211,7 @@ async fn find_on(db: &mut PgConnection, context: &Context) -> AppResult<Option<U
     .bind(columns.session)
     .bind(columns.child)
     .bind(columns.principal)
+    .bind(columns.sandbox_run)
     .fetch_optional(db)
     .await?)
 }

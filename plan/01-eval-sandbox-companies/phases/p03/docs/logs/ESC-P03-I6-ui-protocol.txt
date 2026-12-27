@@ -1,0 +1,15 @@
+✔ channel: snapshot before pane, OOB list, competing reads, reconnect and navigation (3927.495292ms)
+✔ channel: pane before first snapshot stays uninitialized and then hydrates (395.901083ms)
+✔ ordinary page links release every stream before navigation (2.393ms)
+✔ HTMX/prevented clicks, modified clicks, downloads and new tabs keep streams (2.078917ms)
+✔ anchors and non-document protocols keep streams (0.830167ms)
+✔ native filter submissions release all streams on every navigation (4.483833ms)
+✔ cancelled, HTMX, dialog and other-window submissions retain streams (1.39725ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4696.135708

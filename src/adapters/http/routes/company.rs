@@ -324,6 +324,9 @@ mod tests {
     #[test]
     fn companies_page_renders_htmx_crud_elements() {
         let company = Company {
+            kind: crate::entities::company::CompanyKind::Production,
+            source_company_id: None,
+            sandbox_display: None,
             allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: Uuid::new_v4(),
@@ -383,6 +386,9 @@ mod tests {
         assert!(form(Some("javascript:alert(1)")).write().is_err());
 
         let company = Company {
+            kind: crate::entities::company::CompanyKind::Production,
+            source_company_id: None,
+            sandbox_display: None,
             allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: Uuid::new_v4(),
@@ -401,6 +407,9 @@ mod tests {
     fn cached_company_client_nav_and_row_rendering() {
         let cid = Uuid::new_v4();
         let company = Company {
+            kind: crate::entities::company::CompanyKind::Production,
+            source_company_id: None,
+            sandbox_display: None,
             allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: cid,

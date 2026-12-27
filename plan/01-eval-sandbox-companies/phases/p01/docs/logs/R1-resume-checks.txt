@@ -1,0 +1,17 @@
+# Run at repository root under the original macOS environment. This only rechecks identity and retained evidence. It does not complete the independent review.
+
+set -eu
+D="$PWD/.agents/skills/implement-astra-reviewed-2-3"
+P=plan/01-eval-sandbox-companies
+R="$P/phases/p01/docs"
+T=$(mktemp -d /tmp/esc-snapshot.XXXXXXXX)
+trap 'test ! -f "$T/realpath" || unlink "$T/realpath"; test ! -f "$T/actual" || unlink "$T/actual"; rmdir "$T"' EXIT
+if ! realpath -m --relative-to="$PWD" -- "$R" >/dev/null 2>&1; then
+  install -m 700 "$R/logs/macos-realpath.py.txt" "$T/realpath"
+  export PATH="$T:$PATH"
+fi
+cmp "$P/COORDINATION.md" "$R/logs/coordination-r5.txt"
+sha256sum -c "$R/logs/R1-root-checksums.txt"
+bash "$D/scripts/snapshot.sh" "$R" "$P/COORDINATION.md" > "$T/actual"
+cmp "$T/actual" "$R/logs/ESC-P01-B1-R1.snapshot.txt"
+python3 "$D/scripts/check-evidence.py" "$R/logs/ESC-P01-B1-R1.evidence.json" --expect-artifact 9332d5932cc179f6ced3b6a168e1596f9825a607df2671abb950eb55817cc3b5

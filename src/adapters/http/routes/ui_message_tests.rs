@@ -298,7 +298,7 @@ async fn security_email_identity_unverified_team_keeps_attention_and_internal_no
 async fn source(h: &Harness, viewer: Viewer, query: MessageQuery) -> AppResult<Html<String>> {
     page(
         State(Arc::new(CompanyUseCases::new(h.persistence.clone()))),
-        State(h.channels.clone()),
+        State(h.persistence.pool().clone()),
         State(h.threads.clone()),
         State(h.reader()),
         viewer,

@@ -468,6 +468,9 @@ async fn watch_skip_item_per_item_e2e_digest_change_reset_and_inspector() {
     assert_eq!(skipped_row.skipped_by_run_id, Some(skip_run_id));
 
     let company_entity = Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         id: fixture.target.company.as_uuid(),
         user_id: fixture.target.actor.user_id(),
         name: "Acme".into(),

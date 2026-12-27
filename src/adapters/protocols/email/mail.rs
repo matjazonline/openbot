@@ -115,18 +115,19 @@ pub trait MailTransport: Send + Sync {
 /// link is not sent on any company's behalf, and has no provider account of its own to go through.
 #[async_trait]
 pub trait CompanyMailTransports: Send + Sync {
+    async fn require_delivery_company(&self, company_id: uuid::Uuid) -> AppResult<()>;
+
     async fn transport_for(
         &self,
         company_id: Option<uuid::Uuid>,
     ) -> AppResult<Arc<dyn MailTransport>>;
 }
 
-/// Every company through one transport: the deployment relay.
-///
-/// What a deployment with no per-company provider accounts uses, and what the tests that care
-/// about the mail rather than about whose account it left through use.
+/// A test transport with fixture-owned delivery authority.
+#[cfg(test)]
 pub struct DeploymentMailTransports(Arc<dyn MailTransport>);
 
+#[cfg(test)]
 impl DeploymentMailTransports {
     /// Every company, and the deployment itself, through this one transport.
     pub fn only(transport: Arc<dyn MailTransport>) -> Arc<dyn CompanyMailTransports> {
@@ -134,8 +135,13 @@ impl DeploymentMailTransports {
     }
 }
 
+#[cfg(test)]
 #[async_trait]
 impl CompanyMailTransports for DeploymentMailTransports {
+    async fn require_delivery_company(&self, _: uuid::Uuid) -> AppResult<()> {
+        Ok(())
+    }
+
     async fn transport_for(
         &self,
         _company_id: Option<uuid::Uuid>,

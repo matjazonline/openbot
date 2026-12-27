@@ -987,14 +987,14 @@ CREATE TABLE public.principals (
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     CONSTRAINT principals_display_label_check CHECK (((btrim(display_label) <> ''::text) AND (octet_length(display_label) <= 255))),
-    CONSTRAINT principals_kind_check CHECK ((kind = ANY (ARRAY['person'::text, 'agent'::text, 'external'::text, 'system'::text]))),
-    CONSTRAINT principals_shape_check CHECK ((((kind = 'person'::text) AND (user_id IS NOT NULL) AND (agent_id IS NULL)) OR ((kind = 'agent'::text) AND (user_id IS NULL) AND (agent_id IS NOT NULL)) OR ((kind = ANY (ARRAY['external'::text, 'system'::text])) AND (user_id IS NULL) AND (agent_id IS NULL))))
+    CONSTRAINT principals_kind_check CHECK ((kind = ANY (ARRAY['person'::text, 'agent'::text, 'external'::text, 'system'::text, 'standin'::text]))),
+    CONSTRAINT principals_shape_check CHECK ((((kind = 'person'::text) AND (user_id IS NOT NULL) AND (agent_id IS NULL)) OR ((kind = 'agent'::text) AND (user_id IS NULL) AND (agent_id IS NOT NULL)) OR ((kind = ANY (ARRAY['external'::text, 'system'::text, 'standin'::text])) AND (user_id IS NULL) AND (agent_id IS NULL))))
 );
 
 
 -- One derivation for current company authority; root membership is the only source.
 -- `id` is the membership incarnation, deliberately distinct from the lifetime principal.
-CREATE FUNCTION public.membership_of(checked_user uuid, checked_company uuid)
+CREATE FUNCTION public.root_membership_fact(checked_user uuid, checked_company uuid)
 RETURNS TABLE(id uuid, company_id uuid, user_id uuid, principal_id uuid,
     department_id uuid, role text, access_level public.access_level, created_at timestamptz)
 LANGUAGE plpgsql STABLE AS $$
@@ -1016,6 +1016,36 @@ BEGIN
     WHERE company.id = checked_company AND principal.user_id = checked_user
       AND principal.kind = 'person' AND member.root_user_id = checked_user;
 END $$;
+
+-- Eligibility is independent of whether the operator has entered and acquired a local principal.
+CREATE FUNCTION public.sandbox_operator_allowed(checked_user uuid, checked_company uuid)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM public.sandbox_companies AS sandbox
+        JOIN LATERAL public.root_membership_fact(checked_user, sandbox.source_company_id) AS parent ON true
+        WHERE sandbox.company_id = checked_company AND sandbox.kind = 'eval_sandbox'
+          AND sandbox.status = 'ready' AND sandbox.expires_at > statement_timestamp()
+          AND parent.role IN ('owner', 'admin') AND parent.access_level >= sandbox.access_level_ceiling
+    )
+$$;
+
+CREATE FUNCTION public.membership_of(checked_user uuid, checked_company uuid)
+RETURNS TABLE(id uuid, company_id uuid, user_id uuid, principal_id uuid,
+    department_id uuid, role text, access_level public.access_level, created_at timestamptz,
+    content_access_level public.access_level)
+LANGUAGE sql STABLE AS $$
+    SELECT member.id, member.company_id, member.user_id, member.principal_id, member.department_id,
+        member.role, member.access_level, member.created_at,
+        CASE WHEN company.kind = 'production' THEN member.access_level
+             ELSE sandbox.access_level_ceiling END AS content_access_level
+    FROM public.root_membership_fact(checked_user, checked_company) AS member
+    JOIN public.companies AS company ON company.id = member.company_id
+    LEFT JOIN public.sandbox_companies AS sandbox ON sandbox.company_id = company.id
+    WHERE company.kind = 'production' OR (
+        member.role IN ('owner', 'admin')
+        AND public.sandbox_operator_allowed(checked_user, checked_company)
+    )
+$$;
 
 --
 -- Name: notification_principal_can_view(uuid, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
@@ -1881,7 +1911,7 @@ CREATE FUNCTION public.valid_binding_change_reason(reason text) RETURNS boolean
 
 CREATE FUNCTION public.valid_delivery_failure_class(class text) RETURNS boolean
     LANGUAGE sql IMMUTABLE
-    RETURN (class = ANY (ARRAY['authentication'::text, 'rate_limited'::text, 'invalid_payload'::text, 'destination_unavailable'::text, 'network'::text, 'timeout'::text, 'provider_fault'::text, 'internal'::text, 'dependency_failed'::text, 'superseded'::text, 'lease_expired'::text, 'reconciled_not_applied'::text, 'not_applied_exhausted'::text, 'reconciliation_proof_expired'::text, 'window_expired_template_required'::text, 'reconciled_part_continuation'::text]));
+    RETURN (class = ANY (ARRAY['authentication'::text, 'rate_limited'::text, 'invalid_payload'::text, 'destination_unavailable'::text, 'network'::text, 'timeout'::text, 'provider_fault'::text, 'internal'::text, 'dependency_failed'::text, 'superseded'::text, 'lease_expired'::text, 'reconciled_not_applied'::text, 'not_applied_exhausted'::text, 'reconciliation_proof_expired'::text, 'window_expired_template_required'::text, 'reconciled_part_continuation'::text, 'sandbox.capture_limit'::text]));
 
 
 --
@@ -1987,7 +2017,8 @@ BEGIN
         SELECT 1 FROM workflow_runs AS child
         WHERE child.company_id=NEW.company_id AND child.id=NEW.run_id
           AND child.parent_run_id IS NOT NULL AND child.terminal_wakeup_sequence=NEW.sequence
-          AND child.state=NEW.terminal_state AND child.actor_id=NEW.actor_id
+          AND child.state=NEW.terminal_state AND (child.actor_id,child.actor_standin_principal_id,child.origin_sandbox_control_id)
+              IS NOT DISTINCT FROM (NEW.actor_id,NEW.actor_standin_principal_id,NEW.sandbox_control_id)
           AND child.terminal_execution_id IS NOT DISTINCT FROM NEW.terminal_execution_id
     ) THEN
         RAISE EXCEPTION 'Workflow wakeup does not match generated terminal transition' USING ERRCODE='23514', CONSTRAINT='workflow_guard:validate_workflow_wakeup_insert';
@@ -3135,9 +3166,11 @@ CREATE FUNCTION public.workflow_decision_immutable() RETURNS trigger
     AS $$
 BEGIN
     -- The only transition: one submission recorded once, bumping the revision (05-D2 §5.1).
-    IF OLD.submitted_at IS NULL AND NEW.submitted_at IS NOT NULL AND NEW.revision = OLD.revision + 1
-        AND (to_jsonb(NEW)-ARRAY['submitted_at','submitted_by','submitted_xact','command_key','command_fingerprint','choice','feedback','data','revision'])
-            IS NOT DISTINCT FROM (to_jsonb(OLD)-ARRAY['submitted_at','submitted_by','submitted_xact','command_key','command_fingerprint','choice','feedback','data','revision']) THEN
+    -- For a simulated submission the identity trigger also checks the exact same-transaction control receipt.
+    IF OLD.submitted_at IS NULL AND OLD.sandbox_control_id IS NULL
+        AND NEW.submitted_at IS NOT NULL AND NEW.revision = OLD.revision + 1
+        AND (to_jsonb(NEW)-ARRAY['submitted_at','submitted_by','submitted_xact','command_key','command_fingerprint','choice','feedback','data','revision','sandbox_control_id'])
+            IS NOT DISTINCT FROM (to_jsonb(OLD)-ARRAY['submitted_at','submitted_by','submitted_xact','command_key','command_fingerprint','choice','feedback','data','revision','sandbox_control_id']) THEN
         RETURN NEW;
     END IF;
     RAISE EXCEPTION 'workflow decision facts are immutable' USING ERRCODE='23514', CONSTRAINT='workflow_guard:workflow_decision_immutable';
@@ -3187,6 +3220,28 @@ CREATE FUNCTION public.workflow_decision_reviewer_guard() RETURNS trigger
     AS $$
 DECLARE snapshot_user uuid;
 BEGIN
+    IF NEW.sandbox_standin THEN
+        SELECT principal.display_label, member.id
+          INTO NEW.reviewer_label, NEW.sandbox_membership_id
+          FROM public.sandbox_standins AS standin
+          JOIN public.principals AS principal
+            ON (principal.company_id, principal.id) = (standin.company_id, standin.principal_id)
+          JOIN public.departments AS root ON root.company_id=standin.company_id AND root.is_root
+          JOIN public.department_members AS member ON member.company_id=root.company_id
+            AND member.department_id=root.id AND member.principal_id=standin.principal_id
+          WHERE standin.company_id = NEW.company_id AND standin.principal_id = NEW.principal_id
+            AND member.access_level IS NOT NULL
+          FOR SHARE OF principal, member;
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'sandbox reviewer must be a mapped local stand-in'
+                USING ERRCODE='23514', CONSTRAINT='workflow_guard:workflow_decision_reviewer_guard';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF NOT public.company_is_production(NEW.company_id) THEN
+        RAISE EXCEPTION 'a sandbox reviewer requires a stand-in'
+            USING ERRCODE='23514', CONSTRAINT='workflow_guard:workflow_decision_reviewer_guard';
+    END IF;
     IF NEW.notice_event_id IS NOT NULL THEN RETURN public.workflow_follow_pending_reviewer(NEW); END IF;
     snapshot_user := workflow_decision_person_snapshot(NEW.company_id, NEW.principal_id);
     -- The person is already SHARE locked. Preserve a bounded display fact after retirement.
@@ -3434,7 +3489,7 @@ BEGIN
     origin:=public.workflow_delivery_origin(NEW.company_id,NEW.id);
     IF origin IS NULL THEN RETURN NEW; END IF;
     IF origin='conflict' THEN RAISE EXCEPTION 'delivery has conflicting publication origins' USING ERRCODE='23514'; END IF;
-    IF OLD.status IN ('delivered', 'dead_letter') THEN
+    IF OLD.status IN ('delivered', 'dead_letter', 'sandbox_intercepted') THEN
         RAISE EXCEPTION 'workflow message delivery outcome is final' USING ERRCODE='23514', CONSTRAINT='workflow_guard:workflow_message_delivery_transition_guard';
     END IF;
     IF OLD.status<>'outcome_unknown' THEN RETURN NEW; END IF;
@@ -3467,6 +3522,7 @@ CREATE FUNCTION public.workflow_message_destination_state(delivery_id uuid, deli
     LANGUAGE sql IMMUTABLE
     AS $$
     SELECT CASE WHEN delivery_id IS NULL OR delivery_status='delivered' THEN 'accepted'
+        WHEN delivery_status='sandbox_intercepted' THEN 'accepted'
         WHEN delivery_status='dead_letter' THEN 'failed'
         WHEN delivery_status='outcome_unknown' THEN 'unknown'
         ELSE 'pending' END
@@ -3829,6 +3885,11 @@ CREATE TABLE public.addresses (
 CREATE TABLE public.companies (
     id uuid NOT NULL,
     user_id uuid NOT NULL,
+    kind text NOT NULL DEFAULT 'production',
+    source_company_id uuid,
+    source_kind text GENERATED ALWAYS AS (
+        CASE WHEN source_company_id IS NOT NULL THEN 'production' END
+    ) STORED,
     name text NOT NULL,
     slug public.citext NOT NULL,
     default_add_3rd_party boolean DEFAULT true NOT NULL,
@@ -3837,6 +3898,11 @@ CREATE TABLE public.companies (
     avatar_url text,
     CONSTRAINT companies_avatar_url_scheme_check CHECK (((avatar_url IS NULL) OR (avatar_url ~ '^https?://'::text))),
     CONSTRAINT companies_name_not_blank CHECK ((btrim(name) <> ''::text)),
+    CONSTRAINT companies_kind_check CHECK (kind IN ('production', 'eval_sandbox', 'eval_attempt')),
+    CONSTRAINT companies_source_shape CHECK ((kind = 'production') = (source_company_id IS NULL)),
+    CONSTRAINT companies_slug_reservation CHECK ((kind <> 'production') = starts_with(slug::text, 'sbx-')),
+    CONSTRAINT companies_kind_key UNIQUE (id, kind),
+    CONSTRAINT companies_source_kind_key UNIQUE (id, source_company_id, kind),
     CONSTRAINT companies_slug_format CHECK ((((slug)::text = lower((slug)::text)) AND ((slug)::text ~ '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'::text)))
 );
 
@@ -3863,6 +3929,7 @@ CREATE TABLE public.company_invites (
 --
 
 CREATE TABLE public.company_mcp_connections (
+    sandbox_integration_stub boolean NOT NULL DEFAULT false,
     google_app_id text,
     google_setup_phase text,
     google_proposal_id uuid,
@@ -3871,6 +3938,10 @@ CREATE TABLE public.company_mcp_connections (
     CONSTRAINT company_mcp_google_setup_check CHECK (
         (google_app_id IS NULL AND google_setup_phase IS NULL AND google_proposal_id IS NULL
             AND endpoint_url NOT IN ('https://gmailmcp.googleapis.com/mcp/v1self', 'https://calendarmcp.googleapis.com/mcp/v1self', 'https://sheetsmcp.googleapis.com/mcp/v1self'))
+        OR (sandbox_integration_stub AND auth_type='none' AND NOT google_discovery_started
+            AND num_nonnulls(google_app_id,google_setup_phase,google_proposal_id)=0
+            AND endpoint_url IN ('https://gmailmcp.googleapis.com/mcp/v1self',
+                'https://calendarmcp.googleapis.com/mcp/v1self', 'https://sheetsmcp.googleapis.com/mcp/v1self'))
         OR (google_app_id IS NOT NULL AND google_setup_phase IS NOT NULL
             AND (
                 (google_app_id IN ('gmail_mcp-read_only', 'gmail_mcp-reply_draft') AND endpoint_url='https://gmailmcp.googleapis.com/mcp/v1self')
@@ -3943,12 +4014,15 @@ CREATE TABLE public.company_model_connections (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     unit_id uuid NOT NULL,
     provider text NOT NULL,
-    api_key text NOT NULL,
+    api_key text,
+    sandbox_stub boolean NOT NULL DEFAULT false,
     models text[] NOT NULL,
     default_for_unit boolean DEFAULT false NOT NULL,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    CONSTRAINT company_model_connections_api_key_check CHECK (((btrim(api_key) <> ''::text) AND (octet_length(api_key) <= 16384))),
+    CONSTRAINT company_model_connections_api_key_check CHECK (
+        (sandbox_stub AND api_key IS NULL)
+        OR (NOT sandbox_stub AND api_key IS NOT NULL AND btrim(api_key) <> '' AND octet_length(api_key) <= 16384)),
     CONSTRAINT company_model_connections_models_count_check CHECK (((cardinality(models) >= 1) AND (cardinality(models) <= 32))),
     CONSTRAINT company_model_connections_models_have_no_nulls CHECK (((array_position(models, NULL::text) IS NULL) AND (array_position(models, ''::text) IS NULL))),
     CONSTRAINT company_model_connections_provider_check CHECK (((provider = ANY (ARRAY['google'::text, 'openai'::text, 'anthropic'::text, 'groq'::text])) AND (length(provider) <= 64)))
@@ -4214,7 +4288,7 @@ CREATE TABLE public.message_deliveries (
     CONSTRAINT message_deliveries_message_audience_check CHECK ((((message_id IS NULL) AND (message_audience IS NULL)) OR ((message_id IS NOT NULL) AND (message_audience = 'external_conversation'::text)))),
     CONSTRAINT message_deliveries_no_self_dependency_check CHECK (((depends_on_delivery_id IS NULL) OR (depends_on_delivery_id <> id))),
     CONSTRAINT message_deliveries_purpose_check CHECK ((purpose = ANY (ARRAY['notification'::text, 'workflow_send'::text, 'workflow_reply'::text]))),
-    CONSTRAINT message_deliveries_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'sending'::text, 'retryable'::text, 'delivered'::text, 'outcome_unknown'::text, 'dead_letter'::text]))),
+    CONSTRAINT message_deliveries_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'sending'::text, 'retryable'::text, 'delivered'::text, 'outcome_unknown'::text, 'dead_letter'::text, 'sandbox_intercepted'::text]))),
     CONSTRAINT message_deliveries_transport_check CHECK ((transport = ANY (ARRAY['email'::text, 'slack'::text, 'microsoft_teams'::text, 'whatsapp'::text])))
 );
 
@@ -4258,7 +4332,7 @@ CREATE TABLE public.message_delivery_parts (
     CONSTRAINT message_delivery_parts_payload_check CHECK (((jsonb_typeof(payload) = 'object'::text) AND (jsonb_typeof((payload -> 'transport'::text)) = 'string'::text) AND (jsonb_typeof((payload -> 'version'::text)) = 'number'::text) AND (octet_length((payload)::text) <= 262144))),
     CONSTRAINT message_delivery_parts_provider_key_check CHECK (((provider_message_key IS NULL) OR ((btrim(provider_message_key) <> ''::text) AND (octet_length(provider_message_key) <= 998)))),
     CONSTRAINT message_delivery_parts_started_check CHECK (((status <> 'delivered'::text) OR (request_started_at IS NOT NULL))),
-    CONSTRAINT message_delivery_parts_status_check CHECK ((status = ANY (ARRAY['prepared'::text, 'sending'::text, 'delivered'::text, 'outcome_unknown'::text, 'retryable'::text, 'dead'::text])))
+    CONSTRAINT message_delivery_parts_status_check CHECK ((status = ANY (ARRAY['prepared'::text, 'sending'::text, 'delivered'::text, 'outcome_unknown'::text, 'retryable'::text, 'dead'::text, 'sandbox_intercepted'::text])))
 );
 
 -- Every writer that moves a part into `outcome_unknown` schedules it for the reconcile sweep and
@@ -9628,7 +9702,7 @@ CREATE TRIGGER workflow_message_admission_guard BEFORE INSERT ON public.workflow
 -- Name: message_deliveries workflow_message_delivery_event; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER workflow_message_delivery_event AFTER UPDATE OF status ON public.message_deliveries FOR EACH ROW WHEN (((old.status IS DISTINCT FROM new.status) AND ((new.status = ANY (ARRAY['delivered'::text, 'dead_letter'::text, 'outcome_unknown'::text])) OR (old.status = 'outcome_unknown'::text)))) EXECUTE FUNCTION public.workflow_message_delivery_event();
+CREATE TRIGGER workflow_message_delivery_event AFTER UPDATE OF status ON public.message_deliveries FOR EACH ROW WHEN (((old.status IS DISTINCT FROM new.status) AND ((new.status = ANY (ARRAY['delivered'::text, 'dead_letter'::text, 'outcome_unknown'::text, 'sandbox_intercepted'::text])) OR (old.status = 'outcome_unknown'::text)))) EXECUTE FUNCTION public.workflow_message_delivery_event();
 
 
 --
@@ -11941,6 +12015,7 @@ CREATE TABLE public.model_usage_calls (
     output_tokens bigint CHECK (output_tokens BETWEEN 0 AND 2147483647),
     usage_source text CHECK (usage_source IN ('reported', 'estimated', 'mixed')),
     settled_at timestamptz,
+    synthetic boolean NOT NULL DEFAULT false,
     PRIMARY KEY(company_id, request_id),
     CHECK (reserved_input + reserved_output > 0),
     CHECK ((input_tokens IS NULL AND output_tokens IS NULL AND usage_source IS NULL AND settled_at IS NULL)
@@ -12432,7 +12507,11 @@ CREATE TABLE public.company_typesafe_connections (
     enabled boolean NOT NULL DEFAULT true,
     revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
     models text[] NOT NULL CHECK (cardinality(models) BETWEEN 1 AND 64 AND array_position(models, NULL) IS NULL AND octet_length(models::text) <= 16384),
-    envelope text NOT NULL CHECK (envelope LIKE 'enc:v2:%' AND octet_length(envelope) <= 16384),
+    envelope text CHECK (envelope LIKE 'enc:v2:%' AND octet_length(envelope) <= 16384),
+    sandbox_stub boolean NOT NULL DEFAULT false,
+    CONSTRAINT company_typesafe_credential_shape CHECK (
+        (sandbox_stub AND NOT enabled AND envelope IS NULL)
+        OR (NOT sandbox_stub AND envelope IS NOT NULL)),
     PRIMARY KEY (company_id, id)
 );
 
@@ -12560,6 +12639,7 @@ CREATE TABLE public.model_usage_history (
     output_tokens bigint,
     usage_source text,
     settled_at timestamptz,
+    synthetic boolean NOT NULL DEFAULT false,
     PRIMARY KEY(company_id,request_id),
     FOREIGN KEY(company_id,agent_id) REFERENCES public.agents(company_id,id) DEFERRABLE INITIALLY DEFERRED,
     FOREIGN KEY(company_id,workflow_id,version_id) REFERENCES public.workflow_versions(company_id,workflow_id,id)
@@ -13610,10 +13690,11 @@ BEGIN
     IF NEW.admissible THEN
         INSERT INTO public.channel_reply_contexts
             (company_id,intent_id,message_id,channel_id,thread_id,responder_principal_id,
-             actor_id,delivery_policy,binding_id,binding_revision,settings_revision,contract,approval_policy,source,principal_id)
+             actor_id,delivery_policy,binding_id,binding_revision,settings_revision,contract,approval_policy,source,principal_id,actor_standin_principal_id,origin_sandbox_control_id)
         SELECT NEW.company_id,NEW.id,NEW.message_id,NEW.channel_id,NEW.thread_id,NEW.responder_principal_id,
             configuration.run_as_user_id,NEW.delivery_policy,settings.binding_id,settings.binding_revision,
-            settings.revision,settings.contract,settings.approval_policy,public.channel_reply_source(NEW),NEW.principal_id
+            settings.revision,settings.contract,settings.approval_policy,public.channel_reply_source(NEW),NEW.principal_id,
+            configuration.run_as_standin_principal_id,NEW.sandbox_control_id
         FROM public.channel_reply_settings AS settings
         JOIN public.workflow_bindings AS binding ON binding.company_id=settings.company_id
             AND binding.id=settings.binding_id AND binding.channel_id IS NOT DISTINCT FROM settings.channel_id
@@ -13657,7 +13738,8 @@ BEGIN
             AND (intent.message_id,intent.channel_id,intent.principal_id,intent.thread_id,intent.delivery_policy)
                 IS NOT DISTINCT FROM (NEW.message_id,NEW.channel_id,NEW.principal_id,NEW.thread_id,NEW.delivery_policy)
             AND intent.responder_principal_id IS NOT DISTINCT FROM NEW.responder_principal_id
-            AND configuration.run_as_user_id=NEW.actor_id
+            AND (configuration.run_as_user_id,configuration.run_as_standin_principal_id,intent.sandbox_control_id)
+                IS NOT DISTINCT FROM (NEW.actor_id,NEW.actor_standin_principal_id,NEW.origin_sandbox_control_id)
             AND (settings.binding_id,settings.binding_revision,settings.revision,settings.contract)
                 =(NEW.binding_id,NEW.binding_revision,NEW.settings_revision,NEW.contract)
             AND settings.approval_policy IS NOT DISTINCT FROM NEW.approval_policy
@@ -13708,8 +13790,11 @@ BEGIN
             WHERE call.company_id=NEW.company_id AND call.source_message_id=NEW.call_source_message_id
                 AND call.child_run_id=NEW.run_id
                 AND (NEW.binding_id,NEW.binding_revision)=(call.binding_id,call.binding_revision)
-                AND (run.binding_id,run.binding_revision,run.channel_id,run.thread_id,run.actor_id)
-                    =(call.binding_id,call.binding_revision,call.channel_id,call.thread_id,call.run_as_user_id)
+                AND (run.binding_id,run.binding_revision,run.channel_id,run.thread_id,run.actor_id,
+                        run.actor_standin_principal_id,run.actor_standin_membership_id,run.origin_sandbox_control_id)
+                    IS NOT DISTINCT FROM (call.binding_id,call.binding_revision,call.channel_id,call.thread_id,
+                        call.run_as_user_id,call.run_as_standin_principal_id,call.run_as_standin_membership_id,
+                        call.sandbox_control_id)
                 AND run.principal_id IS NULL AND run.parent_run_id=call.run_id
         ) THEN
             RAISE EXCEPTION 'invalid channel response run ownership' USING ERRCODE='23514';
@@ -13729,8 +13814,9 @@ BEGIN
             WHERE turn.company_id=NEW.company_id AND turn.id=NEW.room_turn_id
                 AND turn.state='active' AND turn.run_id=NEW.run_id
                 AND (NEW.binding_id,NEW.binding_revision)=(turn.binding_id,turn.binding_revision)
-                AND (run.binding_id,run.binding_revision,run.channel_id,run.thread_id,run.trigger_id,run.actor_id)
-                    =(turn.binding_id,turn.binding_revision,turn.channel_id,turn.thread_id,turn.intent_id,discussion.actor_user_id)
+                AND (run.binding_id,run.binding_revision,run.channel_id,run.thread_id,run.trigger_id,run.actor_id,run.actor_standin_principal_id,run.origin_sandbox_control_id)
+                    IS NOT DISTINCT FROM (turn.binding_id,turn.binding_revision,turn.channel_id,turn.thread_id,turn.intent_id,
+                        discussion.actor_user_id,discussion.actor_standin_principal_id,discussion.sandbox_control_id)
                 AND run.principal_id IS NULL AND run.parent_run_id IS NULL AND run.rerun_of_run_id IS NULL
                 AND substring(admission.source_key FROM 4)::jsonb=jsonb_build_array('message',turn.message_id)
         ) THEN
@@ -13748,9 +13834,9 @@ BEGIN
             AND admission.run_id=run.id AND admission.binding_id=run.binding_id
         WHERE context.company_id=NEW.company_id AND context.intent_id=NEW.intent_id
             AND (context.binding_id,context.binding_revision)=(NEW.binding_id,NEW.binding_revision)
-            AND (run.binding_id,run.binding_revision,run.channel_id,run.principal_id,run.thread_id,run.trigger_id,run.actor_id,run.delivery_policy)
+            AND (run.binding_id,run.binding_revision,run.channel_id,run.principal_id,run.thread_id,run.trigger_id,run.actor_id,run.delivery_policy,run.actor_standin_principal_id,run.origin_sandbox_control_id)
                 IS NOT DISTINCT FROM (context.binding_id,context.binding_revision,context.channel_id,context.principal_id,context.thread_id,
-                  context.intent_id,context.actor_id,context.delivery_policy)
+                  context.intent_id,context.actor_id,context.delivery_policy,context.actor_standin_principal_id,context.origin_sandbox_control_id)
             AND run.parent_run_id IS NULL AND run.rerun_of_run_id IS NULL
             AND intent.outcome IS DISTINCT FROM 'matched' AND intent.admissible
             AND outcome.outcome='admitted' AND outcome.run_id=run.id
@@ -14090,11 +14176,12 @@ BEGIN
             AND action.id=NEW.invocation_id AND action.argument_digest=NEW.argument_digest AND action.operation_digest=NEW.operation_digest
             AND action.origin_kind='channel_final' AND action.reply_proposal_id=NEW.id AND action.reply_integrity=NEW.integrity
             AND action.operation->'arguments'=jsonb_build_object('source_message',context.message_id,'content',NEW.content)
-            AND action.operation->'context'->>'actor'=context.actor_id::text
+            AND action.operation->'context'->'actor'=CASE WHEN context.actor_id IS NOT NULL
+                THEN to_jsonb(context.actor_id) ELSE jsonb_build_object('standin_principal',context.actor_standin_principal_id) END
             AND NEW.integrity_document->>'company'=NEW.company_id::text
             AND NEW.integrity_document->'source'=context.source
             AND NEW.integrity_document->>'source_message'=context.message_id::text
-            AND NEW.integrity_document->>'actor'=context.actor_id::text
+            AND NEW.integrity_document->'actor'=action.operation->'context'->'actor'
             AND NEW.integrity_document->'target'=public.address_target_json(context.channel_id,context.principal_id)
             AND NEW.integrity_document->>'thread'=context.thread_id::text
             AND NEW.route_snapshot->'targets'->0->>'source'=context.message_id::text
@@ -14181,7 +14268,7 @@ BEGIN
             LEFT JOIN public.message_deliveries AS delivery ON delivery.company_id=final.company_id AND delivery.id=final.delivery_id
             WHERE final.company_id=OLD.company_id AND final.run_id=OLD.id AND (final.state IN ('pending','claimed')
                 OR (final.state='published' AND final.delivery_id IS NOT NULL
-                    AND (delivery.id IS NULL OR delivery.status NOT IN ('delivered','dead_letter')))))
+                    AND (delivery.id IS NULL OR delivery.status NOT IN ('delivered','dead_letter','sandbox_intercepted')))))
         OR (OLD.state IN ('queued','running','waiting') AND EXISTS(SELECT 1 FROM public.channel_reply_proposals AS proposal
             JOIN public.workflow_executions AS execution ON execution.company_id=proposal.company_id AND execution.id=proposal.execution_id
             WHERE proposal.company_id=OLD.company_id AND proposal.run_id=OLD.id AND execution.completed_at IS NULL)))
@@ -14339,7 +14426,7 @@ BEGIN
             (to_jsonb(OLD)-ARRAY['status','attempt_count','max_attempts','available_at','last_error_class','last_error_detail','execution_id',
             'owner_worker_id','locked_at','lock_expires_at','delivered_at','updated_at','cancellation_requested_at','cancellation_reason',
             'settled_evidence_id','reopen_id']) OR NEW.attempt_count<OLD.attempt_count OR NEW.max_attempts>OLD.max_attempts
-            OR (OLD.status IN ('delivered','dead_letter') AND (to_jsonb(NEW)-'updated_at') IS DISTINCT FROM (to_jsonb(OLD)-'updated_at'))
+            OR (OLD.status IN ('delivered','dead_letter','sandbox_intercepted') AND (to_jsonb(NEW)-'updated_at') IS DISTINCT FROM (to_jsonb(OLD)-'updated_at'))
         THEN RAISE EXCEPTION 'owned delivery intent and terminal truth are immutable' USING ERRCODE='23514'; END IF;
     END IF;
     RETURN NEW;
@@ -14375,7 +14462,7 @@ BEGIN
             'request_started_at','delivered_at','updated_at','next_reconcile_at','reconcile_lease_owner','reconcile_lease_until']) IS DISTINCT FROM
         (to_jsonb(OLD)-ARRAY['status','provider_message_key','attempt_count','last_error_class','last_error_detail',
             'request_started_at','delivered_at','updated_at','next_reconcile_at','reconcile_lease_owner','reconcile_lease_until']) OR NEW.attempt_count<OLD.attempt_count
-        OR (OLD.status IN ('delivered','dead') AND (to_jsonb(NEW)-'updated_at') IS DISTINCT FROM (to_jsonb(OLD)-'updated_at')))
+        OR (OLD.status IN ('delivered','dead','sandbox_intercepted') AND (to_jsonb(NEW)-'updated_at') IS DISTINCT FROM (to_jsonb(OLD)-'updated_at')))
     THEN RAISE EXCEPTION 'owned delivery part payload and terminal truth are immutable' USING ERRCODE='23514'; END IF;
     RETURN NEW;
 END $$;
@@ -15080,12 +15167,13 @@ CREATE TABLE public.agent_history_conversations (
     company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
     id uuid NOT NULL,
     agent_id uuid NOT NULL,
-    scope_kind text NOT NULL CHECK (scope_kind IN ('thread','private_session','child_branch')),
+    scope_kind text NOT NULL CHECK (scope_kind IN ('thread','private_session','child_branch','sandbox_run')),
     channel_id uuid,
     principal_id uuid,
     thread_id uuid,
     session_id uuid,
     child_run_id uuid,
+    sandbox_run_id uuid,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     last_exchange_order bigint NOT NULL DEFAULT 0 CHECK (last_exchange_order >= 0),
     active_exchange_id uuid,
@@ -15097,6 +15185,7 @@ CREATE TABLE public.agent_history_conversations (
     FOREIGN KEY (company_id,channel_id,thread_id) REFERENCES public.threads(company_id,channel_id,id),
     FOREIGN KEY (company_id,session_id) REFERENCES public.agent_history_sessions(company_id,id),
     FOREIGN KEY (company_id,child_run_id) REFERENCES public.workflow_runs(company_id,id) ON DELETE CASCADE,
+    FOREIGN KEY (company_id,sandbox_run_id) REFERENCES public.workflow_runs(company_id,id) ON DELETE CASCADE,
     CHECK ((scope_kind='thread' AND channel_id IS NOT NULL AND thread_id IS NOT NULL
             AND session_id IS NULL AND child_run_id IS NULL)
         OR (scope_kind='private_session' AND session_id IS NOT NULL
@@ -15111,6 +15200,8 @@ CREATE UNIQUE INDEX agent_history_conversations_private ON public.agent_history_
     (company_id,agent_id,session_id) WHERE scope_kind='private_session';
 CREATE UNIQUE INDEX agent_history_conversations_child ON public.agent_history_conversations
     (company_id,agent_id,child_run_id) WHERE scope_kind='child_branch';
+CREATE UNIQUE INDEX agent_history_conversations_sandbox_run ON public.agent_history_conversations
+    (company_id,agent_id,sandbox_run_id) WHERE scope_kind='sandbox_run';
 
 CREATE FUNCTION public.guard_agent_history_session() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -15388,7 +15479,7 @@ RETURNS boolean LANGUAGE sql VOLATILE AS $$
         LEFT JOIN public.message_deliveries AS delivery ON delivery.company_id=final.company_id AND delivery.id=final.delivery_id
         WHERE final.company_id=exchange.company_id AND final.run_id=exchange.run_id
           AND (final.state IN ('pending','claimed') OR (final.state='published' AND final.delivery_id IS NOT NULL
-            AND (delivery.id IS NULL OR delivery.status NOT IN ('delivered','dead_letter')))))
+            AND (delivery.id IS NULL OR delivery.status NOT IN ('delivered','dead_letter','sandbox_intercepted')))))
       AND (exchange.finished_at<=clock_timestamp()-interval '90 days'
         OR (SELECT count(*)>=bounds.recent_payloads FROM (SELECT 1 FROM public.agent_history_exchanges AS newer
           WHERE newer.company_id=exchange.company_id AND newer.conversation_id=exchange.conversation_id
@@ -15484,10 +15575,14 @@ BEGIN
                     JOIN public.agent_history_sessions AS session ON session.company_id=mapping.company_id AND session.id=mapping.session_id
                     WHERE mapping.company_id=run.company_id AND mapping.run_id=run.id
                         AND mapping.session_id=conversation.session_id AND session.creator_user_id=run.actor_id))
+                OR (conversation.scope_kind='sandbox_run' AND conversation.sandbox_run_id=run.id
+                    AND run.parent_run_id IS NULL AND run.origin_sandbox_control_id IS NOT NULL
+                    AND run.actor_standin_principal_id IS NOT NULL)
                 OR (run.parent_run_id IS NULL AND conversation.scope_kind='thread'
                     AND conversation.channel_id IS NOT DISTINCT FROM run.channel_id AND conversation.principal_id IS NOT DISTINCT FROM run.principal_id AND conversation.thread_id=run.thread_id
-                    AND EXISTS (SELECT 1 FROM public.workflow_agent_sessions AS mapping
-                        WHERE mapping.company_id=run.company_id AND mapping.run_id=run.id AND mapping.thread_input_proven))
+                    AND (EXISTS (SELECT 1 FROM public.workflow_agent_sessions AS mapping
+                        WHERE mapping.company_id=run.company_id AND mapping.run_id=run.id AND mapping.thread_input_proven)
+                        OR (run.origin_sandbox_control_id IS NOT NULL AND run.actor_standin_principal_id IS NOT NULL)))
             )
     ) THEN
         RAISE EXCEPTION 'agent exchange source/provenance differs from its genuine activation' USING ERRCODE='23514';
@@ -16034,6 +16129,11 @@ BEGIN
             WHERE company_id=NEW.company_id AND id=NEW.child_run_id
                 AND parent_run_id IS NOT NULL AND parent_execution_id IS NOT NULL) THEN
             RAISE EXCEPTION 'agent child conversation requires genuine child run' USING ERRCODE='23514';
+        END IF;
+        IF NEW.scope_kind='sandbox_run' AND NOT EXISTS (SELECT 1 FROM public.workflow_runs
+            WHERE company_id=NEW.company_id AND id=NEW.sandbox_run_id AND parent_run_id IS NULL
+              AND origin_sandbox_control_id IS NOT NULL AND actor_standin_principal_id IS NOT NULL) THEN
+            RAISE EXCEPTION 'sandbox conversation requires a controlled root run' USING ERRCODE='23514';
         END IF;
         RETURN NEW;
     END IF;
@@ -16876,7 +16976,7 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
         OR (holder.role = 'sponsor' AND holder.decider AND EXISTS (
             SELECT 1 FROM public.principals AS principal
              WHERE principal.company_id = holder.company_id
-               AND principal.id = holder.principal_id AND principal.kind = 'person'))
+               AND principal.id = holder.principal_id AND principal.kind IN ('person', 'standin')))
 $$;
 
 -- Management is a person authority over configuration, never a conversation grant.
@@ -16886,8 +16986,9 @@ $$;
 -- or an ancestor manages it; `membership_of` yields the person principal, so an agent holder
 -- never matches. Roles held
 -- on an archived unit manage nothing (02D.2): an archived unit is managed from above.
-CREATE FUNCTION public.unit_management_role(checked_user uuid, checked_company uuid, checked_unit uuid)
-RETURNS text LANGUAGE sql STABLE AS $$
+CREATE FUNCTION public.unit_management_role_for_principal(
+    checked_company uuid, checked_unit uuid, actor_principal uuid, root_role text
+) RETURNS text LANGUAGE sql STABLE AS $$
     WITH RECURSIVE ancestors(id, parent_id, archived, depth) AS (
         SELECT department.id, department.parent_id, department.archived_at IS NOT NULL, 1
         FROM public.departments AS department
@@ -16903,19 +17004,24 @@ RETURNS text LANGUAGE sql STABLE AS $$
     )
     SELECT CASE
         WHEN NOT EXISTS (SELECT 1 FROM ancestors) THEN NULL
-        WHEN actor.role = 'owner' THEN 'owner'
-        WHEN actor.role = 'admin' THEN 'admin'
+        WHEN root_role = 'owner' THEN 'owner'
+        WHEN root_role = 'admin' THEN 'admin'
         ELSE (
             SELECT holder.role || ':' || ancestor.id::text
             FROM ancestors AS ancestor
             JOIN public.department_roles AS holder
               ON holder.company_id = checked_company AND holder.department_id = ancestor.id
-             AND holder.principal_id = actor.principal_id
+             AND holder.principal_id = actor_principal
              AND public.heads_unit(holder)
             WHERE NOT ancestor.archived
             ORDER BY ancestor.depth, holder.role = 'sponsor' LIMIT 1
         )
     END
+$$;
+
+CREATE FUNCTION public.unit_management_role(checked_user uuid, checked_company uuid, checked_unit uuid)
+RETURNS text LANGUAGE sql STABLE AS $$
+    SELECT public.unit_management_role_for_principal(checked_company, checked_unit, actor.principal_id, actor.role)
     FROM public.membership_of(checked_user, checked_company) AS actor
 $$;
 
@@ -17012,6 +17118,7 @@ $$;
 -- the run has none. A recorded id, not a key: a department's deletion never touches usage rows.
 CREATE FUNCTION public.attribute_model_usage() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+    NEW.synthetic := NOT public.company_is_production(NEW.company_id);
     IF NEW.unit_id IS NULL THEN
         NEW.unit_id := COALESCE(
             (SELECT scope.unit_id FROM public.workflow_run_scopes AS scope
@@ -17066,6 +17173,7 @@ DECLARE
     priced boolean;
     chain uuid[];
 BEGIN
+    IF NEW.synthetic THEN RETURN NULL; END IF;
     SELECT ceil((NEW.input_tokens::numeric * price.input_micro_usd_per_million
                + NEW.output_tokens::numeric * price.output_micro_usd_per_million) / 1000000)
       INTO cost
@@ -17172,30 +17280,26 @@ $$;
 CREATE FUNCTION public.default_unit(checked_user uuid, checked_company uuid)
     RETURNS uuid LANGUAGE sql STABLE AS $$
     WITH headed AS (
-        SELECT DISTINCT holder.department_id FROM public.principals AS principal
+        SELECT DISTINCT holder.department_id FROM public.membership_of(checked_user, checked_company) AS member
         JOIN public.department_roles AS holder
-            ON holder.company_id = principal.company_id AND holder.principal_id = principal.id
+            ON holder.company_id = member.company_id AND holder.principal_id = member.principal_id
            AND public.heads_unit(holder)
         JOIN public.departments AS unit
             ON unit.company_id = holder.company_id AND unit.id = holder.department_id
            AND unit.archived_at IS NULL
-        WHERE principal.company_id = checked_company AND principal.user_id = checked_user
-            AND principal.kind = 'person'
         LIMIT 2
     ),
     placements AS (
-        SELECT DISTINCT placed.department_id FROM public.principals AS principal
+        SELECT DISTINCT placed.department_id FROM public.membership_of(checked_user, checked_company) AS member
         JOIN (
             SELECT company_id, department_id, principal_id FROM public.department_members
                 WHERE root_user_id IS NULL
             UNION
             SELECT company_id, department_id, principal_id FROM public.department_roles
-        ) AS placed ON placed.company_id = principal.company_id AND placed.principal_id = principal.id
+        ) AS placed ON placed.company_id = member.company_id AND placed.principal_id = member.principal_id
         JOIN public.departments AS unit
             ON unit.company_id = placed.company_id AND unit.id = placed.department_id
            AND NOT unit.is_root AND unit.archived_at IS NULL
-        WHERE principal.company_id = checked_company AND principal.user_id = checked_user
-            AND principal.kind = 'person'
         LIMIT 2
     )
     SELECT CASE
@@ -17443,18 +17547,27 @@ CREATE TRIGGER workflow_runs_active_unit BEFORE INSERT OR UPDATE OF state ON pub
 -- Departments hold people and agents. External and system principals have no place in one.
 CREATE FUNCTION public.guard_department_principal_kind() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE principal_kind text; principal_user uuid; principal_agent uuid; root boolean; expected_user uuid;
+    tenant_kind text;
 BEGIN
     SELECT principal.kind, principal.user_id, principal.agent_id
       INTO principal_kind, principal_user, principal_agent
     FROM public.principals AS principal
     WHERE principal.company_id = NEW.company_id AND principal.id = NEW.principal_id FOR KEY SHARE;
-    IF principal_kind IS NOT NULL AND principal_kind NOT IN ('person', 'agent') THEN
+    IF principal_kind IS NOT NULL AND principal_kind NOT IN ('person', 'agent', 'standin') THEN
         RAISE EXCEPTION 'principal % cannot belong to or hold a role in a department', NEW.principal_id
             USING ERRCODE='23514', CONSTRAINT='department_principal_kind';
     END IF;
+    SELECT department.is_root INTO root FROM public.departments AS department
+    WHERE department.company_id = NEW.company_id AND department.id = NEW.department_id FOR KEY SHARE;
+    IF principal_kind = 'person' THEN
+        SELECT company.kind INTO tenant_kind FROM public.companies AS company WHERE company.id = NEW.company_id;
+        IF tenant_kind <> 'production' AND (NOT root OR
+            (TG_TABLE_NAME = 'department_roles' AND to_jsonb(NEW)->>'role' NOT IN ('owner', 'admin'))) THEN
+            RAISE EXCEPTION 'a sandbox operator belongs only to its root as owner or admin'
+                USING ERRCODE='23514', CONSTRAINT='sandbox_operator_root_only';
+        END IF;
+    END IF;
     IF TG_TABLE_NAME = 'department_members' THEN
-        SELECT department.is_root INTO root FROM public.departments AS department
-        WHERE department.company_id = NEW.company_id AND department.id = NEW.department_id FOR KEY SHARE;
         IF root IS NOT NULL AND ((NEW.access_level IS NULL) <> (NOT root)) THEN
             RAISE EXCEPTION 'access level is required on root membership and forbidden elsewhere'
                 USING ERRCODE='23514', CONSTRAINT='department_members_level_on_root';
@@ -17584,7 +17697,7 @@ CREATE TABLE public.room_members (
     company_id uuid NOT NULL,
     channel_id uuid NOT NULL,
     principal_id uuid NOT NULL,
-    member_kind text NOT NULL CHECK (member_kind IN ('person', 'agent')),
+    member_kind text NOT NULL CHECK (member_kind IN ('person', 'agent', 'standin')),
     root_membership_id uuid,
     created_by jsonb NOT NULL CHECK (public.valid_creation_provenance(created_by)),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -17593,7 +17706,7 @@ CREATE TABLE public.room_members (
     -- For a reference that needs an agent (or person) member specifically.
     CONSTRAINT room_members_kind_key UNIQUE (company_id, channel_id, principal_id, member_kind),
     CONSTRAINT room_members_membership_shape
-        CHECK ((member_kind = 'person') = (root_membership_id IS NOT NULL)),
+        CHECK ((member_kind IN ('person','standin')) = (root_membership_id IS NOT NULL)),
     CONSTRAINT room_members_channel_fk FOREIGN KEY (company_id, channel_id)
         REFERENCES public.channels(company_id, id) ON DELETE CASCADE,
     CONSTRAINT room_members_principal_fk FOREIGN KEY (company_id, principal_id)
@@ -17628,9 +17741,19 @@ BEGIN
      WHERE principal.company_id = NEW.company_id AND principal.id = NEW.principal_id FOR KEY SHARE;
     IF found_kind = 'person' THEN
         SELECT member.id INTO incarnation FROM public.membership_of(found_user, NEW.company_id) AS member;
+    ELSIF found_kind = 'standin' THEN
+        SELECT member.id INTO incarnation FROM public.sandbox_standins AS seat
+         JOIN public.departments AS root ON root.company_id=seat.company_id AND root.is_root
+         JOIN public.department_members AS member ON member.company_id=seat.company_id
+              AND member.department_id=root.id AND member.principal_id=seat.principal_id
+         WHERE seat.company_id=NEW.company_id AND seat.principal_id=NEW.principal_id
+           AND member.access_level IS NOT NULL FOR SHARE OF member;
     END IF;
-    IF found_kind IS NULL OR found_kind NOT IN ('person', 'agent')
-       OR (found_kind = 'person' AND incarnation IS NULL)
+    IF found_kind IS NULL OR found_kind NOT IN ('person', 'agent', 'standin')
+       OR (found_kind='standin' AND incarnation IS NULL)
+       OR (found_kind = 'person' AND (incarnation IS NULL OR NOT EXISTS (
+           SELECT 1 FROM public.companies AS company WHERE company.id = NEW.company_id AND company.kind = 'production'
+       )))
        OR (NEW.member_kind IS NOT NULL AND NEW.member_kind IS DISTINCT FROM found_kind)
        OR (NEW.root_membership_id IS NOT NULL AND NEW.root_membership_id IS DISTINCT FROM incarnation) THEN
         RAISE EXCEPTION 'principal % is not a current person or agent of this company', NEW.principal_id
@@ -18188,8 +18311,8 @@ BEGIN
         FROM public.principals AS principal
         WHERE principal.company_id=NEW.company_id AND principal.id=NEW.principal_id FOR KEY SHARE;
     IF (NEW.agent_id IS NOT NULL AND (holder_kind IS DISTINCT FROM 'agent' OR holder_agent IS DISTINCT FROM NEW.agent_id))
-        OR (NEW.capacity='decides' AND NEW.agent_id IS NULL AND holder_kind IS DISTINCT FROM 'person')
-        OR (NEW.capacity='informed' AND (holder_kind IS NULL OR holder_kind NOT IN ('person','agent'))) THEN
+        OR (NEW.capacity='decides' AND NEW.agent_id IS NULL AND (holder_kind IS NULL OR holder_kind NOT IN ('person','standin')))
+        OR (NEW.capacity='informed' AND (holder_kind IS NULL OR holder_kind NOT IN ('person','agent','standin'))) THEN
         RAISE EXCEPTION 'captured role principal kind or agent does not match'
             USING ERRCODE='23514', CONSTRAINT='workflow_guard:guard_workflow_role_binding';
     END IF;
@@ -18400,9 +18523,8 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
         JOIN public.companies AS company ON company.id = recipient.company_id
         JOIN public.principals AS actor ON actor.company_id = recipient.company_id AND actor.id = viewer
         WHERE recipient.company_id = tenant AND recipient.id = target
-            AND (actor.kind = 'agent' OR (actor.kind = 'person' AND (
-                actor.user_id = company.user_id OR EXISTS (
-                    SELECT 1 FROM public.membership_of(actor.user_id, tenant) AS membership))))
+            AND (actor.kind = 'agent' OR (actor.kind = 'person' AND EXISTS (
+                SELECT 1 FROM public.membership_of(actor.user_id, tenant) AS membership)))
     ), false)
 $$;
 
@@ -18463,11 +18585,11 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
         JOIN public.companies AS company ON company.id = recipient.company_id
         LEFT JOIN public.principals AS actor ON actor.company_id = recipient.company_id AND actor.id = writer
         CROSS JOIN LATERAL (
-            SELECT COALESCE(actor.kind = 'agent' OR (actor.kind = 'person' AND (
-                actor.user_id = company.user_id OR EXISTS (
-                    SELECT 1 FROM public.membership_of(actor.user_id, tenant) AS membership))), false) AS allowed
+            SELECT COALESCE(actor.kind = 'agent' OR (actor.kind = 'person' AND EXISTS (
+                SELECT 1 FROM public.membership_of(actor.user_id, tenant) AS membership)), false) AS allowed
         ) AS team
         WHERE recipient.company_id = tenant AND recipient.id = target
+          AND (company.kind = 'production' OR actor.kind IS DISTINCT FROM 'person' OR team.allowed)
     ), false)
 $$;
 
@@ -18825,7 +18947,44 @@ CREATE FUNCTION public.workflow_run_person_can_view(company uuid, run_identity u
             AND thread.channel_id IS NOT DISTINCT FROM run.channel_id AND thread.principal_id IS NOT DISTINCT FROM run.principal_id AND thread.id=run.thread_id)))
 $$;
 CREATE FUNCTION public.workflow_follow_reviewer_eligible(company uuid, run_identity uuid, person uuid) RETURNS boolean LANGUAGE sql STABLE AS $$
-    SELECT public.workflow_run_person_can_view(company, run_identity, person)
+    SELECT CASE WHEN public.company_is_production(company) THEN
+        public.workflow_run_person_can_view(company, run_identity, person)
+    ELSE EXISTS (
+        SELECT 1 FROM public.sandbox_standins AS standin
+        JOIN public.workflow_runs AS run ON run.company_id=standin.company_id AND run.id=run_identity
+        JOIN public.departments AS root ON root.company_id=standin.company_id AND root.is_root
+        JOIN public.department_members AS member ON member.company_id=root.company_id
+          AND member.department_id=root.id AND member.principal_id=standin.principal_id
+        LEFT JOIN public.channels AS channel ON channel.company_id=run.company_id AND channel.id=run.channel_id
+        WHERE standin.company_id=company AND standin.principal_id=person
+          AND member.access_level IS NOT NULL
+          AND (run.thread_id IS NULL OR EXISTS (
+              SELECT 1 FROM public.threads AS thread WHERE thread.company_id=company AND thread.id=run.thread_id
+                AND thread.channel_id IS NOT DISTINCT FROM run.channel_id
+                AND thread.principal_id IS NOT DISTINCT FROM run.principal_id))
+          AND CASE
+              WHEN run.principal_id IS NOT NULL THEN run.principal_id=person OR EXISTS (
+                  SELECT 1 FROM public.thread_principals AS party
+                  JOIN public.principals AS target ON target.company_id=party.company_id
+                    AND target.id=party.target_principal_id AND target.kind='agent'
+                   WHERE party.company_id=company AND party.thread_id=run.thread_id
+                     AND party.target_principal_id=run.principal_id AND party.principal_id=person)
+              WHEN run.channel_id IS NOT NULL THEN channel.id IS NOT NULL
+                  AND (channel.access_mode='public' OR EXISTS (
+                      SELECT 1 FROM public.channel_principal_grants AS access
+                       WHERE access.company_id=company AND access.channel_id=channel.id
+                         AND access.principal_id=person AND access.capability='view'))
+                  AND (channel.kind<>'room' OR EXISTS (
+                      SELECT 1 FROM public.room_members AS roster
+                       WHERE roster.company_id=company AND roster.channel_id=channel.id
+                         AND roster.principal_id=person AND roster.member_kind='standin'
+                         AND roster.root_membership_id=member.id))
+              ELSE EXISTS (
+                  SELECT 1 FROM public.department_roles AS scope
+                   WHERE scope.company_id=company AND scope.department_id=root.id
+                     AND scope.principal_id=person AND scope.role='admin')
+              END
+    ) END
 $$;
 
 CREATE FUNCTION public.guard_workflow_follow_spec() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -18974,12 +19133,33 @@ BEGIN
         event:=(member->>'notice_event_id')::uuid; origin:=(member->>'notice_assignment_revision')::bigint; label:=member->>'reviewer_label';
         IF member IS DISTINCT FROM jsonb_build_object('principal_id',person,'ordinal',ordinal,'notice_event_id',event,
             'notice_assignment_revision',origin,'reviewer_label',label)
-            OR num_nonnulls(person,ordinal,event,origin,label)<>5 OR person=ANY(ids) OR ordinal=ANY(ordinals) OR event=ANY(events)
+            OR num_nonnulls(person,ordinal,label)<>3 OR person=ANY(ids) OR ordinal=ANY(ordinals)
+            OR (event IS NULL) <> (origin IS NULL) OR event=ANY(events)
             OR ordinal NOT BETWEEN 0 AND 15 OR origin NOT BETWEEN 1 AND NEW.assignment_revision OR octet_length(label)>1024 THEN
             RAISE EXCEPTION 'invalid reviewer assignment member or notice identity'
                 USING ERRCODE='23514',CONSTRAINT='workflow_guard:guard_workflow_reviewer_assignment';
         END IF;
-        IF origin=NEW.assignment_revision THEN
+        IF event IS NULL THEN
+            SELECT COALESCE(previous.reviewer->>'reviewer_label', left(principal.display_label,256))
+              INTO prior_label
+              FROM public.sandbox_standins AS standin
+              JOIN public.principals AS principal
+                ON (principal.company_id,principal.id)=(standin.company_id,standin.principal_id)
+              LEFT JOIN LATERAL (
+                  SELECT item.value AS reviewer
+                  FROM public.workflow_reviewer_assignments AS assignment
+                  CROSS JOIN LATERAL jsonb_array_elements(assignment.content->'reviewers') AS item(value)
+                  WHERE assignment.company_id=NEW.company_id AND assignment.decision_id=NEW.decision_id
+                    AND assignment.assignment_revision=NEW.assignment_revision-1
+                    AND item.value->>'principal_id'=person::text
+              ) AS previous ON true
+              WHERE standin.company_id=NEW.company_id AND standin.principal_id=person
+                AND (previous.reviewer IS NULL OR previous.reviewer=member);
+            IF label IS DISTINCT FROM prior_label THEN
+                RAISE EXCEPTION 'stand-in reviewer proof must match its current or retained label'
+                    USING ERRCODE='23514',CONSTRAINT='workflow_guard:guard_workflow_reviewer_assignment';
+            END IF;
+        ELSIF origin=NEW.assignment_revision THEN
             SELECT left(principal.display_label,256) INTO prior_label FROM public.principals AS principal
                 WHERE principal.company_id=NEW.company_id AND principal.id=person AND principal.kind='person';
             IF label IS DISTINCT FROM prior_label THEN
@@ -18992,7 +19172,8 @@ BEGIN
             RAISE EXCEPTION 'retained reviewer proof must match its immutable origin'
                 USING ERRCODE='23514',CONSTRAINT='workflow_guard:guard_workflow_reviewer_assignment';
         END IF;
-        ids:=array_append(ids,person); ordinals:=array_append(ordinals,ordinal); events:=array_append(events,event);
+        ids:=array_append(ids,person); ordinals:=array_append(ordinals,ordinal);
+        IF event IS NOT NULL THEN events:=array_append(events,event); END IF;
     END LOOP;
     IF (SELECT coalesce(jsonb_agg(id ORDER BY id),'[]') FROM unnest(ids) AS principal(id)) IS DISTINCT FROM expected->'principals' THEN
         RAISE EXCEPTION 'reviewer assignment must contain the exact effective current set'
@@ -19222,7 +19403,7 @@ CREATE TABLE public.department_administration_events (
     operation_id uuid NOT NULL,
     -- The member or role holder the event is about; none for a department's own lifecycle.
     principal_id uuid,
-    principal_kind text CHECK (principal_kind IN ('person','agent')),
+    principal_kind text CHECK (principal_kind IN ('person','agent','standin')),
     principal_label text CHECK (octet_length(principal_label)<=255),
     department_id uuid NOT NULL,
     department_label jsonb NOT NULL CHECK (octet_length(department_label::text)<=1024),
@@ -19277,6 +19458,8 @@ CREATE TABLE public.department_administration_events (
             principal_id IS NULL AND principal_kind IS NULL AND principal_label IS NULL
             AND role IS NULL AND request_level IS NULL
         ELSE false END
+        AND (principal_kind IS DISTINCT FROM 'standin' OR
+             (actor_kind='person' AND transition_kind IN ('room_member_added','room_member_removed')))
         AND (transition_kind LIKE 'request\_rule\_%') = (request_unit_id IS NOT NULL)
         AND (request_unit_id IS NULL) = (request_unit_label IS NULL)
         AND (transition_kind LIKE 'room\_%') = (channel_id IS NOT NULL)
@@ -19289,6 +19472,20 @@ CREATE INDEX department_administration_events_recent_idx
 CREATE FUNCTION public.guard_department_retirement_audit() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF NEW.actor_kind='person' THEN
+        IF NEW.principal_kind='standin' AND NOT EXISTS (
+            SELECT 1 FROM public.sandbox_standins AS subject
+            JOIN public.principals AS actor ON actor.company_id=subject.company_id
+                AND actor.id=NEW.actor_principal_id AND actor.kind='person'
+            WHERE subject.company_id=NEW.company_id AND subject.principal_id=NEW.principal_id
+              AND public.sandbox_operator_allowed(actor.user_id, NEW.company_id)
+              AND (NEW.transition_kind='room_member_removed' OR EXISTS (
+                  SELECT 1 FROM public.room_members AS member
+                  WHERE member.company_id=subject.company_id AND member.channel_id=NEW.channel_id
+                    AND member.principal_id=subject.principal_id AND member.member_kind='standin'))
+        ) THEN
+            RAISE EXCEPTION 'room administration must snapshot a local stand-in under current sandbox authority'
+                USING ERRCODE='23514',CONSTRAINT='department_administration_events_standin_scope';
+        END IF;
         -- A person's write snapshots its current same-company actor, department and subject.
         IF octet_length(to_jsonb(NEW)::text)>4096 OR NOT EXISTS (
             SELECT 1 FROM public.principals AS actor
@@ -20072,7 +20269,7 @@ CREATE FUNCTION public.workflow_escalation_person_eligible(checked_company uuid,
           AND public.notification_target_can_view(checked_company,COALESCE(run.channel_id,refusal.channel_id),COALESCE(run.principal_id,refusal.principal_id),COALESCE(run.thread_id,refusal.thread_id),principal.id)
           AND (CASE WHEN escalation.source_kind='admission'
                 THEN public.workflow_refusal_content_level(checked_company,refusal.source_key)
-                ELSE run.content_level END)<=member.access_level)
+                ELSE run.content_level END)<=member.content_access_level)
 $$;
 
 CREATE FUNCTION public.guard_escalation_notification() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -20262,7 +20459,7 @@ LANGUAGE sql STABLE AS $$
           AND public.notification_target_can_view(checked_company,COALESCE(run.channel_id,refusal.channel_id),COALESCE(run.principal_id,refusal.principal_id),COALESCE(run.thread_id,refusal.thread_id),actor.id)
           AND (CASE WHEN escalation.source_kind='admission'
                 THEN public.workflow_refusal_content_level(checked_company,refusal.source_key)
-                ELSE run.content_level END)<=member.access_level)
+                ELSE run.content_level END)<=member.content_access_level)
 $$;
 
 ALTER TABLE public.workflow_escalation_notices ADD UNIQUE(company_id,id,event_id,principal_id,principal_kind);
@@ -21515,7 +21712,16 @@ CREATE UNIQUE INDEX channel_reply_settings_desk_key ON public.channel_reply_sett
     WHERE channel_id IS NOT NULL AND member_principal_id IS NULL;
 CREATE INDEX threads_principal_updated_idx ON public.threads(principal_id, updated_at, id);
 ALTER TABLE public.agent_history_conversations DROP CONSTRAINT agent_history_conversations_check2;
-ALTER TABLE public.agent_history_conversations ADD CONSTRAINT agent_history_conversations_check2 CHECK ((scope_kind='thread' AND num_nonnulls(channel_id,principal_id)=1 AND thread_id IS NOT NULL AND session_id IS NULL AND child_run_id IS NULL) OR (scope_kind='private_session' AND session_id IS NOT NULL AND num_nonnulls(channel_id,principal_id)=0 AND thread_id IS NULL AND child_run_id IS NULL) OR (scope_kind='child_branch' AND child_run_id IS NOT NULL AND num_nonnulls(channel_id,principal_id)=0 AND thread_id IS NULL AND session_id IS NULL));
+ALTER TABLE public.agent_history_conversations ADD CONSTRAINT agent_history_conversations_check2 CHECK (
+    (scope_kind='thread' AND num_nonnulls(channel_id,principal_id)=1 AND thread_id IS NOT NULL
+        AND num_nonnulls(session_id,child_run_id,sandbox_run_id)=0)
+    OR (scope_kind='private_session' AND session_id IS NOT NULL
+        AND num_nonnulls(channel_id,principal_id,thread_id,child_run_id,sandbox_run_id)=0)
+    OR (scope_kind='child_branch' AND child_run_id IS NOT NULL
+        AND num_nonnulls(channel_id,principal_id,thread_id,session_id,sandbox_run_id)=0)
+    OR (scope_kind='sandbox_run' AND sandbox_run_id IS NOT NULL
+        AND num_nonnulls(channel_id,principal_id,thread_id,session_id,child_run_id)=0)
+);
 CREATE UNIQUE INDEX agent_history_conversations_principal_thread_idx ON public.agent_history_conversations(company_id, agent_id, principal_id, thread_id) WHERE scope_kind='thread';
 ALTER TABLE public.agent_history_conversations ADD CONSTRAINT agent_history_conversations_company_id_chann_principal_fk FOREIGN KEY (company_id, principal_id, thread_id) REFERENCES public.threads(company_id, principal_id, id);
 ALTER TABLE public.agent_history_conversations ADD CONSTRAINT agent_history_conversations_target_principal_fk FOREIGN KEY (company_id, principal_id) REFERENCES public.principals(company_id, id) DEFERRABLE INITIALLY DEFERRED;
@@ -22366,15 +22572,15 @@ CREATE FUNCTION public.guard_root_roles() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE row_data jsonb := CASE WHEN TG_OP = 'DELETE' THEN to_jsonb(OLD) ELSE to_jsonb(NEW) END;
     tenant uuid := (row_data->>'company_id')::uuid; department uuid := (row_data->>'department_id')::uuid;
     holder uuid := (row_data->>'principal_id')::uuid; selected_role text := row_data->>'role';
-    root boolean; owner_account uuid; holder_account uuid;
+    root boolean; owner_account uuid; holder_account uuid; holder_kind text;
 BEGIN
     IF selected_role NOT IN ('owner', 'admin') THEN RETURN COALESCE(NEW, OLD); END IF;
     SELECT company.user_id INTO owner_account FROM public.companies AS company
     WHERE company.id = tenant FOR NO KEY UPDATE;
     IF owner_account IS NULL AND TG_OP = 'DELETE' THEN RETURN OLD; END IF;
     SELECT is_root INTO root FROM public.departments WHERE company_id = tenant AND id = department;
-    SELECT principal.user_id INTO holder_account FROM public.principals AS principal
-    WHERE principal.company_id = tenant AND principal.id = holder AND principal.kind = 'person' FOR KEY SHARE;
+    SELECT principal.user_id, principal.kind INTO holder_account, holder_kind FROM public.principals AS principal
+    WHERE principal.company_id = tenant AND principal.id = holder FOR KEY SHARE;
     IF TG_OP = 'DELETE' THEN
         IF selected_role = 'owner' AND holder_account = owner_account THEN
             RAISE EXCEPTION 'change the company owner to replace its owner role'
@@ -22382,7 +22588,11 @@ BEGIN
         END IF;
         RETURN OLD;
     END IF;
-    IF root IS DISTINCT FROM true OR holder_account IS NULL OR NOT EXISTS (
+    IF selected_role = 'admin' AND holder_kind = 'standin' AND root AND EXISTS (
+        SELECT 1 FROM public.department_members AS member
+        WHERE member.company_id = tenant AND member.department_id = department AND member.principal_id = holder
+    ) THEN RETURN NEW; END IF;
+    IF root IS DISTINCT FROM true OR holder_kind <> 'person' OR holder_account IS NULL OR NOT EXISTS (
         SELECT 1 FROM public.department_members AS member
         WHERE member.company_id = tenant AND member.department_id = department
           AND member.principal_id = holder AND member.root_user_id = holder_account
@@ -22524,8 +22734,9 @@ CREATE INDEX attribution_outbox_leases ON public.attribution_lifecycle_outbox (l
 CREATE FUNCTION public.guard_attribution_lifecycle() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF TG_OP = 'INSERT' THEN
-        IF NEW.state <> 'active' THEN
-            RAISE EXCEPTION 'Attribution lifecycle must begin active' USING ERRCODE = '23514';
+        IF NEW.state <> 'active' OR NOT public.company_is_production(NEW.company_id) THEN
+            RAISE EXCEPTION 'Attribution lifecycle requires an active production company'
+                USING ERRCODE = '23514', CONSTRAINT = 'attribution_lifecycle_production';
         END IF;
         NEW.version := 1;
     ELSE
@@ -22567,9 +22778,9 @@ BEGIN
     RETURN NULL;
 END $$;
 CREATE TRIGGER companies_attribution_created AFTER INSERT ON public.companies
-    FOR EACH ROW EXECUTE FUNCTION public.record_attribution_company_lifecycle();
+    FOR EACH ROW WHEN (NEW.kind = 'production') EXECUTE FUNCTION public.record_attribution_company_lifecycle();
 CREATE TRIGGER companies_attribution_deleted AFTER DELETE ON public.companies
-    FOR EACH ROW EXECUTE FUNCTION public.record_attribution_company_lifecycle();
+    FOR EACH ROW WHEN (OLD.kind = 'production') EXECUTE FUNCTION public.record_attribution_company_lifecycle();
 CREATE FUNCTION public.guard_attribution_outbox_payload() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF (NEW.id, NEW.company_id, NEW.version, NEW.state, NEW.changed_at)
@@ -22627,9 +22838,8 @@ CREATE FUNCTION public.agent_management_role(
         WHERE company_id = checked_company AND agent_id = checked_agent AND kind = 'agent')
 $$;
 
-CREATE FUNCTION public.workflow_definition_management_role(
-    checked_user uuid, checked_company uuid, checked_workflow uuid
-) RETURNS text LANGUAGE sql STABLE AS $$
+CREATE FUNCTION public.workflow_definition_management_units(checked_company uuid, checked_workflow uuid)
+RETURNS SETOF uuid LANGUAGE sql STABLE AS $$
     WITH definition AS MATERIALIZED (
         SELECT managing_department_id FROM public.workflow_definitions
         WHERE company_id=checked_company AND id=checked_workflow
@@ -22653,17 +22863,26 @@ CREATE FUNCTION public.workflow_definition_management_role(
         WHERE active.channel_id IS NULL AND (active.principal_id IS NULL OR principal.kind<>'agent')
         UNION
         SELECT managing_department_id FROM definition WHERE NOT EXISTS(SELECT 1 FROM active)
-    )
-    , candidates AS (
-        SELECT public.unit_management_role(checked_user,checked_company,units.department_id) AS role
-        FROM units
         UNION
-        SELECT public.agent_management_role(checked_user,checked_company,principal.agent_id)
-        FROM active JOIN public.principals AS principal
-            ON principal.company_id=checked_company AND principal.id=active.principal_id
-                AND principal.kind='agent'
+        SELECT home.department_id FROM active JOIN public.principals AS principal
+          ON principal.company_id=checked_company AND principal.id=active.principal_id AND principal.kind='agent'
+        LEFT JOIN LATERAL (
+            SELECT member.department_id FROM public.department_members AS member
+            JOIN public.departments AS department
+              ON (department.company_id,department.id)=(member.company_id,member.department_id)
+            WHERE member.company_id=checked_company AND member.agent_id=principal.agent_id
+              AND department.archived_at IS NULL
+        ) AS home ON true
     )
-    SELECT role FROM candidates WHERE role IS NOT NULL ORDER BY role LIMIT 1
+    SELECT units.department_id FROM units
+$$;
+
+CREATE FUNCTION public.workflow_definition_management_role(
+    checked_user uuid, checked_company uuid, checked_workflow uuid
+) RETURNS text LANGUAGE sql STABLE AS $$
+    SELECT role.label FROM public.workflow_definition_management_units(checked_company, checked_workflow) AS target(unit)
+    CROSS JOIN LATERAL public.unit_management_role(checked_user, checked_company, target.unit) AS role(label)
+    WHERE role.label IS NOT NULL ORDER BY role.label LIMIT 1
 $$;
 
 -- Plan05 p02: an admission seals all actors' memory/knowledge topology together.
@@ -23029,7 +23248,11 @@ BEGIN
         WHERE child.company_id=NEW.company_id AND child.id=NEW.child_run_id
             AND child_budget.parent_run_id=NEW.run_id AND child_budget.root_run_id=caller_budget.root_run_id
             AND child.parent_execution_id=NEW.execution_id
-            AND child.actor_id=NEW.run_as_user_id AND configuration.run_as_user_id=NEW.run_as_user_id
+            AND (child.actor_id,child.actor_standin_principal_id,child.actor_standin_membership_id,child.origin_sandbox_control_id)
+                IS NOT DISTINCT FROM (NEW.run_as_user_id,NEW.run_as_standin_principal_id,NEW.run_as_standin_membership_id,NEW.sandbox_control_id)
+            AND (configuration.run_as_user_id,configuration.run_as_standin_principal_id,configuration.run_as_standin_membership_id)
+                IS NOT DISTINCT FROM (NEW.run_as_user_id,NEW.run_as_standin_principal_id,NEW.run_as_standin_membership_id)
+            AND caller.origin_sandbox_control_id IS NOT DISTINCT FROM NEW.sandbox_control_id
             AND child.binding_id=NEW.binding_id AND child.binding_revision=NEW.binding_revision
             AND child.channel_id=NEW.channel_id AND child.principal_id IS NULL AND child.thread_id=NEW.thread_id
             AND child.delivery_policy=caller.delivery_policy
@@ -23065,7 +23288,7 @@ ALTER TABLE public.channel_reply_runs ADD CONSTRAINT channel_reply_run_call_fk
     FOREIGN KEY (company_id,call_source_message_id) REFERENCES public.workflow_channel_calls(company_id,source_message_id)
     DEFERRABLE INITIALLY DEFERRED;
 
--- `channel_reply_owners` is defined with the room turns it also reads (plan 09 p03, end of file).
+-- `channel_reply_owners` is defined after its typed execution seats (sandbox plan p02).
 
 -- The result a caller first disclosed for a call (gate AWC-P04-D1 r2 D7): later replays return it
 -- after the live-authority check, and `channel.hand_off` reads it. `revoked` is never stored.
@@ -23291,7 +23514,7 @@ CREATE TRIGGER workflow_binding_revisions_room_member BEFORE INSERT ON public.wo
 -- D1.4 One automation actor per room: every active member binding's current revision agrees.
 CREATE FUNCTION public.check_room_actor_agreement() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    IF (SELECT count(DISTINCT configuration.run_as_user_id) FROM public.workflow_bindings AS binding
+    IF (SELECT count(DISTINCT (configuration.run_as_user_id,configuration.run_as_standin_principal_id)) FROM public.workflow_bindings AS binding
         JOIN public.workflow_binding_revisions AS configuration ON configuration.company_id = binding.company_id
          AND configuration.binding_id = binding.id AND configuration.revision = binding.configuration_revision
         WHERE binding.company_id = NEW.company_id AND binding.channel_id = NEW.channel_id
@@ -23421,6 +23644,8 @@ $$;
 CREATE UNIQUE INDEX room_turns_slot ON public.room_turns (company_id, thread_id)
     WHERE state IN ('active', 'cancelling');
 CREATE INDEX room_turns_ready ON public.room_turns (company_id, thread_id, sequence) WHERE state = 'queued';
+CREATE INDEX room_turns_owned_expiry ON public.room_turns (lease_expires_at, id)
+    WHERE state='queued' AND claim_generation IS NOT NULL;
 CREATE UNIQUE INDEX room_turns_run ON public.room_turns (company_id, run_id) WHERE run_id IS NOT NULL;
 CREATE INDEX room_turns_member ON public.room_turns (company_id, channel_id, member_id)
     WHERE state IN ('queued', 'active', 'cancelling');
@@ -23469,6 +23694,11 @@ BEGIN
     END IF;
     IF TG_OP = 'DELETE' THEN
         RETURN OLD;
+    END IF;
+    IF OLD.state = 'queued' AND NEW.state = 'active' AND OLD.claim_generation IS NULL
+       AND EXISTS (SELECT 1 FROM public.sandbox_companies AS sandbox WHERE sandbox.company_id = OLD.company_id) THEN
+        RAISE EXCEPTION 'a sandbox room promotion already owns its reserved slot' USING ERRCODE = '23514',
+            CONSTRAINT = 'room_turns_sandbox_promotion';
     END IF;
     IF (NEW.company_id, NEW.id, NEW.channel_id, NEW.thread_id, NEW.message_id, NEW.intent_id, NEW.addressee_id,
         NEW.member_principal_id, NEW.member_id, NEW.discussion_id, NEW.sequence, NEW.binding_id,
@@ -23539,11 +23769,11 @@ CREATE TRIGGER room_members_agent_work AFTER DELETE ON public.room_members
 CREATE FUNCTION public.room_turn_candidates(tenant uuid, source_intent uuid, paused boolean)
 RETURNS TABLE (addressee_position smallint, addressee_id uuid, principal_id uuid, member_id uuid, binding_id uuid,
     binding_revision bigint, settings_revision bigint, contract jsonb, approval_policy jsonb, run_as uuid,
-    reason text)
+    run_as_standin uuid, standin_incarnation uuid, reason text)
 LANGUAGE sql STABLE AS $$
     SELECT addressee.position, addressee.id, addressee.principal_id, member.id, settings.binding_id,
         settings.binding_revision, settings.revision, settings.contract, settings.approval_policy,
-        configuration.run_as_user_id,
+        configuration.run_as_user_id,configuration.run_as_standin_principal_id,configuration.run_as_standin_membership_id,
         CASE WHEN paused THEN 'room.paused'
              WHEN settings.binding_id IS NULL OR binding.active IS NOT TRUE
                OR binding.configuration_revision <> settings.binding_revision THEN 'room.unavailable' END
@@ -23583,6 +23813,9 @@ DECLARE
     initiator_tenure uuid;
     discussion uuid := inherited;
     discussion_actor uuid;
+    discussion_standin uuid;
+    discussion_incarnation uuid;
+    sandbox boolean := NOT public.company_is_production(tenant);
     pending integer;
     candidates integer;
     admitted integer;
@@ -23609,7 +23842,9 @@ BEGIN
           AND addressee.thread_id = source.thread_id AND addressee.message_id = source.message_id) THEN
         RETURN;
     END IF;
-    IF (inherited IS NULL) <> (header.origin = 'human') THEN
+    IF (inherited IS NULL) <> (header.origin = 'human')
+       OR (sandbox AND inherited IS NULL AND (source.origin<>'sandbox' OR source.sandbox_control_id IS NULL))
+    THEN
         -- Only a human request opens a discussion, and only a turn's publication continues one.
         RETURN;
     END IF;
@@ -23630,6 +23865,10 @@ BEGIN
         SELECT member.id INTO initiator_tenure FROM public.room_members AS member
          WHERE member.company_id = tenant AND member.channel_id = source.channel_id AND member.principal_id = author
          FOR KEY SHARE;
+        IF sandbox AND NOT EXISTS (SELECT 1 FROM public.room_members
+            WHERE company_id=tenant AND id=initiator_tenure AND member_kind='standin') THEN
+            RETURN;
+        END IF;
         IF initiator_tenure IS NULL AND NOT EXISTS (SELECT 1 FROM public.companies AS company
             JOIN public.principals AS person ON person.company_id = company.id AND person.user_id = company.user_id
              AND person.kind = 'person'
@@ -23660,13 +23899,16 @@ BEGIN
         admitted := 0;
     END IF;
     IF admitted > 0 AND inherited IS NULL THEN
-        SELECT candidate.run_as INTO discussion_actor
+        SELECT candidate.run_as,candidate.run_as_standin,candidate.standin_incarnation
+          INTO discussion_actor,discussion_standin,discussion_incarnation
           FROM public.room_turn_candidates(tenant, source.id, gate.paused) AS candidate
          WHERE candidate.reason IS NULL ORDER BY candidate.addressee_position LIMIT 1;
         INSERT INTO public.room_discussions (company_id, channel_id, thread_id, root_message_id,
-            initiator_principal_id, initiator_member_id, actor_user_id, deadline)
+            initiator_principal_id, initiator_member_id, actor_user_id, deadline,
+            actor_standin_principal_id,actor_standin_membership_id,sandbox_control_id)
         VALUES (tenant, source.channel_id, source.thread_id, source.message_id, author, initiator_tenure,
-            discussion_actor, clock_timestamp() + interval '15 minutes')
+            discussion_actor, clock_timestamp() + interval '15 minutes',
+            discussion_standin,discussion_incarnation,source.sandbox_control_id)
         RETURNING id INTO discussion;
     END IF;
     next := gate.next_sequence;
@@ -23802,37 +24044,6 @@ CREATE FUNCTION public.room_discussion_token_use(tenant uuid, discussion uuid) R
     JOIN public.model_usage_calls AS usage ON usage.company_id = turn.company_id AND usage.root_run_id = turn.run_id
     WHERE turn.company_id = tenant AND turn.discussion_id = discussion AND turn.run_id IS NOT NULL
 $$;
-
--- The facts every final-response reader needs, for any owner. A call's are its immutable record's
--- and a room turn's its frozen copies; neither has an ingress context. `member_principal_id` keys a
--- room member's settings (r2 F3).
-CREATE VIEW public.channel_reply_owners AS
-    SELECT owned.company_id,owned.run_id,owned.owner_id,owned.owner_kind,owned.intent_id,owned.call_source_message_id,
-        context.message_id,context.channel_id,context.principal_id,context.thread_id,context.actor_id,
-        context.delivery_policy,context.binding_id,context.binding_revision,context.settings_revision,
-        context.approval_policy,context.contract,context.source,owned.room_turn_id,NULL::uuid AS member_principal_id
-    FROM public.channel_reply_runs AS owned
-    JOIN public.channel_reply_contexts AS context ON context.company_id=owned.company_id AND context.intent_id=owned.intent_id
-    WHERE owned.owner_kind='ingress'
-    UNION ALL
-    SELECT owned.company_id,owned.run_id,owned.owner_id,owned.owner_kind,NULL::uuid,owned.call_source_message_id,
-        call.source_message_id,call.channel_id,NULL::uuid,call.thread_id,call.run_as_user_id,
-        child.delivery_policy,call.binding_id,call.binding_revision,call.settings_revision,
-        call.approval_policy,call.contract,'null'::jsonb,NULL::uuid,NULL::uuid
-    FROM public.channel_reply_runs AS owned
-    JOIN public.workflow_channel_calls AS call ON call.company_id=owned.company_id AND call.source_message_id=owned.call_source_message_id
-    JOIN public.workflow_runs AS child ON child.company_id=call.company_id AND child.id=call.child_run_id
-    WHERE owned.owner_kind='call'
-    UNION ALL
-    SELECT owned.company_id,owned.run_id,owned.owner_id,owned.owner_kind,NULL::uuid,NULL::uuid,
-        turn.message_id,turn.channel_id,NULL::uuid,turn.thread_id,discussion.actor_user_id,
-        intent.delivery_policy,turn.binding_id,turn.binding_revision,turn.settings_revision,
-        turn.approval_policy,turn.contract,public.channel_reply_source(intent),turn.id,turn.member_principal_id
-    FROM public.channel_reply_runs AS owned
-    JOIN public.room_turns AS turn ON turn.company_id=owned.company_id AND turn.id=owned.room_turn_id
-    JOIN public.room_discussions AS discussion ON discussion.company_id=turn.company_id AND discussion.id=turn.discussion_id
-    JOIN public.workflow_message_intents AS intent ON intent.company_id=turn.company_id AND intent.id=turn.intent_id
-    WHERE owned.owner_kind='room_turn';
 
 -- Plan 03 Workplace Messaging (p01): transport-coherent channel binding key, manager-grant user FK,
 -- interactive_prompt_deliveries, and append-only interactive_callback_audits.
@@ -24905,7 +25116,7 @@ $$;
 
 -- Review recipients and edited submissions share the authority for each kept target.
 CREATE FUNCTION public.workflow_learning_review_items_allowed(
-    company uuid, actor uuid, clearance smallint, proposal jsonb
+    company uuid, actor_principal uuid, root_role text, clearance smallint, proposal jsonb
 ) RETURNS boolean LANGUAGE sql STABLE AS $$
     SELECT NOT EXISTS (
         SELECT 1 FROM jsonb_array_elements(
@@ -24915,9 +25126,12 @@ CREATE FUNCTION public.workflow_learning_review_items_allowed(
           AND (GREATEST((item->>'level')::smallint, (item->>'max_source_level')::smallint,
                         (item->>'max_absorbed_level')::smallint, (item->>'required_access_level')::smallint,
                         (item->>'target_access_level')::smallint, 0) > clearance
-               OR (item->'scope'->>'kind' = 'step' AND
-                   public.workflow_definition_management_role(
-                       actor, company, (item->'scope'->>'workflow_id')::uuid) IS NULL)))
+               OR (item->'scope'->>'kind' = 'step' AND NOT EXISTS (
+                   SELECT 1 FROM public.workflow_definition_management_units(
+                       company, (item->'scope'->>'workflow_id')::uuid) AS target(unit)
+                   WHERE public.unit_management_role_for_principal(
+                       company, target.unit, actor_principal, root_role) IS NOT NULL))))
+
 $$;
 
 CREATE FUNCTION public.workflow_learning_review_managers(company uuid, run_identity uuid, decision_id uuid)
@@ -24953,21 +25167,33 @@ RETURNS uuid[] LANGUAGE sql STABLE AS $$
         JOIN public.department_roles AS holder
           ON holder.company_id = root.company_id AND holder.department_id = root.id
         WHERE root.company_id = company AND root.is_root AND holder.role IN ('owner', 'admin')
+    ), reviewers AS (
+        SELECT principal.id, member.role, member.content_access_level AS clearance
+        FROM candidates
+        JOIN public.principals AS principal ON principal.company_id=company AND principal.id=candidates.principal_id
+        JOIN LATERAL public.membership_of(principal.user_id, company) AS member ON true
+        WHERE public.company_is_production(company) AND principal.kind='person'
+        UNION ALL
+        SELECT standin.principal_id, CASE WHEN admin.principal_id IS NULL THEN 'member' ELSE 'admin' END,
+               LEAST(root_member.access_level, sandbox.access_level_ceiling)
+        FROM candidates
+        JOIN public.sandbox_standins AS standin ON standin.company_id=company AND standin.principal_id=candidates.principal_id
+        JOIN public.sandbox_companies AS sandbox ON sandbox.company_id=standin.company_id
+        JOIN public.departments AS root ON root.company_id=company AND root.is_root
+        JOIN public.department_members AS root_member ON root_member.company_id=company
+          AND root_member.department_id=root.id AND root_member.principal_id=standin.principal_id
+        LEFT JOIN public.department_roles AS admin ON admin.company_id=company
+          AND admin.department_id=root.id AND admin.principal_id=standin.principal_id AND admin.role='admin'
     )
     SELECT ARRAY(
-        SELECT principal.id FROM managed CROSS JOIN candidates
-        JOIN public.principals AS principal
-          ON principal.company_id = company AND principal.id = candidates.principal_id
-        JOIN LATERAL public.membership_of(principal.user_id, company) AS member ON true
-        WHERE managed.department IS NOT NULL AND principal.kind = 'person'
-          AND public.unit_management_role(principal.user_id, company, managed.department) IS NOT NULL
-          AND (member.role = 'owner' OR member.access_level >= managed.content_level)
+        SELECT reviewer.id FROM managed CROSS JOIN reviewers AS reviewer
+        WHERE managed.department IS NOT NULL
+          AND public.unit_management_role_for_principal(company, managed.department, reviewer.id, reviewer.role) IS NOT NULL
+          AND reviewer.clearance >= managed.content_level
           AND public.workflow_learning_review_items_allowed(
-              company, principal.user_id,
-              CASE WHEN member.role = 'owner' THEN 9::smallint ELSE member.access_level::smallint END,
-              managed.proposal)
-          AND public.workflow_follow_reviewer_eligible(company, run_identity, principal.id)
-        ORDER BY principal.id LIMIT 17)
+              company, reviewer.id, reviewer.role, reviewer.clearance::smallint, managed.proposal)
+          AND public.workflow_follow_reviewer_eligible(company, run_identity, reviewer.id)
+        ORDER BY reviewer.id LIMIT 17)
 $$;
 
 CREATE UNIQUE INDEX departments_learning_pass_schedule_unique
@@ -25086,7 +25312,7 @@ CREATE INDEX skill_revisions_skill_number_desc_idx
 CREATE FUNCTION public.skill_reader_level(actor uuid, company uuid)
 RETURNS smallint LANGUAGE sql STABLE AS $$
     SELECT COALESCE((
-        SELECT CASE WHEN member.role = 'owner' THEN 9 ELSE member.access_level::smallint END
+        SELECT member.content_access_level::smallint
         FROM public.membership_of(actor, company) AS member
     ), -1)::smallint
 $$;
@@ -25287,3 +25513,1913 @@ END $$;
 CREATE TRIGGER layer_skills_guard_write
     BEFORE INSERT OR UPDATE ON public.layer_skills
     FOR EACH ROW EXECUTE FUNCTION public.guard_layer_skill_write();
+
+-- Eval sandbox provenance, lifecycle and retained stand-in identity.
+ALTER TABLE public.companies ADD CONSTRAINT companies_production_source_fk
+    FOREIGN KEY (source_company_id, source_kind) REFERENCES public.companies(id, kind) ON DELETE RESTRICT;
+
+CREATE TABLE public.sandbox_companies (
+    company_id uuid PRIMARY KEY,
+    kind text NOT NULL CHECK (kind IN ('eval_sandbox', 'eval_attempt')),
+    source_company_id uuid NOT NULL,
+    created_by_user_id uuid NOT NULL REFERENCES public.users(id),
+    label text NOT NULL CHECK (btrim(label) <> '' AND octet_length(label) <= 255),
+    base_blueprint_digest text CHECK (base_blueprint_digest ~ '^[0-9a-f]{64}$'),
+    setup_snapshot_digest text CHECK (setup_snapshot_digest ~ '^[0-9a-f]{64}$'),
+    access_level_ceiling public.access_level NOT NULL,
+    expires_at timestamptz NOT NULL,
+    locked_by_eval_run_id uuid,
+    status text NOT NULL CHECK (status IN ('creating', 'ready', 'deleting')),
+    created_at timestamptz NOT NULL DEFAULT statement_timestamp(),
+    creation_xact xid8 NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT statement_timestamp(),
+    CONSTRAINT sandbox_companies_tenant_key UNIQUE (company_id, source_company_id),
+    CONSTRAINT sandbox_companies_company_fk FOREIGN KEY (company_id, source_company_id, kind)
+        REFERENCES public.companies(id, source_company_id, kind) ON DELETE CASCADE
+);
+
+CREATE INDEX sandbox_companies_source_kind_idx ON public.sandbox_companies(source_company_id, kind);
+
+CREATE FUNCTION public.guard_sandbox_company_identity() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF (OLD.kind, OLD.source_company_id) IS DISTINCT FROM (NEW.kind, NEW.source_company_id)
+       OR (OLD.kind <> 'production' AND (OLD.slug, OLD.user_id) IS DISTINCT FROM (NEW.slug, NEW.user_id)) THEN
+        RAISE EXCEPTION 'sandbox company identity is immutable'
+            USING ERRCODE='23514', CONSTRAINT='companies_sandbox_identity';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER companies_sandbox_identity BEFORE UPDATE OF kind, source_company_id, slug, user_id
+    ON public.companies FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_company_identity();
+
+CREATE FUNCTION public.enforce_sandbox_lifecycle() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE tenant uuid;
+BEGIN
+    IF TG_TABLE_NAME = 'companies' THEN tenant := NEW.id;
+    ELSIF TG_OP = 'DELETE' THEN tenant := OLD.company_id;
+    ELSE tenant := NEW.company_id;
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM public.companies AS company
+        LEFT JOIN public.sandbox_companies AS sandbox ON sandbox.company_id = company.id
+        WHERE company.id = tenant AND company.kind <> 'production'
+          AND sandbox.created_by_user_id IS DISTINCT FROM company.user_id
+    ) THEN
+        RAISE EXCEPTION 'sandbox company requires a matching lifecycle and creator'
+            USING ERRCODE='23514', CONSTRAINT='sandbox_companies_lifecycle_required';
+    END IF;
+    RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER companies_sandbox_lifecycle AFTER INSERT ON public.companies
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.enforce_sandbox_lifecycle();
+CREATE CONSTRAINT TRIGGER sandbox_requires_matching_creator AFTER INSERT OR UPDATE OR DELETE
+    ON public.sandbox_companies DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION public.enforce_sandbox_lifecycle();
+
+CREATE FUNCTION public.guard_sandbox_lifecycle_update() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        NEW.creation_xact := pg_current_xact_id();
+    END IF;
+    IF TG_OP = 'UPDATE' THEN
+        IF (OLD.company_id, OLD.kind, OLD.source_company_id, OLD.created_by_user_id, OLD.created_at, OLD.creation_xact)
+            IS DISTINCT FROM
+           (NEW.company_id, NEW.kind, NEW.source_company_id, NEW.created_by_user_id, NEW.created_at, NEW.creation_xact)
+           OR (OLD.status = 'deleting' AND NEW.status <> 'deleting')
+           OR (OLD.status <> 'creating' AND NEW.status = 'creating')
+           OR NEW.access_level_ceiling < OLD.access_level_ceiling
+           OR (OLD.status <> 'creating' AND NEW.access_level_ceiling <> OLD.access_level_ceiling) THEN
+            RAISE EXCEPTION 'sandbox identity and published content ceiling are immutable'
+                USING ERRCODE='23514', CONSTRAINT='sandbox_companies_lifecycle_update';
+        END IF;
+    END IF;
+    IF TG_OP = 'INSERT' OR OLD.expires_at IS DISTINCT FROM NEW.expires_at THEN
+        IF NEW.expires_at <= statement_timestamp() OR NEW.expires_at >
+            statement_timestamp() + (CASE NEW.kind WHEN 'eval_sandbox' THEN INTERVAL '7 days'
+                ELSE INTERVAL '1 hour' END) THEN
+            RAISE EXCEPTION 'sandbox TTL is outside its permitted window'
+                USING ERRCODE='23514', CONSTRAINT='sandbox_companies_ttl';
+        END IF;
+    END IF;
+    NEW.updated_at := statement_timestamp();
+    RETURN NEW;
+END $$;
+CREATE TRIGGER sandbox_lifecycle_update BEFORE INSERT OR UPDATE ON public.sandbox_companies
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_lifecycle_update();
+
+CREATE FUNCTION public.guard_sandbox_lifecycle_removal() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM public.companies AS company WHERE company.id = OLD.company_id) THEN
+        RAISE EXCEPTION 'sandbox lifecycle can only be removed with its company'
+            USING ERRCODE='23514', CONSTRAINT='sandbox_companies_lifecycle_removal';
+    END IF;
+    RETURN OLD;
+END $$;
+CREATE TRIGGER sandbox_lifecycle_removal BEFORE DELETE ON public.sandbox_companies
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_lifecycle_removal();
+
+CREATE TABLE public.sandbox_standins (
+    company_id uuid NOT NULL,
+    principal_id uuid NOT NULL,
+    source_company_id uuid NOT NULL,
+    source_principal_id uuid NOT NULL,
+    live_source_principal_id uuid,
+    address public.citext GENERATED ALWAYS AS ('standin-' || principal_id::text || '@sandbox.invalid') STORED,
+    PRIMARY KEY (company_id, principal_id),
+    UNIQUE (company_id, source_principal_id),
+    UNIQUE (company_id, address),
+    CONSTRAINT sandbox_standins_lifecycle_fk FOREIGN KEY (company_id, source_company_id)
+        REFERENCES public.sandbox_companies(company_id, source_company_id) ON DELETE CASCADE,
+    CONSTRAINT sandbox_standins_principal_fk FOREIGN KEY (company_id, principal_id)
+        REFERENCES public.principals(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT sandbox_standins_source_principal_fk FOREIGN KEY (source_company_id, live_source_principal_id)
+        REFERENCES public.principals(company_id, id) ON DELETE SET NULL (live_source_principal_id)
+);
+
+CREATE FUNCTION public.guard_sandbox_standin() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        NEW.live_source_principal_id := NEW.source_principal_id;
+        PERFORM 1 FROM public.principals AS principal
+        WHERE (principal.company_id, principal.id) IN (
+            (NEW.company_id, NEW.principal_id), (NEW.source_company_id, NEW.source_principal_id)
+        )
+        ORDER BY principal.company_id, principal.id FOR SHARE;
+        IF EXISTS (SELECT 1 FROM public.principals AS principal
+            WHERE (principal.company_id, principal.id) IN (
+                (NEW.company_id, NEW.principal_id), (NEW.source_company_id, NEW.source_principal_id)
+            ) AND ((principal.company_id, principal.id) = (NEW.company_id, NEW.principal_id)
+                AND principal.kind <> 'standin' OR
+                (principal.company_id, principal.id) = (NEW.source_company_id, NEW.source_principal_id)
+                AND principal.kind <> 'person')
+        ) THEN
+            RAISE EXCEPTION 'stand-in mapping requires a stand-in and a current person'
+                USING ERRCODE='23514', CONSTRAINT='sandbox_standins_kind';
+        END IF;
+    ELSIF (OLD.company_id, OLD.principal_id, OLD.source_company_id, OLD.source_principal_id)
+        IS DISTINCT FROM (NEW.company_id, NEW.principal_id, NEW.source_company_id, NEW.source_principal_id)
+        OR NEW.live_source_principal_id IS DISTINCT FROM OLD.live_source_principal_id AND (
+            NEW.live_source_principal_id IS NOT NULL OR EXISTS (
+                SELECT 1 FROM public.principals AS principal
+                WHERE (principal.company_id, principal.id)=(OLD.source_company_id, OLD.live_source_principal_id)
+            )
+        ) THEN
+        RAISE EXCEPTION 'stand-in mapping cannot be retargeted'
+            USING ERRCODE='23514', CONSTRAINT='sandbox_standins_identity';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER sandbox_standin_identity BEFORE INSERT OR UPDATE ON public.sandbox_standins
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_standin();
+
+CREATE FUNCTION public.guard_sandbox_standin_removal() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM public.principals AS principal
+        WHERE (principal.company_id, principal.id) = (OLD.company_id, OLD.principal_id)) THEN
+        RAISE EXCEPTION 'stand-in provenance must remain with its principal'
+            USING ERRCODE='23514', CONSTRAINT='sandbox_standins_removal';
+    END IF;
+    RETURN NULL;
+END $$;
+-- Company teardown can cascade to lifecycle and principal in either order.
+CREATE CONSTRAINT TRIGGER sandbox_standin_removal AFTER DELETE ON public.sandbox_standins
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_standin_removal();
+
+CREATE FUNCTION public.guard_standin_company() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'UPDATE' AND OLD.kind = 'standin'
+        AND (NEW.company_id, NEW.kind) IS DISTINCT FROM (OLD.company_id, OLD.kind) THEN
+        RAISE EXCEPTION 'stand-in cannot change tenant or kind'
+            USING ERRCODE='23514', CONSTRAINT='principals_standin_tenant';
+    END IF;
+    IF NEW.kind = 'standin' AND NOT EXISTS (
+        SELECT 1 FROM public.companies AS company WHERE company.id = NEW.company_id AND company.kind <> 'production'
+    ) THEN
+        RAISE EXCEPTION 'stand-in requires a sandbox company'
+            USING ERRCODE='23514', CONSTRAINT='principals_standin_tenant';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER principals_standin_company BEFORE INSERT OR UPDATE OF company_id, kind ON public.principals
+    FOR EACH ROW EXECUTE FUNCTION public.guard_standin_company();
+
+CREATE FUNCTION public.guard_production_invite() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM public.companies AS company WHERE company.id = NEW.company_id AND company.kind = 'production') THEN
+        RAISE EXCEPTION 'invitation requires a production company'
+            USING ERRCODE='23514', CONSTRAINT='company_invites_production';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER company_invites_production BEFORE INSERT OR UPDATE OF company_id ON public.company_invites
+    FOR EACH ROW EXECUTE FUNCTION public.guard_production_invite();
+
+-- Stand-in reviewers are local to the sandbox and require no account or delivery.
+ALTER TABLE public.workflow_decision_reviewers
+    ADD COLUMN sandbox_standin boolean NOT NULL DEFAULT false,
+    ADD COLUMN sandbox_membership_id uuid,
+    ADD CONSTRAINT workflow_decision_reviewers_sandbox_membership CHECK (
+        sandbox_standin = (sandbox_membership_id IS NOT NULL)),
+    DROP CONSTRAINT workflow_decision_reviewers_notice_check,
+    ADD CONSTRAINT workflow_decision_reviewers_notice_check CHECK (
+        (sandbox_standin AND notice_event_id IS NULL AND notice_assignment_revision IS NULL
+            AND notice_delivery_id IS NULL AND NOT notice_opted_out)
+        OR (NOT sandbox_standin AND notice_event_id IS NULL AND notice_assignment_revision IS NULL
+            AND ((notice_delivery_id IS NULL) = notice_opted_out))
+        OR (NOT sandbox_standin AND notice_event_id IS NOT NULL AND notice_assignment_revision IS NOT NULL AND notice_assignment_revision > 0
+            AND notice_delivery_id IS NULL AND NOT notice_opted_out)
+    );
+
+-- Content levels follow the company at the persistence boundary, even for worker writes.
+CREATE FUNCTION public.guard_sandbox_content_ceiling() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE tenant uuid; ceiling public.access_level; level_column text; content_level smallint; facts jsonb;
+BEGIN
+    IF TG_TABLE_NAME = 'task_attempts' THEN
+        SELECT task.company_id INTO tenant FROM public.background_tasks AS task WHERE task.id = NEW.task_id;
+    ELSE
+        tenant := NEW.company_id;
+    END IF;
+    SELECT sandbox.access_level_ceiling INTO ceiling FROM public.sandbox_companies AS sandbox
+        WHERE sandbox.company_id = tenant;
+    IF ceiling IS NULL THEN
+        IF EXISTS (SELECT 1 FROM public.companies AS company WHERE company.id = tenant AND company.kind <> 'production') THEN
+            RAISE EXCEPTION 'sandbox lifecycle is unavailable for content write'
+                USING ERRCODE='23514', CONSTRAINT='sandbox_content_ceiling';
+        END IF;
+        RETURN NEW;
+    END IF;
+    facts := to_jsonb(NEW);
+    FOREACH level_column IN ARRAY TG_ARGV LOOP
+        content_level := (facts->>level_column)::smallint;
+        IF content_level > ceiling THEN
+            RAISE EXCEPTION 'content exceeds the sandbox ceiling'
+                USING ERRCODE='23514', CONSTRAINT='sandbox_content_ceiling';
+        END IF;
+    END LOOP;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER zz_sandbox_content_ceiling BEFORE INSERT OR UPDATE ON public.messages
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_content_ceiling('access_level');
+CREATE TRIGGER zz_sandbox_content_ceiling BEFORE INSERT OR UPDATE ON public.company_mcp_connections
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_content_ceiling('access_level');
+CREATE TRIGGER zz_sandbox_content_ceiling BEFORE INSERT OR UPDATE ON public.workflow_http_connections
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_content_ceiling('access_level');
+CREATE TRIGGER zz_sandbox_content_ceiling BEFORE INSERT OR UPDATE ON public.task_attempts
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_content_ceiling('knowledge_content_level', 'knowledge_destination_level');
+CREATE TRIGGER zz_sandbox_content_ceiling BEFORE INSERT OR UPDATE ON public.workflow_action_intents
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_content_ceiling('content_level_at_freeze', 'destination_level_at_freeze');
+CREATE TRIGGER zz_sandbox_content_ceiling BEFORE INSERT OR UPDATE ON public.workflow_runs
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_content_ceiling('knowledge_ceiling', 'content_level');
+CREATE TRIGGER zz_sandbox_content_ceiling BEFORE INSERT OR UPDATE ON public.workflow_history_consumptions
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_content_ceiling('content_level');
+CREATE TRIGGER zz_sandbox_content_ceiling BEFORE INSERT OR UPDATE ON public.knowledge_documents
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_content_ceiling('access_level');
+CREATE TRIGGER zz_sandbox_content_ceiling BEFORE INSERT OR UPDATE ON public.knowledge_chunks
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_content_ceiling('access_level');
+CREATE TRIGGER zz_sandbox_content_ceiling BEFORE INSERT OR UPDATE ON public.workflow_knowledge_consumptions
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_content_ceiling('content_level');
+CREATE TRIGGER zz_sandbox_content_ceiling BEFORE INSERT OR UPDATE ON public.agent_history_exchanges
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_content_ceiling('access_level');
+CREATE TRIGGER zz_sandbox_content_ceiling BEFORE INSERT OR UPDATE ON public.workflow_memory_consumptions
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_content_ceiling('read_ceiling', 'exposed_level');
+CREATE TRIGGER zz_sandbox_content_ceiling BEFORE INSERT OR UPDATE ON public.message_internal_relays
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_content_ceiling('content_level', 'sender_ceiling', 'allowance');
+CREATE TRIGGER zz_sandbox_content_ceiling BEFORE INSERT OR UPDATE ON public.native_mcp_calls
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_content_ceiling('retained_content_level');
+CREATE TRIGGER zz_sandbox_content_ceiling BEFORE INSERT OR UPDATE ON public.workflow_channel_call_results
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_content_ceiling('content_level');
+CREATE TRIGGER zz_sandbox_content_ceiling BEFORE INSERT OR UPDATE ON public.learnings
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_content_ceiling('access_level');
+CREATE TRIGGER zz_sandbox_content_ceiling BEFORE INSERT OR UPDATE ON public.learning_signals
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_content_ceiling('access_level');
+CREATE TRIGGER zz_sandbox_content_ceiling BEFORE INSERT OR UPDATE ON public.learning_sources
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_content_ceiling('access_level');
+CREATE TRIGGER zz_sandbox_content_ceiling BEFORE INSERT OR UPDATE ON public.learning_step_receipts
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_content_ceiling('raised_content_level', 'gather_read_ceiling');
+CREATE TRIGGER zz_sandbox_content_ceiling BEFORE INSERT OR UPDATE ON public.skill_revisions
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_content_ceiling('access_level');
+
+CREATE FUNCTION public.company_is_production(checked_company uuid) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+    SELECT EXISTS (SELECT 1 FROM public.companies AS company
+        WHERE company.id = checked_company AND company.kind = 'production')
+$$;
+-- Tenant-scoped production credentials and addressable external authorities.
+ALTER TABLE public.workflow_http_connections
+    ADD COLUMN sandbox_integration_stub boolean NOT NULL DEFAULT false,
+    ADD CONSTRAINT sandbox_http_integration_stub_no_bearer CHECK (NOT sandbox_integration_stub OR NOT bearer);
+ALTER TABLE public.company_mcp_connections
+    ADD CONSTRAINT sandbox_mcp_integration_stub_no_auth CHECK (NOT sandbox_integration_stub OR auth_type='none');
+
+CREATE FUNCTION public.guard_sandbox_integration_stub() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='UPDATE' AND NEW.sandbox_integration_stub IS DISTINCT FROM OLD.sandbox_integration_stub THEN
+        RAISE EXCEPTION 'A connection retains its sandbox integration classification'
+            USING ERRCODE='23514',CONSTRAINT='sandbox_integration_stub_immutable';
+    END IF;
+    IF (public.company_is_production(NEW.company_id) AND NEW.sandbox_integration_stub)
+       OR (NOT public.company_is_production(NEW.company_id) AND
+           num_nonnulls(NEW.integration_account_id,NEW.integration_grant_id,
+                        NEW.integration_authorization,NEW.integration_grant_revision)<>0) THEN
+        RAISE EXCEPTION 'A sandbox integration stub cannot retain live authorization'
+            USING ERRCODE='23514',CONSTRAINT='sandbox_integration_stub_scope';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER sandbox_integration_stub_guard BEFORE INSERT OR UPDATE ON public.workflow_http_connections
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_integration_stub();
+CREATE TRIGGER sandbox_integration_stub_guard BEFORE INSERT OR UPDATE ON public.company_mcp_connections
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_integration_stub();
+
+CREATE FUNCTION public.guard_production_external_row() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NOT public.company_is_production(NEW.company_id) THEN
+        RAISE EXCEPTION 'This resource requires a production company'
+            USING ERRCODE='23514', CONSTRAINT='sandbox_production_external_row';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER production_mcp_credential BEFORE INSERT OR UPDATE ON public.company_mcp_credentials
+    FOR EACH ROW EXECUTE FUNCTION public.guard_production_external_row();
+CREATE TRIGGER production_http_credential BEFORE INSERT OR UPDATE ON public.workflow_http_credentials
+    FOR EACH ROW EXECUTE FUNCTION public.guard_production_external_row();
+CREATE TRIGGER production_resend_account BEFORE INSERT OR UPDATE ON public.company_resend_api_integrations
+    FOR EACH ROW EXECUTE FUNCTION public.guard_production_external_row();
+CREATE TRIGGER production_integration_credential BEFORE INSERT OR UPDATE ON public.integration_credentials
+    FOR EACH ROW EXECUTE FUNCTION public.guard_production_external_row();
+CREATE TRIGGER production_integration_installation BEFORE INSERT OR UPDATE ON public.integration_installations
+    FOR EACH ROW EXECUTE FUNCTION public.guard_production_external_row();
+CREATE FUNCTION public.guard_sandbox_vault_grant() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.owner_namespace = 'openbot' AND EXISTS (
+        SELECT 1 FROM public.sandbox_companies AS sandbox
+        WHERE NEW.host_scope = 'company/' || sandbox.company_id::text
+    ) THEN
+        RAISE EXCEPTION 'a sandbox cannot receive a Vault use grant'
+            USING ERRCODE='23514', CONSTRAINT='sandbox_vault_grant_scope';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER sandbox_vault_grant_scope BEFORE INSERT OR UPDATE ON public.integration_use_grants
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_vault_grant();
+CREATE TRIGGER production_mcp_sheet_grant BEFORE INSERT OR UPDATE ON public.company_mcp_sheet_grants
+    FOR EACH ROW EXECUTE FUNCTION public.guard_production_external_row();
+CREATE TRIGGER production_memory_tenant BEFORE INSERT OR UPDATE ON public.memory_tenants
+    FOR EACH ROW EXECUTE FUNCTION public.guard_production_external_row();
+CREATE TRIGGER production_memory_namespace BEFORE INSERT OR UPDATE ON public.memory_namespaces
+    FOR EACH ROW EXECUTE FUNCTION public.guard_production_external_row();
+CREATE TRIGGER production_machine_installation BEFORE INSERT OR UPDATE ON public.local_installations
+    FOR EACH ROW EXECUTE FUNCTION public.guard_production_external_row();
+CREATE TRIGGER production_local_machine BEFORE INSERT OR UPDATE ON public.local_machines
+    FOR EACH ROW EXECUTE FUNCTION public.guard_production_external_row();
+CREATE TRIGGER production_local_pairing BEFORE INSERT OR UPDATE ON public.local_pairings
+    FOR EACH ROW EXECUTE FUNCTION public.guard_production_external_row();
+CREATE TRIGGER production_machine_credential BEFORE INSERT OR UPDATE ON public.local_machine_credentials
+    FOR EACH ROW EXECUTE FUNCTION public.guard_production_external_row();
+
+CREATE FUNCTION public.guard_sandbox_connection_shape() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE tenant_kind text;
+BEGIN
+    SELECT kind INTO tenant_kind FROM public.companies WHERE id=NEW.company_id;
+    IF tenant_kind IS NULL OR NEW.sandbox_stub IS DISTINCT FROM (tenant_kind <> 'production') THEN
+        RAISE EXCEPTION 'Credential-bearing connections require a production company and stubs require a sandbox'
+            USING ERRCODE='23514', CONSTRAINT='sandbox_connection_kind';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER sandbox_model_connection_shape BEFORE INSERT OR UPDATE ON public.company_model_connections
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_connection_shape();
+CREATE TRIGGER sandbox_typesafe_connection_shape BEFORE INSERT OR UPDATE ON public.company_typesafe_connections
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_connection_shape();
+
+CREATE FUNCTION public.guard_sandbox_webhook_metadata() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NOT public.company_is_production(NEW.company_id) AND
+       (NEW.status <> 'paused' OR NEW.encrypted_primary_secret IS NOT NULL OR NEW.encrypted_secondary_secret IS NOT NULL) THEN
+        RAISE EXCEPTION 'Sandbox webhooks may retain only paused keyless metadata'
+            USING ERRCODE='23514', CONSTRAINT='sandbox_webhook_metadata';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER sandbox_webhook_metadata BEFORE INSERT OR UPDATE ON public.workflow_webhook_triggers
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_webhook_metadata();
+-- A detached production cleanup keeps its authority after the tenant is gone.
+CREATE TRIGGER production_memory_lifecycle BEFORE INSERT OR UPDATE OF company_id ON public.memory_lifecycles
+    FOR EACH ROW EXECUTE FUNCTION public.guard_production_external_row();
+
+-- Local records of intercepted effects. Live links can be cleared by scoped retention while
+-- stable source ids keep the record attributable for the life of its sandbox.
+CREATE TABLE public.sandbox_effect_owners (
+    company_id uuid PRIMARY KEY,
+    company_kind text NOT NULL CHECK (company_kind IN ('eval_sandbox','eval_attempt')),
+    FOREIGN KEY (company_id, company_kind) REFERENCES public.companies (id, kind) ON DELETE CASCADE
+);
+
+CREATE TABLE public.sandbox_intercepted_effects (
+    company_id uuid NOT NULL REFERENCES public.sandbox_effect_owners(company_id) ON DELETE CASCADE,
+    kind text NOT NULL CHECK (kind IN ('delivery','http','mcp','integration','local_agent','jev','memory')),
+    logical_key text NOT NULL CHECK (octet_length(logical_key) BETWEEN 1 AND 512),
+    operation text NOT NULL CHECK (octet_length(operation) BETWEEN 1 AND 240),
+    source_run_id uuid,
+    source_execution_id uuid,
+    source_turn_id uuid,
+    source_delivery_id uuid,
+    run_id uuid,
+    execution_id uuid,
+    turn_id uuid,
+    delivery_id uuid,
+    content_level public.access_level NOT NULL,
+    payload jsonb NOT NULL,
+    captured_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (company_id, kind, logical_key),
+    FOREIGN KEY (company_id, run_id) REFERENCES public.workflow_runs(company_id,id) ON DELETE SET NULL (run_id),
+    FOREIGN KEY (company_id, execution_id) REFERENCES public.workflow_executions(company_id,id) ON DELETE SET NULL (execution_id),
+    FOREIGN KEY (company_id, turn_id) REFERENCES public.room_turns(company_id,id) ON DELETE SET NULL (turn_id),
+    FOREIGN KEY (company_id, delivery_id) REFERENCES public.message_deliveries(company_id,id) ON DELETE SET NULL (delivery_id),
+    CHECK (run_id IS NULL OR run_id IS NOT DISTINCT FROM source_run_id),
+    CHECK (execution_id IS NULL OR execution_id IS NOT DISTINCT FROM source_execution_id),
+    CHECK (turn_id IS NULL OR turn_id IS NOT DISTINCT FROM source_turn_id),
+    CHECK (delivery_id IS NULL OR delivery_id IS NOT DISTINCT FROM source_delivery_id),
+    CHECK ((kind = 'delivery') = (source_delivery_id IS NOT NULL)),
+    CHECK (jsonb_typeof(payload) = 'object' AND payload @> '{"version": 1}'),
+    CHECK (octet_length(payload::text) <= CASE WHEN kind = 'delivery' THEN 262144 ELSE 65536 END)
+);
+
+CREATE TRIGGER sandbox_effect_content_ceiling BEFORE INSERT OR UPDATE ON public.sandbox_intercepted_effects
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_content_ceiling('content_level');
+
+CREATE FUNCTION public.guard_sandbox_effect_capture() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='UPDATE' THEN
+        IF (to_jsonb(OLD)-ARRAY['run_id','execution_id','turn_id','delivery_id'])
+                IS DISTINCT FROM (to_jsonb(NEW)-ARRAY['run_id','execution_id','turn_id','delivery_id'])
+            OR (NEW.run_id IS NOT NULL AND NEW.run_id IS DISTINCT FROM OLD.run_id)
+            OR (NEW.execution_id IS NOT NULL AND NEW.execution_id IS DISTINCT FROM OLD.execution_id)
+            OR (NEW.turn_id IS NOT NULL AND NEW.turn_id IS DISTINCT FROM OLD.turn_id)
+            OR (NEW.delivery_id IS NOT NULL AND NEW.delivery_id IS DISTINCT FROM OLD.delivery_id)
+        THEN RAISE EXCEPTION 'a captured effect is immutable'
+            USING ERRCODE='23514', CONSTRAINT='sandbox_effect_immutable'; END IF;
+        RETURN NEW;
+    END IF;
+    PERFORM 1 FROM public.sandbox_effect_owners WHERE company_id=NEW.company_id FOR UPDATE;
+    IF (SELECT count(*) FROM public.sandbox_intercepted_effects WHERE company_id=NEW.company_id) >= 10000
+    THEN RAISE EXCEPTION 'sandbox effect limit reached'
+        USING ERRCODE='23514', CONSTRAINT='sandbox_capture_limit'; END IF;
+    IF ROW(NEW.run_id, NEW.execution_id, NEW.turn_id, NEW.delivery_id)
+        IS DISTINCT FROM ROW(NEW.source_run_id, NEW.source_execution_id, NEW.source_turn_id, NEW.source_delivery_id)
+    THEN RAISE EXCEPTION 'a new capture requires its live origin'
+        USING ERRCODE='23514', CONSTRAINT='sandbox_effect_live_origin'; END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER sandbox_effect_captured BEFORE INSERT OR UPDATE ON public.sandbox_intercepted_effects
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_effect_capture();
+
+CREATE TABLE public.sandbox_message_claim_gate (
+    singleton boolean PRIMARY KEY CHECK (singleton)
+);
+INSERT INTO public.sandbox_message_claim_gate (singleton) VALUES (true);
+
+CREATE FUNCTION public.attribution_lifecycle_delivery_allowed(tenant uuid, disposition text)
+RETURNS boolean LANGUAGE sql STABLE
+RETURN public.company_is_production(tenant) OR (
+    disposition='deleted' AND NOT EXISTS (SELECT 1 FROM public.companies WHERE id=tenant)
+    AND EXISTS (SELECT 1 FROM public.attribution_company_lifecycles
+                 WHERE company_id=tenant AND state='deleted')
+);
+
+CREATE FUNCTION public.guard_sandbox_delivery_part() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF public.company_is_production(NEW.company_id) THEN
+        IF NEW.status='sandbox_intercepted' THEN
+            RAISE EXCEPTION 'production part requires a provider outcome'
+                USING ERRCODE='23514', CONSTRAINT='sandbox_delivery_part_scope';
+        END IF;
+    ELSIF NEW.status IN ('sending','delivered','outcome_unknown','retryable')
+       OR NEW.request_started_at IS NOT NULL OR NEW.provider_message_key IS NOT NULL
+       OR (NEW.status='sandbox_intercepted' AND NOT EXISTS (
+            SELECT 1 FROM public.sandbox_intercepted_effects
+             WHERE company_id=NEW.company_id AND kind='delivery' AND delivery_id=NEW.delivery_id
+       )) THEN
+        RAISE EXCEPTION 'sandbox part cannot enter a provider attempt'
+            USING ERRCODE='23514', CONSTRAINT='sandbox_delivery_part_scope';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER sandbox_delivery_part_scope BEFORE INSERT OR UPDATE ON public.message_delivery_parts
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_delivery_part();
+
+CREATE FUNCTION public.guard_sandbox_delivery_status() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF public.company_is_production(NEW.company_id) THEN
+        IF NEW.status='sandbox_intercepted' THEN
+            RAISE EXCEPTION 'sandbox result requires a sandbox delivery'
+                USING ERRCODE='23514', CONSTRAINT='sandbox_delivery_scope';
+        END IF;
+    ELSIF NEW.status IN ('delivered','outcome_unknown')
+       OR (NEW.status='sandbox_intercepted' AND (
+            NOT EXISTS (SELECT 1 FROM public.sandbox_intercepted_effects
+                         WHERE company_id=NEW.company_id AND kind='delivery' AND delivery_id=NEW.id)
+            OR EXISTS (SELECT 1 FROM public.message_delivery_parts
+                        WHERE company_id=NEW.company_id AND delivery_id=NEW.id
+                          AND status<>'sandbox_intercepted')
+       )) THEN
+        RAISE EXCEPTION 'sandbox delivery requires a local result'
+            USING ERRCODE='23514', CONSTRAINT='sandbox_delivery_scope';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER sandbox_delivery_scope BEFORE INSERT OR UPDATE ON public.message_deliveries
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_delivery_status();
+
+CREATE TABLE public.sandbox_model_scripts (
+    company_id uuid NOT NULL,
+    run_id uuid NOT NULL,
+    execution_id uuid NOT NULL,
+    content_level public.access_level NOT NULL,
+    script jsonb NOT NULL CHECK (jsonb_typeof(script)='object' AND octet_length(script::text)<=262144),
+    PRIMARY KEY (company_id,run_id,execution_id),
+    FOREIGN KEY (company_id,run_id,execution_id)
+        REFERENCES public.workflow_executions(company_id,run_id,id) ON DELETE CASCADE
+);
+CREATE FUNCTION public.guard_sandbox_model_script() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='UPDATE' OR NOT EXISTS (
+         SELECT 1 FROM public.sandbox_companies AS sandbox
+         JOIN public.workflow_executions AS execution ON execution.company_id=sandbox.company_id
+         JOIN public.workflow_runs AS run ON run.company_id=execution.company_id AND run.id=execution.run_id
+        WHERE sandbox.company_id=NEW.company_id AND sandbox.status='ready'
+          AND sandbox.expires_at>clock_timestamp() AND execution.id=NEW.execution_id
+          AND run.id=NEW.run_id AND execution.activated_at IS NULL
+          AND NEW.content_level<=run.content_level
+    ) THEN
+        RAISE EXCEPTION 'a script requires an eligible sandbox execution'
+            USING ERRCODE='23514', CONSTRAINT='sandbox_model_script_scope';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER sandbox_model_script_scope BEFORE INSERT OR UPDATE ON public.sandbox_model_scripts
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_model_script();
+CREATE TRIGGER sandbox_model_script_ceiling BEFORE INSERT OR UPDATE ON public.sandbox_model_scripts
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_content_ceiling('content_level');
+
+CREATE TABLE public.sandbox_effect_fixtures (
+    company_id uuid NOT NULL,
+    run_id uuid NOT NULL,
+    execution_id uuid NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('http','mcp','integration','local_agent','jev','memory')),
+    logical_key text NOT NULL CHECK (octet_length(logical_key) BETWEEN 1 AND 512),
+    operation text NOT NULL CHECK (octet_length(operation) BETWEEN 1 AND 240),
+    argument_digest text NOT NULL CHECK (argument_digest ~ '^[0-9a-f]{64}$'),
+    content_level public.access_level NOT NULL,
+    result jsonb NOT NULL CHECK (octet_length(result::text)<=65536),
+    PRIMARY KEY (company_id,run_id,execution_id,kind,logical_key),
+    FOREIGN KEY (company_id,run_id,execution_id)
+        REFERENCES public.workflow_executions(company_id,run_id,id) ON DELETE CASCADE
+);
+CREATE FUNCTION public.guard_sandbox_effect_fixture() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='UPDATE' OR NOT EXISTS (
+         SELECT 1 FROM public.sandbox_companies AS sandbox
+         JOIN public.workflow_executions AS execution ON execution.company_id=sandbox.company_id
+         JOIN public.workflow_runs AS run ON run.company_id=execution.company_id AND run.id=execution.run_id
+        WHERE sandbox.company_id=NEW.company_id AND sandbox.status='ready'
+          AND sandbox.expires_at>clock_timestamp() AND execution.id=NEW.execution_id
+          AND run.id=NEW.run_id AND execution.completed_at IS NULL
+          AND NEW.content_level<=run.knowledge_ceiling
+    ) THEN
+        RAISE EXCEPTION 'a fixture requires an eligible sandbox execution'
+            USING ERRCODE='23514', CONSTRAINT='sandbox_effect_fixture_scope';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER sandbox_effect_fixture_scope BEFORE INSERT OR UPDATE ON public.sandbox_effect_fixtures
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_effect_fixture();
+CREATE TRIGGER sandbox_effect_fixture_ceiling BEFORE INSERT OR UPDATE ON public.sandbox_effect_fixtures
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_content_ceiling('content_level');
+
+ALTER TABLE public.workflow_binding_revisions
+    ALTER COLUMN run_as_user_id DROP NOT NULL,
+    ADD COLUMN run_as_standin_principal_id uuid,
+    ADD COLUMN run_as_standin_membership_id uuid,
+    ADD CONSTRAINT workflow_binding_run_as_one_arm
+        CHECK (num_nonnulls(run_as_user_id,run_as_standin_principal_id)=1),
+    ADD CONSTRAINT workflow_binding_run_as_membership_shape
+        CHECK ((run_as_standin_principal_id IS NULL)=(run_as_standin_membership_id IS NULL)),
+    ADD CONSTRAINT workflow_binding_run_as_standin
+        FOREIGN KEY (company_id,run_as_standin_principal_id)
+        REFERENCES public.sandbox_standins(company_id,principal_id) DEFERRABLE INITIALLY DEFERRED;
+
+CREATE FUNCTION public.guard_workflow_binding_run_as() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE incarnation uuid;
+BEGIN
+    IF public.company_is_production(NEW.company_id) THEN
+        IF NEW.run_as_user_id IS NULL OR NEW.run_as_standin_principal_id IS NOT NULL THEN
+            RAISE EXCEPTION 'production binding requires a user seat'
+                USING ERRCODE='23514', CONSTRAINT='workflow_binding_run_as_scope';
+        END IF;
+        RETURN NEW;
+    END IF;
+    SELECT member.id INTO incarnation
+      FROM public.sandbox_standins AS seat
+      JOIN public.departments AS root ON root.company_id=seat.company_id AND root.is_root
+      JOIN public.department_members AS member ON member.company_id=seat.company_id
+       AND member.department_id=root.id AND member.principal_id=seat.principal_id
+      JOIN public.sandbox_companies AS sandbox ON sandbox.company_id=seat.company_id
+     WHERE seat.company_id=NEW.company_id AND seat.principal_id=NEW.run_as_standin_principal_id
+       AND member.access_level IS NOT NULL
+       AND sandbox.status IN ('creating','ready') AND sandbox.expires_at>clock_timestamp()
+     FOR SHARE OF member;
+    IF NEW.run_as_user_id IS NOT NULL OR incarnation IS NULL OR
+       (NEW.run_as_standin_membership_id IS NOT NULL AND NEW.run_as_standin_membership_id IS DISTINCT FROM incarnation)
+    THEN RAISE EXCEPTION 'sandbox binding requires a current local stand-in seat'
+            USING ERRCODE='23514', CONSTRAINT='workflow_binding_run_as_scope';
+    END IF;
+    NEW.run_as_standin_membership_id := incarnation;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER workflow_binding_run_as_scope BEFORE INSERT ON public.workflow_binding_revisions
+    FOR EACH ROW EXECUTE FUNCTION public.guard_workflow_binding_run_as();
+
+ALTER TABLE public.workflow_binding_events
+    ADD COLUMN setup_source_company_id uuid,
+    ADD CONSTRAINT workflow_binding_setup_source_fk FOREIGN KEY (company_id,setup_source_company_id)
+        REFERENCES public.sandbox_companies(company_id,source_company_id) DEFERRABLE INITIALLY DEFERRED;
+
+CREATE FUNCTION public.guard_workflow_binding_setup_event() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='DELETE' THEN
+        IF OLD.setup_source_company_id IS NOT NULL AND EXISTS (
+            SELECT 1 FROM public.workflow_bindings WHERE company_id=OLD.company_id AND id=OLD.binding_id
+        ) THEN
+            RAISE EXCEPTION 'setup binding events are immutable' USING ERRCODE='23514',
+                CONSTRAINT='workflow_binding_setup_event_immutable';
+        END IF;
+        RETURN OLD;
+    END IF;
+    IF TG_OP='UPDATE' AND (OLD.setup_source_company_id IS NOT NULL OR NEW.setup_source_company_id IS NOT NULL) THEN
+        RAISE EXCEPTION 'setup binding events are immutable' USING ERRCODE='23514',
+            CONSTRAINT='workflow_binding_setup_event_immutable';
+    END IF;
+    IF NEW.setup_source_company_id IS NULL THEN
+        IF EXISTS(SELECT 1 FROM public.companies WHERE id=NEW.company_id AND kind='eval_attempt') THEN
+            RAISE EXCEPTION 'attempt binding events require setup provenance' USING ERRCODE='23514',
+                CONSTRAINT='workflow_binding_setup_event_scope';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF NEW.acting_role IS NOT NULL OR NEW.configuration_revision<>1
+       OR (NEW.state_revision,NEW.event_kind) NOT IN ((1,'configured'),(2,'activated'))
+       OR NOT EXISTS (
+           SELECT 1 FROM public.sandbox_companies AS sandbox
+            JOIN public.workflow_binding_revisions AS config ON config.company_id=sandbox.company_id
+               AND config.binding_id=NEW.binding_id AND config.revision=NEW.configuration_revision
+           WHERE sandbox.company_id=NEW.company_id AND sandbox.source_company_id=NEW.setup_source_company_id
+             AND sandbox.created_by_user_id=NEW.actor_id AND config.actor_id=NEW.actor_id
+             AND sandbox.status='creating' AND sandbox.expires_at>clock_timestamp()
+             AND sandbox.creation_xact=pg_current_xact_id()
+             AND config.run_as_standin_principal_id IS NOT NULL AND config.run_as_user_id IS NULL
+             AND EXISTS (SELECT 1 FROM public.membership_of(NEW.actor_id,sandbox.source_company_id) AS member
+                  WHERE member.role IN ('owner','admin') AND member.content_access_level>=sandbox.access_level_ceiling)
+       ) THEN
+        RAISE EXCEPTION 'binding setup requires its authorized creating company and local configuration'
+            USING ERRCODE='23514', CONSTRAINT='workflow_binding_setup_event_scope';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER workflow_binding_setup_event_scope BEFORE INSERT OR UPDATE OR DELETE ON public.workflow_binding_events
+    FOR EACH ROW EXECUTE FUNCTION public.guard_workflow_binding_setup_event();
+
+CREATE FUNCTION public.require_attempt_binding_setup_event() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE current_binding public.workflow_bindings; source uuid;
+BEGIN
+    SELECT sandbox.source_company_id INTO source FROM public.sandbox_companies AS sandbox
+      WHERE sandbox.company_id=NEW.company_id AND sandbox.kind='eval_attempt';
+    IF NOT FOUND THEN RETURN NULL; END IF;
+    IF TG_TABLE_NAME='workflow_binding_revisions' THEN
+        IF NOT EXISTS (SELECT 1 FROM public.workflow_binding_events AS event
+            WHERE event.company_id=NEW.company_id AND event.binding_id=NEW.binding_id
+              AND event.configuration_revision=NEW.revision AND event.actor_id=NEW.actor_id
+              AND event.event_kind='configured' AND event.setup_source_company_id=source) THEN
+            RAISE EXCEPTION 'attempt revision requires its exact setup event' USING ERRCODE='23514',
+                CONSTRAINT='workflow_attempt_binding_setup_proof';
+        END IF;
+    ELSE
+        SELECT * INTO current_binding FROM public.workflow_bindings WHERE company_id=NEW.company_id AND id=NEW.id;
+        IF FOUND AND NOT EXISTS (SELECT 1 FROM public.workflow_binding_events AS event
+            WHERE event.company_id=current_binding.company_id AND event.binding_id=current_binding.id
+              AND event.configuration_revision=current_binding.configuration_revision
+              AND event.state_revision=current_binding.state_revision AND event.setup_source_company_id=source
+              AND event.event_kind=CASE WHEN current_binding.active THEN 'activated' ELSE 'configured' END) THEN
+            RAISE EXCEPTION 'attempt binding head requires its exact setup event' USING ERRCODE='23514',
+                CONSTRAINT='workflow_attempt_binding_setup_proof';
+        END IF;
+    END IF;
+    RETURN NULL;
+END $$;
+
+CREATE CONSTRAINT TRIGGER workflow_attempt_binding_revision_setup AFTER INSERT ON public.workflow_binding_revisions
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.require_attempt_binding_setup_event();
+CREATE CONSTRAINT TRIGGER workflow_attempt_binding_head_setup AFTER INSERT OR UPDATE ON public.workflow_bindings
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.require_attempt_binding_setup_event();
+
+CREATE TABLE public.sandbox_control_receipts (
+    company_id uuid NOT NULL,
+    id uuid NOT NULL DEFAULT gen_random_uuid(),
+    source_company_id uuid NOT NULL,
+    logical_key text NOT NULL CHECK (octet_length(logical_key) BETWEEN 1 AND 128),
+    kind text NOT NULL CHECK (kind IN ('inject','fire_schedule','decision','reply')),
+    operator_user_id uuid REFERENCES public.users(id),
+    eval_run_id uuid,
+    author_principal_id uuid NOT NULL,
+    author_membership_id uuid NOT NULL,
+    target_channel_id uuid,
+    target_principal_id uuid,
+    target_thread_id uuid,
+    content_level public.access_level NOT NULL,
+    fingerprint bytea NOT NULL CHECK (octet_length(fingerprint)=32),
+    result_message_id uuid,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (company_id,id),
+    UNIQUE (company_id,logical_key),
+    FOREIGN KEY (company_id,source_company_id)
+        REFERENCES public.sandbox_companies(company_id,source_company_id) ON DELETE CASCADE,
+    FOREIGN KEY (company_id,author_principal_id)
+        REFERENCES public.sandbox_standins(company_id,principal_id) DEFERRABLE INITIALLY DEFERRED,
+    FOREIGN KEY (company_id,result_message_id)
+        REFERENCES public.messages(company_id,id) DEFERRABLE INITIALLY DEFERRED,
+    CHECK (num_nonnulls(operator_user_id,eval_run_id)=1),
+    CONSTRAINT sandbox_control_original_target_shape CHECK (num_nonnulls(target_channel_id,target_principal_id)=1)
+);
+CREATE FUNCTION public.guard_sandbox_control_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='UPDATE' THEN
+        IF (to_jsonb(NEW)-'result_message_id') IS DISTINCT FROM (to_jsonb(OLD)-'result_message_id')
+           OR OLD.result_message_id IS NOT NULL AND NEW.result_message_id IS DISTINCT FROM OLD.result_message_id
+           OR NEW.result_message_id IS NOT NULL AND NOT EXISTS (
+               SELECT 1 FROM public.messages WHERE company_id=NEW.company_id AND id=NEW.result_message_id
+                AND sandbox_control_id=NEW.id AND author_principal_id=NEW.author_principal_id
+           )
+        THEN RAISE EXCEPTION 'sandbox control provenance and settled result are immutable'
+                USING ERRCODE='23514', CONSTRAINT='sandbox_control_receipt_immutable'; END IF;
+        RETURN NEW;
+    END IF;
+    NEW.accepted_xact := pg_current_xact_id();
+    IF NEW.result_message_id IS NOT NULL OR NOT EXISTS (
+        SELECT 1 FROM public.sandbox_companies AS sandbox
+        JOIN public.departments AS root ON root.company_id=sandbox.company_id AND root.is_root
+        JOIN public.department_members AS member ON member.company_id=root.company_id
+              AND member.department_id=root.id AND member.principal_id=NEW.author_principal_id
+        WHERE sandbox.company_id=NEW.company_id AND sandbox.source_company_id=NEW.source_company_id
+          AND member.id=NEW.author_membership_id AND member.access_level IS NOT NULL
+          AND NEW.content_level<=LEAST(member.access_level,sandbox.access_level_ceiling)
+          AND sandbox.status='ready' AND sandbox.expires_at>clock_timestamp()
+          AND ((sandbox.kind='eval_sandbox' AND NEW.operator_user_id IS NOT NULL
+                AND EXISTS (SELECT 1 FROM public.membership_of(NEW.operator_user_id,NEW.company_id) AS operator
+                    WHERE operator.content_access_level >= NEW.content_level))
+            OR (sandbox.kind='eval_attempt' AND NEW.eval_run_id IS NOT NULL
+                AND sandbox.locked_by_eval_run_id=NEW.eval_run_id))
+    ) THEN
+        RAISE EXCEPTION 'sandbox command requires current authority and a local stand-in'
+            USING ERRCODE='23514', CONSTRAINT='sandbox_control_receipt_authority';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER sandbox_control_receipt_authority BEFORE INSERT OR UPDATE ON public.sandbox_control_receipts
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_control_receipt();
+
+ALTER TABLE public.messages
+    ADD COLUMN sandbox_control_id uuid,
+    ADD CONSTRAINT sandbox_message_control_fk FOREIGN KEY (company_id,sandbox_control_id)
+        REFERENCES public.sandbox_control_receipts(company_id,id) DEFERRABLE INITIALLY DEFERRED,
+    ADD CONSTRAINT sandbox_message_control_unique UNIQUE (company_id,sandbox_control_id),
+    DROP CONSTRAINT messages_human_public,
+    ADD CONSTRAINT messages_human_public CHECK (role<>'human' OR access_level=0 OR sandbox_control_id IS NOT NULL);
+
+CREATE FUNCTION public.guard_sandbox_injected_message() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='UPDATE' AND NEW.sandbox_control_id IS DISTINCT FROM OLD.sandbox_control_id THEN
+        RAISE EXCEPTION 'message control provenance is immutable'
+            USING ERRCODE='23514', CONSTRAINT='sandbox_message_control_immutable';
+    END IF;
+    IF NEW.sandbox_control_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM sandbox_control_receipts AS receipt
+         WHERE receipt.company_id=NEW.company_id AND receipt.id=NEW.sandbox_control_id
+           AND receipt.kind IN ('inject','reply') AND receipt.author_principal_id=NEW.author_principal_id
+           AND receipt.content_level=NEW.access_level AND NEW.role='human' AND NEW.direction='inbound'
+    ) THEN
+        RAISE EXCEPTION 'injected message requires its exact control receipt'
+            USING ERRCODE='23514', CONSTRAINT='sandbox_message_control_scope';
+    END IF;
+    IF NEW.sandbox_control_id IS NULL AND EXISTS (
+        SELECT 1 FROM public.sandbox_standins
+         WHERE company_id=NEW.company_id AND principal_id=NEW.author_principal_id
+    ) THEN
+        RAISE EXCEPTION 'stand-in message requires a scoped control'
+            USING ERRCODE='23514', CONSTRAINT='sandbox_message_standin_control';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER sandbox_message_control_scope BEFORE INSERT OR UPDATE OF sandbox_control_id,author_principal_id ON public.messages
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_injected_message();
+
+ALTER TABLE public.workflow_message_intents
+    ADD COLUMN sandbox_control_id uuid,
+    ADD CONSTRAINT sandbox_message_intent_control_fk FOREIGN KEY (company_id,sandbox_control_id)
+        REFERENCES public.sandbox_control_receipts(company_id,id) DEFERRABLE INITIALLY DEFERRED,
+    DROP CONSTRAINT workflow_message_intent_origin,
+    ADD CONSTRAINT workflow_message_intent_origin CHECK (
+        origin IN ('external','internal','application','sandbox')
+        AND (origin='sandbox')=(sandbox_control_id IS NOT NULL)
+    );
+
+CREATE FUNCTION public.guard_sandbox_message_intent() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='UPDATE' AND (OLD.origin,OLD.sandbox_control_id) IS DISTINCT FROM (NEW.origin,NEW.sandbox_control_id) THEN
+        RAISE EXCEPTION 'message intent provenance is immutable'
+            USING ERRCODE='23514', CONSTRAINT='sandbox_message_intent_immutable';
+    END IF;
+    IF NEW.sandbox_control_id IS NOT NULL AND NOT EXISTS (
+         SELECT 1 FROM public.sandbox_control_receipts AS receipt
+          WHERE receipt.company_id=NEW.company_id AND receipt.id=NEW.sandbox_control_id
+            AND receipt.result_message_id=NEW.message_id
+            AND receipt.author_principal_id=NEW.responder_principal_id
+            AND receipt.target_channel_id IS NOT DISTINCT FROM NEW.channel_id
+            AND receipt.target_principal_id IS NOT DISTINCT FROM NEW.principal_id
+            AND (receipt.target_thread_id IS NULL OR receipt.target_thread_id=NEW.thread_id)
+    ) THEN
+        RAISE EXCEPTION 'sandbox message intent requires its exact accepted control'
+            USING ERRCODE='23514', CONSTRAINT='sandbox_message_intent_scope';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER sandbox_message_intent_scope BEFORE INSERT OR UPDATE OF origin,sandbox_control_id ON public.workflow_message_intents
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_message_intent();
+
+ALTER TABLE public.workflow_runs
+    ALTER COLUMN actor_id DROP NOT NULL,
+    ADD COLUMN actor_standin_principal_id uuid,
+    ADD COLUMN actor_standin_membership_id uuid,
+    ADD COLUMN origin_sandbox_control_id uuid,
+    ADD CONSTRAINT workflow_run_one_seat CHECK (num_nonnulls(actor_id,actor_standin_principal_id)=1),
+    ADD CONSTRAINT workflow_run_sandbox_seat_shape
+        CHECK (num_nonnulls(actor_standin_principal_id,actor_standin_membership_id,origin_sandbox_control_id) IN (0,3)),
+    ADD CONSTRAINT workflow_run_sandbox_standin FOREIGN KEY (company_id,actor_standin_principal_id)
+        REFERENCES public.sandbox_standins(company_id,principal_id) DEFERRABLE INITIALLY DEFERRED,
+    ADD CONSTRAINT workflow_run_sandbox_control FOREIGN KEY (company_id,origin_sandbox_control_id)
+        REFERENCES public.sandbox_control_receipts(company_id,id) DEFERRABLE INITIALLY DEFERRED;
+
+CREATE FUNCTION public.guard_workflow_execution_seat() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='UPDATE' THEN
+        IF (OLD.actor_id,OLD.actor_standin_principal_id,OLD.actor_standin_membership_id,OLD.origin_sandbox_control_id)
+            IS DISTINCT FROM
+           (NEW.actor_id,NEW.actor_standin_principal_id,NEW.actor_standin_membership_id,NEW.origin_sandbox_control_id)
+        THEN RAISE EXCEPTION 'workflow execution seat and control owner are immutable'
+                USING ERRCODE='23514', CONSTRAINT='workflow_execution_seat_immutable'; END IF;
+        RETURN NEW;
+    END IF;
+    IF public.company_is_production(NEW.company_id) THEN
+        IF NEW.actor_id IS NULL OR NEW.actor_standin_principal_id IS NOT NULL THEN
+            RAISE EXCEPTION 'production execution requires a user seat'
+                USING ERRCODE='23514', CONSTRAINT='workflow_execution_seat_scope';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF NEW.actor_id IS NOT NULL OR NOT EXISTS (
+         SELECT 1 FROM sandbox_control_receipts AS receipt
+         JOIN sandbox_companies AS sandbox ON sandbox.company_id=receipt.company_id
+         JOIN departments AS root ON root.company_id=sandbox.company_id AND root.is_root
+         JOIN department_members AS member ON member.company_id=root.company_id
+           AND member.department_id=root.id AND member.principal_id=NEW.actor_standin_principal_id
+         JOIN workflow_binding_revisions AS config ON config.company_id=receipt.company_id
+           AND config.binding_id=NEW.binding_id AND config.revision=NEW.binding_revision
+        WHERE receipt.company_id=NEW.company_id AND receipt.id=NEW.origin_sandbox_control_id
+          AND member.id=NEW.actor_standin_membership_id AND member.access_level>=NEW.knowledge_ceiling
+          AND sandbox.status='ready' AND sandbox.expires_at>clock_timestamp()
+          AND NEW.knowledge_ceiling<=sandbox.access_level_ceiling
+          AND (receipt.eval_run_id IS NULL OR receipt.eval_run_id=sandbox.locked_by_eval_run_id)
+          AND config.run_as_standin_principal_id=NEW.actor_standin_principal_id
+          AND config.run_as_standin_membership_id=NEW.actor_standin_membership_id
+    ) THEN
+        RAISE EXCEPTION 'sandbox execution requires the scoped frozen stand-in and control receipt'
+            USING ERRCODE='23514', CONSTRAINT='workflow_execution_seat_scope';
+    END IF;
+    IF NEW.parent_run_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM workflow_runs AS parent
+         WHERE parent.company_id=NEW.company_id AND parent.id=NEW.parent_run_id
+           AND parent.origin_sandbox_control_id=NEW.origin_sandbox_control_id
+           AND parent.knowledge_ceiling>=NEW.knowledge_ceiling
+    ) THEN
+        RAISE EXCEPTION 'sandbox child requires its parent control lineage'
+            USING ERRCODE='23514', CONSTRAINT='workflow_execution_seat_lineage';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER workflow_execution_seat_scope
+    BEFORE INSERT OR UPDATE OF actor_id,actor_standin_principal_id,actor_standin_membership_id,origin_sandbox_control_id
+    ON public.workflow_runs FOR EACH ROW EXECUTE FUNCTION public.guard_workflow_execution_seat();
+
+ALTER TABLE public.workflow_channel_calls
+    ALTER COLUMN run_as_user_id DROP NOT NULL,
+    ADD COLUMN run_as_standin_principal_id uuid,
+    ADD COLUMN run_as_standin_membership_id uuid,
+    ADD COLUMN sandbox_control_id uuid,
+    ADD CONSTRAINT workflow_channel_call_one_seat CHECK (num_nonnulls(run_as_user_id,run_as_standin_principal_id)=1),
+    ADD CONSTRAINT workflow_channel_call_standin_shape
+        CHECK (num_nonnulls(run_as_standin_principal_id,run_as_standin_membership_id,sandbox_control_id) IN (0,3)),
+    ADD CONSTRAINT workflow_channel_call_standin_fk FOREIGN KEY (company_id,run_as_standin_principal_id)
+        REFERENCES public.sandbox_standins(company_id,principal_id) DEFERRABLE INITIALLY DEFERRED,
+    ADD CONSTRAINT workflow_channel_call_sandbox_control_fk FOREIGN KEY (company_id,sandbox_control_id)
+        REFERENCES public.sandbox_control_receipts(company_id,id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE public.workflow_run_events
+    ALTER COLUMN actor_id DROP NOT NULL,
+    ADD COLUMN actor_standin_principal_id uuid,
+    ADD COLUMN sandbox_control_id uuid,
+    ADD CONSTRAINT workflow_run_event_standin_fk FOREIGN KEY (company_id,actor_standin_principal_id)
+        REFERENCES public.sandbox_standins(company_id,principal_id) DEFERRABLE INITIALLY DEFERRED,
+    ADD CONSTRAINT workflow_run_event_control_fk FOREIGN KEY (company_id,sandbox_control_id)
+        REFERENCES public.sandbox_control_receipts(company_id,id) DEFERRABLE INITIALLY DEFERRED,
+    ADD CONSTRAINT workflow_run_event_actor_shape CHECK (num_nonnulls(actor_id,actor_standin_principal_id)=1);
+
+ALTER TABLE public.channel_reply_contexts
+    ALTER COLUMN actor_id DROP NOT NULL,
+    ADD COLUMN actor_standin_principal_id uuid,
+    ADD COLUMN origin_sandbox_control_id uuid,
+    ADD CONSTRAINT channel_reply_context_seat_shape
+        CHECK (num_nonnulls(actor_id,actor_standin_principal_id)=1
+               AND (actor_standin_principal_id IS NULL)=(origin_sandbox_control_id IS NULL)),
+    ADD CONSTRAINT channel_reply_context_standin FOREIGN KEY (company_id,actor_standin_principal_id)
+        REFERENCES public.sandbox_standins(company_id,principal_id) DEFERRABLE INITIALLY DEFERRED,
+    ADD CONSTRAINT channel_reply_context_control FOREIGN KEY (company_id,origin_sandbox_control_id)
+        REFERENCES public.sandbox_control_receipts(company_id,id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE public.sandbox_control_receipts
+    ADD COLUMN target_schedule_id uuid,
+    ADD COLUMN target_binding_id uuid,
+    ADD COLUMN target_binding_revision bigint,
+    ADD CONSTRAINT sandbox_control_schedule_shape
+        CHECK (num_nonnulls(target_schedule_id,target_binding_id,target_binding_revision)
+                 = CASE WHEN kind='fire_schedule' THEN 3 ELSE 0 END);
+ALTER TABLE public.schedule_runs
+    ADD COLUMN sandbox_control_id uuid,
+    ADD CONSTRAINT sandbox_schedule_occurrence_control FOREIGN KEY (company_id,sandbox_control_id)
+        REFERENCES public.sandbox_control_receipts(company_id,id) DEFERRABLE INITIALLY DEFERRED,
+    ADD CONSTRAINT sandbox_schedule_occurrence_once UNIQUE (company_id,sandbox_control_id);
+
+CREATE FUNCTION public.guard_sandbox_schedule_occurrence() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='UPDATE' AND NEW.sandbox_control_id IS DISTINCT FROM OLD.sandbox_control_id THEN
+        RAISE EXCEPTION 'a captured occurrence retains its command'
+            USING ERRCODE='23514', CONSTRAINT='sandbox_schedule_occurrence_immutable';
+    END IF;
+    IF public.company_is_production(NEW.company_id) THEN
+        IF NEW.sandbox_control_id IS NOT NULL THEN
+            RAISE EXCEPTION 'production recurrence cannot carry sandbox control'
+                USING ERRCODE='23514', CONSTRAINT='sandbox_schedule_occurrence_scope';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM sandbox_control_receipts AS receipt
+         WHERE receipt.company_id=NEW.company_id AND receipt.id=NEW.sandbox_control_id
+           AND receipt.kind='fire_schedule' AND receipt.target_schedule_id=NEW.schedule_id
+           AND receipt.target_channel_id=NEW.channel_id AND receipt.target_binding_id=NEW.binding_id
+           AND NEW.command_key='sandbox:' || receipt.id::text
+    ) THEN
+        RAISE EXCEPTION 'sandbox occurrence requires its explicit fire command'
+            USING ERRCODE='23514', CONSTRAINT='sandbox_schedule_occurrence_scope';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER sandbox_schedule_occurrence_scope
+    BEFORE INSERT OR UPDATE OF sandbox_control_id,schedule_id,channel_id,binding_id,command_key
+    ON public.schedule_runs FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_schedule_occurrence();
+
+ALTER TABLE public.room_discussions
+    ALTER COLUMN actor_user_id DROP NOT NULL,
+    ADD COLUMN actor_standin_principal_id uuid,
+    ADD COLUMN actor_standin_membership_id uuid,
+    ADD COLUMN sandbox_control_id uuid,
+    ADD CONSTRAINT room_discussion_seat_shape
+        CHECK (num_nonnulls(actor_user_id,actor_standin_principal_id)=1
+               AND num_nonnulls(actor_standin_principal_id,actor_standin_membership_id,sandbox_control_id) IN (0,3)),
+    ADD CONSTRAINT room_discussion_standin_fk FOREIGN KEY (company_id,actor_standin_principal_id)
+        REFERENCES public.sandbox_standins(company_id,principal_id) DEFERRABLE INITIALLY DEFERRED,
+    ADD CONSTRAINT room_discussion_sandbox_control_fk FOREIGN KEY (company_id,sandbox_control_id)
+        REFERENCES public.sandbox_control_receipts(company_id,id) DEFERRABLE INITIALLY DEFERRED;
+
+CREATE FUNCTION public.guard_room_discussion_seat() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='UPDATE' THEN
+        IF (OLD.actor_user_id,OLD.actor_standin_principal_id,OLD.actor_standin_membership_id,OLD.sandbox_control_id)
+            IS DISTINCT FROM
+           (NEW.actor_user_id,NEW.actor_standin_principal_id,NEW.actor_standin_membership_id,NEW.sandbox_control_id)
+        THEN RAISE EXCEPTION 'room discussion seat and origin are immutable'
+            USING ERRCODE='23514', CONSTRAINT='room_discussion_seat_immutable'; END IF;
+        RETURN NEW;
+    END IF;
+    IF public.company_is_production(NEW.company_id) THEN
+        IF NEW.actor_user_id IS NULL THEN
+            RAISE EXCEPTION 'production room discussion requires a user seat'
+                USING ERRCODE='23514', CONSTRAINT='room_discussion_seat_scope';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF NEW.actor_user_id IS NOT NULL OR NOT EXISTS (
+        SELECT 1 FROM sandbox_control_receipts AS receipt
+         JOIN room_members AS author ON author.company_id=receipt.company_id
+              AND author.channel_id=NEW.channel_id AND author.principal_id=receipt.author_principal_id
+         JOIN room_members AS actor ON actor.company_id=receipt.company_id AND actor.channel_id=NEW.channel_id
+              AND actor.principal_id=NEW.actor_standin_principal_id AND actor.member_kind='standin'
+        WHERE receipt.company_id=NEW.company_id AND receipt.id=NEW.sandbox_control_id
+          AND receipt.kind='inject' AND receipt.target_channel_id=NEW.channel_id
+          AND receipt.result_message_id=NEW.root_message_id AND author.id=NEW.initiator_member_id
+          AND author.principal_id=NEW.initiator_principal_id AND author.member_kind='standin'
+          AND author.root_membership_id=receipt.author_membership_id
+          AND actor.root_membership_id=NEW.actor_standin_membership_id
+          AND NOT EXISTS (
+              SELECT 1 FROM workflow_bindings AS binding
+               JOIN workflow_binding_revisions AS config ON config.company_id=binding.company_id
+                 AND config.binding_id=binding.id AND config.revision=binding.configuration_revision
+              WHERE binding.company_id=NEW.company_id AND binding.channel_id=NEW.channel_id
+                AND binding.member_principal_id IS NOT NULL AND binding.active
+                AND (config.run_as_standin_principal_id,config.run_as_standin_membership_id)
+                  IS DISTINCT FROM (NEW.actor_standin_principal_id,NEW.actor_standin_membership_id)
+          )
+    ) THEN
+        RAISE EXCEPTION 'sandbox room discussion requires the accepted author and agreed local seat'
+            USING ERRCODE='23514', CONSTRAINT='room_discussion_seat_scope';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER room_discussion_seat_scope BEFORE INSERT OR UPDATE OF
+    actor_user_id,actor_standin_principal_id,actor_standin_membership_id,sandbox_control_id
+    ON public.room_discussions FOR EACH ROW EXECUTE FUNCTION public.guard_room_discussion_seat();
+
+ALTER TABLE public.sandbox_control_receipts
+    ADD COLUMN target_decision_id uuid,
+    ADD COLUMN target_wait_id uuid,
+    ADD COLUMN decision_revision bigint,
+    ADD COLUMN accepted_xact xid8 NOT NULL DEFAULT pg_current_xact_id(),
+    DROP CONSTRAINT sandbox_control_original_target_shape,
+    ADD CONSTRAINT sandbox_control_target_shape
+        CHECK (num_nonnulls(target_channel_id,target_principal_id)<=1
+               AND (kind='decision' OR num_nonnulls(target_channel_id,target_principal_id)=1)),
+    ADD CONSTRAINT sandbox_control_decision_shape
+        CHECK (num_nonnulls(target_decision_id,target_wait_id,decision_revision)
+                 = CASE WHEN kind='decision' THEN 3 ELSE 0 END);
+
+ALTER TABLE public.workflow_decisions
+    ADD COLUMN sandbox_control_id uuid,
+    ADD CONSTRAINT workflow_decision_sandbox_control_fk FOREIGN KEY (company_id,sandbox_control_id)
+        REFERENCES public.sandbox_control_receipts(company_id,id) DEFERRABLE INITIALLY DEFERRED,
+    ADD CONSTRAINT workflow_decision_sandbox_submission_shape
+        CHECK (sandbox_control_id IS NULL OR (submitted_by IS NOT NULL AND
+            (subject_kind='business' OR (subject_kind='action_approval' AND reply_proposal_id IS NOT NULL))));
+
+CREATE OR REPLACE FUNCTION public.workflow_decision_submit_identity() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.submitted_by IS NOT NULL THEN
+        IF NEW.sandbox_control_id IS NULL THEN
+            IF NEW.subject_kind='action_approval' AND NEW.reply_proposal_id IS NOT NULL AND EXISTS (
+                SELECT 1 FROM public.workflow_runs AS run JOIN public.sandbox_setup_reply_policies AS policy
+                  ON (policy.company_id,policy.binding_id)=(run.company_id,run.binding_id)
+                WHERE (run.company_id,run.id)=(NEW.company_id,NEW.run_id)
+            ) THEN
+                RAISE EXCEPTION 'sandbox final reply approval needs a control receipt'
+                    USING ERRCODE='23514',CONSTRAINT='workflow_guard:workflow_decision_submit_identity';
+            END IF;
+            PERFORM workflow_decision_person_snapshot(NEW.company_id, NEW.submitted_by);
+        ELSIF TG_OP<>'UPDATE' OR OLD.submitted_by IS NOT NULL OR NOT EXISTS (
+            SELECT 1 FROM sandbox_control_receipts AS receipt
+            JOIN workflow_decision_reviewers AS reviewer ON reviewer.company_id=receipt.company_id
+              AND reviewer.decision_id=receipt.target_decision_id AND reviewer.principal_id=receipt.author_principal_id
+            JOIN workflow_waits AS wait ON wait.company_id=receipt.company_id AND wait.id=receipt.target_wait_id
+            JOIN workflow_runs AS run ON run.company_id=wait.company_id AND run.id=wait.run_id
+            JOIN department_members AS member ON member.company_id=receipt.company_id AND member.id=receipt.author_membership_id
+           WHERE receipt.company_id=NEW.company_id AND receipt.id=NEW.sandbox_control_id
+             AND receipt.kind='decision' AND receipt.accepted_xact=pg_current_xact_id()
+             AND receipt.target_decision_id=NEW.id AND receipt.target_wait_id=NEW.wait_id
+             AND receipt.decision_revision=OLD.revision AND reviewer.sandbox_standin
+             AND reviewer.sandbox_membership_id=receipt.author_membership_id
+             AND receipt.author_principal_id=NEW.submitted_by AND member.principal_id=NEW.submitted_by
+             AND member.access_level >= GREATEST(run.content_level,receipt.content_level)
+             AND receipt.logical_key=NEW.command_key
+             AND receipt.fingerprint=sha256(convert_to(NEW.command_fingerprint,'UTF8'))
+             AND wait.state='waiting' AND wait.deadline>clock_timestamp() AND run.deadline>clock_timestamp()
+             AND (NEW.subject_kind='business' OR (NEW.subject_kind='action_approval'
+                 AND NEW.choice IN ('approve','reject') AND NEW.data='{}'::jsonb AND EXISTS (
+                 SELECT 1 FROM public.channel_reply_proposals AS proposal
+                 JOIN public.workflow_action_intents AS action ON (action.company_id,action.id)=(proposal.company_id,proposal.invocation_id)
+                 JOIN public.sandbox_setup_reply_policies AS policy ON (policy.company_id,policy.binding_id)=(run.company_id,run.binding_id)
+                 JOIN public.departments AS root ON root.company_id=policy.company_id AND root.is_root
+                 JOIN public.department_roles AS role ON (role.company_id,role.department_id,role.principal_id)=(policy.company_id,root.id,NEW.submitted_by)
+                 JOIN LATERAL unnest(policy.local_reviewers,policy.memberships) AS pinned(principal,membership) ON true
+                 WHERE (proposal.company_id,proposal.id,proposal.run_id,proposal.execution_id)=
+                       (NEW.company_id,NEW.reply_proposal_id,NEW.run_id,NEW.execution_id)
+                   AND (proposal.approval_decision_id,proposal.invocation_id,proposal.job_id)=
+                       (NEW.id,NEW.action_invocation_id,NEW.job_id)
+                   AND (proposal.argument_digest,proposal.operation_digest)=(NEW.argument_digest,NEW.operation_digest)
+                   AND proposal.approval_deadline=wait.deadline AND proposal.approval_policy=policy.policy
+                   AND action.origin_kind='channel_final' AND action.reply_proposal_id=proposal.id
+                   AND role.role='admin' AND (pinned.principal,pinned.membership)=(NEW.submitted_by,member.id)
+                   AND public.workflow_follow_reviewer_eligible(NEW.company_id,NEW.run_id,NEW.submitted_by))))
+        ) THEN
+            RAISE EXCEPTION 'stand-in decision requires its exact current control receipt'
+                USING ERRCODE='23514', CONSTRAINT='workflow_guard:workflow_decision_submit_identity';
+        END IF;
+        NEW.submitted_xact := pg_current_xact_id();
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE UNIQUE INDEX workflow_run_event_sandbox_decision_once
+    ON public.workflow_run_events(company_id,sandbox_control_id)
+    WHERE event_kind='decision_submitted' AND actor_standin_principal_id IS NOT NULL;
+
+CREATE FUNCTION public.stamp_workflow_run_event_seat() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP<>'INSERT' THEN
+        IF OLD.event_kind='decision_submitted' AND OLD.actor_standin_principal_id IS NOT NULL THEN
+            IF TG_OP='DELETE' AND pg_trigger_depth()>1 AND NOT EXISTS (
+                SELECT 1 FROM public.workflow_runs WHERE company_id=OLD.company_id AND id=OLD.run_id
+            ) THEN RETURN OLD; END IF;
+            RAISE EXCEPTION 'the sandbox decision event is immutable'
+                USING ERRCODE='23514',CONSTRAINT='workflow_run_event_sandbox_decision_scope';
+        END IF;
+        IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+        IF NEW.event_kind='decision_submitted' AND NEW.actor_standin_principal_id IS NOT NULL THEN
+            RAISE EXCEPTION 'a stored event cannot become a sandbox decision event'
+                USING ERRCODE='23514',CONSTRAINT='workflow_run_event_sandbox_decision_scope';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF NEW.actor_id IS NULL AND NEW.actor_standin_principal_id IS NULL AND NEW.sandbox_control_id IS NULL THEN
+        SELECT actor_standin_principal_id,origin_sandbox_control_id INTO NEW.actor_standin_principal_id,NEW.sandbox_control_id
+          FROM public.workflow_runs WHERE company_id=NEW.company_id AND id=NEW.run_id;
+        IF NEW.event_kind='decision_submitted' AND NEW.actor_standin_principal_id IS NOT NULL THEN
+            RAISE EXCEPTION 'the sandbox decision event requires its accepted decision receipt'
+                USING ERRCODE='23514',CONSTRAINT='workflow_run_event_sandbox_decision_scope';
+        END IF;
+    ELSIF NEW.actor_id IS NULL THEN
+        IF NEW.event_kind<>'decision_submitted' OR NOT EXISTS (
+            SELECT 1 FROM public.sandbox_control_receipts AS receipt
+            JOIN public.workflow_decisions AS decision ON decision.company_id=receipt.company_id
+                AND decision.id=receipt.target_decision_id AND decision.sandbox_control_id=receipt.id
+            WHERE receipt.company_id=NEW.company_id AND receipt.id=NEW.sandbox_control_id
+              AND receipt.kind='decision' AND receipt.author_principal_id=NEW.actor_standin_principal_id
+              AND decision.run_id=NEW.run_id AND decision.execution_id=NEW.execution_id
+              AND decision.submitted_by=receipt.author_principal_id
+              AND decision.wait_id=receipt.target_wait_id AND decision.submitted_xact=receipt.accepted_xact
+              AND decision.submitted_xact=pg_current_xact_id()
+              AND (decision.subject_kind='business' OR (decision.subject_kind='action_approval' AND EXISTS (
+                  SELECT 1 FROM public.channel_reply_proposals AS proposal
+                  JOIN public.workflow_action_intents AS action ON (action.company_id,action.id)=(proposal.company_id,proposal.invocation_id)
+                  JOIN public.workflow_runs AS run ON (run.company_id,run.id)=(proposal.company_id,proposal.run_id)
+                  JOIN public.sandbox_setup_reply_policies AS policy ON (policy.company_id,policy.binding_id)=(run.company_id,run.binding_id)
+                  WHERE (proposal.company_id,proposal.id,proposal.run_id,proposal.execution_id)=
+                        (decision.company_id,decision.reply_proposal_id,decision.run_id,decision.execution_id)
+                    AND (proposal.approval_decision_id,proposal.invocation_id,proposal.job_id)=
+                        (decision.id,decision.action_invocation_id,decision.job_id)
+                    AND proposal.approval_policy=policy.policy
+                    AND action.origin_kind='channel_final' AND action.reply_proposal_id=proposal.id
+              )))
+        ) THEN
+            RAISE EXCEPTION 'the sandbox decision event requires its exact reviewer and accepted receipt'
+                USING ERRCODE='23514',CONSTRAINT='workflow_run_event_sandbox_decision_scope';
+        END IF;
+    ELSIF NEW.actor_standin_principal_id IS NOT NULL OR NEW.sandbox_control_id IS NOT NULL THEN
+        RAISE EXCEPTION 'account event cannot claim stand-in provenance'
+            USING ERRCODE='23514', CONSTRAINT='workflow_run_event_actor_shape';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER aaa_workflow_run_event_seat BEFORE INSERT OR UPDATE OR DELETE ON public.workflow_run_events
+    FOR EACH ROW EXECUTE FUNCTION public.stamp_workflow_run_event_seat();
+
+ALTER TABLE public.sandbox_control_receipts
+    ADD COLUMN target_reply_message_id uuid,
+    ADD COLUMN target_reply_run_id uuid,
+    DROP CONSTRAINT sandbox_control_decision_shape,
+    ADD CONSTRAINT sandbox_control_decision_shape CHECK (
+       (kind='decision')=(target_decision_id IS NOT NULL AND decision_revision IS NOT NULL)
+       AND (kind IN ('decision','reply'))=(target_wait_id IS NOT NULL)),
+    ADD CONSTRAINT sandbox_control_reply_shape
+        CHECK (num_nonnulls(target_reply_message_id,target_reply_run_id)=CASE WHEN kind='reply' THEN 2 ELSE 0 END);
+
+-- The facts every final-response reader needs, for any owner. A call's are its immutable record's
+-- and a room turn's its frozen copies; neither has an ingress context. `member_principal_id` keys a
+-- room member's settings (r2 F3).
+CREATE VIEW public.channel_reply_owners AS
+    SELECT owned.company_id,owned.run_id,owned.owner_id,owned.owner_kind,owned.intent_id,owned.call_source_message_id,
+        context.message_id,context.channel_id,context.principal_id,context.thread_id,context.actor_id,
+        context.delivery_policy,context.binding_id,context.binding_revision,context.settings_revision,
+        context.approval_policy,context.contract,context.source,owned.room_turn_id,NULL::uuid AS member_principal_id,
+        context.actor_standin_principal_id,context.origin_sandbox_control_id
+    FROM public.channel_reply_runs AS owned
+    JOIN public.channel_reply_contexts AS context ON context.company_id=owned.company_id AND context.intent_id=owned.intent_id
+    WHERE owned.owner_kind='ingress'
+    UNION ALL
+    SELECT owned.company_id,owned.run_id,owned.owner_id,owned.owner_kind,NULL::uuid,owned.call_source_message_id,
+        call.source_message_id,call.channel_id,NULL::uuid,call.thread_id,call.run_as_user_id,
+        child.delivery_policy,call.binding_id,call.binding_revision,call.settings_revision,
+        call.approval_policy,call.contract,'null'::jsonb,NULL::uuid,NULL::uuid,
+        call.run_as_standin_principal_id,call.sandbox_control_id
+    FROM public.channel_reply_runs AS owned
+    JOIN public.workflow_channel_calls AS call ON call.company_id=owned.company_id AND call.source_message_id=owned.call_source_message_id
+    JOIN public.workflow_runs AS child ON child.company_id=call.company_id AND child.id=call.child_run_id
+    WHERE owned.owner_kind='call'
+    UNION ALL
+    SELECT owned.company_id,owned.run_id,owned.owner_id,owned.owner_kind,NULL::uuid,NULL::uuid,
+        turn.message_id,turn.channel_id,NULL::uuid,turn.thread_id,discussion.actor_user_id,
+        intent.delivery_policy,turn.binding_id,turn.binding_revision,turn.settings_revision,
+        turn.approval_policy,turn.contract,public.channel_reply_source(intent),turn.id,turn.member_principal_id,
+        discussion.actor_standin_principal_id,discussion.sandbox_control_id
+    FROM public.channel_reply_runs AS owned
+    JOIN public.room_turns AS turn ON turn.company_id=owned.company_id AND turn.id=owned.room_turn_id
+    JOIN public.room_discussions AS discussion ON discussion.company_id=turn.company_id AND discussion.id=turn.discussion_id
+    JOIN public.workflow_message_intents AS intent ON intent.company_id=turn.company_id AND intent.id=turn.intent_id
+    WHERE owned.owner_kind='room_turn';
+
+-- A setup snapshot belongs to the source rather than to the interactive sandbox that captured it.
+CREATE TABLE public.sandbox_setup_snapshots (
+    source_company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
+    digest text NOT NULL CHECK (digest ~ '^[0-9a-f]{64}$'),
+    ceiling public.access_level NOT NULL,
+    setup_bytes bytea NOT NULL CHECK (octet_length(setup_bytes) BETWEEN 1 AND 16777216),
+    created_at timestamptz NOT NULL DEFAULT statement_timestamp(),
+    creation_xact xid8 NOT NULL DEFAULT pg_current_xact_id(),
+    PRIMARY KEY (source_company_id, digest),
+    CONSTRAINT sandbox_setup_snapshot_digest CHECK (
+        digest = encode(sha256(convert_to('openbot sandbox setup v1:', 'UTF8') || setup_bytes), 'hex')
+    )
+);
+
+CREATE TABLE public.sandbox_setup_assets (
+    source_company_id uuid NOT NULL,
+    snapshot_digest text NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('skills', 'knowledge', 'memory_seed')),
+    content_digest text NOT NULL CHECK (content_digest ~ '^[0-9a-f]{64}$'),
+    content_bytes bytea NOT NULL CHECK (octet_length(content_bytes) BETWEEN 1 AND 50331648),
+    PRIMARY KEY (source_company_id, snapshot_digest, kind),
+    FOREIGN KEY (source_company_id, snapshot_digest)
+        REFERENCES public.sandbox_setup_snapshots(source_company_id, digest) ON DELETE CASCADE,
+    CONSTRAINT sandbox_setup_asset_digest CHECK (content_digest = encode(sha256(content_bytes), 'hex'))
+);
+
+-- Keep an idempotency answer after removal. Only the live link can clear on deletion.
+CREATE TABLE public.sandbox_setup_installs (
+    source_company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
+    request_key text NOT NULL CHECK (octet_length(request_key) BETWEEN 1 AND 128),
+    fingerprint text NOT NULL CHECK (fingerprint ~ '^[0-9a-f]{64}$'),
+    company_id uuid,
+    result_company_id uuid NOT NULL UNIQUE,
+    kind text NOT NULL CHECK (kind IN ('eval_sandbox', 'eval_attempt')),
+    original_root_slug text NOT NULL CHECK (octet_length(original_root_slug) BETWEEN 1 AND 100),
+    base_digest text NOT NULL CHECK (base_digest ~ '^[0-9a-f]{64}$'),
+    snapshot_digest text,
+    eval_run_id uuid,
+    ceiling public.access_level NOT NULL,
+    manifest jsonb NOT NULL CHECK (jsonb_typeof(manifest) = 'object' AND octet_length(manifest::text) <= 4194304),
+    PRIMARY KEY (source_company_id, request_key),
+    UNIQUE (source_company_id, eval_run_id),
+    FOREIGN KEY (company_id, source_company_id)
+        REFERENCES public.sandbox_companies(company_id, source_company_id) ON DELETE SET NULL (company_id),
+    FOREIGN KEY (source_company_id, snapshot_digest)
+        REFERENCES public.sandbox_setup_snapshots(source_company_id, digest),
+    CONSTRAINT sandbox_setup_install_shape CHECK (
+        (company_id IS NULL OR company_id = result_company_id)
+        AND (kind = 'eval_attempt') = (eval_run_id IS NOT NULL AND snapshot_digest IS NOT NULL)
+        AND (snapshot_digest IS NULL) = (eval_run_id IS NULL)
+    )
+);
+
+ALTER TABLE public.sandbox_companies ADD CONSTRAINT sandbox_summary_snapshot_scope
+    FOREIGN KEY (source_company_id, setup_snapshot_digest)
+    REFERENCES public.sandbox_setup_snapshots(source_company_id, digest);
+
+CREATE FUNCTION public.guard_sandbox_setup_history() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        IF NOT public.company_is_production(NEW.source_company_id) THEN
+            RAISE EXCEPTION 'setup history requires its production source'
+                USING ERRCODE='23514', CONSTRAINT='sandbox_setup_history_source';
+        END IF;
+        IF TG_TABLE_NAME = 'sandbox_setup_assets' THEN
+            IF NOT EXISTS (SELECT 1 FROM public.sandbox_setup_snapshots AS snapshot
+                WHERE (snapshot.source_company_id,snapshot.digest)=(NEW.source_company_id,NEW.snapshot_digest)
+                  AND snapshot.creation_xact=pg_current_xact_id()) THEN
+                RAISE EXCEPTION 'snapshot assets require the header creation transaction'
+                    USING ERRCODE='23514',CONSTRAINT='sandbox_setup_asset_creation';
+            END IF;
+        END IF;
+        IF TG_TABLE_NAME = 'sandbox_setup_installs' THEN
+            IF NOT EXISTS (
+            SELECT 1 FROM public.sandbox_companies AS setup
+            WHERE setup.company_id=NEW.company_id AND setup.source_company_id=NEW.source_company_id
+              AND setup.kind=NEW.kind AND setup.status='creating' AND setup.creation_xact=pg_current_xact_id()
+              AND setup.access_level_ceiling=NEW.ceiling AND setup.expires_at>clock_timestamp()
+            ) THEN
+                RAISE EXCEPTION 'setup result requires its creating transaction'
+                    USING ERRCODE='23514', CONSTRAINT='sandbox_setup_install_creation';
+            END IF;
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF TG_OP = 'DELETE' AND NOT EXISTS (SELECT 1 FROM public.companies WHERE id=OLD.source_company_id) THEN
+        RETURN OLD;
+    END IF;
+    IF TG_OP = 'UPDATE' AND TG_TABLE_NAME = 'sandbox_setup_installs' THEN
+        IF to_jsonb(NEW) - 'company_id' = to_jsonb(OLD) - 'company_id'
+           AND NEW.company_id IS NULL
+           AND NOT EXISTS (SELECT 1 FROM public.sandbox_companies WHERE company_id=OLD.result_company_id) THEN
+            RETURN NEW;
+        END IF;
+    END IF;
+    RAISE EXCEPTION 'sandbox setup history is immutable'
+        USING ERRCODE='23514', CONSTRAINT='sandbox_setup_history_immutable';
+END $$;
+
+CREATE TRIGGER sandbox_setup_history BEFORE INSERT OR UPDATE OR DELETE ON public.sandbox_setup_snapshots
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_history();
+CREATE TRIGGER sandbox_setup_history BEFORE INSERT OR UPDATE OR DELETE ON public.sandbox_setup_assets
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_history();
+CREATE TRIGGER sandbox_setup_history BEFORE INSERT OR UPDATE OR DELETE ON public.sandbox_setup_installs
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_history();
+
+CREATE FUNCTION public.check_sandbox_setup_completed() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM public.sandbox_companies AS setup
+        WHERE setup.company_id=NEW.company_id AND setup.source_company_id=NEW.source_company_id
+          AND setup.kind=NEW.kind AND setup.status='ready' AND setup.base_blueprint_digest=NEW.base_digest
+          AND setup.setup_snapshot_digest IS NOT DISTINCT FROM NEW.snapshot_digest
+          AND setup.locked_by_eval_run_id IS NOT DISTINCT FROM NEW.eval_run_id
+          AND setup.access_level_ceiling=NEW.ceiling
+    ) THEN
+        RAISE EXCEPTION 'sandbox setup and published lifecycle disagree'
+            USING ERRCODE='23514', CONSTRAINT='sandbox_setup_install_readiness';
+    END IF;
+    RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER sandbox_setup_install_readiness AFTER INSERT ON public.sandbox_setup_installs
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_sandbox_setup_completed();
+
+CREATE FUNCTION public.guard_installed_sandbox_snapshot_link() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF OLD.status<>'creating' AND
+        (OLD.base_blueprint_digest,OLD.setup_snapshot_digest,OLD.locked_by_eval_run_id)
+         IS DISTINCT FROM
+        (NEW.base_blueprint_digest,NEW.setup_snapshot_digest,NEW.locked_by_eval_run_id)
+        AND EXISTS (SELECT 1 FROM public.sandbox_setup_installs WHERE company_id=OLD.company_id) THEN
+        RAISE EXCEPTION 'published setup identity is immutable'
+            USING ERRCODE='23514',CONSTRAINT='sandbox_setup_published_identity';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER sandbox_setup_published_identity BEFORE UPDATE OF base_blueprint_digest,setup_snapshot_digest,locked_by_eval_run_id
+    ON public.sandbox_companies FOR EACH ROW EXECUTE FUNCTION public.guard_installed_sandbox_snapshot_link();
+
+CREATE TABLE public.sandbox_connection_stubs (
+    company_id uuid NOT NULL,
+    source_company_id uuid NOT NULL,
+    source_connection_id uuid NOT NULL,
+    unit_id uuid NOT NULL,
+    model_id uuid,
+    http_id uuid,
+    mcp_id uuid,
+    connection_id uuid GENERATED ALWAYS AS (coalesce(model_id, http_id, mcp_id)) STORED,
+    kind text GENERATED ALWAYS AS (CASE WHEN model_id IS NOT NULL THEN 'model'
+        WHEN http_id IS NOT NULL THEN 'http' ELSE 'mcp' END) STORED,
+    PRIMARY KEY (company_id, kind, connection_id),
+    UNIQUE (company_id, kind, source_connection_id),
+    CHECK (num_nonnulls(model_id, http_id, mcp_id) = 1),
+    FOREIGN KEY (company_id, source_company_id)
+        REFERENCES public.sandbox_companies(company_id, source_company_id) ON DELETE CASCADE,
+    -- Check the owning unit at commit so company tree deletion and stub cascades can finish.
+    FOREIGN KEY (company_id, unit_id)
+        REFERENCES public.departments(company_id, id) DEFERRABLE INITIALLY DEFERRED,
+    FOREIGN KEY (company_id, model_id) REFERENCES public.company_model_connections(company_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (company_id, http_id) REFERENCES public.workflow_http_connections(company_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (company_id, mcp_id) REFERENCES public.company_mcp_connections(company_id, id) ON DELETE CASCADE
+);
+
+CREATE FUNCTION public.guard_sandbox_connection_provenance() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE lifecycle public.sandbox_companies%ROWTYPE; original_valid boolean;
+BEGIN
+    IF TG_OP = 'DELETE' AND NOT EXISTS (SELECT 1 FROM public.sandbox_companies
+        WHERE company_id=OLD.company_id AND status<>'deleting') THEN
+        RETURN OLD;
+    END IF;
+    IF TG_OP <> 'INSERT' THEN
+        RAISE EXCEPTION 'sandbox connection provenance is immutable'
+            USING ERRCODE='23514', CONSTRAINT='sandbox_connection_stub_provenance';
+    END IF;
+    SELECT * INTO lifecycle FROM public.sandbox_companies
+        WHERE company_id=NEW.company_id AND source_company_id=NEW.source_company_id
+          AND status='creating' AND creation_xact=pg_current_xact_id() AND expires_at>clock_timestamp();
+    IF lifecycle.kind='eval_attempt' THEN
+        SELECT EXISTS (SELECT 1 FROM public.sandbox_setup_snapshots AS snapshot,
+            LATERAL jsonb_array_elements(convert_from(snapshot.setup_bytes,'UTF8')::jsonb->'stubs') AS item
+            WHERE snapshot.source_company_id=lifecycle.source_company_id AND snapshot.digest=lifecycle.setup_snapshot_digest
+              AND item->>'original'=NEW.source_connection_id::text
+              AND item->'connection'->>'kind'=CASE WHEN NEW.model_id IS NOT NULL THEN 'model'
+                    WHEN NEW.http_id IS NOT NULL THEN 'http' ELSE 'mcp' END) INTO original_valid;
+    ELSE
+        original_valid:=CASE WHEN NEW.model_id IS NOT NULL THEN EXISTS (
+            SELECT 1 FROM public.company_model_connections WHERE company_id=NEW.source_company_id
+                AND id=NEW.source_connection_id AND NOT sandbox_stub
+        ) WHEN NEW.http_id IS NOT NULL THEN EXISTS (
+            SELECT 1 FROM public.workflow_http_connections WHERE company_id=NEW.source_company_id AND id=NEW.source_connection_id
+        ) ELSE EXISTS (
+            SELECT 1 FROM public.company_mcp_connections WHERE company_id=NEW.source_company_id
+                AND id=NEW.source_connection_id AND deleted_at IS NULL
+        ) END;
+    END IF;
+    IF lifecycle.company_id IS NOT NULL AND original_valid
+       AND (CASE WHEN NEW.model_id IS NOT NULL THEN EXISTS (
+           SELECT 1 FROM public.company_model_connections WHERE (company_id,id,unit_id)=(NEW.company_id,NEW.model_id,NEW.unit_id)
+       ) WHEN NEW.http_id IS NOT NULL THEN EXISTS (
+           SELECT 1 FROM public.workflow_http_connections WHERE (company_id,id,unit_id)=(NEW.company_id,NEW.http_id,NEW.unit_id)
+       ) ELSE EXISTS (
+           SELECT 1 FROM public.company_mcp_connections WHERE (company_id,id,unit_id)=(NEW.company_id,NEW.mcp_id,NEW.unit_id)
+       ) END) THEN
+        RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'sandbox connection provenance requires its creating transaction and owning unit'
+        USING ERRCODE='23514', CONSTRAINT='sandbox_connection_stub_provenance';
+END $$;
+CREATE TRIGGER sandbox_connection_stub_provenance BEFORE INSERT OR UPDATE OR DELETE ON public.sandbox_connection_stubs
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_connection_provenance();
+
+-- Protection belongs to concrete rows installed from clone-only data. Ordinary setup written
+-- elsewhere in the company keeps its existing owning editor and lifecycle.
+CREATE TABLE public.sandbox_setup_protections (
+    company_id uuid NOT NULL REFERENCES public.sandbox_companies(company_id) ON DELETE CASCADE,
+    kind text NOT NULL CHECK (kind IN ('attachment','knowledge','workflow','escalation','workflow_tool')),
+    object_id uuid NOT NULL,
+    PRIMARY KEY (company_id,kind,object_id)
+);
+
+CREATE FUNCTION public.sandbox_setup_is_protected(tenant uuid, category text, object uuid) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+    SELECT EXISTS (SELECT 1 FROM public.sandbox_setup_protections AS protection
+        JOIN public.sandbox_companies AS lifecycle ON lifecycle.company_id=protection.company_id
+        JOIN public.companies AS company ON company.id=lifecycle.company_id
+        WHERE protection.company_id=tenant AND protection.kind=category AND protection.object_id=object
+          AND (lifecycle.status='ready' OR lifecycle.status='creating' AND lifecycle.creation_xact IS DISTINCT FROM pg_current_xact_id_if_assigned()))
+$$;
+
+CREATE FUNCTION public.guard_sandbox_setup_protection_row() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='DELETE' AND NOT EXISTS (SELECT 1 FROM public.companies WHERE id=OLD.company_id) THEN
+        RETURN OLD;
+    END IF;
+    IF TG_OP='INSERT' AND EXISTS (SELECT 1 FROM public.sandbox_companies WHERE company_id=NEW.company_id
+        AND status='creating' AND creation_xact=pg_current_xact_id() AND expires_at>clock_timestamp()) THEN
+        RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'Clone-only setup is read-only' USING ERRCODE='23514',CONSTRAINT='sandbox_clone_only_setup';
+END $$;
+CREATE TRIGGER sandbox_setup_protection_guard BEFORE INSERT OR UPDATE OR DELETE ON public.sandbox_setup_protections
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_protection_row();
+
+CREATE FUNCTION public.guard_sandbox_setup_owned_row() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE facts jsonb; tenant uuid; object uuid;
+BEGIN
+    facts:=CASE WHEN TG_OP='INSERT' THEN to_jsonb(NEW) ELSE to_jsonb(OLD) END;
+    tenant:=(facts->>'company_id')::uuid;
+    object:=(facts->>TG_ARGV[1])::uuid;
+    IF public.sandbox_setup_is_protected(tenant,TG_ARGV[0],object) THEN
+        RAISE EXCEPTION 'Clone-only setup is read-only' USING ERRCODE='23514',CONSTRAINT='sandbox_clone_only_setup';
+    END IF;
+    RETURN COALESCE(NEW,OLD);
+END $$;
+CREATE TRIGGER sandbox_protected_knowledge BEFORE UPDATE OR DELETE ON public.knowledge_documents
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_owned_row('knowledge','id');
+CREATE TRIGGER sandbox_protected_knowledge_chunk BEFORE INSERT OR UPDATE OR DELETE ON public.knowledge_chunks
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_owned_row('knowledge','document_id');
+CREATE TRIGGER sandbox_protected_definition BEFORE UPDATE OR DELETE ON public.workflow_definitions
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_owned_row('workflow','id');
+
+CREATE FUNCTION public.guard_sandbox_setup_attachment() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE tenant uuid; skill uuid; current_files jsonb;
+BEGIN
+    IF TG_TABLE_NAME='skills' THEN
+        tenant:=OLD.company_id;
+        skill:=OLD.id;
+    ELSE
+        tenant:=NEW.company_id;
+        skill:=NEW.skill_id;
+    END IF;
+    IF NOT public.sandbox_setup_is_protected(tenant,'attachment',skill) THEN
+        RETURN COALESCE(NEW,OLD);
+    END IF;
+    IF TG_TABLE_NAME='skills' THEN
+        IF TG_OP='UPDATE' AND NEW.unit_id IS NOT DISTINCT FROM OLD.unit_id THEN
+            RETURN NEW;
+        END IF;
+    ELSE
+        SELECT revision.files INTO current_files FROM public.skills JOIN public.skill_revisions AS revision
+            ON (revision.company_id,revision.skill_id,revision.id)=(skills.company_id,skills.id,skills.current_revision_id)
+            WHERE skills.company_id=tenant AND skills.id=skill;
+        IF current_files=NEW.files THEN
+            RETURN NEW;
+        END IF;
+    END IF;
+    RAISE EXCEPTION 'Clone-only setup is read-only' USING ERRCODE='23514',CONSTRAINT='sandbox_clone_only_setup';
+END $$;
+CREATE TRIGGER sandbox_protected_skill BEFORE UPDATE OR DELETE ON public.skills
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_attachment();
+CREATE TRIGGER sandbox_protected_skill_files BEFORE INSERT ON public.skill_revisions
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_attachment();
+
+CREATE FUNCTION public.guard_sandbox_setup_stub() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE facts jsonb:=to_jsonb(COALESCE(OLD,NEW)); tenant uuid; target uuid;
+BEGIN
+    tenant:=(facts->>'company_id')::uuid;
+    target:=(facts->>TG_ARGV[1])::uuid;
+    IF EXISTS (SELECT 1 FROM public.sandbox_connection_stubs AS stub
+        JOIN public.sandbox_companies AS lifecycle ON lifecycle.company_id=stub.company_id
+        JOIN public.companies AS company ON company.id=lifecycle.company_id
+        WHERE stub.company_id=tenant AND stub.kind=TG_ARGV[0] AND stub.connection_id=target
+          AND (lifecycle.status='ready' OR lifecycle.status='creating' AND lifecycle.creation_xact IS DISTINCT FROM pg_current_xact_id_if_assigned())) THEN
+        RAISE EXCEPTION 'Clone-only setup is read-only' USING ERRCODE='23514',CONSTRAINT='sandbox_clone_only_setup';
+    END IF;
+    RETURN COALESCE(NEW,OLD);
+END $$;
+CREATE TRIGGER sandbox_protected_model_stub BEFORE UPDATE OR DELETE ON public.company_model_connections
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_stub('model','id');
+CREATE TRIGGER sandbox_protected_http_stub BEFORE UPDATE OR DELETE ON public.workflow_http_connections
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_stub('http','id');
+CREATE TRIGGER sandbox_protected_mcp_stub BEFORE UPDATE OR DELETE ON public.company_mcp_connections
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_stub('mcp','id');
+CREATE TRIGGER sandbox_protected_http_operation BEFORE INSERT OR UPDATE OR DELETE ON public.workflow_http_operations
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_stub('http','connection_id');
+CREATE TRIGGER sandbox_protected_generated_http_operation BEFORE INSERT OR UPDATE OR DELETE ON public.http_connection_operations
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_stub('http','http_connection_id');
+CREATE TRIGGER sandbox_protected_mcp_operation BEFORE INSERT OR UPDATE OR DELETE ON public.workflow_mcp_operations
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_stub('mcp','connection_id');
+CREATE TRIGGER sandbox_protected_mcp_grant BEFORE INSERT OR UPDATE OR DELETE ON public.company_mcp_tool_grants
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_stub('mcp','connection_id');
+
+CREATE TABLE public.sandbox_setup_workflows (
+    company_id uuid NOT NULL REFERENCES public.sandbox_companies(company_id) ON DELETE CASCADE,
+    workflow_id uuid NOT NULL,
+    logical_workflow_id uuid NOT NULL,
+    PRIMARY KEY (company_id,workflow_id),
+    UNIQUE (company_id,logical_workflow_id),
+    FOREIGN KEY (company_id,workflow_id) REFERENCES public.workflow_definitions(company_id,id) ON DELETE CASCADE
+);
+
+CREATE FUNCTION public.guard_sandbox_setup_workflow_mapping() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='DELETE' AND (
+        NOT EXISTS (SELECT 1 FROM public.companies WHERE id=OLD.company_id)
+        OR NOT EXISTS (SELECT 1 FROM public.workflow_definitions
+            WHERE (company_id,id)=(OLD.company_id,OLD.workflow_id))) THEN
+        RETURN OLD;
+    END IF;
+    IF TG_OP='INSERT' AND EXISTS (SELECT 1 FROM public.sandbox_companies WHERE company_id=NEW.company_id
+        AND status='creating' AND creation_xact=pg_current_xact_id() AND expires_at>clock_timestamp()) THEN
+        RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'sandbox workflow mapping requires its creating transaction'
+        USING ERRCODE='23514',CONSTRAINT='sandbox_setup_workflow_mapping';
+END $$;
+CREATE TRIGGER sandbox_setup_workflow_map_guard BEFORE INSERT OR UPDATE OR DELETE ON public.sandbox_setup_workflows
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_workflow_mapping();
+
+CREATE TABLE public.sandbox_setup_workflow_versions (
+    company_id uuid NOT NULL,
+    workflow_id uuid NOT NULL,
+    version_id uuid NOT NULL,
+    logical_version_id uuid NOT NULL,
+    PRIMARY KEY (company_id, version_id),
+    UNIQUE (company_id, workflow_id, logical_version_id),
+    FOREIGN KEY (company_id, workflow_id)
+        REFERENCES public.sandbox_setup_workflows(company_id, workflow_id) ON DELETE CASCADE,
+    FOREIGN KEY (company_id, workflow_id, version_id)
+        REFERENCES public.workflow_versions(company_id, workflow_id, id) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE TRIGGER sandbox_setup_workflow_version_map_guard
+    BEFORE INSERT OR UPDATE OR DELETE ON public.sandbox_setup_workflow_versions
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_workflow_mapping();
+
+CREATE FUNCTION public.guard_sandbox_setup_escalation() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE previous jsonb;
+BEGIN
+    IF public.sandbox_setup_is_protected(NEW.company_id,'escalation',NEW.binding_id) THEN
+        SELECT escalation INTO previous FROM public.workflow_binding_revisions
+        WHERE company_id=NEW.company_id AND binding_id=NEW.binding_id ORDER BY revision DESC LIMIT 1;
+        IF NEW.escalation IS DISTINCT FROM previous THEN
+            RAISE EXCEPTION 'Clone-only setup is read-only' USING ERRCODE='23514',CONSTRAINT='sandbox_clone_only_setup';
+        END IF;
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER sandbox_protected_binding_escalation BEFORE INSERT ON public.workflow_binding_revisions
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_escalation();
+CREATE TRIGGER sandbox_protected_escalation_binding BEFORE DELETE ON public.workflow_bindings
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_owned_row('escalation','id');
+
+-- A final reply policy installed through the sealed setup owner pins the exact local reviewers.
+-- Membership incarnations remain historical identifiers so leaving the company can revoke them.
+CREATE TABLE public.sandbox_setup_reply_policies (
+    company_id uuid NOT NULL,
+    binding_id uuid NOT NULL,
+    source_company_id uuid NOT NULL,
+    policy jsonb NOT NULL CHECK (public.valid_channel_reply_approval(policy)),
+    source_reviewers uuid[] NOT NULL,
+    local_reviewers uuid[] NOT NULL,
+    memberships uuid[] NOT NULL,
+    PRIMARY KEY (company_id,binding_id),
+    FOREIGN KEY (company_id,binding_id)
+        REFERENCES public.workflow_bindings(company_id,id) ON DELETE CASCADE,
+    FOREIGN KEY (company_id,source_company_id)
+        REFERENCES public.sandbox_companies(company_id,source_company_id) ON DELETE CASCADE,
+    CHECK (cardinality(local_reviewers) BETWEEN 1 AND 16
+        AND cardinality(local_reviewers)=cardinality(source_reviewers)
+        AND cardinality(local_reviewers)=cardinality(memberships)
+        AND cardinality(local_reviewers)=jsonb_array_length(policy->'reviewers')
+        AND array_position(source_reviewers,NULL) IS NULL
+        AND array_position(local_reviewers,NULL) IS NULL
+        AND array_position(memberships,NULL) IS NULL)
+);
+
+CREATE FUNCTION public.guard_sandbox_setup_reply_policy() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='DELETE' AND NOT EXISTS (SELECT 1 FROM public.companies WHERE id=OLD.company_id) THEN
+        RETURN OLD;
+    END IF;
+    IF TG_OP<>'INSERT' THEN
+        RAISE EXCEPTION 'Clone-only setup is read-only'
+            USING ERRCODE='23514',CONSTRAINT='sandbox_clone_only_setup';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM public.sandbox_companies AS setup
+        JOIN public.workflow_bindings AS binding ON binding.company_id=setup.company_id
+        JOIN public.workflow_binding_events AS event ON event.company_id=binding.company_id
+          AND event.binding_id=binding.id AND event.state_revision=binding.state_revision
+        WHERE setup.company_id=NEW.company_id AND setup.source_company_id=NEW.source_company_id
+          AND setup.status='creating' AND setup.creation_xact=pg_current_xact_id()
+          AND setup.expires_at>clock_timestamp() AND binding.id=NEW.binding_id AND binding.active
+          AND event.setup_source_company_id=setup.source_company_id
+          AND event.actor_id=setup.created_by_user_id AND event.event_kind='activated'
+    ) OR EXISTS (
+        SELECT 1 FROM unnest(NEW.source_reviewers,NEW.local_reviewers,NEW.memberships)
+                     WITH ORDINALITY AS pinned(original,local,membership,ordinal)
+        WHERE (NEW.policy->'reviewers'->(pinned.ordinal::integer-1)->>'id')::uuid IS DISTINCT FROM pinned.local
+           OR NOT EXISTS (
+             SELECT 1 FROM public.sandbox_standins AS seat
+             JOIN public.departments AS root ON root.company_id=seat.company_id AND root.is_root
+             JOIN public.department_members AS member
+               ON (member.company_id,member.department_id,member.principal_id)=(seat.company_id,root.id,seat.principal_id)
+             JOIN public.department_roles AS role
+               ON (role.company_id,role.department_id,role.principal_id)=(seat.company_id,root.id,seat.principal_id)
+             WHERE seat.company_id=NEW.company_id AND seat.source_company_id=NEW.source_company_id
+               AND seat.source_principal_id=pinned.original AND seat.principal_id=pinned.local
+               AND member.id=pinned.membership AND member.access_level IS NOT NULL AND role.role='admin')
+    ) THEN
+        RAISE EXCEPTION 'sandbox reply policy requires exact setup reviewer authority'
+            USING ERRCODE='23514',CONSTRAINT='sandbox_setup_reply_policy_authority';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER sandbox_setup_reply_policy_guard BEFORE INSERT OR UPDATE OR DELETE
+    ON public.sandbox_setup_reply_policies FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_reply_policy();
+
+CREATE FUNCTION public.require_sandbox_setup_reply_selection() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM public.channel_reply_settings
+       WHERE company_id=NEW.company_id AND binding_id=NEW.binding_id
+         AND approval_policy=NEW.policy) THEN
+        RAISE EXCEPTION 'sandbox reply policy requires its exact selected settings'
+            USING ERRCODE='23514',CONSTRAINT='sandbox_setup_reply_policy_selection';
+    END IF;
+    RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER sandbox_setup_reply_policy_selection AFTER INSERT
+    ON public.sandbox_setup_reply_policies DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION public.require_sandbox_setup_reply_selection();
+
+CREATE FUNCTION public.guard_sandbox_setup_selected_policy() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP <> 'INSERT' AND EXISTS (
+        SELECT 1 FROM public.sandbox_setup_reply_policies AS policy JOIN public.companies AS company
+          ON company.id=policy.company_id
+        WHERE (policy.company_id,policy.binding_id)=(OLD.company_id,OLD.binding_id)
+    ) THEN
+        IF TG_OP='UPDATE' AND (OLD.company_id,OLD.channel_id,OLD.principal_id,OLD.member_principal_id,OLD.binding_id,OLD.approval_policy)
+            IS NOT DISTINCT FROM
+            (NEW.company_id,NEW.channel_id,NEW.principal_id,NEW.member_principal_id,NEW.binding_id,NEW.approval_policy) THEN
+            RETURN NEW;
+        END IF;
+        RAISE EXCEPTION 'Clone-only setup is read-only'
+            USING ERRCODE='23514',CONSTRAINT='sandbox_clone_only_setup';
+    END IF;
+    IF TG_OP<>'DELETE' AND NEW.approval_policy IS NOT NULL AND NOT public.company_is_production(NEW.company_id)
+        AND EXISTS (SELECT 1 FROM jsonb_array_elements(NEW.approval_policy->'reviewers') AS reviewer
+                    JOIN public.sandbox_standins AS seat ON seat.company_id=NEW.company_id
+                      AND seat.principal_id=(reviewer->>'id')::uuid)
+        AND NOT EXISTS (SELECT 1 FROM public.sandbox_setup_reply_policies AS policy
+                        WHERE (policy.company_id,policy.binding_id)=(NEW.company_id,NEW.binding_id)
+                          AND policy.policy=NEW.approval_policy)
+    THEN
+        RAISE EXCEPTION 'sandbox reply reviewers require the sealed setup policy'
+            USING ERRCODE='23514',CONSTRAINT='sandbox_setup_reply_policy_authority';
+    END IF;
+    RETURN COALESCE(NEW,OLD);
+END $$;
+CREATE TRIGGER sandbox_setup_selected_policy_guard BEFORE INSERT OR UPDATE OR DELETE
+    ON public.channel_reply_settings FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_selected_policy();
+
+-- Explicit service-declared input lives with the setup, separate from physical run fixtures.
+CREATE TABLE public.sandbox_setup_memory_seeds (
+    company_id uuid NOT NULL,
+    source_company_id uuid NOT NULL,
+    unit_id uuid NOT NULL,
+    key text NOT NULL CHECK (key ~ '^[A-Za-z0-9._:-]{1,128}$'),
+    content_level public.access_level NOT NULL,
+    digest text NOT NULL CHECK (digest ~ '^[0-9a-f]{64}$'),
+    result bytea NOT NULL CHECK (octet_length(result) BETWEEN 1 AND 65536),
+    declared_by uuid,
+    restored_snapshot_digest text,
+    PRIMARY KEY (company_id,key),
+    FOREIGN KEY (company_id,source_company_id)
+        REFERENCES public.sandbox_companies(company_id,source_company_id) ON DELETE CASCADE,
+    FOREIGN KEY (company_id,unit_id)
+        REFERENCES public.departments(company_id,id) DEFERRABLE INITIALLY DEFERRED,
+    FOREIGN KEY (source_company_id,restored_snapshot_digest)
+        REFERENCES public.sandbox_setup_snapshots(source_company_id,digest) DEFERRABLE INITIALLY DEFERRED,
+    CHECK (num_nonnulls(declared_by,restored_snapshot_digest)=1),
+    CHECK (digest=encode(sha256(result),'hex'))
+);
+
+CREATE FUNCTION public.guard_sandbox_setup_memory_seed() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='DELETE' AND NOT EXISTS (SELECT 1 FROM public.companies WHERE id=OLD.company_id) THEN
+        RETURN OLD;
+    END IF;
+    IF TG_OP<>'INSERT' THEN
+        RAISE EXCEPTION 'Clone-only setup is read-only'
+            USING ERRCODE='23514',CONSTRAINT='sandbox_clone_only_setup';
+    END IF;
+    PERFORM 1 FROM public.companies WHERE id=NEW.company_id FOR NO KEY UPDATE;
+    IF NOT EXISTS (
+        SELECT 1 FROM public.sandbox_companies AS sandbox
+        JOIN public.departments AS unit ON (unit.company_id,unit.id)=(sandbox.company_id,NEW.unit_id)
+        WHERE (sandbox.company_id,sandbox.source_company_id)=(NEW.company_id,NEW.source_company_id)
+          AND sandbox.expires_at>clock_timestamp() AND unit.archived_at IS NULL
+          AND NEW.content_level<=sandbox.access_level_ceiling
+          AND ((sandbox.kind='eval_sandbox' AND sandbox.status='ready' AND NEW.declared_by IS NOT NULL
+                AND EXISTS (SELECT 1 FROM public.sandbox_setup_installs AS install
+                    WHERE (install.company_id,install.source_company_id)=(sandbox.company_id,sandbox.source_company_id)
+                      AND install.kind='eval_sandbox')
+                AND EXISTS (SELECT 1 FROM public.membership_of(NEW.declared_by,NEW.company_id) AS member
+                    WHERE member.role IN ('owner','admin') AND member.content_access_level>=NEW.content_level))
+               OR (sandbox.kind='eval_attempt' AND sandbox.status='creating' AND sandbox.creation_xact=pg_current_xact_id()
+                   AND sandbox.locked_by_eval_run_id IS NOT NULL AND NEW.restored_snapshot_digest=sandbox.setup_snapshot_digest
+                   AND EXISTS (SELECT 1 FROM public.sandbox_setup_assets AS asset
+                       WHERE (asset.source_company_id,asset.snapshot_digest)=(sandbox.source_company_id,sandbox.setup_snapshot_digest)
+                         AND asset.kind='memory_seed')))
+    ) OR (SELECT count(*) FROM public.sandbox_setup_memory_seeds WHERE company_id=NEW.company_id)>=16 THEN
+        RAISE EXCEPTION 'synthetic memory seed requires exact sandbox scope and authority'
+            USING ERRCODE='23514',CONSTRAINT='sandbox_setup_memory_seed_scope';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER sandbox_setup_memory_seed_guard BEFORE INSERT OR UPDATE OR DELETE
+    ON public.sandbox_setup_memory_seeds FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_memory_seed();
+CREATE TABLE public.sandbox_setup_agent_workflow_tools (
+    company_id uuid NOT NULL REFERENCES public.sandbox_companies(company_id) ON DELETE CASCADE,
+    agent_id uuid NOT NULL,
+    projection text NOT NULL CHECK (projection IN ('draft','active')),
+    position smallint NOT NULL CHECK (position BETWEEN 0 AND 31),
+    binding_id uuid NOT NULL,
+    PRIMARY KEY (company_id,agent_id,projection,position),
+    UNIQUE (company_id,agent_id,projection,binding_id),
+    FOREIGN KEY (company_id,agent_id,binding_id)
+        REFERENCES public.agent_capability_bindings(company_id,agent_id,id) DEFERRABLE INITIALLY DEFERRED
+);
+
+CREATE FUNCTION public.guard_sandbox_setup_tool_registration() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE tenant uuid := COALESCE(NEW.company_id, OLD.company_id);
+BEGIN
+    IF TG_OP = 'UPDATE' AND NEW.company_id IS DISTINCT FROM OLD.company_id
+       AND EXISTS (SELECT 1 FROM public.sandbox_companies WHERE company_id IN (NEW.company_id,OLD.company_id)) THEN
+        RAISE EXCEPTION 'Clone-only setup is read-only' USING ERRCODE='23514',CONSTRAINT='sandbox_clone_only_setup';
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.sandbox_companies AS sandbox JOIN public.companies AS company ON company.id=sandbox.company_id
+               WHERE sandbox.company_id=tenant AND (sandbox.status<>'creating'
+                 OR sandbox.creation_xact IS DISTINCT FROM pg_current_xact_id_if_assigned()
+                 OR sandbox.expires_at<=clock_timestamp())) THEN
+        RAISE EXCEPTION 'Clone-only setup is read-only' USING ERRCODE='23514',CONSTRAINT='sandbox_clone_only_setup';
+    END IF;
+    RETURN COALESCE(NEW,OLD);
+END $$;
+CREATE TRIGGER sandbox_setup_workflow_registration_readonly
+    BEFORE INSERT OR UPDATE OR DELETE ON public.workflow_tool_registrations
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_tool_registration();
+
+CREATE FUNCTION public.guard_sandbox_setup_agent_tool_fact() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE tenant uuid := COALESCE(NEW.company_id, OLD.company_id); creating boolean;
+BEGIN
+    IF TG_OP='DELETE' AND NOT EXISTS (SELECT 1 FROM public.companies WHERE id=tenant) THEN
+        RETURN OLD;
+    END IF;
+    SELECT status='creating' AND creation_xact=pg_current_xact_id_if_assigned() AND expires_at>clock_timestamp()
+      INTO creating FROM public.sandbox_companies WHERE company_id=tenant;
+    IF TG_TABLE_NAME='sandbox_setup_agent_workflow_tools' THEN
+        IF TG_OP='INSERT' AND creating IS TRUE AND EXISTS (
+            SELECT 1 FROM public.agent_capability_bindings WHERE (company_id,agent_id,id)=(tenant,NEW.agent_id,NEW.binding_id)
+                AND kind='workflow') THEN
+            RETURN NEW;
+        END IF;
+    ELSIF creating IS TRUE OR NOT EXISTS (SELECT 1 FROM public.sandbox_companies WHERE company_id=tenant) THEN
+        RETURN COALESCE(NEW,OLD);
+    ELSIF TG_TABLE_NAME='agent_capability_bindings' THEN
+        IF (TG_OP='INSERT' AND NEW.kind<>'workflow') OR (TG_OP='DELETE' AND OLD.kind<>'workflow')
+            OR (TG_OP='UPDATE' AND NEW.kind<>'workflow' AND OLD.kind<>'workflow') THEN
+            RETURN COALESCE(NEW,OLD);
+        END IF;
+    ELSIF TG_TABLE_NAME='agent_binding_grants' THEN
+        IF NOT EXISTS (SELECT 1 FROM public.agent_capability_bindings AS binding
+                       WHERE (binding.company_id,binding.agent_id,binding.id)=
+                           (tenant,COALESCE(NEW.agent_id,OLD.agent_id),COALESCE(NEW.binding_id,OLD.binding_id))
+                         AND binding.kind='workflow') THEN
+            RETURN COALESCE(NEW,OLD);
+        END IF;
+        -- The normal publisher may use INSERT ON CONFLICT to retain the same live incarnation.
+        IF TG_OP='INSERT' AND NEW.revoked_at IS NULL AND EXISTS (
+            SELECT 1 FROM public.agent_binding_grants AS grant_row
+            JOIN public.sandbox_setup_agent_workflow_tools AS fact
+              ON (fact.company_id,fact.agent_id,fact.binding_id)=(grant_row.company_id,grant_row.agent_id,grant_row.binding_id)
+            WHERE (grant_row.company_id,grant_row.agent_id,grant_row.binding_id)=(tenant,NEW.agent_id,NEW.binding_id)
+              AND fact.projection='active' AND grant_row.revoked_at IS NULL) THEN
+            RETURN NEW;
+        END IF;
+    END IF;
+    RAISE EXCEPTION 'Clone-only setup is read-only' USING ERRCODE='23514',CONSTRAINT='sandbox_clone_only_setup';
+END $$;
+CREATE TRIGGER sandbox_setup_agent_workflow_fact_readonly
+    BEFORE INSERT OR UPDATE OR DELETE ON public.sandbox_setup_agent_workflow_tools
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_agent_tool_fact();
+CREATE TRIGGER sandbox_setup_agent_workflow_binding_readonly
+    BEFORE INSERT OR UPDATE OR DELETE ON public.agent_capability_bindings
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_agent_tool_fact();
+CREATE TRIGGER sandbox_setup_agent_workflow_grant_readonly
+    BEFORE INSERT OR UPDATE OR DELETE ON public.agent_binding_grants
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_agent_tool_fact();
+
+CREATE FUNCTION public.check_sandbox_setup_agent_workflow_tools() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE tenant uuid := COALESCE(NEW.company_id,OLD.company_id);
+        agent uuid := COALESCE(NEW.agent_id,OLD.agent_id);
+        surface text;
+        actual uuid[];
+        approved uuid[];
+BEGIN
+    IF TG_OP='UPDATE' AND (OLD.company_id,OLD.agent_id) IS DISTINCT FROM (NEW.company_id,NEW.agent_id)
+        AND EXISTS (SELECT 1 FROM public.sandbox_companies AS sandbox
+                    WHERE sandbox.company_id IN (OLD.company_id,NEW.company_id) AND sandbox.status='ready') THEN
+        RAISE EXCEPTION 'Clone-only setup is read-only' USING ERRCODE='23514',CONSTRAINT='sandbox_clone_only_setup';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.sandbox_companies AS sandbox JOIN public.companies AS company ON company.id=sandbox.company_id
+                   WHERE sandbox.company_id=tenant AND sandbox.status='ready') THEN
+        RETURN NULL;
+    END IF;
+    IF TG_TABLE_NAME='agent_draft_bindings' THEN
+        surface := 'draft';
+        SELECT array_agg(draft.binding_id ORDER BY draft.position) INTO actual FROM public.agent_draft_bindings AS draft
+        JOIN public.agent_capability_bindings AS binding
+          ON (binding.company_id,binding.agent_id,binding.id)=(draft.company_id,draft.agent_id,draft.binding_id)
+        WHERE draft.company_id=tenant AND draft.agent_id=agent AND binding.kind='workflow';
+    ELSE
+        surface := 'active';
+        SELECT array_agg(membership.binding_id ORDER BY membership.position) INTO actual
+        FROM public.agent_active_revisions AS active
+        JOIN public.agent_revision_bindings AS membership
+          ON (membership.company_id,membership.agent_id,membership.revision_id)=(active.company_id,active.agent_id,active.revision_id)
+        JOIN public.agent_capability_bindings AS binding
+          ON (binding.company_id,binding.agent_id,binding.id)=(membership.company_id,membership.agent_id,membership.binding_id)
+        WHERE active.company_id=tenant AND active.agent_id=agent AND binding.kind='workflow';
+    END IF;
+    SELECT array_agg(fact.binding_id ORDER BY fact.position) INTO approved FROM public.sandbox_setup_agent_workflow_tools AS fact
+        WHERE fact.company_id=tenant AND fact.agent_id=agent AND fact.projection=surface;
+    IF actual IS DISTINCT FROM approved THEN
+        RAISE EXCEPTION 'Clone-only setup is read-only' USING ERRCODE='23514',CONSTRAINT='sandbox_clone_only_setup';
+    END IF;
+    RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER sandbox_setup_agent_workflow_draft_projection
+    AFTER INSERT OR UPDATE OR DELETE ON public.agent_draft_bindings
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_sandbox_setup_agent_workflow_tools();
+CREATE CONSTRAINT TRIGGER sandbox_setup_agent_workflow_active_projection
+    AFTER INSERT OR UPDATE OR DELETE ON public.agent_active_revisions
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_sandbox_setup_agent_workflow_tools();
+CREATE CONSTRAINT TRIGGER sandbox_setup_agent_workflow_revision_projection
+    AFTER INSERT OR UPDATE OR DELETE ON public.agent_revision_bindings
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.check_sandbox_setup_agent_workflow_tools();

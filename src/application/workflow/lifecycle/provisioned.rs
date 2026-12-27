@@ -59,7 +59,7 @@ pub fn provisioned_binding(
             company_id: target.company,
             params,
             resources: Default::default(),
-            run_as: target.actor,
+            run_as: target.actor.into(),
             message_trigger: Some(message_trigger),
         },
         bundle,
@@ -99,7 +99,7 @@ pub fn provisioned_binding(
 /// itself.
 pub fn provisioned_room_binding(
     target: BindingTarget,
-    run_as: WorkflowActor,
+    run_as: impl Into<crate::application::workflow::binding::BindingRunAs>,
     room: crate::application::workflow::RelatedChannelId,
     member: crate::entities::transport::PrincipalId,
     direct: &ConfiguredBinding,
@@ -113,7 +113,7 @@ pub fn provisioned_room_binding(
             company_id: target.company,
             params: direct.params().clone(),
             resources: direct.resources().clone(),
-            run_as,
+            run_as: run_as.into(),
             message_trigger: Some(crate::domain::workflow::MessageTrigger::Mentioned),
         },
         direct.bundle().clone(),
@@ -155,7 +155,7 @@ pub fn provisioned_room_binding(
 /// (gate 09R-P03-D1 D1.3, r2 F7).
 pub fn provisioned_room_readdition(
     actor: WorkflowActor,
-    run_as: WorkflowActor,
+    run_as: impl Into<crate::application::workflow::binding::BindingRunAs>,
     member: crate::entities::transport::PrincipalId,
     current: &BindingState,
     direct: &ConfiguredBinding,
@@ -173,7 +173,7 @@ pub fn provisioned_room_readdition(
             company_id: old.company_id(),
             params: direct.params().clone(),
             resources: direct.resources().clone(),
-            run_as,
+            run_as: run_as.into(),
             message_trigger: old.message_trigger(),
             escalation: old.escalation(),
         },
@@ -295,7 +295,7 @@ fn running_as(
             company_id: configured.company_id(),
             params: configured.params().clone(),
             resources: configured.resources().clone(),
-            run_as,
+            run_as: run_as.into(),
             message_trigger: configured.message_trigger(),
             escalation: configured.escalation(),
         },
@@ -325,7 +325,7 @@ pub fn provisioned_reconfiguration(
             company_id: old.company_id(),
             params: old.params().clone(),
             resources: old.resources().clone(),
-            run_as: actor,
+            run_as: actor.into(),
             message_trigger: old.message_trigger(),
             escalation: old.escalation(),
         },
@@ -393,6 +393,50 @@ pub fn prepared_configuration(
     bundle: Arc<PublishedBundle>,
     change: StatedConfiguration,
 ) -> LifecycleResult<PreparedBinding> {
+    configured_change(target, association, current, bundle, change, None)
+}
+
+/// The private installer supplies the checked escalation captured with the initial binding.
+pub(crate) fn prepared_setup_configuration(
+    target: BindingTarget,
+    association: RelatedAssociation,
+    bundle: Arc<PublishedBundle>,
+    change: StatedConfiguration,
+    escalation: Option<crate::entities::workflow_escalation::EscalationPolicy>,
+) -> LifecycleResult<PreparedBinding> {
+    configured_change(target, association, None, bundle, change, escalation)
+}
+
+/// A selected direct or room setup binding uses the same initial changes and retains its exact
+/// roster member on both writes so the room owner can verify canonical seat and current tenure.
+pub(crate) fn prepared_setup_responder(
+    target: BindingTarget,
+    association: RelatedAssociation,
+    member: Option<crate::entities::transport::PrincipalId>,
+    bundle: Arc<PublishedBundle>,
+    change: StatedConfiguration,
+    escalation: Option<crate::entities::workflow_escalation::EscalationPolicy>,
+) -> LifecycleResult<[PreparedBinding; 2]> {
+    let mut configured =
+        prepared_setup_configuration(target, association, bundle, change, escalation)?;
+    let mut activated = provisioned_activation(target.actor, configured.state(), true)?;
+    let room_member = member.map(|member| RoomMemberBinding {
+        member,
+        actor_chosen: false,
+    });
+    configured.room_member = room_member;
+    activated.room_member = room_member;
+    Ok([configured, activated])
+}
+
+fn configured_change(
+    target: BindingTarget,
+    association: RelatedAssociation,
+    current: Option<&BindingState>,
+    bundle: Arc<PublishedBundle>,
+    change: StatedConfiguration,
+    initial_escalation: Option<crate::entities::workflow_escalation::EscalationPolicy>,
+) -> LifecycleResult<PreparedBinding> {
     let (revision, expected, state, active, resources, escalation) = match current {
         None => (
             BindingRevision::new(1).expect("first configuration"),
@@ -400,7 +444,7 @@ pub fn prepared_configuration(
             BindingStateRevision::new(1).expect("first state"),
             false,
             change.resources.unwrap_or_default(),
-            None,
+            initial_escalation,
         ),
         Some(current) => (
             current
@@ -450,6 +494,6 @@ pub fn prepared_configuration(
 pub struct StatedConfiguration {
     pub params: serde_json::Value,
     pub resources: Option<std::collections::BTreeMap<ResourceName, RuntimeResourceId>>,
-    pub run_as: WorkflowActor,
+    pub run_as: crate::application::workflow::binding::BindingRunAs,
     pub message_trigger: Option<crate::domain::workflow::MessageTrigger>,
 }

@@ -1,0 +1,337 @@
+{
+  "version": 1,
+  "round": "ESC-P02-B1-R2",
+  "artifact": "79b73712685edeb9a59c4886b618442050cc1eedba7834aa26787495aba6e6b2",
+  "checks": [
+    {
+      "criteria": [
+        "F3",
+        "02B.5"
+      ],
+      "command": "cargo fmt --all -- --check; git diff HEAD --check; scripts/tests/transport-boundary.sh; scripts/transport-boundary-check.sh; python3 scripts/tests/integration-boundary.py; python3 scripts/integration-boundary.py; python3 scripts/check-integration-docs.py; python3 scripts/tests/workflow-sample-boundary.py; python3 scripts/workflow-sample-boundary.py; scripts/tests/sandbox-egress-boundary.sh; scripts/sandbox-egress-boundary-check.sh; bash scripts/check-css.sh",
+      "fixture": "Current openbot main worktree and local tooling.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-r2-f3-boundary.txt",
+          "sha256": "63e684657f503fd5270caf3f16c2bfe71c587773a084543dc5479a27a787d409"
+        },
+        {
+          "path": "logs/p02-r2-hosted-recheck-static.txt",
+          "sha256": "c4a8ec35ecd106a9647fac38a411b3e466eabcffa71ba6dba7da858e0e41d0e2"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F4",
+        "F5",
+        "F6",
+        "F7",
+        "F8",
+        "F9",
+        "02A",
+        "02B",
+        "D5",
+        "D6"
+      ],
+      "command": "scripts/test-network-isolation.sh cargo test --locked --offline --lib -- <recorded filters> --list; db-run <discovered libtest> --exact <listed case names> --test-threads=2",
+      "fixture": "Exclusive PostgreSQL 18.7 on 127.0.0.1:63996/open_bots_test. Queue and worker tests use isolated databases. Counted providers use loopback.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/ESC-P02-R2.filters.txt",
+          "sha256": "5da1a3a35f0a6acb6ac596d34b8a3e7c5c10af0fc1d6cfc16c934600b8af7ddb"
+        },
+        {
+          "path": "logs/p02-r2-hosted-recheck-discovery.txt",
+          "sha256": "7574aaf221d0c6cacbd3bb70b112466c237ab63c050efb478776ce0fd8b1d0b6"
+        },
+        {
+          "path": "logs/p02-r2-hosted-recheck-replay.txt",
+          "sha256": "3a90a6debfea9daa6493b0160f3ba4a54b421bda9e6ea79dc6699e08ce0a6965"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Original 02A and 02B contracts and controls unaffected by the hosted test refinement"
+      ],
+      "command": "db-run <prior discovered libtest> --exact <listed remaining case names> --test-threads=2",
+      "fixture": "Exclusive PostgreSQL 18.7 on 127.0.0.1:63996/open_bots_test. Queue and worker tests use isolated databases. Counted providers use loopback.",
+      "status": "PASS",
+      "reason": "The prior candidate passed all 398 remaining controls. The final candidate changes only three test files for targeted F7 coverage, lists the same tests and independently reruns every affected hosted path. The two current fixture renderers supersede their earlier results.",
+      "files": [
+        {
+          "path": "logs/ESC-P02-R2-runtime-recheck.snapshot.txt",
+          "sha256": "a39eca60b6772116133693b1279d18f59854f9f7b66060a76cc7f9d48e80d2f4"
+        },
+        {
+          "path": "logs/p02-r2-runtime-recheck-discovery.txt",
+          "sha256": "d299bb9415f6a995eb07be693d914237788b881b2440b66caecaf2fc81f72392"
+        },
+        {
+          "path": "logs/p02-r2-runtime-recheck-tests.txt",
+          "sha256": "f3d3fe06de2a7bcfda6605f6ae91a02ea0fdfc500940fe63567b3e3b4b5e1e50"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F6 real integration discovery, watcher and renewal controls"
+      ],
+      "command": "scripts/test-network-isolation.sh <discovered libtest> gmail_mcp_policy_live_schema_drift_disables_without_business_call gmail_mcp_policy_malformed_wire_schema_requires_fresh_review calendar_mcp_oauth_g06_userinfo_for_cached_and_renewed_bearer --list; db-run <discovered libtest> --exact <listed names>",
+      "fixture": "Exclusive PostgreSQL 18.7 on 127.0.0.1:63996/open_bots_test. Queue and worker tests use isolated databases. Counted providers use loopback.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-r2-hosted-recheck-mcp-controls-discovery.txt",
+          "sha256": "fe514a347c55776a0522ece00678f6ec5d53183b39c18d508f80db99a59c299b"
+        },
+        {
+          "path": "logs/p02-r2-hosted-recheck-mcp-controls.txt",
+          "sha256": "b3a223c782aedce6588fcbbe8040635bf27064aced0943bdc0707143eda17a38"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "R1 and R2 exact test inventory reconciliation"
+      ],
+      "command": "Compare exact successful case names against main and supplemental discovery and prior inventories",
+      "fixture": "Current openbot main worktree and local tooling.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-r2-hosted-recheck-case-reconciliation.txt",
+          "sha256": "0605f330ceba2c9f934fe0ac25f52aa3b7b5fdb60afe55e5d917efb0941491ef"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "R2 changed init schema"
+      ],
+      "command": "SQLX_OFFLINE=false db-run cargo sqlx migrate run on fresh fixture",
+      "fixture": "Exclusive PostgreSQL 18.7 on 127.0.0.1:63996/open_bots_test. Queue and worker tests use isolated databases. Counted providers use loopback.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-r2-migration.txt",
+          "sha256": "9a79d0449b5551d9f80efba06a33362d2d90a23537dc96916643be98cc1e51a4"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "SQLx cache"
+      ],
+      "command": "SQLX_OFFLINE=false db-run cargo sqlx prepare -- --all-targets --locked --offline; SQLX_OFFLINE=false db-run cargo sqlx prepare --check -- --all-targets --locked --offline; compare metadata entry hashes",
+      "fixture": "Exclusive PostgreSQL 18.7 on 127.0.0.1:63996/open_bots_test. Queue and worker tests use isolated databases. Counted providers use loopback.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-r2-hosted-recheck-sqlx-prepare.txt",
+          "sha256": "c7e279e883e82e6251a50992aab311c1fa84a3edb2a59be78416266c9737b363"
+        },
+        {
+          "path": "logs/p02-r2-hosted-recheck-sqlx-check.txt",
+          "sha256": "0183ecee3e6c7fda86db825d2b92c8725f3e5cf34b48b43b93d3aa7e216bc625"
+        },
+        {
+          "path": "logs/p02-r2-hosted-recheck-sqlx-metadata.txt",
+          "sha256": "876ceab003aa49b7717b338a6badffd156c5ab3922a9c2d2d79c052b73a441cf"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Offline compilation"
+      ],
+      "command": "scripts/test-network-isolation.sh cargo check --locked --offline --all-targets",
+      "fixture": "Current openbot main worktree and local tooling.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-r2-hosted-recheck-offline-all-targets.txt",
+          "sha256": "a542726111c2e2e9f0289cfd0e8eef23e6a09390525acb2e4dec32bf0f991e6a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Source module registration"
+      ],
+      "command": "scripts/test-network-isolation.sh cargo test --locked --offline --test source_modules -- --list; scripts/test-network-isolation.sh cargo test --locked --offline --test source_modules",
+      "fixture": "Current openbot main worktree and local tooling.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-r2-hosted-recheck-source-modules-discovery.txt",
+          "sha256": "dd8dc6013cb8eb8c5867351597c9c346e79649d28464b5c0932d920607c0365e"
+        },
+        {
+          "path": "logs/p02-r2-hosted-recheck-source-modules.txt",
+          "sha256": "4feefb7103b62ec5a5bf8532fa2c0c3d95fb372fb0fb8bb8dfbffcaf5d766682"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F5 browser and runtime decision controls"
+      ],
+      "command": "WORKFLOW_DECISION_BROWSER_FIXTURES=<Rust-rendered fixture directory> node --test scripts/tests/workflow-decisions.mjs",
+      "fixture": "System Chrome and the current Rust fixture renderer, loopback only.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-r2-hosted-recheck-browser-fixtures.txt",
+          "sha256": "fb476cb3d400920e55a45adbaf043bd63ba88473b65dce4a2b595b626a54c763"
+        },
+        {
+          "path": "logs/p02-r2-hosted-recheck-browser.txt",
+          "sha256": "3656a0d07cdffb9bf1b7b06c7a9d27ba457ebccd3d2db577986b1a3847a24c40"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Repository context graph"
+      ],
+      "command": "trail build",
+      "fixture": "Current openbot main worktree and local tooling.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-r2-hosted-recheck-trail.txt",
+          "sha256": "181ec8c3c09e6cd4749d33ae950aada50bcadce6865790447ad0b17bae59b131"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Repository context graph checker"
+      ],
+      "command": "trail check",
+      "fixture": "Current openbot main worktree and local tooling.",
+      "status": "FAIL",
+      "reason": "The lexical findings and tool coverage warning are retained in TASK for independent disposition.",
+      "files": [
+        {
+          "path": "logs/p02-r2-hosted-recheck-trail.txt",
+          "sha256": "181ec8c3c09e6cd4749d33ae950aada50bcadce6865790447ad0b17bae59b131"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Private fixture credential scan"
+      ],
+      "command": "db-run python3 <literal fixture credential scanner>",
+      "fixture": "Exclusive PostgreSQL 18.7 on 127.0.0.1:63996/open_bots_test. Queue and worker tests use isolated databases. Counted providers use loopback.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-r2-hosted-recheck-credential-scan.txt",
+          "sha256": "8727a0e11ecf8b44a5c9115f7dad45bf9d2e3c54bd4a1c84ef78474993207f0d"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Historical hosted browser harness invocation"
+      ],
+      "command": "node --test scripts/tests/workflow-decisions.mjs after only the decision-page renderer",
+      "fixture": "Current openbot main worktree and local tooling.",
+      "status": "FAIL",
+      "reason": "The client run also requires Rust-rendered source-message pages. Both exact fixture renderers ran before the corrected browser run.",
+      "files": [
+        {
+          "path": "logs/p02-r2-hosted-browser-missing-source-fixture.txt",
+          "sha256": "2e8e0ba6436a81d0a84ccbfb7f130542b01e5c1fcad38e41bb52c41f84799c00"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Historical R2 fixture compile"
+      ],
+      "command": "Guarded libtest discovery",
+      "fixture": "Current openbot main worktree and local tooling.",
+      "status": "FAIL",
+      "reason": "Two MCP admin fixture calls needed VerifiedOwner. The hosted fixture later needed its accessible publication entry. See corrected discovery.",
+      "files": [
+        {
+          "path": "logs/p02-r2-discovery.txt",
+          "sha256": "7f8aebd8338e6dd06a1694d668212c38fc4d70b97d3be02e323caac929615c68"
+        },
+        {
+          "path": "logs/p02-r2-runtime-retry-discovery.txt",
+          "sha256": "05ec001d46aacce16be83c0369b6f477a2802397c7144e30b27658d02b187fce"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Historical R2 fixture replay and inherited cases"
+      ],
+      "command": "Guarded exact targeted and remaining selectors on the previous candidate",
+      "fixture": "Exclusive PostgreSQL 18.7 on 127.0.0.1:63996/open_bots_test. Queue and worker tests use isolated databases. Counted providers use loopback.",
+      "status": "FAIL",
+      "reason": "The correction record lists each fixture failure and its current replay.",
+      "files": [
+        {
+          "path": "logs/p02-r2-compile-retry-replay.txt",
+          "sha256": "49e4ab75976c1b0f3c42b24ba1a20a255adfa0b7ba16ea682ee4139e9ddaaded"
+        },
+        {
+          "path": "logs/p02-r2-compile-retry-tests.txt",
+          "sha256": "bf1c57d38083fac2c6b93ae591950fa92dc5a311faef1cd50c317589fb965c24"
+        },
+        {
+          "path": "logs/p02-r2-compile-retry-learning-diagnosis.txt",
+          "sha256": "b569888b1abc05ebe6796aa60a99898d1a105cafbaf7e84b6b60b905f68e86b1"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Full D4 attempt learning and installer",
+        "ESC-C003 r1",
+        "ESC-C004 r1",
+        "ESC-C005 r1"
+      ],
+      "command": "Execute actual clone/snapshot installer and observe results in an instantiated attempt",
+      "fixture": "Current openbot main worktree and local tooling.",
+      "status": "NOT EXERCISED",
+      "reason": "P03 owns actual hosted publication, inert integration mapping and reserved endpoint setup. P02 exercises already shaped local fixtures and available controls."
+    },
+    {
+      "criteria": [
+        "02A.4 optional run and turn fields on an intercepted sandbox email"
+      ],
+      "command": "Run-linked sandbox email at the delivery worker",
+      "fixture": "Standalone sandbox emails, inherited in-app policy and owned reply controls.",
+      "status": "NOT EXERCISED",
+      "reason": "Supported sandbox roots use in-app-only policy and propagate it to children. There is no current sandbox workflow producer of such an email candidate."
+    },
+    {
+      "criteria": [
+        "02B live eval provider"
+      ],
+      "command": "Authorized live-eval-provider runtime test",
+      "fixture": "Current openbot main worktree and local tooling.",
+      "status": "NOT EXERCISED",
+      "reason": "The live-grant issuer belongs to the company-evals plan."
+    },
+    {
+      "criteria": [
+        "Plan-wide full verification"
+      ],
+      "command": "scripts/check.sh",
+      "fixture": "Current openbot main worktree and local tooling.",
+      "status": "NOT EXERCISED",
+      "reason": "The full suite is reserved for p03."
+    }
+  ]
+}

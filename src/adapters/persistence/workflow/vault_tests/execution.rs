@@ -323,3 +323,287 @@ async fn vault_workflow_http_ownership_lost_during_preparation_sends_nothing() {
         (0, 0, 0)
     );
 }
+
+#[tokio::test]
+async fn sandbox_clone_stubs_installed_integration_http_uses_local_fixture_in_clone_and_attempt() {
+    Box::pin(verify_installed_integration_http()).await;
+}
+
+async fn verify_installed_integration_http() {
+    use crate::application::use_cases::agent::SpamScanning;
+    use crate::{
+        adapters::persistence::{
+            blueprint_apply::{PostgresBlueprintApply, sandbox_setup::PostgresSandboxSetup},
+            department::tests::blueprint_carried::indented,
+            test_support::{insert_root_member, provisioning_templates},
+        },
+        application::{
+            blueprint::{BlueprintUseCases, Encoding},
+            ports::sandbox_setup::{
+                CloneCompanySetup, FreezeSandboxSetup, InstantiateAttemptSetup, SandboxSetup,
+            },
+            workflow::{
+                actions::SandboxEffectKind,
+                activation::{ActivationRequest, WorkflowJobId},
+                sandbox_control::{
+                    EvalAttemptControl, SandboxController, SandboxEffectFixture,
+                    SandboxFixtureScope, SandboxFixtureStore, SandboxScheduleFire,
+                },
+            },
+        },
+        entities::{
+            access_level::AccessLevel, company_member::CompanyAccessRole, department::DepartmentId,
+        },
+        infra::workflow::WorkflowEngine,
+    };
+
+    let (source, vault, _) = Box::pin(fixture("static-bearer")).await;
+    let transport =
+        ScriptedTransport::new("execution-private-sentinel", "bearer", Delivery::Accepted);
+    let adapter = runtime(&source, &vault, transport.clone());
+    assert!(
+        adapter
+            .run(&source.kind, &source.claim)
+            .await
+            .completed_result()
+            .is_ok()
+    );
+    assert_eq!(transport.preparations.load(Ordering::SeqCst), 1);
+    assert_eq!(transport.calls.load(Ordering::SeqCst), 1);
+    let p = &source.fixture.persistence;
+    let actor = source.fixture.target.actor;
+    let company = source.fixture.target.company;
+    let root = DepartmentId::new(p.test_root_unit(company.as_uuid()).await);
+    let slug: String =
+        sqlx::query_scalar("SELECT slug::text FROM departments WHERE company_id=$1 AND id=$2")
+            .bind(company.as_uuid())
+            .bind(root.as_uuid())
+            .fetch_one(p.pool())
+            .await
+            .unwrap();
+    let user = Uuid::new_v4();
+    let label = format!("http-seat-{}", user.simple());
+    sqlx::query("INSERT INTO users (id,username,email,email_verified_at) VALUES($1,$2,$3,now())")
+        .bind(user)
+        .bind(&label)
+        .bind(format!("{label}@example.test"))
+        .execute(p.pool())
+        .await
+        .unwrap();
+    let admin = insert_root_member(
+        p.pool(),
+        company,
+        user,
+        CompanyAccessRole::Admin,
+        AccessLevel::MAX,
+    )
+    .await;
+    let seat: String = sqlx::query_scalar(
+        "SELECT slug::text FROM addresses WHERE company_id=$1 AND principal_id=$2 AND is_primary",
+    )
+    .bind(company.as_uuid())
+    .bind(admin.as_uuid())
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    let workflow = Uuid::new_v4();
+    let mut definition: Value = serde_json::from_str(
+        &crate::application::workflow::registry::example("http.request")
+            .unwrap()
+            .source,
+    )
+    .unwrap();
+    definition["workflow_id"] = json!(workflow);
+    let body = indented(&serde_json::to_string_pretty(&definition).unwrap(), 8);
+    let connection = source.connection.slug.as_str();
+    let yaml = format!(
+        "format_version: 1\nunit:\n  slug: {slug}\n  procedures:\n    - id: {workflow}\n      title: Use integration\n      source: |\n{body}      operations:\n        - slot: service\n          http: {{connection: {connection}, operation: http.request}}\n  desks:\n    - slug: setup-integrated-http\n      name: HTTP fixture\n      access: public\n      bindings:\n        - procedure: {{id: {workflow}}}\n          run_as: {seat}\n          resources: {{service: {{http: {connection}}}}}\n          schedules: [{{name: run-sandbox-http, every: 3600, timezone: UTC}}]\n"
+    );
+    let templates = provisioning_templates();
+    let apply = PostgresBlueprintApply::new(p.clone(), templates.clone());
+    let blueprints = BlueprintUseCases::new(
+        Arc::new(p.clone()),
+        Arc::new(p.clone()),
+        Arc::new(apply.clone()),
+        SpamScanning::Available,
+        templates.blueprint(),
+    );
+    let preview = blueprints
+        .preview(
+            actor.user_id(),
+            company.as_uuid(),
+            root,
+            yaml.as_bytes(),
+            Encoding::Yaml,
+        )
+        .await
+        .unwrap();
+    assert!(preview.refusals.is_empty(), "{:?}", preview.refusals);
+    blueprints
+        .apply(
+            actor.user_id(),
+            company.as_uuid(),
+            root,
+            yaml.as_bytes(),
+            Encoding::Yaml,
+            preview.plan_digest.unwrap(),
+            "integration-source-schedule".to_owned(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    let setup = PostgresSandboxSetup::new(apply, SpamScanning::Available);
+    let clone = setup
+        .clone_setup(CloneCompanySetup {
+            source: company,
+            root,
+            actor,
+            key: IdempotencyKey::parse("integration-clone").unwrap(),
+            label: "Integration clone".into(),
+            ttl: ChronoDuration::minutes(10),
+            knowledge: Vec::new(),
+        })
+        .await
+        .unwrap();
+    let digest = setup
+        .freeze(FreezeSandboxSetup {
+            source: company,
+            sandbox: clone.company,
+            actor,
+        })
+        .await
+        .unwrap();
+    let eval = Uuid::new_v4();
+    let attempt = setup
+        .instantiate(InstantiateAttemptSetup {
+            source: company,
+            actor,
+            eval_run: eval,
+            snapshot_digest: digest,
+            label: "Integration attempt".into(),
+            ttl: ChronoDuration::minutes(10),
+        })
+        .await
+        .unwrap();
+    let engine =
+        WorkflowEngine::for_tests_with_integrations(p.clone(), gateway(&vault, transport.clone()));
+    let services = engine.services();
+    let kind = WorkflowStepKind("http.request".into());
+    let expected = json!({"status":200,"headers":{},"body":{"local":true}});
+    for (tenant, eval) in [(clone.company, None), (attempt.company, Some(eval))] {
+        let local: (Uuid, bool) = sqlx::query_as(
+            "SELECT stub.connection_id,connection.sandbox_integration_stub AND NOT connection.bearer
+                 AND num_nonnulls(connection.integration_account_id,connection.integration_grant_id,
+                     connection.integration_authorization,connection.integration_grant_revision)=0
+             FROM sandbox_connection_stubs AS stub JOIN workflow_http_connections AS connection
+             ON (connection.company_id,connection.id)=(stub.company_id,stub.connection_id)
+             WHERE stub.company_id=$1 AND stub.kind='http' AND stub.source_connection_id=$2",
+        ).bind(tenant.as_uuid()).bind(source.connection.id).fetch_one(p.pool()).await.unwrap();
+        assert_ne!(local.0, source.connection.id);
+        assert!(local.1);
+        let schedule: Uuid = sqlx::query_scalar(
+            "SELECT id FROM channel_schedules WHERE company_id=$1 AND name='run-sandbox-http'",
+        )
+        .bind(tenant.as_uuid())
+        .fetch_one(p.pool())
+        .await
+        .unwrap();
+        let capability = eval.map(|eval| EvalAttemptControl::for_fixture(tenant, eval));
+        let controller = || match &capability {
+            Some(capability) => SandboxController::Attempt(capability),
+            None => SandboxController::Operator(actor),
+        };
+        for (key, attachment, outcome) in [
+            ("without-fixture", None, "sandbox_no_fixture"),
+            (
+                "wrong-fixture",
+                Some(SandboxEffectKind::Http),
+                "sandbox_no_fixture",
+            ),
+            (
+                "integration-fixture",
+                Some(SandboxEffectKind::Integration),
+                "fixture",
+            ),
+        ] {
+            let occurrence = services
+                .fire_sandbox_schedule(
+                    controller(),
+                    &SandboxScheduleFire {
+                        company: tenant,
+                        schedule,
+                        key: IdempotencyKey::parse(key).unwrap(),
+                    },
+                )
+                .await
+                .unwrap();
+            let (run, execution, job): (Uuid, Uuid, Uuid) = sqlx::query_as(
+                "SELECT seed.run_id,execution.id,job.id FROM schedule_runs AS seed
+                 JOIN workflow_executions AS execution ON (execution.company_id,execution.run_id)=(seed.company_id,seed.run_id)
+                 JOIN background_tasks AS job ON (job.company_id,job.workflow_execution_id)=(execution.company_id,execution.id)
+                 WHERE seed.company_id=$1 AND seed.id=$2",
+            ).bind(tenant.as_uuid()).bind(occurrence).fetch_one(p.pool()).await.unwrap();
+            let run = RunId::new(run);
+            let execution = ExecutionId::new(execution);
+            let claim = p
+                .claim_io(
+                    ActivationRequest {
+                        company: tenant,
+                        run,
+                        execution,
+                        job: WorkflowJobId(job),
+                    },
+                    WorkflowWorkerId(Uuid::new_v4()),
+                    lease(),
+                )
+                .await
+                .unwrap()
+                .unwrap();
+            let request = p.http_step_request(&claim, &kind).await.unwrap();
+            assert!(request.context.sandbox_integration && request.context.integration.is_none());
+            let intent = ActionService::new(p.clone())
+                .prepare_step(request)
+                .await
+                .unwrap();
+            if let Some(attachment) = attachment {
+                p.attach_effect_fixture(
+                    controller(),
+                    SandboxEffectFixture {
+                        scope: SandboxFixtureScope {
+                            company: tenant,
+                            run,
+                            execution,
+                            level: AccessLevel::PUBLIC,
+                        },
+                        kind: attachment,
+                        operation: TypeName::parse("http.request").unwrap(),
+                        logical_key: IdempotencyKey::parse(intent.invocation.as_uuid().to_string())
+                            .unwrap(),
+                        argument_digest: intent.approval_subject().argument_digest,
+                        result: expected.clone(),
+                    },
+                )
+                .await
+                .unwrap();
+            }
+            for _ in 0..2 {
+                let result = adapter.run(&kind, &claim).await.completed_result();
+                if outcome == "fixture" {
+                    assert_eq!(result.unwrap(), expected);
+                } else {
+                    assert_eq!(result.unwrap_err().failure.code().as_str(), outcome);
+                }
+            }
+            let captured: Vec<String> = sqlx::query_scalar(
+                "SELECT payload->>'outcome' FROM sandbox_intercepted_effects WHERE company_id=$1 AND source_execution_id=$2 AND kind='integration'",
+            ).bind(tenant.as_uuid()).bind(execution.as_uuid()).fetch_all(p.pool()).await.unwrap();
+            assert_eq!(captured, [outcome]);
+            p.release_io(claim.fence, lease(), LeaseReleaseCause::LocalInterruption)
+                .await
+                .unwrap();
+        }
+    }
+    // The production control above used the only provider preparation and call.
+    assert_eq!(transport.preparations.load(Ordering::SeqCst), 1);
+    assert_eq!(transport.calls.load(Ordering::SeqCst), 1);
+}

@@ -279,7 +279,7 @@ fn unrestricted_step_body(view: &StepBodyView<'_>) -> String {
                         .output_tokens
                         .map(|tokens| tokens.to_string())
                         .unwrap_or_else(|| "pending".into()),
-                    source = escape_html_text(call.usage_source.as_deref().unwrap_or("-")),
+                    source = escape_html_text(if call.synthetic { "Synthetic" } else { call.usage_source.as_deref().unwrap_or("-") }),
                     at = format_date_time(call.requested_at),
                 )
             })

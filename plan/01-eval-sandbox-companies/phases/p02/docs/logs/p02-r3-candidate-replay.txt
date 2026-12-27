@@ -1,0 +1,12 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 6 tests
+test adapters::persistence::workflow::tests::change_watchers_tests::change_watch_worker_scripted_mcp_and_integration_connected_app_event ... ok
+test adapters::persistence::workflow::tests::change_watch_fixes_tests::sandbox_watcher_http_destination_refuses_keyless_dry_run_and_retained_lease ... ok
+test adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_integration_http_uses_frozen_keyless_classification ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::execution::wire::integration_service_contract_http_static_methods_keep_native_effect_and_redaction ... ok
+test adapters::persistence::workflow::tests::mcp_tests::sandbox_tool_wall_native_mcp_intercepts_before_the_eager_session_open ... ok
+test adapters::persistence::workflow::tests::mcp_tests::sandbox_tool_wall_integration_mcp_uses_frozen_keyless_classification ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 6545 filtered out; finished in 14.40s
+

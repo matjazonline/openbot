@@ -166,12 +166,75 @@ async fn stored(f: &Fixture, namespace: Uuid) -> Option<(Uuid, String)> {
 
 #[tokio::test]
 async fn memory_integration_reconciler_provisions_the_tenant_and_a_namespace_credential() {
+    use crate::{
+        application::ports::sandbox::{CreateSandbox, SandboxPersistence},
+        entities::{access_level::AccessLevel, company::SandboxKind},
+    };
+
     let Some(f) = Fixture::new().await else {
         return;
     };
     let fake = ContractFake::start(ADMIN).await;
     let worker = worker(&f, &fake, PROVISIONER);
     f.enable().await.unwrap();
+    let mut retained = Vec::new();
+    for kind in [SandboxKind::Interactive, SandboxKind::Attempt] {
+        let (sandbox, _) = f
+            .persistence
+            .create_sandbox(&CreateSandbox {
+                source: CompanyId::new(f.company),
+                creator: f.owner,
+                kind,
+                label: "Retained memory lifecycle".into(),
+                ttl: chrono::Duration::minutes(20),
+                ceiling: AccessLevel::PUBLIC,
+            })
+            .await
+            .unwrap();
+        let insert = "INSERT INTO memory_lifecycles(id,company_id,resource,owner_kind,owner_id,
+                    provisioner_credential_id,desired,observed,generation,fence,state,attempts,
+                    available_at,updated_at)
+             SELECT gen_random_uuid(),$2,resource,owner_kind,$2,provisioner_credential_id,
+                    desired,observed,generation,fence,state,attempts,
+                    clock_timestamp()-interval '1 minute',clock_timestamp()
+               FROM memory_lifecycles WHERE company_id=$1 AND namespace_id IS NULL
+             RETURNING id";
+        let refused = sqlx::query_scalar::<_, Uuid>(insert)
+            .bind(f.company)
+            .bind(sandbox.id)
+            .fetch_one(f.pool())
+            .await
+            .unwrap_err();
+        assert_eq!(
+            refused
+                .as_database_error()
+                .and_then(|error| error.constraint()),
+            Some("sandbox_production_external_row")
+        );
+        // Model a retained candidate in this test-owned database. Restore the insertion guard
+        // before any worker pass so the independent eligibility layer is the condition tested.
+        let mut tx = f.pool().begin().await.unwrap();
+        sqlx::query("ALTER TABLE memory_lifecycles DISABLE TRIGGER production_memory_lifecycle")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let id: Uuid = sqlx::query_scalar(insert)
+            .bind(f.company)
+            .bind(sandbox.id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("SET CONSTRAINTS ALL IMMEDIATE")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("ALTER TABLE memory_lifecycles ENABLE TRIGGER production_memory_lifecycle")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        retained.push(id);
+    }
     drain(&worker).await;
     assert_eq!(
         row(&f, None).await,
@@ -233,6 +296,15 @@ async fn memory_integration_reconciler_provisions_the_tenant_and_a_namespace_cre
             "credentials/issue"
         ]
     );
+    let skipped: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM memory_lifecycles WHERE id=ANY($1) AND state='pending'
+          AND fence=0 AND attempts=0 AND lease_owner IS NULL",
+    )
+    .bind(&retained)
+    .fetch_one(f.pool())
+    .await
+    .unwrap();
+    assert_eq!(skipped, 2);
 }
 
 #[tokio::test]

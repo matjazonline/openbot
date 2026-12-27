@@ -212,7 +212,7 @@ pub(super) async fn reconcile_department_pass_on(
                 .definition()
                 .version_id
                 != version_id
-                || state.configuration.run_as() != actor
+                || state.configuration.run_as() != actor.into()
                 || state.association
                     != RelatedAssociation::Channel(RelatedChannelId::new(pass_desk))
         }
@@ -229,7 +229,7 @@ pub(super) async fn reconcile_department_pass_on(
                 stated: StatedConfiguration {
                     params: serde_json::json!({}),
                     resources: Default::default(),
-                    run_as: actor,
+                    run_as: actor.into(),
                     message_trigger: None,
                 },
             },
@@ -911,4 +911,111 @@ pub(super) async fn list_analyst_options_on(
         .into_iter()
         .map(|(id, name, slug)| AnalystAgentOption { id, name, slug })
         .collect())
+}
+/// The already mapped parts of a managed pass. Every identity comes from the same staged setup.
+pub(in crate::adapters::persistence) struct ManagedPassSetup {
+    pub department: DepartmentId,
+    pub desk: Uuid,
+    pub analyst: Uuid,
+    pub standin: crate::entities::transport::PrincipalId,
+    pub mode: crate::entities::learning::LearningMode,
+    pub desk_mode: Option<crate::entities::learning::LearningMode>,
+    pub interval: i64,
+}
+
+pub(in crate::adapters::persistence) async fn install_setup_pass_on(
+    tx: &mut Transaction<'_, Postgres>,
+    templates: &ProvisioningDeployment,
+    proof: &crate::adapters::persistence::company::sandbox::BindingSetupAuthority,
+    company: CompanyId,
+    actor: WorkflowActor,
+    setup: ManagedPassSetup,
+) -> AppResult<WorkflowId> {
+    proof
+        .verify_unit_on(tx, company, actor, setup.department)
+        .await?;
+    if !limits::is_supported_pass_interval(setup.interval) {
+        return Err(AppError::BadRequest(
+            "Invalid copied learning interval".into(),
+        ));
+    }
+    let (dept_name, analyst_slug): (String, String) = sqlx::query_as(
+        "SELECT unit.name,agent.slug::text FROM departments AS unit
+         JOIN channels AS desk ON (desk.company_id,desk.department_id)=(unit.company_id,unit.id)
+         JOIN agents AS agent ON agent.company_id=unit.company_id
+         JOIN agent_active_revisions AS active ON (active.company_id,active.agent_id)=(agent.company_id,agent.id)
+         WHERE unit.company_id=$1 AND unit.id=$2 AND unit.learning_pass_workflow_id IS NULL
+          AND desk.id=$3 AND desk.kind='desk' AND desk.enabled AND agent.id=$4
+          AND (desk.access_mode<>'public' OR $5::text IS DISTINCT FROM 'auto')
+          AND EXISTS (SELECT 1 FROM company_model_connections AS model WHERE model.company_id=agent.company_id
+              AND model.sandbox_stub AND model.provider=agent.provider AND agent.model=ANY(model.models)
+              AND public.unit_reaches($1,$2,model.unit_id)) FOR UPDATE OF unit,desk",
+    ).bind(company.as_uuid()).bind(setup.department.as_uuid()).bind(setup.desk).bind(setup.analyst)
+        .bind(setup.desk_mode.map(crate::entities::learning::LearningMode::as_str))
+        .fetch_optional(&mut **tx).await?.ok_or_else(|| AppError::BadRequest("Copied learning pass has an unavailable desk or analyst".into()))?;
+    let (workflow, version) = ensure_learning_workflow_version_on(
+        tx,
+        templates,
+        company,
+        actor,
+        setup.department,
+        &dept_name,
+        None,
+        setup.analyst,
+        &analyst_slug,
+    )
+    .await?;
+    let binding = WorkflowBindingId::new(Uuid::new_v4());
+    crate::adapters::persistence::workflow::provisioning::configure_setup_binding_on(
+        tx,
+        proof,
+        DeskBinding {
+            company,
+            actor,
+            desk: setup.desk,
+            binding,
+            version,
+            stated: StatedConfiguration {
+                params: serde_json::json!({}),
+                resources: Default::default(),
+                run_as: crate::application::workflow::binding::BindingRunAs::StandIn(setup.standin),
+                message_trigger: None,
+            },
+        },
+        true,
+        None,
+    )
+    .await?;
+    let schedule = schedules::create_setup_schedule_on(
+        tx,
+        proof,
+        company,
+        actor,
+        setup.desk,
+        &ScheduleWrite {
+            name: format!("Learning pass · {dept_name}"),
+            schedule_type: ScheduleType::Interval,
+            interval_seconds: Some(setup.interval),
+            scheduled_at: None,
+            timezone: ScheduleTimezone::utc(),
+            binding_id: binding.as_uuid(),
+            enabled: true,
+        },
+    )
+    .await?;
+    sqlx::query("UPDATE departments SET learning_mode=$3,learning_revision=1,
+                    learning_mode_changed_by=$4,learning_mode_changed_at=clock_timestamp(),
+                    learning_mode_change_reason='Installed sandbox setup',learning_pass_workflow_id=$5,
+                    learning_pass_version_id=$6,learning_pass_binding_id=$7,learning_pass_schedule_id=$8,
+                    learning_analyst_agent_id=$9 WHERE company_id=$1 AND id=$2")
+        .bind(company.as_uuid()).bind(setup.department.as_uuid()).bind(setup.mode.as_str()).bind(actor.user_id())
+        .bind(workflow.as_uuid()).bind(version.as_uuid()).bind(binding.as_uuid()).bind(schedule.id).bind(setup.analyst)
+        .execute(&mut **tx).await?;
+    if let Some(mode) = setup.desk_mode {
+        sqlx::query("UPDATE channels SET learning_mode=$3,learning_revision=1,
+                         learning_mode_changed_by=$4,learning_mode_changed_at=clock_timestamp(),
+                         learning_mode_change_reason='Installed sandbox setup' WHERE company_id=$1 AND id=$2")
+            .bind(company.as_uuid()).bind(setup.desk).bind(mode.as_str()).bind(actor.user_id()).execute(&mut **tx).await?;
+    }
+    Ok(workflow)
 }

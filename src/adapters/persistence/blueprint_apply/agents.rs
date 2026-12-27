@@ -8,8 +8,8 @@ use crate::adapters::persistence::company_agent::{
 };
 use crate::app_error::{AppError, AppResult};
 use crate::application::agent::{
-    AgentPublicationKey, AgentPublicationScope, AgentToolAssignment, AgentToolChoice,
-    SaveCompanyAgent,
+    AgentParameterDigest, AgentPublicationKey, AgentPublicationScope, AgentToolAssignment,
+    AgentToolChoice, SaveCompanyAgent,
 };
 use crate::application::blueprint::operation::{AgentChanges, NewAgent, ResolvedTool};
 use crate::domain::workflow::CompanyId;
@@ -27,6 +27,12 @@ pub(super) async fn create(
 ) -> AppResult<()> {
     let unit = bound.unit(&agent.unit)?;
     let mut write = new_write(agent, context);
+    if let Some(setup) = context.setup {
+        return Box::pin(create_setup_on(
+            tx, context, setup, bound, agent, unit, write,
+        ))
+        .await;
+    }
     validate_on(tx, context, &mut write).await?;
     let id = Uuid::new_v4();
     let creation = CompanyAgentCreation {
@@ -68,6 +74,159 @@ pub(super) async fn create(
         Some(tools),
     ))
     .await
+}
+
+async fn create_setup_on(
+    tx: &mut Transaction<'_, Postgres>,
+    context: &Context<'_>,
+    setup: &super::sandbox_setup::ApplySetup<'_>,
+    bound: &mut Bound,
+    agent: &NewAgent,
+    unit: crate::entities::department::DepartmentId,
+    mut draft: AgentWrite,
+) -> AppResult<()> {
+    draft.normalize()?;
+    context
+        .command
+        .spam
+        .check_public_ingress(draft.open_to_public, draft.confirm_spam_disabled)?;
+    let (principal, identity) = crate::adapters::persistence::company_agent::create_setup_agent_on(
+        tx,
+        setup.authority,
+        context.company(),
+        context.actor(),
+        unit,
+        &draft,
+    )
+    .await?;
+    let scope = identity.scope();
+    let active = setup.agents.get(agent.slug.as_str()).ok_or_else(unbound)?;
+    draft.skill_ids = agent
+        .skills
+        .iter()
+        .map(|skill| bound.skill(skill))
+        .collect::<AppResult<_>>()?;
+    let mut revision = AgentDraftRevision::new(1).map_err(AppError::Internal)?;
+    let mut matching_publication = None;
+    if let Some(active) = active {
+        let mut published = draft.clone();
+        let model = active.model.as_ref().ok_or_else(|| {
+            AppError::BadRequest("Sandbox hosted publication requires a model".into())
+        })?;
+        published.provider = Some(model.provider.to_string());
+        published.model = Some(model.model.clone());
+        published.system_prompt = Some(active.instructions.clone());
+        published.native_permissions = active.native_permissions;
+        published.skill_ids = active
+            .skills
+            .iter()
+            .map(|skill| bound.skills.get(&skill.slug).copied().ok_or_else(unbound))
+            .collect::<AppResult<_>>()?;
+        let same_fields = published.provider == draft.provider
+            && published.model == draft.model
+            && published.system_prompt == draft.system_prompt
+            && published.native_permissions == draft.native_permissions
+            && published.skill_ids == draft.skill_ids;
+        let (published_tools, workflow_policy_revisions) =
+            setup_tool_assignments(tx, setup, scope, &active.tools).await?;
+        save_setup_draft(tx, &identity, revision, published, published_tools).await?;
+        let key = AgentPublicationKey::parse(format!("sandbox-setup:{}", scope.agent.as_uuid()))
+            .map_err(AppError::Internal)?;
+        let result = crate::adapters::persistence::agent_publication::publish_setup_agent_on(
+            tx, &identity, key,
+        )
+        .await?;
+        for tool in &result.definition.tools {
+            if let Some(revision) = workflow_policy_revisions.get(&tool.binding.alias)
+                && tool.policy.policy_revision != *revision
+            {
+                return Err(AppError::BadRequest(
+                    "The immutable agent publication did not capture its local registration revision".into(),
+                ));
+            }
+        }
+        if same_fields {
+            matching_publication = Some(
+                result
+                    .definition
+                    .tools
+                    .iter()
+                    .map(|tool| (tool.binding.alias.clone(), Some(tool.binding.id)))
+                    .collect::<Vec<_>>(),
+            );
+        }
+        let mapped =
+            super::sandbox_setup::capture::projected_agent(tx, result.definition, true).await?;
+        if &mapped != active {
+            return Err(AppError::BadRequest(
+                "The immutable agent revision does not match the setup projection".into(),
+            ));
+        }
+        revision = AgentDraftRevision::new(2).map_err(AppError::Internal)?;
+    }
+    let mut draft_tools =
+        assignments(tx, scope.company, scope.agent.as_uuid(), &agent.tools).await?;
+    if let Some(workflows) = setup.workflow_graph.draft_tools.get(agent.slug.as_str()) {
+        let previous = crate::adapters::persistence::agent_capability::bindings_on(
+            tx,
+            Some(scope.company.as_uuid()),
+            scope.agent.as_uuid(),
+        )
+        .await?;
+        for tool in workflows {
+            if tool.position > draft_tools.len() {
+                return Err(unbound());
+            }
+            let (choice, _) = setup_workflow_choice(tx, setup, scope, &tool.selection).await?;
+            let binding = previous
+                .iter()
+                .find(|binding| {
+                    binding.alias == tool.alias
+                        && AgentToolChoice::from_source(&binding.source).as_ref().ok()
+                            == Some(&choice)
+                })
+                .map(|binding| binding.id);
+            draft_tools.insert(
+                tool.position,
+                AgentToolAssignment {
+                    alias: tool.alias.clone(),
+                    binding,
+                    choice,
+                },
+            );
+        }
+    }
+    let draft_bindings = draft_tools
+        .iter()
+        .map(|tool| (tool.alias.clone(), tool.binding));
+    if matching_publication
+        .as_ref()
+        .is_none_or(|published| !draft_bindings.eq(published.iter().cloned()))
+    {
+        save_setup_draft(tx, &identity, revision, draft, draft_tools).await?;
+    }
+    bound
+        .agents
+        .insert(agent.slug.to_string(), (scope.agent, principal));
+    Ok(())
+}
+
+async fn save_setup_draft(
+    tx: &mut Transaction<'_, Postgres>,
+    identity: &crate::adapters::persistence::company_agent::SetupAgent<'_>,
+    revision: AgentDraftRevision,
+    write: AgentWrite,
+    tools: Vec<AgentToolAssignment>,
+) -> AppResult<()> {
+    let mut command = SaveCompanyAgent {
+        scope: identity.scope(),
+        expected_revision: revision,
+        write,
+        tools: Some(tools),
+    };
+    crate::adapters::persistence::agent_authoring::save_setup_agent_on(tx, identity, &mut command)
+        .await?;
+    Ok(())
 }
 
 /// The stored agent with its changed fields, saved and published.
@@ -318,4 +477,102 @@ async fn assignments(
         });
     }
     Ok(assignments)
+}
+
+async fn setup_tool_assignments(
+    tx: &mut Transaction<'_, Postgres>,
+    setup: &super::sandbox_setup::ApplySetup<'_>,
+    scope: AgentPublicationScope,
+    tools: &[super::sandbox_setup::document::ActiveTool],
+) -> AppResult<(
+    Vec<AgentToolAssignment>,
+    std::collections::BTreeMap<crate::entities::agent_capability::AgentToolAlias, u64>,
+)> {
+    use super::sandbox_setup::document::ActiveToolSource;
+    let company = scope.company;
+    let mut assignments = Vec::with_capacity(tools.len());
+    let mut workflow_policy_revisions = std::collections::BTreeMap::new();
+    for tool in tools {
+        let choice = match &tool.source {
+            ActiveToolSource::Builtin { tool } => AgentToolChoice::Builtin { tool: *tool },
+            ActiveToolSource::Http {
+                original,
+                operation,
+            } => AgentToolChoice::Http {
+                connection: setup_connection_id(tx, company, "http", *original).await?,
+                operation: operation.clone(),
+            },
+            ActiveToolSource::Mcp {
+                original,
+                operation,
+                remote_name,
+            } => {
+                let connection = setup_connection_id(tx, company, "mcp", *original).await?;
+                let reviewed_version = sqlx::query_scalar(
+                    "SELECT version FROM workflow_mcp_operations
+                     WHERE company_id=$1 AND connection_id=$2 AND name=$3 AND revoked_at IS NULL",
+                )
+                .bind(company.as_uuid())
+                .bind(connection)
+                .bind(operation.as_str())
+                .fetch_one(&mut **tx)
+                .await?;
+                AgentToolChoice::Mcp {
+                    connection,
+                    operation: operation.clone(),
+                    reviewed_version,
+                    remote_name: remote_name.clone(),
+                }
+            }
+            ActiveToolSource::Workflow { selection, .. } => {
+                let (choice, revision) = setup_workflow_choice(tx, setup, scope, selection).await?;
+                workflow_policy_revisions.insert(tool.alias.clone(), revision);
+                choice
+            }
+        };
+        assignments.push(AgentToolAssignment {
+            binding: None,
+            alias: tool.alias.clone(),
+            choice,
+        });
+    }
+    Ok((assignments, workflow_policy_revisions))
+}
+
+async fn setup_workflow_choice(
+    tx: &mut Transaction<'_, Postgres>,
+    setup: &super::sandbox_setup::ApplySetup<'_>,
+    scope: AgentPublicationScope,
+    selection: &super::sandbox_setup::workflow_graph::WorkflowSelection,
+) -> AppResult<(AgentToolChoice, u64)> {
+    let resolved = super::sandbox_setup::workflow_graph::replay_selection_on(
+        tx,
+        setup.authority,
+        scope.company,
+        scope.actor,
+        selection,
+    )
+    .await?;
+    let choice = AgentToolChoice::Workflow {
+        registration: resolved.name,
+        workflow: resolved.workflow,
+        version: resolved.version,
+        params_digest: AgentParameterDigest::of(&resolved.params)?,
+    };
+    Ok((
+        choice,
+        u64::try_from(resolved.revision).map_err(|_| unbound())?,
+    ))
+}
+
+async fn setup_connection_id(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    kind: &str,
+    original: Uuid,
+) -> AppResult<Uuid> {
+    sqlx::query_scalar(
+        "SELECT connection_id FROM sandbox_connection_stubs WHERE company_id=$1 AND kind=$2 AND source_connection_id=$3",
+    ).bind(company.as_uuid()).bind(kind).bind(original).fetch_optional(&mut **tx).await?
+        .ok_or_else(|| AppError::BadRequest("An active agent tool has no matching setup connection".into()))
 }

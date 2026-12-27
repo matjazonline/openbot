@@ -80,6 +80,7 @@ stored_enum! {
         OutcomeUnknown => "outcome_unknown",
         /// Poison, or out of attempts. Needs a human.
         DeadLetter => "dead_letter",
+        SandboxIntercepted => "sandbox_intercepted",
     }
 }
 
@@ -112,6 +113,7 @@ impl DeliveryStatus {
             Self::Delivered => "Delivered",
             Self::OutcomeUnknown => "Unconfirmed",
             Self::DeadLetter => "Dead letter",
+            Self::SandboxIntercepted => "Captured in sandbox",
         }
     }
 }
@@ -135,6 +137,7 @@ stored_enum! {
         Retryable => "retryable",
         /// Definitively rejected, or out of attempts. Re-sending these bytes cannot succeed.
         Dead => "dead",
+        SandboxIntercepted => "sandbox_intercepted",
     }
 }
 
@@ -174,6 +177,12 @@ pub fn aggregate_parent_status(parts: &[DeliveryPartStatus]) -> DeliveryStatus {
     {
         return DeliveryStatus::Delivered;
     }
+    if parts
+        .iter()
+        .all(|part| *part == DeliveryPartStatus::SandboxIntercepted)
+    {
+        return DeliveryStatus::SandboxIntercepted;
+    }
     DeliveryStatus::Retryable
 }
 
@@ -199,6 +208,7 @@ stored_enum! {
         ProviderFault => "provider_fault",
         /// Something on our side of the call broke.
         Internal => "internal",
+        SandboxCaptureLimit => "sandbox.capture_limit",
         /// This delivery was waiting on another that will never be delivered. Typed rather than
         /// folded into `internal`, so a dead-lettered descendant says so.
         DependencyFailed => "dependency_failed",
@@ -297,6 +307,7 @@ impl FailureClass {
             | Self::InvalidPayload
             | Self::DestinationUnavailable
             | Self::Internal
+            | Self::SandboxCaptureLimit
             | Self::DependencyFailed
             | Self::Superseded
             | Self::LeaseExpired

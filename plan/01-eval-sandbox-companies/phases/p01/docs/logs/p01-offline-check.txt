@@ -1,0 +1,23 @@
+    Checking open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+error[E0433]: cannot find type `AccessLevel` in this scope
+  --> src/adapters/persistence/knowledge/mod.rs:41:24
+   |
+41 |     let access_level = AccessLevel::try_from(facts.content_access_level)
+   |                        ^^^^^^^^^^^ use of undeclared type `AccessLevel`
+   |
+help: consider importing this enum
+   |
+ 8 + use crate::entities::access_level::AccessLevel;
+   |
+
+error[E0624]: method `member` is private
+  --> src/adapters/persistence/knowledge/mod.rs:39:10
+   |
+39 |         .member(scope.actor_id)
+   |          ^^^^^^ private method
+   |
+  ::: src/adapters/persistence/company_level_authority.rs:46:5
+   |
+46 |     pub(super) fn member(&self, user_id: Uuid) -> Option<&LockedMember> {
+   |     ------------------------------------------------------------------- private method defined here
+

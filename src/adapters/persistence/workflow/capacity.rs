@@ -113,11 +113,12 @@ impl WorkflowCapacity for PostgresPersistence {
         tokio::time::timeout(Duration::from_secs(2), async {
             let mut tx = begin(self).await?;
             // The company before the policy row, the order a claim takes them in.
-            let company: Option<Uuid> =
-                sqlx::query_scalar("SELECT id FROM companies WHERE id=$1 FOR KEY SHARE")
-                    .bind(write.company)
-                    .fetch_optional(&mut *tx)
-                    .await?;
+            let company: Option<Uuid> = sqlx::query_scalar(
+                "SELECT id FROM companies WHERE id=$1 AND kind='production' FOR KEY SHARE",
+            )
+            .bind(write.company)
+            .fetch_optional(&mut *tx)
+            .await?;
             if company.is_none() {
                 return Err(AppError::NotFound("Company not found".into()));
             }
@@ -247,6 +248,15 @@ pub(super) async fn lock(db: &mut PgConnection) -> AppResult<WorkflowCapacityPol
     lock_row(db).await?.policy()
 }
 
+pub(super) async fn read_policy_on(db: &mut PgConnection) -> AppResult<WorkflowCapacityPolicy> {
+    let row = sqlx::query_as::<_, CapacityRow>(
+        "SELECT global_limit,company_limit,revision FROM workflow_capacity_policy WHERE singleton",
+    )
+    .fetch_optional(db)
+    .await?;
+    row.map_or_else(|| Ok(WorkflowCapacityPolicy::default()), |row| row.policy())
+}
+
 /// The jobs running now: claimed under a live lease, on a run that can still use them. What the
 /// limits count, shared by the claim and the operator's view of it.
 macro_rules! live_jobs {
@@ -257,7 +267,9 @@ macro_rules! live_jobs {
       ON execution.company_id=job.company_id AND execution.id=job.workflow_execution_id
     JOIN workflow_runs AS run
       ON run.company_id=execution.company_id AND run.id=execution.run_id
-    LEFT JOIN workflow_company_capacity AS capacity ON capacity.company_id=job.company_id
+    JOIN companies AS tenant ON tenant.id=job.company_id
+    LEFT JOIN workflow_company_capacity AS capacity
+      ON capacity.company_id=COALESCE(tenant.source_company_id,job.company_id)
     WHERE job.status='processing'
       AND job.lock_expires_at > clock_timestamp() AND execution.completed_at IS NULL
       AND run.state IN ('queued','running') AND run.deadline > clock_timestamp()
@@ -270,6 +282,7 @@ pub(super) const LIVE_JOBS: &str = live_jobs!();
 #[derive(sqlx::FromRow)]
 pub(super) struct LiveJob {
     pub(super) company_id: Uuid,
+    pub(super) source_company_id: Option<Uuid>,
     job_limit: Option<i32>,
 }
 
@@ -279,8 +292,8 @@ impl LiveJob {
     }
 }
 
-/// Read only after holding the singleton, which also serializes changes to a company's own
-/// limit; bounded by the global ceiling.
+/// Bounded by the global ceiling. Allocation holds the singleton while reading these rows.
+/// Polling may use a concurrent snapshot as a hint and always rechecks at allocation.
 pub(super) async fn live_jobs(db: &mut PgConnection, limit: u16) -> AppResult<Vec<LiveJob>> {
     Ok(sqlx::query_as(LIVE_COMPANIES_SQL)
         .bind(i64::from(limit))
@@ -289,7 +302,7 @@ pub(super) async fn live_jobs(db: &mut PgConnection, limit: u16) -> AppResult<Ve
 }
 
 pub(super) const LIVE_COMPANIES_SQL: &str = concat!(
-    "SELECT job.company_id,capacity.job_limit",
+    "SELECT job.company_id,tenant.source_company_id,capacity.job_limit",
     live_jobs!(),
     "LIMIT $1"
 );

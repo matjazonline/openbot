@@ -1,0 +1,1 @@
+cargo fmt --all -- --check and git diff --check passed.

@@ -41,6 +41,14 @@ pub(super) async fn capture_on(
     tx: &mut Transaction<'_, Postgres>,
     scope: AgentPublicationScope,
 ) -> AppResult<(AgentDraftRevision, ResolvedAgentDefinition)> {
+    capture_with_ceiling_on(tx, scope, None).await
+}
+
+pub(super) async fn capture_with_ceiling_on(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: AgentPublicationScope,
+    setup_ceiling: Option<crate::entities::access_level::AccessLevel>,
+) -> AppResult<(AgentDraftRevision, ResolvedAgentDefinition)> {
     let row: DraftRow = sqlx::query_as(
         "SELECT draft_revision,slug::text AS slug,system_prompt,provider,model,native_permissions \
          FROM agents WHERE company_id=$1 AND id=$2",
@@ -71,12 +79,17 @@ pub(super) async fn capture_on(
     .await?;
     let tools = super::tools::resolve_tools(tx, scope.company, &bindings, model.is_none()).await?;
     let skills = capture_skills(tx, scope).await?;
-    let clearance = super::super::workflow::knowledge::actor_level_on(
-        tx,
-        scope.company,
-        Some(scope.actor.user_id()),
-    )
-    .await?;
+    let clearance = match setup_ceiling {
+        Some(ceiling) => ceiling,
+        None => {
+            super::super::workflow::knowledge::actor_level_on(
+                tx,
+                scope.company,
+                Some(scope.actor.user_id()),
+            )
+            .await?
+        }
+    };
     if skills
         .iter()
         .any(|entry| entry.skill.access_level > clearance)

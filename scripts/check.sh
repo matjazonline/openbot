@@ -170,6 +170,8 @@ fi
 gate "Formatting" cargo fmt --all -- --check
 gate "Patch whitespace" git diff HEAD --check
 gate "Transport abstraction boundary" transport_boundary
+gate "Sandbox egress boundary tests" scripts/tests/sandbox-egress-boundary.sh
+gate "Sandbox egress boundary" scripts/sandbox-egress-boundary-check.sh
 gate "Workflow sample boundary tests" python3 scripts/tests/workflow-sample-boundary.py
 gate "Workflow sample boundary" python3 scripts/workflow-sample-boundary.py
 gate "Integration boundary tests" python3 scripts/tests/integration-boundary.py
@@ -188,6 +190,16 @@ gate "SQLx metadata matches migrated schema" \
   env SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets
 gate "Compile tests" cargo test --locked --offline --all-targets --no-run
 gate "Query statistics prerequisites" check_query_statistics
+check_sandbox_reference_inventory() {
+  local reference_case=sandbox_instantiate_cost_reference_statement_and_row_bounds
+  scripts/test-network-isolation.sh cargo test --locked --offline --lib "$reference_case" -- --ignored --list \
+    | tee "$check_work/sandbox-reference-inventory"
+  grep -Eq "(^|::)$reference_case: test$" "$check_work/sandbox-reference-inventory"
+}
+gate "Sandbox reference cases are registered" check_sandbox_reference_inventory
+gate "Sandbox reference mutation and statement bounds" \
+  scripts/test-network-isolation.sh cargo test --locked --offline --lib \
+  sandbox_instantiate_cost_reference_statement_and_row_bounds -- --ignored --test-threads=1 --nocapture
 gate "Integration conformance families are registered" check_conformance_inventory
 # source_modules and the non-ignored browser fixture producers run here once.
 gate "Database-backed test suite (isolated network)" \

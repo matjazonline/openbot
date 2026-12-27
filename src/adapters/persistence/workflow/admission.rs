@@ -25,6 +25,11 @@ impl WorkflowAdmission for PostgresPersistence {
         }
 
         let mut tx = self.pool.begin().await?;
+        crate::adapters::persistence::company::sandbox::require_production_on(
+            &mut tx,
+            command.company_id().as_uuid(),
+        )
+        .await?;
         if command.admission_claim().is_some() {
             sqlx::query("SET LOCAL lock_timeout = '5s'")
                 .execute(&mut *tx)

@@ -125,7 +125,7 @@ async fn initialize_action_on_claim(
         run: scope.run,
         execution: scope.execution,
     });
-    action.context.actor = f.binding.target.actor.user_id();
+    action.context.actor = f.binding.target.actor.user_id().into();
     action.contract.policy.recovery = recovery;
     action.arguments = arguments;
     let intent = ActionService::new(f.persistence().clone())

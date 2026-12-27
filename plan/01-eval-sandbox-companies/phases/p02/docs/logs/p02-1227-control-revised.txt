@@ -1,0 +1,24 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 6 tests
+test adapters::persistence::knowledge::tests::search::sandbox_memory_wall_knowledge_ranks_only_sandbox_owned_rows_within_ceiling ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_controlled_review_replays_one_submission_and_successor ... ok
+test adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_native_http_captures_no_fixture_and_replays_without_provider_entry ... FAILED
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_identity_controlled_reply_settles_exact_wait_and_replays ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_memory_wall_workflow_load_and_save_use_scoped_fixtures_without_memory_service ... ok
+test adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_scripted_attempt_decision_requires_its_bound_eval_run ... ok
+
+failures:
+
+---- adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_native_http_captures_no_fixture_and_replays_without_provider_entry stdout ----
+
+thread 'adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_native_http_captures_no_fixture_and_replays_without_provider_entry' (16187064) panicked at src/adapters/persistence/workflow/http_tests.rs:357:10:
+called `Result::unwrap()` on an `Err` value: NotFound("Workflow resource")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_native_http_captures_no_fixture_and_replays_without_provider_entry
+
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 6538 filtered out; finished in 5.07s
+

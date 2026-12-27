@@ -1,0 +1,6 @@
+Guarded discovery: 409 main plus 3 supplemental cases.
+Observed exact successes: 11 targeted, 398 remaining, 3 supplemental.
+All 412 distinct names match discovery; zero failures, omissions or duplicate cases.
+All 269 cases from the R1 main and supplemental discovery are present in R2.
+R2 adds 143 cases to the inherited R1 inventory.
+The original twelve D4 replays and separate historical roster failure all pass on this candidate.

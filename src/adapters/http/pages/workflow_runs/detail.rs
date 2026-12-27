@@ -345,7 +345,7 @@ fn facts(view: &RunPaneView<'_>) -> String {
         draft = run.draft_revision,
         binding = short_id(summary.binding.as_uuid()),
         association = escape_html_text(&association),
-        actor = escape_html_text(&person(view.people, summary.actor)),
+        actor = escape_html_text(&execution_actor(view.people, summary.actor)),
     )
 }
 
@@ -868,7 +868,20 @@ fn event_entry(
                 .as_deref()
                 .map(|state| format!(" ({state})"))
                 .unwrap_or_default(),
-            person(people, event.actor)
+            execution_actor(people, event.actor)
         ),
+    }
+}
+
+fn execution_actor(
+    people: &HashMap<Uuid, String>,
+    actor: crate::application::workflow::actions::ExecutionActor,
+) -> String {
+    use crate::application::workflow::actions::ExecutionActor;
+    match actor {
+        ExecutionActor::User(user) => person(people, user),
+        ExecutionActor::StandIn { standin_principal } => {
+            format!("Stand-in {}", short_id(standin_principal))
+        }
     }
 }

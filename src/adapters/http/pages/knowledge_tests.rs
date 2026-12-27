@@ -9,6 +9,9 @@ fn dump_knowledge_browser_fixtures() {
     std::fs::create_dir_all(&root).unwrap();
     let user_id = Uuid::from_u128(1);
     let company = Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         allow_agent_procedures: false,
         id: Uuid::from_u128(2),
         user_id,

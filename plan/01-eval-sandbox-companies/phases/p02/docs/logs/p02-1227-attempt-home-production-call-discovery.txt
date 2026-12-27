@@ -1,0 +1,4 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::workflow::tests::message_tests::goal_budget_tests::goal_rollup_counts_waits_calls_and_spend_match_the_rows: test
+
+1 test, 0 benchmarks

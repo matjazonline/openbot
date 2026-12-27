@@ -149,8 +149,7 @@ pub struct ProductionHandler {
     history: WorkflowHistoryRuntime<PostgresPersistence>,
     watch_skip: WatchSkipRuntime<PostgresPersistence>,
     learning_steps: LearningStepsRuntime<PostgresPersistence>,
-    /// Present only while the memory service is configured.
-    memory: Option<crate::application::workflow::memory::MemoryStepRuntime<PostgresPersistence>>,
+    memory: crate::application::workflow::memory::MemoryStepRuntime<PostgresPersistence>,
     local_agent: crate::application::local_agents::workflow::LocalAgentHandler<
         crate::adapters::persistence::workflow::local_agents::PostgresLocalAgentWorkflow,
     >,
@@ -161,8 +160,8 @@ impl ProductionHandler {
         if self.jev.supports(kind) {
             return Some(&self.jev);
         }
-        if let Some(memory) = self.memory.as_ref().filter(|memory| memory.supports(kind)) {
-            return Some(memory);
+        if self.memory.supports(kind) {
+            return Some(&self.memory);
         }
         let handlers: [&dyn WorkflowHandler; 8] = [
             &self.agent,
@@ -286,6 +285,11 @@ fn compose_tools(
         .with_goal_status(Arc::new(persistence.clone()))
         .with_run_diagnostics(Arc::new(persistence.clone()))
         .with_propose_learning(Arc::new(persistence.clone()))
+        .with_memory(Arc::new(
+            crate::application::workflow::memory_tools::MemoryToolRuntime::unconfigured(Arc::new(
+                persistence.clone(),
+            )),
+        ))
         .with_channel_calls(Arc::new(
             crate::application::workflow::channel_call_views::MonitoredChannelCalls::new(
                 Arc::new(persistence.clone()),
@@ -336,7 +340,9 @@ fn compose_handler(
         history: WorkflowHistoryRuntime::new(persistence.clone()),
         watch_skip: WatchSkipRuntime::new(persistence.clone()),
         learning_steps: LearningStepsRuntime::new(persistence.clone()),
-        memory: None,
+        memory: crate::application::workflow::memory::MemoryStepRuntime::unconfigured(
+            persistence.clone(),
+        ),
         local_agent: crate::application::local_agents::workflow::LocalAgentHandler::new(
             crate::adapters::persistence::workflow::local_agents::PostgresLocalAgentWorkflow::new(
                 persistence.clone(),
@@ -475,11 +481,9 @@ impl WorkflowEngine {
                 Arc::new(self.services.persistence.clone()),
             ));
         let handler = Arc::get_mut(&mut self.handler).expect("engine composition precedes sharing");
-        handler.memory = Some(
-            crate::application::workflow::memory::MemoryStepRuntime::new(
-                self.services.persistence.clone(),
-                client.clone(),
-            ),
+        handler.memory = crate::application::workflow::memory::MemoryStepRuntime::new(
+            self.services.persistence.clone(),
+            client.clone(),
         );
         // Automatic recall (E7) and the agent memory tools (E5) share the client and persistence.
         handler.agent.set_recall(Arc::new(
@@ -857,10 +861,9 @@ mod tests {
         WorkflowEngine::for_tests(persistence)
     }
 
-    /// Every registered step kind that needs a handler has one here, or publication refuses it
-    /// (p08 D1.8); and nothing is both.
+    /// The local and remote execution paths share one dispatcher for every registered I/O kind.
     #[tokio::test]
-    async fn production_handler_covers_every_io_kind_or_refuses_it() {
+    async fn production_handler_covers_every_io_kind() {
         let engine = engine();
         for kind in TYPES {
             if !is_io_kind(kind) {
@@ -869,11 +872,7 @@ mod tests {
             let handled = engine
                 .handler()
                 .supports(&WorkflowStepKind(kind.to_string()));
-            let refused = UNHANDLED_STEP_KINDS.contains(&kind);
-            assert!(
-                handled != refused,
-                "{kind}: handled={handled} refused={refused}"
-            );
+            assert!(handled, "{kind}");
         }
     }
 

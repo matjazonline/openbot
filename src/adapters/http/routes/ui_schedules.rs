@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use axum::{
     Form, Router,
-    extract::{FromRequestParts, Path, Query},
+    extract::{FromRequestParts, Path, Query, State},
     http::request::Parts,
     response::{Html, IntoResponse, Response},
     routing::get,
@@ -27,12 +27,17 @@ use crate::{
         },
     },
     app_error::{AppError, AppResult},
+    application::workflow::{
+        IdempotencyKey, WorkflowActor,
+        sandbox_control::{SandboxController, SandboxScheduleFire},
+    },
+    domain::workflow::CompanyId,
     entities::{
         company::{Company, CompanyAccess},
         schedule::ScheduleRun,
         value_objects::EmailAddress,
     },
-    infra::config::AppConfig,
+    infra::{config::AppConfig, workflow::WorkflowServices},
     use_cases::{
         channel::ChannelUseCases,
         company::CompanyUseCases,
@@ -55,6 +60,7 @@ pub(crate) const SCHEDULE_UI_PATHS: &[&str] = &[
     "/ui/schedules/{id}/edit",
     "/ui/schedules/{id}/run-now",
     "/ui/schedules/{id}/toggle",
+    "/ui/schedules/{id}/sandbox-fire",
 ];
 
 pub fn router() -> Router<AppState> {
@@ -75,6 +81,10 @@ pub fn router() -> Router<AppState> {
         .route(SCHEDULE_UI_PATHS[5], get(edit_schedule_pane))
         .route(SCHEDULE_UI_PATHS[6], axum::routing::post(run_schedule_now))
         .route(SCHEDULE_UI_PATHS[7], axum::routing::post(toggle_schedule))
+        .route(
+            SCHEDULE_UI_PATHS[8],
+            axum::routing::post(fire_sandbox_schedule),
+        )
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -210,6 +220,10 @@ impl SchedulesWorkspace {
             .await?;
 
         let (runs, has_next) = self.runs_page(company_id, schedule.id, page).await?;
+        let access = self
+            .company_use_cases
+            .readable_company(self.user_id, company_id)
+            .await?;
 
         let props = pages::ScheduleRunsColumnProps {
             company_id,
@@ -218,6 +232,7 @@ impl SchedulesWorkspace {
             runs: &runs,
             page,
             has_next,
+            sandbox_control: access.company.sandbox_display.is_some(),
         };
         let html = match render {
             RunsColumnRender::LiveRegion => {
@@ -308,6 +323,7 @@ async fn schedules_page(
                 runs: &display_runs,
                 page: page_num,
                 has_next,
+                sandbox_control: company.sandbox_display.is_some(),
             },
             pages::FragmentSwap::Inline,
         );
@@ -482,6 +498,26 @@ async fn run_schedule_now(
 }
 
 #[instrument(skip_all)]
+async fn fire_sandbox_schedule(
+    workspace: SchedulesWorkspace,
+    State(workflow): State<Arc<WorkflowServices>>,
+    Path(id): Path<Uuid>,
+    Form(form): Form<ScheduleActionForm>,
+) -> AppResult<Html<String>> {
+    workflow
+        .fire_sandbox_schedule(
+            SandboxController::Operator(WorkflowActor::authenticated(workspace.user_id)?),
+            &SandboxScheduleFire {
+                company: CompanyId::new(form.company_id),
+                schedule: id,
+                key: IdempotencyKey::parse(run_now_key(form.command_key))?,
+            },
+        )
+        .await?;
+    workspace.runs_column(form.company_id, id, form.page).await
+}
+
+#[instrument(skip_all)]
 async fn toggle_schedule(
     workspace: SchedulesWorkspace,
     Path(id): Path<Uuid>,
@@ -646,6 +682,9 @@ mod tests {
 
     fn test_company() -> Company {
         Company {
+            kind: crate::entities::company::CompanyKind::Production,
+            source_company_id: None,
+            sandbox_display: None,
             allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: Uuid::new_v4(),
@@ -758,6 +797,7 @@ mod tests {
                     runs: std::slice::from_ref(&run),
                     page: 1,
                     has_next: true,
+                    sandbox_control: true,
                 },
                 FragmentSwap::Inline,
             ),
@@ -846,6 +886,7 @@ mod tests {
                 runs: &runs,
                 page: 1,
                 has_next: false,
+                sandbox_control: false,
             },
             FragmentSwap::Inline,
         );
@@ -873,7 +914,10 @@ mod tests {
             runs: &runs,
             page: 1,
             has_next: false,
+            sandbox_control: true,
         });
+        assert!(refresh.contains("/sandbox-fire"));
+        assert!(refresh.contains("Fire in sandbox"));
         assert!(refresh.contains(r#"id="schedule-runs-column""#));
         assert!(!refresh.contains("hx-trigger"));
         assert!(!refresh.contains(r#"id="schedule-runs-live""#));

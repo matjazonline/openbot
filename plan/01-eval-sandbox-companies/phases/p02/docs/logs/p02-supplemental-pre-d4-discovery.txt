@@ -1,0 +1,16 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::workflow::tests::external_triggers_e2e_tests::external_triggers_e2e_adversarial_webhook_security_and_admission: test
+adapters::persistence::workflow::tests::external_triggers_e2e_tests::external_triggers_e2e_blueprint_portability_sandbox_wall_and_cross_unit_rbac: test
+adapters::persistence::workflow::tests::external_triggers_e2e_tests::external_triggers_e2e_change_watcher_crm_journey_and_refusal_work_queue: test
+adapters::persistence::workflow::tests::external_triggers_e2e_tests::external_triggers_e2e_competing_claimants_and_live_secret_rotation: test
+application::services::inbound_event_worker::tests::a_company_has_as_many_inbound_events_at_once_as_its_limit: test
+application::services::inbound_event_worker::tests::a_superseded_commit_retries_and_a_conflict_does_not: test
+application::services::inbound_event_worker::tests::claimed_batches_are_round_robin_by_company_and_installation: test
+application::services::inbound_event_worker::tests::lease_loss_cancels_the_real_decode_commit_future: test
+application::services::inbound_event_worker::tests::shutdown_between_iterations_returns_without_an_orphaned_loop: test
+application::services::inbound_event_worker::tests::shutdown_cancels_and_awaits_active_work: test
+application::services::inbound_event_worker::tests::shutdown_during_active_work_cancels_the_decode_future_before_returning: test
+application::workflow::watcher_dry_run_limit::tests::one_start_per_watcher_per_interval_and_two_per_company: test
+application::workflow::watcher_dry_run_limit::tests::the_watcher_memory_stays_bounded: test
+
+13 tests, 0 benchmarks

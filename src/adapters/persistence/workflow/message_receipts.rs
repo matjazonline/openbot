@@ -568,8 +568,8 @@ pub(in crate::adapters::persistence) async fn room_email_receiver_on(
     recipient: &str,
 ) -> AppResult<Option<RoomEmailReceiver>> {
     let candidates: Vec<RoomEmailReceiver> = sqlx::query_as(
-        "SELECT principal.kind, member.role AS membership, member.access_level::smallint AS access_level, \
-                COALESCE(company.user_id = principal.user_id, false) AS is_owner, \
+        "SELECT principal.kind, member.role AS membership, member.content_access_level::smallint AS access_level, \
+                COALESCE(member.role = 'owner', false) AS is_owner, \
                 EXISTS (SELECT 1 FROM room_members AS roster WHERE roster.company_id=$1 AND roster.channel_id=$2 \
                           AND roster.principal_id=principal.id) AS listed \
            FROM principals AS principal \

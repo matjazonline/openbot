@@ -62,10 +62,36 @@ pub(super) async fn deliver_within(
     .map_err(|_| AppError::DatabaseTimeout("Workflow reply delivery ran out of time".into()))?
 }
 
-async fn deliver_on(
+pub(in crate::adapters::persistence) async fn deliver_on(
     tx: &mut Transaction<'_, Postgres>,
     delivery: &IngressReply,
 ) -> AppResult<ReplyIngress> {
+    if sandbox_run::is_sandbox_on(tx, delivery.company).await? {
+        let controlled: bool = sqlx::query_scalar(
+            "SELECT EXISTS(
+                 SELECT 1 FROM workflow_message_intents AS intent
+                 JOIN sandbox_control_receipts AS receipt ON receipt.company_id=intent.company_id
+                    AND receipt.id=intent.sandbox_control_id
+                 JOIN messages AS message ON message.company_id=intent.company_id
+                    AND message.id=intent.message_id AND message.sandbox_control_id=receipt.id
+                 JOIN workflow_waits AS wait ON wait.company_id=receipt.company_id
+                    AND wait.run_id=receipt.target_reply_run_id AND wait.id=receipt.target_wait_id
+                WHERE intent.company_id=$1 AND intent.id=$2 AND intent.thread_id=$3
+                    AND receipt.kind='reply' AND receipt.target_reply_message_id=$4
+                    AND receipt.author_principal_id=$5 AND message.author_principal_id=$5
+                    AND (receipt.result_message_id IS NULL OR receipt.result_message_id=message.id))",
+        )
+        .bind(delivery.company.as_uuid())
+        .bind(delivery.event.0)
+        .bind(delivery.thread)
+        .bind(delivery.answers.as_uuid())
+        .bind(delivery.responder)
+        .fetch_one(&mut **tx)
+        .await?;
+        if !delivery.in_app || !controlled {
+            return Ok(ReplyIngress::Unmatched);
+        }
+    }
     if let Some(result) = channel_question_replies::deliver_on(tx, delivery).await? {
         return Ok(result);
     }

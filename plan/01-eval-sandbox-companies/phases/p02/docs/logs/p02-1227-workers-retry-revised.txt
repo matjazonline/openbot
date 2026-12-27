@@ -1,0 +1,33 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 9 tests
+test adapters::persistence::knowledge::tests::search::sandbox_memory_wall_knowledge_ranks_only_sandbox_owned_rows_within_ceiling ... ok
+test adapters::persistence::company::sandbox::tests::sandbox_visibility_keeps_company_lists_and_attribution_production_only ... ok
+test adapters::persistence::memory::lifecycle_tests::memory_integration_reconciler_provisions_the_tenant_and_a_namespace_credential ... FAILED
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_controlled_review_replays_one_submission_and_successor ... ok
+test adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_native_http_captures_no_fixture_and_replays_without_provider_entry ... FAILED
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_resend_webhook_accepts_a_member_once_and_bounces_mixed_mail_with_its_cause ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_identity_controlled_reply_settles_exact_wait_and_replays ... ok
+test adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_scripted_attempt_decision_requires_its_bound_eval_run ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_memory_wall_workflow_load_and_save_use_scoped_fixtures_without_memory_service ... ok
+
+failures:
+
+---- adapters::persistence::memory::lifecycle_tests::memory_integration_reconciler_provisions_the_tenant_and_a_namespace_credential stdout ----
+
+thread 'adapters::persistence::memory::lifecycle_tests::memory_integration_reconciler_provisions_the_tenant_and_a_namespace_credential' (16236902) panicked at src/adapters/persistence/memory/lifecycle_tests.rs:208:10:
+called `Result::unwrap()` on an `Err` value: Database(PgDatabaseError { severity: Error, code: "23514", message: "This resource requires a production company", detail: None, hint: None, position: None, where: Some("PL/pgSQL function guard_production_external_row() line 4 at RAISE"), schema: None, table: None, column: None, data_type: None, constraint: Some("sandbox_production_external_row"), file: Some("pl_exec.c"), line: Some(3939), routine: Some("exec_stmt_raise") })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_native_http_captures_no_fixture_and_replays_without_provider_entry stdout ----
+
+thread 'adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_native_http_captures_no_fixture_and_replays_without_provider_entry' (16236937) panicked at src/adapters/persistence/workflow/http_tests.rs:392:6:
+called `Result::unwrap()` on an `Err` value: Database(PgDatabaseError { severity: Error, code: "55006", message: "cannot ALTER TABLE \"workflow_action_intents\" because it has pending trigger events", detail: None, hint: None, position: None, where: None, schema: None, table: None, column: None, data_type: None, constraint: None, file: Some("tablecmds.c"), line: Some(4457), routine: Some("CheckTableNotInUse") })
+
+
+failures:
+    adapters::persistence::memory::lifecycle_tests::memory_integration_reconciler_provisions_the_tenant_and_a_namespace_credential
+    adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_native_http_captures_no_fixture_and_replays_without_provider_entry
+
+test result: FAILED. 7 passed; 2 failed; 0 ignored; 0 measured; 6535 filtered out; finished in 9.24s
+

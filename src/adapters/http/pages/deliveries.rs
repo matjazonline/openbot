@@ -422,6 +422,10 @@ fn delivery_state(entry: &DeliveryEntry) -> String {
                 None => "Delivered".to_string(),
             },
         ),
+        DeliveryStatus::SandboxIntercepted => (
+            "alert-info",
+            "The sandbox captured the delivery for inspection.".to_string(),
+        ),
         DeliveryStatus::Sending => (
             "alert-info",
             "Claimed by a delivery worker and being handed to the provider now.".to_string(),
@@ -591,6 +595,7 @@ fn delivery_status_style(status: DeliveryStatus) -> &'static str {
         DeliveryStatus::Retryable => "badge-warning",
         DeliveryStatus::Sending => "badge-info animate-pulse",
         DeliveryStatus::Delivered => "badge-success",
+        DeliveryStatus::SandboxIntercepted => "badge-info",
         DeliveryStatus::OutcomeUnknown | DeliveryStatus::DeadLetter => "badge-error",
     }
 }
@@ -600,6 +605,7 @@ fn part_status_style(status: DeliveryPartStatus) -> &'static str {
         DeliveryPartStatus::Prepared | DeliveryPartStatus::Retryable => "badge-warning",
         DeliveryPartStatus::Sending => "badge-info animate-pulse",
         DeliveryPartStatus::Delivered => "badge-success",
+        DeliveryPartStatus::SandboxIntercepted => "badge-info",
         DeliveryPartStatus::OutcomeUnknown | DeliveryPartStatus::Dead => "badge-error",
     }
 }
@@ -609,6 +615,7 @@ fn part_status_label(status: DeliveryPartStatus) -> &'static str {
         DeliveryPartStatus::Prepared => "Frozen",
         DeliveryPartStatus::Sending => "Sending",
         DeliveryPartStatus::Delivered => "Delivered",
+        DeliveryPartStatus::SandboxIntercepted => "Captured in sandbox",
         DeliveryPartStatus::OutcomeUnknown => "Unconfirmed",
         DeliveryPartStatus::Retryable => "Retrying",
         DeliveryPartStatus::Dead => "Dead",

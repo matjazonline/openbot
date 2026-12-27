@@ -108,6 +108,7 @@ pub trait McpCredentialPersistence: Send + Sync {
 
 #[async_trait]
 pub trait McpPersistence: Send + Sync {
+    async fn require_mcp_destination(&self, company: Uuid) -> AppResult<()>;
     async fn set_mcp_level(
         &self,
         command: crate::application::workflow::connection_level::ConnectionLevelCommand,
@@ -239,6 +240,18 @@ impl McpUseCases {
             access_level: access.access_level,
         })
     }
+    pub async fn connection_company(
+        &self,
+        user: Uuid,
+        company: Uuid,
+    ) -> AppResult<crate::entities::company::Company> {
+        Ok(
+            super::company::administered_company(self.companies.as_ref(), user, company)
+                .await?
+                .company,
+        )
+    }
+
     /// The units whose connections this person configures (Plan07, user decision a); entry
     /// needs some unit, and each connection is then checked against its own unit.
     async fn managed_units(&self, user: Uuid, company: Uuid) -> AppResult<Vec<Uuid>> {
@@ -449,6 +462,9 @@ impl McpUseCases {
             ));
         }
         self.managed_unit(user, current).await?;
+        self.catalog
+            .require_mcp_destination(current.company_id)
+            .await?;
         if matches!(current.auth, McpAuth::Integration(_)) {
             return self.discovery.refresh(user, owner, current).await;
         }

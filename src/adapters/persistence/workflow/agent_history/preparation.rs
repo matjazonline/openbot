@@ -10,7 +10,7 @@ use crate::application::workflow::{
 use crate::entities::access_level::AccessLevel;
 
 pub(super) struct LockedAgent {
-    pub actor: WorkflowActor,
+    pub actor: BindingRunAs,
     pub facts: scope::Facts,
     pub selection: ResolvedAgent,
 }
@@ -267,26 +267,42 @@ pub(super) async fn locked_on(
         run: fence.scope.run,
         execution: fence.scope.execution,
     };
-    let actor = action_authority::prelock_on(tx, action)
-        .await?
-        .ok_or_else(missing)?;
+    let actor = if sandbox_run::is_sandbox_on(tx, action.company).await? {
+        lease::lock_lease_company_on(tx, action.company).await?;
+        sandbox_run::current_seat_on(tx, action.company, action.run)
+            .await?
+            .0
+    } else {
+        BindingRunAs::User(
+            action_authority::prelock_on(tx, action)
+                .await?
+                .ok_or_else(missing)?,
+        )
+    };
     let facts = scope::facts_on(tx, action, actor).await?;
     let association = association::association_from_columns(association::AssociationColumns {
         channel_id: facts.channel_id,
         principal_id: facts.principal_id,
         thread_id: facts.thread_id,
     })?;
-    let selection =
-        agent_manifest::execution_selection_on(tx, action, actor, &facts.bundle).await?;
-    agent_authority::check_execution_on(tx, action, selection.agent(), selection.mode()).await?;
-    super::super::agent_preparation::authorize_model_source_on(
+    let selection = agent_manifest::execution_selection_owned_on(
         tx,
         action,
-        actor,
-        association,
-        selection.agent().agent_id,
+        &facts.bundle,
+        super::super::row_locks::RowLocks::Wait,
     )
     .await?;
+    agent_authority::check_execution_on(tx, action, selection.agent(), selection.mode()).await?;
+    if let BindingRunAs::User(actor) = actor {
+        super::super::agent_preparation::authorize_model_source_on(
+            tx,
+            action,
+            actor,
+            association,
+            selection.agent().agent_id,
+        )
+        .await?;
+    }
     // Global account/company/association/agent authority precedes the native local fence.
     if !checkpoints::lock_owner(tx, fence, bound).await? {
         return Err(ownership_lost());
@@ -318,8 +334,9 @@ pub(super) async fn candidate_on(
         run: claim.fence.scope.run,
         execution: claim.fence.scope.execution,
     };
-    if super::super::gmail_runtime::verify_agent_on(tx, action, &facts.bundle, &facts.inputs)
-        .await?
+    if actor.user().is_some()
+        && super::super::gmail_runtime::verify_agent_on(tx, action, &facts.bundle, &facts.inputs)
+            .await?
     {
         let prepared = prepared.for_google_mail()?;
         let restored = restore_model_only_on(tx, claim.fence, prepared.clone()).await?;
@@ -461,7 +478,7 @@ pub(super) async fn candidate_on(
 async fn practice_ceiling_on(
     db: &mut PgConnection,
     fence: WorkflowFence,
-    actor: WorkflowActor,
+    actor: BindingRunAs,
     context: Option<&Context>,
 ) -> AppResult<AccessLevel> {
     let scope = fence.scope;
@@ -487,10 +504,16 @@ async fn practice_ceiling_on(
         }
         Some(
             AgentConversationBoundary::PrivateSession { .. }
-            | AgentConversationBoundary::ChildBranch { .. },
+            | AgentConversationBoundary::ChildBranch { .. }
+            | AgentConversationBoundary::SandboxRun { .. },
         ) => {
-            super::super::knowledge::actor_level_on(db, scope.company, Some(actor.user_id()))
-                .await?
+            super::super::knowledge::run_seat_level_on(
+                db,
+                scope.company,
+                scope.run,
+                actor.columns().0,
+            )
+            .await?
         }
         None => super::super::knowledge::destination_level_on(db, scope.company, scope.run).await?,
     };

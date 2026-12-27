@@ -47,7 +47,7 @@ pub(super) async fn create(
             run: command.proposed_run_id(),
             binding: command.binding(),
             association: command.association(),
-            actor_id: command.actor().user_id(),
+            seat: RunSeat::User(command.actor().user_id()),
             trigger: command.trigger().trigger_id(),
             correlation: command.causality().correlation_id().as_uuid(),
             input: command.input(),
@@ -100,7 +100,7 @@ pub(super) async fn create(
         tx,
         command.company_id(),
         command.proposed_run_id(),
-        command.actor().user_id(),
+        Some(command.actor().user_id()),
     )
     .await?;
     agent_history_sessions::capture(tx, command).await?;
@@ -137,6 +137,43 @@ pub(super) struct ParentLink {
 /// One run row, shared by external admission and the runtime child writer (07-D1 §D1.2).
 /// The configured binding supplies the frozen bundle, parameters and resources; its binding
 /// identity is the admitting binding, or the parent's for a child (provenance only).
+#[derive(Clone, Copy)]
+pub(super) enum RunSeat {
+    User(Uuid),
+    StandIn {
+        principal: Uuid,
+        incarnation: Uuid,
+        control: Uuid,
+    },
+}
+
+impl RunSeat {
+    pub(super) fn columns(self) -> (Option<Uuid>, Option<Uuid>, Option<Uuid>, Option<Uuid>) {
+        match self {
+            Self::User(user) => (Some(user), None, None, None),
+            Self::StandIn {
+                principal,
+                incarnation,
+                control,
+            } => (None, Some(principal), Some(incarnation), Some(control)),
+        }
+    }
+
+    pub(super) fn from_columns(
+        values: (Option<Uuid>, Option<Uuid>, Option<Uuid>, Option<Uuid>),
+    ) -> AppResult<Self> {
+        match values {
+            (Some(user), None, None, None) => Ok(Self::User(user)),
+            (None, Some(principal), Some(incarnation), Some(control)) => Ok(Self::StandIn {
+                principal,
+                incarnation,
+                control,
+            }),
+            _ => Err(invalid()),
+        }
+    }
+}
+
 pub(super) struct RunRow<'a> {
     pub knowledge: crate::entities::access_level::RunKnowledge,
     /// Whether `knowledge.content()` accounts for everything the run starts with (phase 05 E3).
@@ -145,7 +182,7 @@ pub(super) struct RunRow<'a> {
     pub run: RunId,
     pub binding: &'a ConfiguredBinding,
     pub association: RelatedAssociation,
-    pub actor_id: Uuid,
+    pub seat: RunSeat,
     pub trigger: TriggerId,
     pub correlation: Uuid,
     pub input: &'a Value,
@@ -216,20 +253,22 @@ pub(super) async fn insert_run(db: &mut PgConnection, row: &RunRow<'_>) -> AppRe
     } else {
         admission::ADMISSION_DEADLINE_SECONDS
     };
+    let (actor_id, standin, incarnation, control) = row.seat.columns();
     sqlx::query(
         "INSERT INTO workflow_runs (company_id, id, binding_id, binding_revision, workflow_id, version_id, \
          channel_id, thread_id, actor_id, trigger_id, correlation_id, bundle_digest, input, params, resources, \
          max_steps, max_context_bytes, deadline, parent_run_id, parent_execution_id, rerun_of_run_id, \
          delivery_policy, knowledge_ceiling, content_level, content_exact, escalation, principal_id, native_mcp_call_id, \
-         goal_unit_id, is_learning_pass, learning_external_input, google_selection) \
+         goal_unit_id, is_learning_pass, learning_external_input, google_selection, \
+         actor_standin_principal_id, actor_standin_membership_id, origin_sandbox_control_id) \
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17, \
          COALESCE($18, CURRENT_TIMESTAMP + make_interval(secs => $19)), $20, $21, $22, $23, $24::smallint, $25::smallint, $26, $27, $28, $29, $30, $31, \
          COALESCE((SELECT parent.learning_external_input FROM workflow_runs AS parent \
-                     WHERE parent.company_id = $1 AND parent.id = $20), false), $32)",
+                     WHERE parent.company_id = $1 AND parent.id = $20), false), $32, $33, $34, $35)",
     ).bind(row.company.as_uuid()).bind(row.run.as_uuid())
         .bind(row.binding.id().as_uuid()).bind(revision(row.binding.revision().get())?)
         .bind(definition.workflow_id.as_uuid()).bind(definition.version_id.as_uuid()).bind(association.channel_id).bind(association.thread_id)
-        .bind(row.actor_id).bind(row.trigger.as_uuid())
+        .bind(actor_id).bind(row.trigger.as_uuid())
         .bind(row.correlation).bind(digest.as_bytes())
         .bind(row.input).bind(row.binding.params()).bind(resources)
         .bind(i32::try_from(definition.limits.max_steps).map_err(|_| invalid())?)
@@ -246,7 +285,7 @@ pub(super) async fn insert_run(db: &mut PgConnection, row: &RunRow<'_>) -> AppRe
         .bind(row.native_mcp_call.map(crate::domain::local_agents::NativeMcpCallId::as_uuid))
         .bind(row.goal.map(crate::entities::department::DepartmentId::as_uuid))
         .bind(is_learning_pass)
-        .bind(&row.google_selection)
+        .bind(&row.google_selection).bind(standin).bind(incarnation).bind(control)
         .execute(db).await?;
     Ok(())
 }
@@ -293,7 +332,7 @@ pub(super) async fn insert_admitted(
     db: &mut PgConnection,
     company: CompanyId,
     run: RunId,
-    actor_id: Uuid,
+    actor_id: Option<Uuid>,
 ) -> AppResult<()> {
     sqlx::query(
         "INSERT INTO workflow_run_events (company_id, run_id, sequence, event_kind, actor_id) \

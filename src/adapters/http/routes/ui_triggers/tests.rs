@@ -168,6 +168,9 @@ fn ui_triggers_authoring_pages_only_target_routed_paths_and_escape_hostile_html(
     let hostile = concat!("<script>", "alert('xss')</script>\" onmouseover=\"x");
     let now = Utc::now();
     let company = Company {
+        kind: crate::entities::company::CompanyKind::Production,
+        source_company_id: None,
+        sandbox_display: None,
         allow_agent_procedures: false,
         channel_defaults: Default::default(),
         id: company_id,

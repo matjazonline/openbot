@@ -38,6 +38,7 @@ fn delivery_link(
         DeliveryStatus::DeadLetter => {
             " Delivery needs attention; earlier accepted parts remain in history."
         }
+        DeliveryStatus::SandboxIntercepted => " The sandbox captured this delivery for inspection.",
         DeliveryStatus::Pending | DeliveryStatus::Sending => "",
     };
     let may_inspect = match access {

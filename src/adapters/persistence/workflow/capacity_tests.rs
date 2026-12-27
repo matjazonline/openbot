@@ -301,12 +301,16 @@ async fn workflow_capacity_count_prunes_retained_terminal_history() {
     let query = crate::adapters::persistence::workflow::fair_polling::company_query();
     let selected: Uuid = sqlx::query_scalar(&query)
         .bind(None::<Uuid>)
+        .bind(false)
+        .bind(Vec::<Uuid>::new())
         .fetch_one(p.pool())
         .await
         .unwrap();
     assert_eq!(selected, waiting.company.as_uuid());
     let plan: Vec<String> = sqlx::query_scalar(&format!("EXPLAIN (ANALYZE, BUFFERS) {query}"))
         .bind(None::<Uuid>)
+        .bind(false)
+        .bind(Vec::<Uuid>::new())
         .fetch_all(p.pool())
         .await
         .unwrap();

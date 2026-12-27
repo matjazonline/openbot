@@ -151,7 +151,7 @@ async fn bootstrap_on(
         .ok_or_else(missing)?;
     // A native binding runs as whoever bootstraps it; a room member binding runs as the room's
     // actor, which the binding writer already checked (09R-P03-D1 D1.4).
-    if member.is_none() && binding_state.configuration.run_as() != actor {
+    if member.is_none() && binding_state.configuration.run_as() != actor.into() {
         return Err(conflict());
     }
     let request = ConfigureChannelReply {
@@ -172,6 +172,77 @@ async fn bootstrap_on(
         approval_policy: None,
     };
     write_settings(tx, &request, member, &state).await
+}
+
+pub(in crate::adapters::persistence) async fn save_setup_response_on(
+    tx: &mut Transaction<'_, Postgres>,
+    request: &ConfigureChannelReply,
+    member: Option<PrincipalId>,
+    authority: &crate::adapters::persistence::company::sandbox::BindingSetupAuthority,
+) -> AppResult<()> {
+    let (_, state) = setup_response_state(tx, request, member, authority).await?;
+    validate_reviewers(tx, request).await?;
+    write_settings(tx, request, member, &state).await
+}
+
+pub(in crate::adapters::persistence) async fn save_setup_response_with_policy_on(
+    tx: &mut Transaction<'_, Postgres>,
+    request: &ConfigureChannelReply,
+    member: Option<PrincipalId>,
+    authority: &crate::adapters::persistence::company::sandbox::BindingSetupAuthority,
+    original_reviewers: &[Uuid],
+) -> AppResult<()> {
+    let (source, state) = setup_response_state(tx, request, member, authority).await?;
+    let selected = state.responder.as_ref().ok_or_else(missing)?;
+    let policy = state.approval_policy.as_ref().ok_or_else(missing)?;
+    super::sandbox_reply_policy::install_on(
+        tx,
+        request,
+        selected.binding,
+        source,
+        policy,
+        original_reviewers,
+    )
+    .await?;
+    write_settings(tx, request, member, &state).await
+}
+
+async fn setup_response_state(
+    tx: &mut Transaction<'_, Postgres>,
+    request: &ConfigureChannelReply,
+    member: Option<PrincipalId>,
+    authority: &crate::adapters::persistence::company::sandbox::BindingSetupAuthority,
+) -> AppResult<(Uuid, ChannelReplySettings)> {
+    let source = authority
+        .verify_on(tx, request.company, request.actor.user_id())
+        .await?;
+    let selection = request.responder.as_ref().ok_or_else(missing)?;
+    if request.expected.is_some()
+        || keyed_settings_on(tx, request.company, request.target, member)
+            .await?
+            .is_some()
+    {
+        return Err(conflict());
+    }
+    let owned: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM workflow_bindings AS binding
+         JOIN workflow_binding_events AS event ON event.company_id=binding.company_id
+            AND event.binding_id=binding.id AND event.state_revision=binding.state_revision
+         WHERE binding.company_id=$1 AND binding.id=$2 AND binding.active
+           AND binding.member_principal_id IS NOT DISTINCT FROM $3 AND event.setup_source_company_id=$4
+           AND event.actor_id=$5 AND event.event_kind='activated')",
+    ).bind(request.company.as_uuid()).bind(selection.binding.as_uuid())
+        .bind(member.map(|principal| principal.as_uuid())).bind(source).bind(request.actor.user_id())
+        .fetch_one(&mut **tx).await?;
+    if !owned {
+        return Err(missing());
+    }
+    let state = ChannelReplySettings {
+        revision: ReplySettingsRevision::try_from(1).expect("initial revision"),
+        responder: selected_on(tx, request).await?,
+        approval_policy: request.approval_policy.clone(),
+    };
+    Ok((source, state))
 }
 
 #[async_trait]
@@ -217,16 +288,21 @@ pub(super) async fn configure_member_reply_on(
     request: &ConfigureChannelReply,
     member: Option<PrincipalId>,
 ) -> AppResult<ChannelReplySettings> {
-    let approval_accounts = lock_settings_accounts(tx, request).await?;
+    let protected = super::sandbox_reply_policy::selected_policy_on(tx, request, member).await?;
+    let reviewer_ids = if protected.is_some() {
+        &[][..]
+    } else {
+        request
+            .approval_policy
+            .as_ref()
+            .map_or(&[][..], |policy| policy.reviewers())
+    };
+    let approval_accounts = lock_settings_accounts(tx, request, reviewer_ids).await?;
     authorize_settings(tx, request.company, request.target, request.actor).await?;
     if let AddressTarget::Desk(desk) = request.target {
         crate::adapters::persistence::department::require_active_desk_on(tx, request.company, desk)
             .await?;
     }
-    let reviewer_ids = request
-        .approval_policy
-        .as_ref()
-        .map_or(&[][..], |policy| policy.reviewers());
     if super::approval_accounts::resolve_on(tx, request.company, reviewer_ids).await?
         != approval_accounts
     {
@@ -254,8 +330,25 @@ pub(super) async fn configure_member_reply_on(
     if current.as_ref().map(|value| value.revision) != request.expected {
         return Err(conflict());
     }
+    if let Some((binding, policy)) = &protected {
+        if super::sandbox_reply_policy::selected_policy_on(tx, request, member).await? != protected
+        {
+            return Err(conflict());
+        }
+        if request
+            .responder
+            .as_ref()
+            .map(|selection| selection.binding.as_uuid())
+            != Some(*binding)
+            || request.approval_policy.as_ref() != Some(policy)
+        {
+            return Err(AppError::CloneOnlySetup);
+        }
+    }
     let responder = selected_on(tx, request).await?;
-    validate_reviewers(tx, request).await?;
+    if protected.is_none() {
+        validate_reviewers(tx, request).await?;
+    }
     let next = request
         .expected
         .map_or(0, ReplySettingsRevision::get)
@@ -305,21 +398,18 @@ pub(super) fn native_contract() -> ChannelReplyContract {
 async fn lock_settings_accounts(
     db: &mut PgConnection,
     request: &ConfigureChannelReply,
+    reviewer_ids: &[Uuid],
 ) -> AppResult<Vec<super::approval_accounts::PrincipalAccount>> {
     let mut accounts = vec![request.actor.user_id()];
-    let reviewer_ids = request
-        .approval_policy
-        .as_ref()
-        .map_or(&[][..], |policy| policy.reviewers());
     let approval_accounts =
         super::approval_accounts::resolve_on(db, request.company, reviewer_ids).await?;
     accounts.extend(approval_accounts.iter().map(|mapping| mapping.user_id));
     if let Some(responder) = &request.responder {
-        let run_as: Option<Uuid> = sqlx::query_scalar("SELECT revision.run_as_user_id FROM workflow_bindings AS binding \
+        let run_as: Option<Option<Uuid>> = sqlx::query_scalar("SELECT revision.run_as_user_id FROM workflow_bindings AS binding \
             JOIN workflow_binding_revisions AS revision ON revision.company_id=binding.company_id AND revision.binding_id=binding.id \
             AND revision.revision=binding.configuration_revision WHERE binding.company_id=$1 AND binding.id=$2")
             .bind(request.company.as_uuid()).bind(responder.binding.as_uuid()).fetch_optional(&mut *db).await?;
-        accounts.extend(run_as);
+        accounts.extend(run_as.flatten());
     }
     accounts.sort_unstable();
     accounts.dedup();
@@ -351,7 +441,7 @@ async fn authorize_settings(
     Ok(())
 }
 
-async fn validate_reviewers(
+pub(in crate::adapters::persistence) async fn validate_reviewers(
     db: &mut Transaction<'_, Postgres>,
     request: &ConfigureChannelReply,
 ) -> AppResult<()> {
@@ -403,29 +493,30 @@ async fn selected_on(
         return Err(conflict());
     }
     let configuration = &state.configuration;
-    management::authorize_association_on(
-        tx,
-        request.company,
-        configuration.run_as(),
-        RelatedAssociation::inbox(request.target),
-    )
-    .await?;
-    // Plan 11 04D: selecting a responder on a desk (never a room, whose automation actor does not
-    // need roster membership) also requires its run-as person to see the desk.
-    if let AddressTarget::Desk(desk) = request.target {
-        let is_desk: bool = sqlx::query_scalar(
-            "SELECT kind = 'desk' FROM channels WHERE company_id = $1 AND id = $2",
+    if let Some(actor) = configuration.run_as().user() {
+        management::authorize_association_on(
+            tx,
+            request.company,
+            actor,
+            RelatedAssociation::inbox(request.target),
         )
-        .bind(request.company.as_uuid())
-        .bind(desk)
-        .fetch_optional(&mut **tx)
-        .await?
-        .unwrap_or(false);
-        if is_desk {
-            association::authorize_association(
+        .await?;
+        // Plan 11 04D: selecting a responder on a desk (never a room, whose automation actor does not
+        // need roster membership) also requires its run-as person to see the desk.
+        if let AddressTarget::Desk(desk) = request.target {
+            let is_desk: bool = sqlx::query_scalar(
+                "SELECT kind = 'desk' FROM channels WHERE company_id = $1 AND id = $2",
+            )
+            .bind(request.company.as_uuid())
+            .bind(desk)
+            .fetch_optional(&mut **tx)
+            .await?
+            .unwrap_or(false);
+            if is_desk {
+                association::authorize_association(
                 tx,
                 request.company,
-                configuration.run_as(),
+                actor,
                 RelatedAssociation::Channel(RelatedChannelId::new(desk)),
             )
             .await
@@ -436,9 +527,18 @@ async fn selected_on(
                 ),
                 other => other,
             })?;
+            }
         }
+        bindings::verify_selection(tx, configuration, actor).await?;
+    } else if let binding::BindingRunAs::StandIn(standin) = configuration.run_as() {
+        bindings::check_standin_association_on(
+            tx,
+            request.company,
+            standin,
+            RelatedAssociation::inbox(request.target),
+        )
+        .await?;
     }
-    bindings::verify_selection(tx, configuration, configuration.run_as()).await?;
     let reach = resources::association_reach_on(
         tx,
         request.company,
@@ -558,17 +658,36 @@ pub(super) async fn link_run(
     let Some(AdmissionClaim::Message(claim)) = command.admission_claim() else {
         return Ok(());
     };
+    link_intent_run_on(
+        tx,
+        claim.company,
+        claim.intent,
+        command.binding().id(),
+        command.binding().revision(),
+        run,
+    )
+    .await
+}
+
+pub(super) async fn link_intent_run_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    intent: Uuid,
+    binding: WorkflowBindingId,
+    selected: BindingRevision,
+    run: RunId,
+) -> AppResult<()> {
     let linked = sqlx::query_scalar::<_,Uuid>(
         "INSERT INTO channel_reply_runs(company_id,owner_kind,intent_id,run_id,binding_id,binding_revision) \
          SELECT company_id,'ingress',intent_id,$3,binding_id,binding_revision FROM channel_reply_contexts \
          WHERE company_id=$1 AND intent_id=$2 AND binding_id=$4 AND binding_revision=$5 \
          ON CONFLICT(company_id,owner_id) DO UPDATE SET run_id=channel_reply_runs.run_id RETURNING run_id",
     )
-    .bind(claim.company.as_uuid())
-    .bind(claim.intent)
+    .bind(company.as_uuid())
+    .bind(intent)
     .bind(run.as_uuid())
-    .bind(command.binding().id().as_uuid())
-    .bind(revision(command.binding().revision().get())?)
+    .bind(binding.as_uuid())
+    .bind(revision(selected.get())?)
     .fetch_optional(&mut **tx)
     .await?;
     if linked.is_some_and(|saved| saved != run.as_uuid()) {

@@ -1,0 +1,12 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+BEGIN
+SET
+PREPARE
+PREPARE
+PREPARE
+PREPARE
+PREPARE
+CREATE FUNCTION
+CREATE FUNCTION
+DEALLOCATE ALL
+ROLLBACK

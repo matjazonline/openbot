@@ -400,6 +400,9 @@ mod tests {
     #[test]
     fn the_page_reconciles_its_list_live_and_in_order() {
         let company = Company {
+            kind: crate::entities::company::CompanyKind::Production,
+            source_company_id: None,
+            sandbox_display: None,
             allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: Uuid::new_v4(),
@@ -515,6 +518,9 @@ mod tests {
         assert!(!flat.contains("department-group"));
 
         let company = Company {
+            kind: crate::entities::company::CompanyKind::Production,
+            source_company_id: None,
+            sandbox_display: None,
             allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: company_id,

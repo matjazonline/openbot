@@ -1,0 +1,10 @@
+6d75a079a15ac112e427a491a72d0091c25d267e739ac1e79f53333e8708f432  plan/01-eval-sandbox-companies/phases/p02/docs/logs/ESC-P02-B1-D2.txt
+1f11fc2bd8fb2b9b3c7481e2ab87419703dca87055ff029fce7245c84dcdb534  plan/01-eval-sandbox-companies/phases/p02/docs/logs/ESC-P02-B1-D3.txt
+dc00f6139a46ae440998fc5b703977041513ae441543c7303fee30801f34c733  plan/01-eval-sandbox-companies/phases/p02/docs/logs/ESC-P02-B1-D3-worktree.snapshot.txt
+base:   e1c8c8e87a8610fba2ec2aa9710a1ff2b1847418
+digest: 8ed38adc43ece190fb3e2df2a31291dccc3314ca1b4bd6d8b8771b587173535a
+files:
+  .github/workflows/ci.yml
+  .trail/learnings/2026-12-26-sandbox-lifecycle-and-stand-in-provenance-mac03.md
+git diff --check passed
+coordination r9 equals its pin

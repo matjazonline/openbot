@@ -131,6 +131,13 @@ pub async fn dry_run_watcher_with_fetcher(
     watcher_id: ChangeWatcherId,
     cancel: &CancellationToken,
 ) -> AppResult<WatcherDryRunResult> {
+    let mut db = persistence.pool().acquire().await?;
+    super::super::super::company::sandbox::require_live_credentials_on(
+        &mut db,
+        scope.company_id.as_uuid(),
+    )
+    .await?;
+    drop(db);
     let watcher = persistence
         .fetch_authorized_watcher(scope, watcher_id)
         .await?;

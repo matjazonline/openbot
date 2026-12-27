@@ -209,6 +209,34 @@ pub fn plan(
     origin: &Origin,
     catalogue: &crate::application::workflow::templates::TemplateCatalogue,
 ) -> AppResult<Result<ChangePlan, Refusals>> {
+    plan_with_cost(blueprint, inputs, origin, catalogue, MAX_PLAN_COST)
+}
+
+/// Full-company setup carries bounded document and extension facts under the existing hold.
+/// The 24 reference agents alone have at least 480 weighted steps. Ordinary plans keep their
+/// tighter 384 budget. The focused setup budget test checks refusal before writer dispatch.
+pub(crate) const MAX_SETUP_PLAN_COST: u32 = 8192;
+
+pub(crate) fn plan_setup(
+    blueprint: &Blueprint,
+    inputs: &PlanInputs,
+    catalogue: &crate::application::workflow::templates::TemplateCatalogue,
+    remaining: &mut u32,
+) -> AppResult<Result<ChangePlan, Refusals>> {
+    let planned = plan_with_cost(blueprint, inputs, &Origin::Person, catalogue, *remaining)?;
+    if let Ok(plan) = &planned {
+        *remaining -= cost::cost(&plan.steps, inputs);
+    }
+    Ok(planned)
+}
+
+fn plan_with_cost(
+    blueprint: &Blueprint,
+    inputs: &PlanInputs,
+    origin: &Origin,
+    catalogue: &crate::application::workflow::templates::TemplateCatalogue,
+    max_cost: u32,
+) -> AppResult<Result<ChangePlan, Refusals>> {
     let Some(target) = inputs.target.first() else {
         return Err(crate::app_error::AppError::Internal(
             "a plan read returned no target".into(),
@@ -238,7 +266,7 @@ pub fn plan(
         Origin::Person => agent_rules::check_person(&steps, &mut refusals),
     }
     let cost = cost::cost(&steps, inputs);
-    if cost > MAX_PLAN_COST {
+    if cost > max_cost {
         let advice = if cost::oversized_archive(&steps, inputs) {
             "a unit this large is archived from its own archive action, not by a blueprint"
         } else {
@@ -248,8 +276,8 @@ pub fn plan(
             RefusalCode::TooLarge,
             "unit",
             format!(
-                "the plan costs {cost} of the {MAX_PLAN_COST} one apply holds (about 8 new agents \
-                 with desks, or {MAX_PLAN_COST} member changes); {advice}"
+                "the plan costs {cost} of the {max_cost} one apply holds (about 8 new agents \
+                 with desks, or {max_cost} member changes); {advice}"
             ),
         );
     }

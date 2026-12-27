@@ -353,6 +353,18 @@ pub(super) async fn insert_draft_on(
     event(tx, draft, actor, kind, None).await
 }
 
+/// A checked installation already bound the new definition to its actual owning unit.
+pub(super) async fn insert_setup_draft_on(
+    tx: &mut Transaction<'_, Postgres>,
+    draft: &CompanyWorkflowDraft,
+    actor: WorkflowActor,
+    managing: DepartmentId,
+    owner_agent: Option<Uuid>,
+) -> AppResult<()> {
+    insert_draft(tx, draft, owner_agent, Some(managing)).await?;
+    event(tx, draft, actor, "saved", None).await
+}
+
 async fn verify_children(
     tx: &mut Transaction<'_, Postgres>,
     bundle: &PublishedBundle,

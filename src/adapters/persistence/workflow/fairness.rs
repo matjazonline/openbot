@@ -29,9 +29,10 @@ pub(super) async fn available(
     if live.len() >= usize::from(policy.global()) {
         return Ok(false);
     }
-    let full = full_companies(policy, &live)?;
-    let head = sqlx::query_as::<_, Demand>(&format!("SELECT demand.company_id,demand.ticket,COALESCE(demand.opportunity_until<=clock_timestamp(),false) AS expired FROM workflow_dispatch_demand AS demand WHERE NOT (demand.company_id=ANY($1)) AND {VALID_HINT} ORDER BY (demand.opportunity_until IS NULL),demand.ticket LIMIT 1"))
-        .bind(full).fetch_optional(&mut *db).await?;
+    let full = full_buckets(policy, &live)?;
+    let head = sqlx::query_as::<_, Demand>(&format!("SELECT demand.company_id,demand.ticket,COALESCE(demand.opportunity_until<=clock_timestamp(),false) AS expired FROM workflow_dispatch_demand AS demand JOIN companies AS tenant ON tenant.id=demand.company_id WHERE ((tenant.source_company_id IS NULL AND NOT(demand.company_id=ANY($1))) OR (tenant.source_company_id IS NOT NULL AND NOT $3 AND NOT(tenant.source_company_id=ANY($2)))) AND {VALID_HINT} ORDER BY (demand.opportunity_until IS NULL),demand.ticket LIMIT 1"))
+        .bind(full.production).bind(full.sandbox_sources).bind(full.sandbox_full)
+        .fetch_optional(&mut *db).await?;
     let Some(head) = head else {
         return Ok(false);
     };
@@ -49,22 +50,45 @@ pub(super) async fn available(
     Ok(false)
 }
 
-/// The companies already running as many jobs as their limit allows.
-fn full_companies(
+pub(super) struct FullBuckets {
+    production: Vec<Uuid>,
+    pub sandbox_sources: Vec<Uuid>,
+    pub sandbox_full: bool,
+}
+
+/// Count a source's sandbox jobs independently from its production jobs.
+pub(super) fn full_buckets(
     policy: WorkflowCapacityPolicy,
     live: &[capacity::LiveJob],
-) -> AppResult<Vec<Uuid>> {
-    let mut counts = HashMap::<Uuid, u16>::new();
-    let mut full = Vec::new();
+) -> AppResult<FullBuckets> {
+    let mut production_counts = HashMap::<Uuid, u16>::new();
+    let mut sandbox_counts = HashMap::<Uuid, u16>::new();
+    let sandbox_limit = (policy.global() / 2).max(1).min(policy.global() - 1);
+    let mut sandbox_count = 0;
+    let mut production = Vec::new();
+    let mut sandbox_sources = Vec::new();
     for job in live {
-        let count = counts.entry(job.company_id).or_default();
-        *count += 1;
-        // Equality, not "at least": a company past its lowered limit passed through it here.
-        if *count == policy.company_limit(job.own_limit()?) {
-            full.push(job.company_id);
+        let own_limit = policy.company_limit(job.own_limit()?);
+        if let Some(source) = job.source_company_id {
+            sandbox_count += 1;
+            let count = sandbox_counts.entry(source).or_default();
+            *count += 1;
+            if *count == sandbox_limit.min(own_limit) {
+                sandbox_sources.push(source);
+            }
+        } else {
+            let count = production_counts.entry(job.company_id).or_default();
+            *count += 1;
+            if *count == own_limit {
+                production.push(job.company_id);
+            }
         }
     }
-    Ok(full)
+    Ok(FullBuckets {
+        production,
+        sandbox_sources,
+        sandbox_full: sandbox_count >= sandbox_limit,
+    })
 }
 
 async fn remove(db: &mut PgConnection, ticket: i64) -> AppResult<()> {
@@ -79,6 +103,12 @@ async fn remove_invalid(db: &mut PgConnection) -> AppResult<()> {
     sqlx::query(&format!("DELETE FROM workflow_dispatch_demand WHERE ticket IN (SELECT demand.ticket FROM workflow_dispatch_demand AS demand WHERE NOT ({VALID_HINT}) ORDER BY (demand.opportunity_until IS NULL),demand.ticket LIMIT 32)"))
         .execute(db).await?;
     Ok(())
+}
+
+pub(super) async fn observed_buckets(db: &mut PgConnection) -> AppResult<FullBuckets> {
+    let policy = capacity::read_policy_on(db).await?;
+    let live = capacity::live_jobs(db, policy.global()).await?;
+    full_buckets(policy, &live)
 }
 
 /// Plain scoped reads only: taking another run lock here inverts transition order.

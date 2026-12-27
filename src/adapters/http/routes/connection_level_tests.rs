@@ -800,3 +800,6 @@ async fn http_slug_cross_tenant_mutations_fail_closed_with_unchanged_snapshot() 
 
     assert_eq!(f.snapshot().await, before);
 }
+
+#[path = "sandbox_company_route_tests.rs"]
+mod sandbox_company_route_tests;

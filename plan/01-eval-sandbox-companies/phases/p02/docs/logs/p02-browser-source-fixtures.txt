@@ -1,0 +1,11 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::http::routes::ui::stream_tests::message_source_tests::source_message_outside_window_is_exact_and_authorized: test
+
+1 test, 0 benchmarks
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 1 test
+test adapters::http::routes::ui::stream_tests::message_source_tests::source_message_outside_window_is_exact_and_authorized ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6540 filtered out; finished in 1.02s
+

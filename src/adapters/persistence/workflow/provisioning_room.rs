@@ -57,9 +57,16 @@ pub(crate) async fn provision_room_member_on(
     }
     let channel = RelatedChannelId::new(room);
     let association = RelatedAssociation::Channel(channel);
-    let run_as = super::super::bindings::room_actor_on(tx, company, association, None)
-        .await?
-        .unwrap_or(requester);
+    let run_as = if super::super::sandbox_run::is_sandbox_on(tx, company).await? {
+        super::super::bindings::room_seat_on(tx, company, association, None)
+            .await?
+            .unwrap_or_else(|| direct.configuration.run_as())
+    } else {
+        super::super::bindings::room_actor_on(tx, company, association, None)
+            .await?
+            .unwrap_or(requester)
+            .into()
+    };
     let binding = WorkflowBindingId::new(ProvisioningKey::room_member(agent, room).id("binding"));
     let changes = match binding_rows::read_binding(tx, company, binding).await? {
         None => provisioned_room_binding(

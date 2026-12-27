@@ -275,14 +275,8 @@ pub(super) async fn frozen_selection(
     )
     .await?;
     Ok(FrozenSelection {
-        selection: super::super::agent_manifest::selected_on(
-            tx,
-            scope.company,
-            scope.run,
-            facts.actor,
-            agent,
-        )
-        .await?,
+        selection: super::super::agent_manifest::selected_on(tx, scope.company, scope.run, agent)
+            .await?,
         access: KnowledgeSearchAccess {
             company: scope.company,
             ceiling: AccessLevel::try_from(row.ceiling).map_err(|_| invalid())?,

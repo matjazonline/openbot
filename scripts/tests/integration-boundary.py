@@ -2,10 +2,13 @@
 """Mutation tests exercise the real integration boundary checker in tiny crates."""
 import importlib.util
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 
-spec = importlib.util.spec_from_file_location('boundary', Path(__file__).parents[1]/'integration-boundary.py')
+scripts = Path(__file__).parents[1]
+sys.path.insert(0, str(scripts))
+spec = importlib.util.spec_from_file_location('boundary', scripts/'integration-boundary.py')
 gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gate)
 

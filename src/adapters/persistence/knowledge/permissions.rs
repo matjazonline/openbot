@@ -68,6 +68,15 @@ pub(super) async fn load(
     scope: KnowledgeScope,
 ) -> AppResult<Permissions> {
     let actor = authorize(tx, scope).await?;
+    load_for_actor(tx, scope, actor).await
+}
+
+/// The setup capture checked the current production owner/admin in this read snapshot.
+pub(super) async fn load_for_actor(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: KnowledgeScope,
+    actor: LevelActor,
+) -> AppResult<Permissions> {
     let principal: Uuid = sqlx::query_scalar(
         "SELECT id FROM principals WHERE company_id=$1 AND user_id=$2 AND kind='person'",
     )

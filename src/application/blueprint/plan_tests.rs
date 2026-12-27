@@ -2626,3 +2626,54 @@ unit:
         )]
     );
 }
+
+#[test]
+fn blueprint_setup_plan_refuses_an_overcost_graph_before_applying() {
+    use super::{MAX_SETUP_PLAN_COST, plan_setup};
+    // Each existing member removal costs one. The document is the same minimal valid
+    // request in all three assertions, with only the underlying plan result varying.
+    let blueprint = parse(
+        "format_version: 1\nunit: {slug: team, members: []}\n".as_bytes(),
+        Encoding::Yaml,
+    )
+    .unwrap();
+    let plan_input = |count| {
+        let mut world = World::new();
+        let team = world.team;
+        for index in 0..count {
+            let person = world.person(&format!("p{index}"));
+            world.member(team, person);
+        }
+        world.inputs()
+    };
+    let catalogue = catalogue();
+    let at = MAX_SETUP_PLAN_COST;
+    let inputs = plan_input(at);
+    let mut remaining = at;
+    let allowed = plan_setup(&blueprint, &inputs, &catalogue, &mut remaining)
+        .unwrap()
+        .unwrap();
+    assert_eq!(allowed.steps.len(), at as usize);
+    assert_eq!(remaining, 0);
+    assert!(matches!(
+        plan_setup(&blueprint, &plan_input(1), &catalogue, &mut remaining)
+            .unwrap().unwrap_err().list.as_slice(),
+        [entry] if entry.code == RefusalCode::TooLarge && entry.path == "unit"
+    ));
+    let mut fresh = at;
+    let refused = plan_setup(&blueprint, &plan_input(at + 1), &catalogue, &mut fresh)
+        .unwrap()
+        .unwrap_err();
+    assert!(matches!(
+        refused.list.as_slice(),
+        [entry] if entry.code == RefusalCode::TooLarge && entry.path == "unit"
+    ));
+    assert!(
+        plan(&blueprint, &inputs, &Origin::Person, &catalogue)
+            .unwrap()
+            .unwrap_err()
+            .list
+            .iter()
+            .any(|entry| entry.code == RefusalCode::TooLarge)
+    );
+}

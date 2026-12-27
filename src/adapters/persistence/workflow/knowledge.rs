@@ -29,6 +29,14 @@ pub(super) fn reader(company: CompanyId, fact: ReaderFact) -> AppResult<Option<A
     }
     match kind {
         PrincipalKind::Agent | PrincipalKind::System => Ok(None),
+        PrincipalKind::Standin => {
+            let level = match fact.access_level {
+                Some(level) => AccessLevel::try_from(level)
+                    .map_err(|error| AppError::Internal(error.to_string()))?,
+                None => AccessLevel::PUBLIC,
+            };
+            Ok(Some(level))
+        }
         PrincipalKind::Person | PrincipalKind::External => {
             reader_level(company.as_uuid(), membership, fact.access_level).map(Some)
         }
@@ -68,21 +76,34 @@ async fn thread_readers_on(
 ) -> AppResult<Vec<AccessLevel>> {
     // One MVCC statement is the audience's freeze point. DISTINCT bounds allocation by
     // finite kind/role/level combinations, rather than the size of a thread's party list.
-    // A room's readers are also its current person members, who read every room thread
+    // A room's readers are also its current person and stand-in members, who read every room thread
     // whether or not they took part (09R-P04-D1 D1.3); a desk has no roster rows.
     let facts=sqlx::query_as::<_,ReaderFact>(
-        "SELECT DISTINCT principal.kind,member.role AS membership,member.access_level::smallint AS access_level, \
-            COALESCE(company.user_id=principal.user_id,false) AS is_owner \
-         FROM (SELECT party.company_id,party.principal_id FROM thread_principals AS party \
+        "SELECT DISTINCT principal.kind,member.role AS membership,
+            CASE WHEN principal.kind='standin' THEN local.access_level::smallint
+                 ELSE member.content_access_level::smallint END AS access_level, \
+            COALESCE(member.role = 'owner',false) AS is_owner \
+         FROM (SELECT party.company_id,party.principal_id,NULL::uuid AS root_membership_id FROM thread_principals AS party \
                WHERE party.company_id=$1 AND party.channel_id IS NOT DISTINCT FROM $2::uuid AND party.thread_id=$3 \
                  AND party.target_principal_id IS NOT DISTINCT FROM $5::uuid \
                UNION ALL \
-               SELECT roster.company_id,roster.principal_id FROM room_members AS roster \
-               WHERE roster.company_id=$1 AND roster.channel_id=$2::uuid AND roster.member_kind='person' \
+               SELECT roster.company_id,roster.principal_id,roster.root_membership_id FROM room_members AS roster \
+               WHERE roster.company_id=$1 AND roster.channel_id=$2::uuid AND roster.member_kind IN ('person','standin') \
                  AND $5::uuid IS NULL) AS reader \
          JOIN principals AS principal ON (principal.company_id,principal.id)=(reader.company_id,reader.principal_id) \
          JOIN companies AS company ON company.id=reader.company_id \
          LEFT JOIN LATERAL membership_of(principal.user_id, principal.company_id) AS member ON true \
+         LEFT JOIN LATERAL (
+            SELECT LEAST(local.access_level, sandbox.access_level_ceiling) AS access_level
+            FROM sandbox_standins AS seat
+            JOIN sandbox_companies AS sandbox ON sandbox.company_id=seat.company_id
+            JOIN departments AS root ON root.company_id=seat.company_id AND root.is_root
+            JOIN department_members AS local ON local.company_id=seat.company_id
+                AND local.department_id=root.id AND local.principal_id=seat.principal_id
+            WHERE seat.company_id=principal.company_id AND seat.principal_id=principal.id
+              AND local.access_level IS NOT NULL
+              AND (reader.root_membership_id IS NULL OR reader.root_membership_id=local.id)
+         ) AS local ON principal.kind='standin'
          LIMIT $4")
         .bind(company.as_uuid()).bind(target.desk_id()).bind(thread_id.as_uuid()).bind((MAX_READER_FACTS+1) as i64).bind(target.principal_id().map(|id| id.as_uuid()))
         .fetch_all(db).await?;
@@ -97,8 +118,8 @@ pub(crate) async fn actor_level_on(
         return Ok(AccessLevel::PUBLIC);
     };
     let fact=sqlx::query_as::<_,ReaderFact>(
-        "SELECT principal.kind,member.role AS membership,member.access_level::smallint AS access_level, \
-            company.user_id=member.user_id AS is_owner \
+        "SELECT principal.kind,member.role AS membership,member.content_access_level::smallint AS access_level, \
+            COALESCE(member.role = 'owner',false) AS is_owner \
          FROM membership_of($2, $1) AS member JOIN companies AS company ON company.id=member.company_id \
          JOIN principals AS principal ON (principal.company_id,principal.user_id)=(member.company_id,member.user_id) \
          WHERE member.company_id=$1 AND member.user_id=$2")
@@ -149,7 +170,7 @@ pub(super) async fn admission_levels_on(
         | TriggerSource::Webhook { .. }
         | TriggerSource::ChangeWatch { .. } => (
             RunKnowledge::new(
-                actor_level_on(db, company, Some(command.binding().run_as().user_id())).await?,
+                actor_level_on(db, company, command.binding().run_as().columns().0).await?,
                 AccessLevel::PUBLIC,
             ),
             human_input_exactness(HumanInputClass::AuthoredConfiguration, ExactnessTarget::Run),
@@ -193,7 +214,7 @@ pub(super) async fn admission_levels_on(
                             .transpose()?
                             .unwrap_or(AccessLevel::PUBLIC);
                         let run_as =
-                            actor_level_on(db, company, Some(command.binding().run_as().user_id()))
+                            actor_level_on(db, company, command.binding().run_as().columns().0)
                                 .await?;
                         let readers = thread_readers_on(db, company, target, thread_id).await?;
                         AccessLevel::lowest(
@@ -305,7 +326,7 @@ pub(crate) async fn destination_level_on(
 ) -> AppResult<AccessLevel> {
     #[derive(sqlx::FromRow)]
     struct Destination {
-        actor_id: Uuid,
+        actor_id: Option<Uuid>,
         channel_id: Option<Uuid>,
         principal_id: Option<Uuid>,
         thread_id: Option<Uuid>,
@@ -322,8 +343,20 @@ pub(crate) async fn destination_level_on(
         RelatedAssociation::Thread { target, thread_id } => {
             thread_destination_level_on(db, company, run, target, thread_id).await
         }
-        _ => actor_level_on(db, company, Some(destination.actor_id)).await,
+        _ => run_seat_level_on(db, company, run, destination.actor_id).await,
     }
+}
+
+pub(super) async fn run_seat_level_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    run: RunId,
+    user: Option<Uuid>,
+) -> AppResult<AccessLevel> {
+    if let Some(user) = user {
+        return actor_level_on(db, company, Some(user)).await;
+    }
+    Ok(sandbox_run::current_seat_on(db, company, run).await?.1)
 }
 
 /// The current destination level for a run attached to a thread: a channel-call child, an

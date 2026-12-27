@@ -32,6 +32,7 @@ struct ContextRow {
     thread_id: Option<Uuid>,
     parent_run_id: Option<Uuid>,
     parent_execution_id: Option<Uuid>,
+    sandbox_control: bool,
 }
 
 pub(super) async fn read_on(
@@ -49,7 +50,10 @@ pub(super) async fn read_on(
         .fetch_one(&mut **tx)
         .await?;
     let context: ContextRow = sqlx::query_as(
-        "SELECT run.binding_id,budget.root_run_id,run.version_id,version.title,run.channel_id,run.thread_id,run.parent_run_id,run.parent_execution_id \
+        "SELECT run.binding_id,budget.root_run_id,run.version_id,version.title,run.channel_id,run.thread_id,run.parent_run_id,run.parent_execution_id,
+                (run.origin_sandbox_control_id IS NOT NULL AND EXISTS (SELECT 1 FROM sandbox_companies AS sandbox
+                  WHERE sandbox.company_id=run.company_id AND sandbox.kind='eval_sandbox'
+                    AND sandbox.status='ready' AND sandbox.expires_at>clock_timestamp())) AS sandbox_control
          FROM workflow_runs AS run JOIN workflow_versions AS version ON (version.company_id,version.id)=(run.company_id,run.version_id) \
          JOIN workflow_run_budgets AS budget ON (budget.company_id,budget.run_id)=(run.company_id,run.id) \
          WHERE run.company_id=$1 AND run.id=$2")
@@ -146,6 +150,10 @@ pub(super) async fn read_on(
         .await?;
     }
     visibility::project_on(tx, company, actor, &mut view).await?;
+    view.sandbox_control = context.sandbox_control
+        && subject == DecisionSubject::Business
+        && !view.payload_restricted
+        && !view.reviewer_labels.is_empty();
     Ok(view)
 }
 
@@ -208,6 +216,7 @@ fn assemble(
             && row.state == "waiting"
             && submission.is_none()
             && parts.reviewers.contains(&parts.actor),
+        sandbox_control: false,
         history: parts.history.items,
         history_truncated: parts.history.truncated,
         decision,

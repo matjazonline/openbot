@@ -318,7 +318,8 @@ async fn relay_level_integration_channel_call_and_relay_apply_the_same_allowance
                     sheets: None,
                     gmail: None,
                     integration: None,
-                    actor: s.owner().user_id(),
+                    sandbox_integration: false,
+                    actor: s.owner().user_id().into(),
                     capability_ceiling: vec![name],
                     approval_required: false,
                     origin: crate::application::agent::ToolCallOrigin::Agent(

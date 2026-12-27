@@ -1,0 +1,112 @@
+⬆ trail 0.29.0 → 0.32.0 available: run `trail upgrade` (restart your agent after).
+checking 71 changed files against 120 learnings and 5 skills
+
+✗ migrations/20260817000000_init_schema.sql:1020
+  brings back department principal root, which Mac02's learning ruled out
+  Mac02 · Nov 16: Ordering channels, departments and principals is
+  necessary for the root tree but does not order every native and
+  workflow cascade.
+✗ migrations/20260817000000_init_schema.sql:1021
+  brings back production admin sandbox, which Mac02's learning ruled out
+  Mac02 · Dec 4: Keeping production admins as themselves in the sandbox:
+  behavior would depend on who is an admin.
+✗ migrations/20260817000000_init_schema.sql:25360
+  brings back read create table, which Mac02's learning ruled out
+  Mac02 · Dec 14: Reading the `CREATE TABLE public.workflow_runs` block
+  alone: its `workflow_runs_check CHECK (thread_id IS NULL OR
+  channel_id IS NOT NULL)` suggests direct runs never have a thread.
+✗ migrations/20260817000000_init_schema.sql:25360
+  brings back company principal channel, which Mac02's learning ruled out
+  Mac02 · Nov 25: Retirement already holds the company lock and the
+  principal FOR UPDATE before it reaches the channels; ingress takes
+  the shared gate first and then KEY SHARE on principals through its
+  thread-principal foreign keys.
+✗ migrations/20260817000000_init_schema.sql:25365
+  brings back trigger run check, which Mac03's learning ruled out
+  Mac03 · Dec 15: A BEFORE trigger runs before FK checks, so it masked
+  the FK refusals that the rerun-schema and wakeup-parent guard tests
+  assert.
+✗ migrations/20260817000000_init_schema.sql:25454
+  brings back invalid persistence boundary, which Mac02's learning ruled out
+  Mac02 · Nov 14: A literal like `<escalation-{id}@openbot.invalid>`
+  built in persistence breaks the transport boundary in two ways: it
+  is a synthetic `.invalid` identity, and it is an RFC id made outside
+  the email adapter.
+✗ migrations/20260817000000_init_schema.sql:25534
+  brings back follow call, which Mac02's learning ruled out
+  Mac02 · Nov 24: Following call edges from the new code only.
+✗ src/adapters/persistence/company_level_authority.rs:49
+  brings back member company actor, which Mac02's learning ruled out
+  Mac02 · Nov 18: Accepting a member invite addressed to the acting
+  admin demotes that admin to member before the edit takes the company
+  lock, so the edit then saw a plain member actor.
+● migrations/20260817000000_init_schema.sql:1021
+  brings back role company statu, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 18: Rechecking the inviter's role right after the company
+  lock, before the status check.
+● migrations/20260817000000_init_schema.sql:1034
+  brings back member department, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 9: They are a member of the child department, which gives
+  them read access to the parent's members-only desk.
+● migrations/20260817000000_init_schema.sql:25359
+  brings back check current lifecycle, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 9: Adding the consumed-unit check to current preparation
+  authority made that real lifecycle regression pass without rewriting
+  the proof or relaxing the provider assertion.
+● migrations/20260817000000_init_schema.sql:25360
+  brings back follow call source, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 5: When a closed stream asks for one region refresh per
+  outage, the page update that follows calls `connectStream` on the
+  CLOSED source.
+● migrations/20260817000000_init_schema.sql:25361
+  brings back delete exist call, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 21: `delete` was ambiguous at an existing call site
+  (`p.delete(...)` in a vault test), because `PostgresPersistence` now
+  had two traits in scope with a `delete` method;
+● migrations/20260817000000_init_schema.sql:25371
+  brings back level person agent, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 22: A different level per department for a person or
+  agent: a run tracks what it has seen as one number, so a level must
+  mean the same everywhere.
+● migrations/20260817000000_init_schema.sql:25371
+  brings back ceil run allowance, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 22: Ceiling = lower of caller and run_as with no
+  allowance.
+● migrations/20260817000000_init_schema.sql:25453
+  brings back live call agent, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 26: and a scripted model listener lives only 60 s, so
+  later calls fail as the generic retryable `agent.unresolved`.
+● plan/01-eval-sandbox-companies/COORDINATION.md:5
+  changes Revision from 1 to 5
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 25: Plan 09 p01 keeps it that way and accepts the window,
+  as desks already do: the trigger bumps the channel's settings
+  revision, so an inbound commit that checks the revision afterwards
+  is refused as superseded; one that checked before blocks
+● plan/01-eval-sandbox-companies/COORDINATION.md:26
+  brings back acceptance edit test, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 18: The existing acceptance-versus-level-edit race test
+  failed with Forbidden.
+● plan/01-eval-sandbox-companies/COORDINATION.md:26
+  brings back check scope test, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 9: Tool-port replay checks and a missing-scope-row
+  continuation test passed, but they did not cover a legitimate
+  department deletion that leaves historical scope rows intact.
+● src/adapters/http/routes/onboarding_authorization_tests.rs:126
+  brings back source name workflow, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 21: `VersionSource` collided with an existing
+  authoring-reads type of the same name, pulled in through the
+  workflow module's glob imports (`templates::*`, `lifecycle::*`).
+
+· 8 conflicts · fix them, or say why in the commit message or PR description

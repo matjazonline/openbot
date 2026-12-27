@@ -27,7 +27,7 @@ async fn agent_history_identity_competing_fenced_resolvers_converge_and_stale_fe
     let first = first.unwrap().unwrap();
     assert_eq!(Some(first.clone()), second.unwrap());
     assert_eq!(first.agent.as_uuid(), setup.agent);
-    assert_eq!(first.actor, setup.fixture.target.actor);
+    assert_eq!(first.actor, setup.fixture.target.actor.into());
     assert!(
         matches!(first.boundary,AgentConversationBoundary::PrivateSession {session}
         if session.as_uuid()==setup.claim.fence.scope.run.as_uuid())

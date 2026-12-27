@@ -1,0 +1,5 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+PREPARE
+PREPARE
+PREPARE
+Prepared both owed-reply queries with level checks and the decision control projection.

@@ -124,7 +124,10 @@ async fn memory_publication_on<'a>(
 ) -> AppResult<()> {
     let uses_memory = sources
         .any(|source| matches!(source, AgentBindingSource::Builtin { tool } if tool.is_memory()));
-    if uses_memory && !crate::adapters::persistence::memory::memory_enabled_on(db, company).await? {
+    if uses_memory
+        && !crate::adapters::persistence::memory::local_memory_on(db, company).await?
+        && !crate::adapters::persistence::memory::memory_enabled_on(db, company).await?
+    {
         return Err(AppError::NotFound(
             "Memory is not enabled for this company".into(),
         ));

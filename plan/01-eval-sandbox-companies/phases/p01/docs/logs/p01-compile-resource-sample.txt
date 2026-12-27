@@ -1,0 +1,9 @@
+Sat Dec 26 10:27:56 UTC 2026
+ELAPSED      TIME    RSS STAT COMM
+  14:29   4:53.08 980992 U    /Users/mac03/.rustup/toolchains/stable-aarch64-apple-darwin/bin/rustc
+vm.swapusage: total = 16384.00M  used = 15731.00M  free = 653.00M  (encrypted)
+Pages free:                                     6157.
+Pages purgeable:                                  26.
+Pageouts:                                     443281.
+Swapins:                                   239727668.
+Swapouts:                                  262394410.

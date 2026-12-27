@@ -88,13 +88,46 @@ pub(super) fn submission(
     let buttons:String=view.choices.iter().map(|choice|format!(r#"<button type="submit" name="choice" value="{value}" class="btn btn-outline"{disabled}>Submit decision: {choice}{required}</button>"#,
         value=escape_html_attr(choice),choice=escape_html_text(choice),required=if view.feedback_required.contains(choice){" (feedback required)"}else{""},
         disabled=if !approvable && choice=="approve" {" disabled"} else {""})).collect();
+    let (submit, reviewer, teach) = if view.sandbox_control {
+        let selected = inputs.and_then(|inputs| inputs.get("reviewer"));
+        let reviewers = view
+            .reviewer_labels
+            .iter()
+            .map(|reviewer| {
+                let principal = reviewer.principal.to_string();
+                let selected = if selected == Some(principal.as_str()) {
+                    " selected"
+                } else {
+                    ""
+                };
+                format!(
+                    r#"<option value="{principal}"{selected}>{}</option>"#,
+                    escape_html_text(&reviewer.label)
+                )
+            })
+            .collect::<String>();
+        let level = value("content_level", "0");
+        (
+            "sandbox-submit",
+            format!(
+                r#"<label class="fieldset"><span class="fieldset-legend">Simulate the decision as</span>
+            <select name="reviewer" class="select" required>{reviewers}</select></label>
+            <label class="fieldset"><span class="fieldset-legend">New data and feedback level</span>
+            <input name="content_level" type="number" min="0" max="9" value="{level}" required class="input"></label>"#,
+            ),
+            String::new(),
+        )
+    } else {
+        ("submit", String::new(), teach_fieldset(view, inputs))
+    };
     format!(
         r##"<form id="decision-inputs-{decision}-{revision}" hx-preserve="true"
-        hx-post="/ui/workflow-decisions/{decision}/submit" hx-target="#workflow-decision" hx-swap="outerHTML"
+        hx-post="/ui/workflow-decisions/{decision}/{submit}" hx-target="#workflow-decision" hx-swap="outerHTML"
         hx-sync="#decision-shell:queue all" hx-disabled-elt="#workflow-decision button[type='submit']" class="space-y-3">
         <input type="hidden" name="command_key" value="{key}">
         <input type="hidden" name="expected_revision" value="{expected}">
         <input type="hidden" name="expected_artifact" value="{artifact}">
+        {reviewer}
         {data}<label class="fieldset"><span class="fieldset-legend">Feedback</span>
         <textarea name="feedback" rows="3" maxlength="16384" class="textarea w-full">
 {feedback}</textarea></label>
@@ -115,7 +148,6 @@ pub(super) fn submission(
                 .and_then(|inputs| inputs.get("feedback"))
                 .unwrap_or("")
         ),
-        teach = teach_fieldset(view, inputs),
     )
 }
 

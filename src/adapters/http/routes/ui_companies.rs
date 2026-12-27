@@ -236,6 +236,7 @@ impl Workspace {
         error: Option<&str>,
         editable: bool,
     ) -> AppResult<String> {
+        let editable = editable && company.kind.is_production();
         let model_connections = if editable {
             // The settings form edits the root's own connections (Plan07 02A); a department's
             // are edited on its page.
@@ -1168,6 +1169,9 @@ mod tests {
     #[test]
     fn company_agent_procedures_toggle_ui_form_and_rejected_recovery() {
         let mut stored = Company {
+            kind: crate::entities::company::CompanyKind::Production,
+            source_company_id: None,
+            sandbox_display: None,
             id: Uuid::new_v4(),
             user_id: Uuid::new_v4(),
             name: "Acme".into(),

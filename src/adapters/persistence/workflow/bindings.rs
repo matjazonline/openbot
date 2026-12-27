@@ -1,4 +1,5 @@
 use super::*;
+use crate::application::workflow::binding::BindingRunAs;
 use binding_rows::{read_binding, read_version};
 
 #[derive(Clone, Copy)]
@@ -28,12 +29,12 @@ impl BindingLifecycle for PostgresPersistence {
     }
 
     async fn save_binding(&self, command: PreparedBinding) -> AppResult<()> {
-        let run_as = command.state().configuration.run_as().user_id();
+        let run_as = command.state().configuration.run_as().columns().0;
         let mut tx = management::begin_with_accounts(
             self,
             command.state().configuration.company_id(),
             command.actor(),
-            &[run_as],
+            run_as.as_slice(),
         )
         .await?;
         save_binding_on(&mut tx, &command).await?;
@@ -49,10 +50,35 @@ pub(super) async fn save_binding_on(
     tx: &mut Transaction<'_, Postgres>,
     command: &PreparedBinding,
 ) -> AppResult<()> {
+    let company = command.state().configuration.company_id();
+    management::authorize_association_on(tx, company, command.actor(), command.state().association)
+        .await?;
+    save_binding_change_on(tx, command, None).await
+}
+
+pub(in crate::adapters::persistence) async fn save_setup_binding_on(
+    tx: &mut Transaction<'_, Postgres>,
+    command: &PreparedBinding,
+    authority: &crate::adapters::persistence::company::sandbox::BindingSetupAuthority,
+) -> AppResult<()> {
+    let configuration = &command.state().configuration;
+    let source = authority
+        .verify_on(tx, configuration.company_id(), command.actor().user_id())
+        .await?;
+    if configuration.run_as().user().is_some() {
+        return Err(missing());
+    }
+    save_binding_change_on(tx, command, Some(source)).await
+}
+
+async fn save_binding_change_on(
+    tx: &mut Transaction<'_, Postgres>,
+    command: &PreparedBinding,
+    setup_source: Option<Uuid>,
+) -> AppResult<()> {
     let state = command.state();
     let configuration = &state.configuration;
     let company = configuration.company_id();
-    management::authorize_association_on(tx, company, command.actor(), state.association).await?;
     if let Some(AddressTarget::Principal(principal)) = state.association.target() {
         let agent: bool =
             sqlx::query_scalar("SELECT kind='agent' FROM principals WHERE company_id=$1 AND id=$2")
@@ -69,6 +95,15 @@ pub(super) async fn save_binding_on(
     // All workflow lifecycle mutations serialize on company before their heads.
     let current = read_binding(tx, company, configuration.id()).await?;
     let change = validate_change(command, current.as_ref())?;
+    if setup_source.is_some()
+        && (configuration.revision().get() != 1
+            || !matches!(
+                (state.revision.get(), change),
+                (1, Change::Configuration) | (2, Change::Activate)
+            ))
+    {
+        return Err(conflict());
+    }
     // Plan08 02B.4: deactivating stops work and stays allowed on an archived unit's desk;
     // configuring or activating there is refused.
     if !matches!(change, Change::Deactivate)
@@ -80,7 +115,12 @@ pub(super) async fn save_binding_on(
         super::role_binding::check_on(tx, configuration, state.association).await?;
     }
     if !matches!(change, Change::Deactivate) {
-        verify_selection(tx, configuration, command.actor()).await?;
+        verify_selection_for_seat_on(
+            tx,
+            configuration,
+            configuration.run_as().user().map(|_| command.actor()),
+        )
+        .await?;
         let reach = resources::association_reach_on(tx, company, state.association).await?;
         resources::check_readiness(
             tx,
@@ -103,12 +143,16 @@ pub(super) async fn save_binding_on(
     if matches!(change, Change::Configuration) {
         insert_configuration(tx, command).await?;
     }
-    let acting =
-        management::association_role_on(tx, company, command.actor(), state.association).await?;
-    sqlx::query("INSERT INTO workflow_binding_events (company_id, binding_id, state_revision, configuration_revision, event_kind, actor_id, acting_role) VALUES ($1, $2, $3, $4, $5, $6, $7)")
+    let acting = if setup_source.is_some() {
+        None
+    } else {
+        management::association_role_on(tx, company, command.actor(), state.association).await?
+    };
+    sqlx::query("INSERT INTO workflow_binding_events (company_id, binding_id, state_revision, configuration_revision, event_kind, actor_id, acting_role, setup_source_company_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)")
         .bind(company.as_uuid()).bind(configuration.id().as_uuid()).bind(revision(state.revision.get())?)
         .bind(revision(configuration.revision().get())?).bind(change.event()).bind(command.actor().user_id())
         .bind(acting.map(|role| role.to_string()))
+        .bind(setup_source)
         .execute(&mut **tx).await.map_err(write_error)?;
     // A copy of authority-carrying configuration is rewritten by every writer of its source
     // (src/AGENTS.md): an agent's room member bindings follow its direct binding (fix-review D4.1).
@@ -160,6 +204,14 @@ pub(super) async fn verify_selection(
     configuration: &binding::ConfiguredBinding,
     actor: WorkflowActor,
 ) -> AppResult<()> {
+    verify_selection_for_seat_on(tx, configuration, Some(actor)).await
+}
+
+pub(super) async fn verify_selection_for_seat_on(
+    tx: &mut Transaction<'_, Postgres>,
+    configuration: &binding::ConfiguredBinding,
+    actor: Option<WorkflowActor>,
+) -> AppResult<()> {
     let bundle = configuration.bundle();
     let definition = bundle.compiled().graph().definition();
     let archived: bool = sqlx::query_scalar(
@@ -192,7 +244,7 @@ pub(super) async fn verify_selection(
         super::agent_publication::require_google_agent_on(
             tx,
             configuration.company_id(),
-            actor,
+            actor.ok_or(crate::app_error::SandboxFailure::UnsupportedEffect)?,
             &stored.snapshots().agents,
         )
         .await?;
@@ -231,11 +283,12 @@ async fn insert_configuration(
     command: &PreparedBinding,
 ) -> AppResult<()> {
     let configuration = &command.state().configuration;
-    sqlx::query("INSERT INTO workflow_binding_revisions (company_id, binding_id, revision, version_id, params, resources, actor_id, run_as_user_id, message_trigger, escalation) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)")
+    let (run_as_user, run_as_standin) = configuration.run_as().columns();
+    sqlx::query("INSERT INTO workflow_binding_revisions (company_id, binding_id, revision, version_id, params, resources, actor_id, run_as_user_id, run_as_standin_principal_id, message_trigger, escalation) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)")
         .bind(configuration.company_id().as_uuid()).bind(configuration.id().as_uuid()).bind(revision(configuration.revision().get())?)
         .bind(configuration.bundle().compiled().graph().definition().version_id.as_uuid()).bind(configuration.params())
         .bind(serde_json::to_value(configuration.resources()).map_err(|_| invalid())?).bind(command.actor().user_id())
-        .bind(configuration.run_as().user_id()).bind(configuration.message_trigger().map(MessageTrigger::as_str))
+        .bind(run_as_user).bind(run_as_standin).bind(configuration.message_trigger().map(MessageTrigger::as_str))
         .bind(configuration.escalation().map(serde_json::to_value).transpose().map_err(|_| invalid())?)
         .execute(&mut **tx).await.map_err(write_error)?;
     Ok(())
@@ -251,7 +304,27 @@ async fn check_run_as(
 ) -> AppResult<()> {
     let state = command.state();
     let company = state.configuration.company_id();
-    let run_as = state.configuration.run_as();
+    let run_as = match state.configuration.run_as() {
+        BindingRunAs::User(actor) => actor,
+        BindingRunAs::StandIn(principal) => {
+            check_standin_association_on(tx, company, principal, state.association).await?;
+            if command.room_member().is_some()
+                && let Some(agreed) = room_seat_on(
+                    tx,
+                    company,
+                    state.association,
+                    Some(state.configuration.id()),
+                )
+                .await?
+                && agreed != BindingRunAs::StandIn(principal)
+            {
+                return Err(AppError::BadRequest(
+                    "Room member bindings must use the same local stand-in".into(),
+                ));
+            }
+            return Ok(());
+        }
+    };
     let refused = |error: AppError| match error {
         AppError::NotFound(_) => {
             AppError::BadRequest("The binding's run-as must currently manage its unit".into())
@@ -288,7 +361,7 @@ async fn check_run_as(
             other => other,
         })?;
     }
-    let chosen = current.is_none_or(|previous| previous.configuration.run_as() != run_as);
+    let chosen = current.is_none_or(|previous| previous.configuration.run_as() != run_as.into());
     if !chosen || run_as == command.actor() {
         return Ok(());
     }
@@ -355,24 +428,96 @@ pub(super) async fn room_actor_on(
     association: RelatedAssociation,
     except: Option<WorkflowBindingId>,
 ) -> AppResult<Option<WorkflowActor>> {
+    room_seat_on(db, company, association, except)
+        .await?
+        .map(BindingRunAs::require_user)
+        .transpose()
+}
+
+pub(super) async fn room_seat_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    association: RelatedAssociation,
+    except: Option<WorkflowBindingId>,
+) -> AppResult<Option<BindingRunAs>> {
     let Some(AddressTarget::Desk(room)) = association.target() else {
         return Err(invalid());
     };
-    let actor: Option<Uuid> = sqlx::query_scalar(
-        "SELECT DISTINCT configuration.run_as_user_id FROM workflow_bindings AS binding \
-         JOIN workflow_binding_revisions AS configuration ON configuration.company_id=binding.company_id \
-           AND configuration.binding_id=binding.id AND configuration.revision=binding.configuration_revision \
-         WHERE binding.company_id=$1 AND binding.channel_id=$2 AND binding.member_principal_id IS NOT NULL \
-           AND binding.active AND binding.id IS DISTINCT FROM $3::uuid",
+    let rows: Vec<(Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+        "SELECT DISTINCT configuration.run_as_user_id, configuration.run_as_standin_principal_id
+           FROM workflow_bindings AS binding
+           JOIN workflow_binding_revisions AS configuration ON configuration.company_id=binding.company_id
+            AND configuration.binding_id=binding.id AND configuration.revision=binding.configuration_revision
+          WHERE binding.company_id=$1 AND binding.channel_id=$2 AND binding.member_principal_id IS NOT NULL
+            AND binding.active AND binding.id IS DISTINCT FROM $3::uuid LIMIT 2",
     )
     .bind(company.as_uuid())
     .bind(room)
     .bind(except.map(|id| id.as_uuid()))
-    .fetch_optional(&mut *db)
+    .fetch_all(db)
     .await?;
-    actor
-        .map(|user| WorkflowActor::authenticated(user).map_err(|_| invalid()))
-        .transpose()
+    match rows.as_slice() {
+        [] => Ok(None),
+        [(user, standin)] => BindingRunAs::from_columns(*user, *standin).map(Some),
+        _ => Err(AppError::Conflict(
+            "Room bindings have different automation seats".into(),
+        )),
+    }
+}
+
+/// A scoped setup check. The runtime binds this witness to the frozen revision and rechecks it.
+pub(in crate::adapters::persistence) async fn check_standin_association_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    standin: crate::entities::transport::PrincipalId,
+    association: RelatedAssociation,
+) -> AppResult<(Uuid, crate::entities::access_level::AccessLevel)> {
+    let target = association_columns(association);
+    let response: Option<(Uuid, i16)> = sqlx::query_as(
+        "SELECT member.id, LEAST(member.access_level,sandbox.access_level_ceiling)::smallint
+           FROM sandbox_companies AS sandbox
+           JOIN sandbox_standins AS seat ON seat.company_id=sandbox.company_id
+           JOIN departments AS root ON root.company_id=seat.company_id AND root.is_root
+           JOIN department_members AS member ON member.company_id=seat.company_id
+             AND member.department_id=root.id AND member.principal_id=seat.principal_id
+           LEFT JOIN channels AS desk ON desk.company_id=seat.company_id AND desk.id=$3
+           LEFT JOIN department_members AS agent_home ON agent_home.company_id=seat.company_id
+             AND agent_home.principal_id=$4 AND agent_home.agent_id IS NOT NULL
+          WHERE seat.company_id=$1 AND seat.principal_id=$2
+            AND sandbox.status IN ('creating','ready') AND sandbox.expires_at>clock_timestamp()
+            AND member.access_level IS NOT NULL
+            AND ($3::uuid IS NULL OR desk.enabled)
+            AND ($4::uuid IS NULL OR agent_home.id IS NOT NULL)
+            AND ($5::uuid IS NULL OR EXISTS (
+                SELECT 1 FROM threads WHERE company_id=seat.company_id AND id=$5
+                   AND channel_id IS NOT DISTINCT FROM $3::uuid
+                   AND principal_id IS NOT DISTINCT FROM $4::uuid))
+            AND public.unit_management_role_for_principal(
+                seat.company_id, COALESCE(desk.department_id,agent_home.department_id), seat.principal_id,
+                (SELECT role FROM department_roles
+                  WHERE company_id=seat.company_id AND department_id=root.id AND principal_id=seat.principal_id
+                    AND role IN ('owner','admin') ORDER BY role DESC LIMIT 1)) IS NOT NULL
+            AND (desk.id IS NULL OR desk.access_mode='public' OR EXISTS (
+                SELECT 1 FROM channel_principal_grants AS access_grant
+                 WHERE access_grant.company_id=seat.company_id AND access_grant.channel_id=desk.id
+                   AND access_grant.principal_id=seat.principal_id AND access_grant.capability='view'))
+            AND (desk.kind IS DISTINCT FROM 'room' OR EXISTS (
+                SELECT 1 FROM room_members AS roster
+                 WHERE roster.company_id=seat.company_id AND roster.channel_id=desk.id
+                   AND roster.principal_id=seat.principal_id AND roster.member_kind='standin'
+                   AND roster.root_membership_id=member.id))
+            FOR SHARE OF member,root",
+    )
+    .bind(company.as_uuid())
+    .bind(standin.as_uuid())
+    .bind(target.channel_id)
+    .bind(target.principal_id)
+    .bind(target.thread_id)
+    .fetch_optional(db)
+    .await?;
+    let (incarnation, level) = response
+        .ok_or_else(|| AppError::NotFound("Eligible local workflow seat not found".into()))?;
+    Ok((incarnation, level.try_into().map_err(|_| invalid())?))
 }
 
 /// One channel admits at most `MAX_MESSAGE_BINDINGS_PER_CHANNEL` message-triggered bindings at

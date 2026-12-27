@@ -39,8 +39,9 @@ pub(in crate::adapters::persistence) async fn lock_account_on(
         .map_err(AppError::from)?;
     let touched: Vec<(Uuid, bool)> = sqlx::query_as(
         "SELECT company.id, company.user_id = $1 FROM companies AS company \
-         WHERE company.user_id = $1 OR EXISTS (SELECT 1 FROM membership_of($1, company.id) AS member \
-           WHERE member.role <> 'owner') \
+         WHERE (company.user_id = $1 AND company.kind = 'production') \
+            OR (company.user_id <> $1 AND EXISTS (SELECT 1 FROM department_members AS member \
+                WHERE member.company_id = company.id AND member.root_user_id = $1)) \
          ORDER BY company.id",
     )
     .bind(user)
@@ -50,7 +51,7 @@ pub(in crate::adapters::persistence) async fn lock_account_on(
     let mut owned = Vec::new();
     for (company, is_owner) in touched {
         let statement = if is_owner {
-            "SELECT id FROM companies WHERE id=$1 AND user_id=$2 FOR UPDATE"
+            "SELECT id FROM companies WHERE id=$1 AND user_id=$2 AND kind='production' FOR UPDATE"
         } else {
             "SELECT id FROM companies WHERE id=$1 AND $2::uuid IS NOT NULL FOR NO KEY UPDATE"
         };
@@ -63,6 +64,20 @@ pub(in crate::adapters::persistence) async fn lock_account_on(
         if is_owner && locked.is_some() {
             owned.push(company);
         }
+    }
+    // Creation locks the creator and the source company. Both are fenced before this check.
+    let retains_sandbox: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sandbox_companies AS sandbox
+         WHERE sandbox.created_by_user_id = $1 OR sandbox.source_company_id = ANY($2))",
+    )
+    .bind(user)
+    .bind(&owned)
+    .fetch_one(&mut **tx)
+    .await?;
+    if retains_sandbox {
+        return Err(AppError::Conflict(
+            "Account deletion is blocked while its sandboxes or those of its companies are retained".into(),
+        ));
     }
     sqlx::query("SELECT id FROM principals WHERE user_id = $1 ORDER BY id FOR UPDATE")
         .bind(user)
@@ -99,7 +114,7 @@ pub(in crate::adapters::persistence) async fn finish_account_deletion_on(
             .await
             .map_err(AppError::from)?;
         super::memory::retire_company_on(tx, company).await?;
-        sqlx::query("DELETE FROM companies WHERE id = $1 AND user_id = $2")
+        sqlx::query("DELETE FROM companies WHERE id = $1 AND user_id = $2 AND kind = 'production'")
             .bind(company)
             .bind(user)
             .execute(&mut **tx)

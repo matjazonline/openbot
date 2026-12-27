@@ -1,0 +1,19 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 1 test
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_memory_wall_workflow_load_and_save_use_scoped_fixtures_without_memory_service ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_memory_wall_workflow_load_and_save_use_scoped_fixtures_without_memory_service stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_memory_wall_workflow_load_and_save_use_scoped_fixtures_without_memory_service' (16164647) panicked at src/adapters/persistence/workflow/learning_fold_tests.rs:299:10:
+called `Result::unwrap()` on an `Err` value: Database("error returned from database: new row for relation \"addresses\" violates check constraint \"addresses_slug_format\"")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_memory_wall_workflow_load_and_save_use_scoped_fixtures_without_memory_service
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6542 filtered out; finished in 1.98s
+

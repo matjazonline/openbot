@@ -13,6 +13,26 @@ use std::collections::BTreeMap;
 #[derive(Clone, Default)]
 pub struct HttpDestinationPolicy(crate::adapters::mcp::policy::EndpointPolicy);
 impl HttpDestinationPolicy {
+    pub fn deny_all() -> Self {
+        Self(crate::adapters::mcp::policy::EndpointPolicy::deny_all())
+    }
+
+    pub(crate) async fn for_company(
+        &self,
+        pool: &sqlx::PgPool,
+        company: crate::domain::workflow::CompanyId,
+    ) -> AppResult<Self> {
+        let production: bool = sqlx::query_scalar("SELECT company_is_production($1)")
+            .bind(company.as_uuid())
+            .fetch_one(pool)
+            .await?;
+        Ok(if production {
+            self.clone()
+        } else {
+            Self::deny_all()
+        })
+    }
+
     pub fn new(private_origins: impl IntoIterator<Item = String>) -> AppResult<Self> {
         let origins = private_origins
             .into_iter()

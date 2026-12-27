@@ -162,6 +162,11 @@ pub fn action_step_failure(
 ) -> WorkflowFailure {
     use ActionStepOutcome::*;
     use FailureClass::{Retryable, Terminal};
+    if let Preparation(AppError::Execution(crate::app_error::ExecutionFailure::Sandbox(error)))
+    | Dispatch(AppError::Execution(crate::app_error::ExecutionFailure::Sandbox(error))) = outcome
+    {
+        return sandbox_step_failure(*error);
+    }
     if let Preparation(AppError::WorkflowGuard(violation))
     | Dispatch(AppError::WorkflowGuard(violation)) = outcome
     {
@@ -242,6 +247,18 @@ pub fn action_step_failure(
         .expect("static action failure code");
     WorkflowFailure {
         failure: StepFailure::new(class, code, None).expect("bounded action failure"),
+        safety: RetrySafety::SafeToRetry,
+    }
+}
+
+pub(crate) fn sandbox_step_failure(error: crate::app_error::SandboxFailure) -> WorkflowFailure {
+    WorkflowFailure {
+        failure: StepFailure::new(
+            FailureClass::Terminal,
+            FailureCode::parse(error.code()).expect("static sandbox failure code"),
+            None,
+        )
+        .expect("bounded sandbox failure"),
         safety: RetrySafety::SafeToRetry,
     }
 }

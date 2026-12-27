@@ -159,12 +159,13 @@ WITH requested AS (
         CASE WHEN receiver.clearance = 'relay_thread' THEN 'thread'::text ELSE receiver.clearance END AS clearance,
         principal.kind, member.role AS membership,
         CASE WHEN receiver.clearance = 'relay' THEN receiver.relay_limit
+             WHEN principal.kind = 'standin' THEN local.access_level::smallint
              ELSE member.access_level::smallint END AS access_level,
         COALESCE(company.user_id = principal.user_id, false) AS is_owner
     FROM receivers AS receiver
     CROSS JOIN company
     LEFT JOIN LATERAL (
-        SELECT DISTINCT principal.kind, principal.user_id
+        SELECT DISTINCT principal.kind, principal.user_id, principal.id
         FROM principals AS principal
         JOIN thread_principals AS party
           ON (party.company_id, party.principal_id) = (principal.company_id, principal.id)
@@ -173,9 +174,9 @@ WITH requested AS (
           AND party.channel_id IS NOT DISTINCT FROM receiver.channel_id
           AND party.target_principal_id IS NOT DISTINCT FROM receiver.target_principal_id
           AND party.thread_id = receiver.thread_id
-          AND principal.kind IN ('person', 'external')
+          AND principal.kind IN ('person', 'external', 'standin')
         UNION
-        SELECT principal.kind, principal.user_id
+        SELECT principal.kind, principal.user_id, principal.id
         FROM principals AS principal
         JOIN users AS account ON account.id = principal.user_id
         JOIN participant_identities AS identity ON identity.company_id = principal.company_id
@@ -188,6 +189,15 @@ WITH requested AS (
             OR (receiver.identity_id IS NOT NULL AND identity.id = receiver.identity_id))
     ) AS principal ON true
     LEFT JOIN LATERAL membership_of(principal.user_id, $1) AS member ON true
+    LEFT JOIN LATERAL (
+        SELECT LEAST(local.access_level, sandbox.access_level_ceiling) AS access_level
+        FROM sandbox_standins AS seat
+        JOIN sandbox_companies AS sandbox ON sandbox.company_id=seat.company_id
+        JOIN departments AS root ON root.company_id=seat.company_id AND root.is_root
+        JOIN department_members AS local ON local.company_id=seat.company_id
+            AND local.department_id=root.id AND local.principal_id=seat.principal_id
+        WHERE seat.company_id=$1 AND seat.principal_id=principal.id AND local.access_level IS NOT NULL
+    ) AS local ON principal.kind='standin'
     WHERE receiver.clearance <> 'relay_thread' OR principal.kind IS NOT NULL
 )
 SELECT DISTINCT valid, clearance, kind, membership, access_level, is_owner FROM facts LIMIT $4

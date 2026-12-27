@@ -38,6 +38,10 @@ const OTHER_SECRET: &str = "whsec_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 struct Account(Uuid);
 #[async_trait::async_trait]
 impl CompanyResendApiAccounts for Account {
+    async fn require_mail_egress(&self, _: Uuid) -> AppResult<()> {
+        panic!("a Resend webhook does not send mail")
+    }
+
     async fn inbound_credentials(
         &self,
         token: &ResendApiWebhookToken,

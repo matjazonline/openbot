@@ -13,6 +13,21 @@ struct RunAuthorityRow {
     resources: Value,
 }
 
+pub(super) async fn prelock_final_response_on(
+    db: &mut PgConnection,
+    scope: ActionScope,
+) -> AppResult<bool> {
+    if !sandbox_run::is_sandbox_on(db, scope.company).await? {
+        return Ok(prelock_reply_on(db, scope, None).await?.is_some());
+    }
+    lease::lock_lease_company_on(db, scope.company).await?;
+    match sandbox_run::require_live_on(db, scope.company, scope.run).await {
+        Ok(()) => Ok(true),
+        Err(AppError::NotFound(_) | AppError::RequestAboveLevel { .. }) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 #[async_trait]
 impl ActionAuthorities for PostgresPersistence {
     async fn action_authority(

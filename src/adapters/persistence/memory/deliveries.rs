@@ -616,7 +616,8 @@ impl MemoryDeliveryStore for PostgresPersistence {
              LEFT JOIN memory_tenants AS tenant ON tenant.company_id = delivery.company_id \
              LEFT JOIN memory_namespaces AS namespace ON namespace.company_id = delivery.company_id \
                AND namespace.id = delivery.namespace_id \
-             WHERE ((delivery.state = 'pending' AND delivery.available_at <= clock_timestamp()) \
+             WHERE company_is_production(delivery.company_id) \
+               AND ((delivery.state = 'pending' AND delivery.available_at <= clock_timestamp()) \
                 OR (delivery.state = 'claimed' AND delivery.lease_until <= clock_timestamp())) \
              AND NOT EXISTS (SELECT 1 FROM full_company \
                WHERE full_company.company_id = delivery.company_id) \

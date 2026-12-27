@@ -11,9 +11,11 @@ use agent::provision_agent_on;
 #[path = "provisioning_blueprint.rs"]
 mod blueprint;
 pub(in crate::adapters::persistence) use blueprint::{
-    CarriedWrite, DeskBinding, ProcedureWrite, Responder, TemplateCopy, binding_state_on,
-    carried_procedure_on, configure_binding_on, extract_published_procedure_audit_on,
-    provision_responder_on, publish_draft_on as publish_learning_draft_on, publish_procedure_on,
+    CarriedWrite, DeskBinding, ProcedureWrite, Responder, SetupCarriedVersion, TemplateCopy,
+    binding_state_on, carried_procedure_on, configure_binding_on, configure_setup_binding_on,
+    extract_published_procedure_audit_on, provision_responder_on, provision_setup_responder_on,
+    publish_draft_on as publish_learning_draft_on, publish_procedure_on,
+    publish_setup_pinned_procedure_on, publish_setup_procedure_on, publish_setup_template_on,
     publish_template_copy_on, republish_responder_on, set_binding_active_on,
 };
 #[path = "provisioning_blueprint_tools.rs"]
@@ -854,7 +856,7 @@ fn refused(error: AppError) -> ProvisioningRefusal {
     })
 }
 
-fn lifecycle_error(error: LifecycleError) -> AppError {
+pub(in crate::adapters::persistence) fn lifecycle_error(error: LifecycleError) -> AppError {
     match error {
         LifecycleError::Application(error) => error,
         LifecycleError::Validation(diagnostic) => AppError::Internal(format!(
@@ -913,10 +915,8 @@ impl AssistantChannels for AssistantChannelService {
     ) -> AppResult<Option<Value>> {
         Ok(sqlx::query_scalar(
             "SELECT command.result FROM workflow_provisioning_commands AS command \
-             JOIN companies AS company ON company.id = command.company_id \
              WHERE command.company_id = $1 AND command.command_key = $2 \
-               AND (company.user_id = $3 OR EXISTS (SELECT 1 FROM membership_of($3, $1) AS member WHERE true \
-                      AND member.role = 'admin'))",
+               AND EXISTS (SELECT 1 FROM membership_of($3, $1) AS member WHERE member.role IN ('owner','admin'))",
         )
         .bind(company.as_uuid())
         .bind(command_key)

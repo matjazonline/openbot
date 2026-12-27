@@ -1,0 +1,348 @@
+{
+  "version": 1,
+  "round": "ESC-P02-B1-R1",
+  "artifact": "7550ce507679e9484eee7dc2d3aefacb706381763f2d84aee93c1a53d039f7f5",
+  "checks": [
+    {
+      "criteria": [
+        "02A schema",
+        "02B schema",
+        "D2 through D4 database constraints"
+      ],
+      "command": "SQLX_OFFLINE=false db-run cargo sqlx migrate run",
+      "fixture": "Exclusive PostgreSQL 18.7 on 127.0.0.1:63996/open_bots_test. Each global-queue test gets its own database. Real guarded loopback services use synthetic credentials.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/ESC-P02-1227-fresh-migration.txt",
+          "sha256": "0d7bc0523895e39d3322733f3291589a26d42b9ea430195baf8011dbdbc35039"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "02A.1 through 02A.5",
+        "02B.1 through 02B.4",
+        "01B dual identity",
+        "D2",
+        "D3",
+        "D4"
+      ],
+      "command": "scripts/test-network-isolation.sh cargo test --locked --offline --lib -- <recorded selectors> --list; db-run <discovered libtest> --exact <listed case names> --test-threads=2",
+      "fixture": "Exclusive PostgreSQL 18.7 on 127.0.0.1:63996/open_bots_test. Each global-queue test gets its own database. Real guarded loopback services use synthetic credentials.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/ESC-P02-1227-control.filters.txt",
+          "sha256": "788674260def2247e5762806779f6e4966497eee235f8ba0d541e8be451c9b28"
+        },
+        {
+          "path": "logs/p02-1227-attempt-home-discovery.txt",
+          "sha256": "5ef36969aacfc394f2dfefa89ec9c1798abd040809a754ef551bdca4e05e57f9"
+        },
+        {
+          "path": "logs/p02-1227-attempt-home-replay.txt",
+          "sha256": "847bc03005dbfef5d218313b46f1c41b179583baeac3954f3ac71e4512424dbb"
+        },
+        {
+          "path": "logs/p02-1227-attempt-home-revised.txt",
+          "sha256": "e7cf8750025ae210ccf387c855f89c59652c78a0f4b91727c9ab25d35795a07f"
+        },
+        {
+          "path": "logs/p02-1227-attempt-home-tests.txt",
+          "sha256": "efbe0f75646348f526749aa477bb749bdf2436b923b4e77ca2ebcecb5cbd4411"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "D2 production hosted-agent call control"
+      ],
+      "command": "scripts/test-network-isolation.sh <discovered libtest> goal_rollup_counts_waits_calls_and_spend_match_the_rows --list; db-run <discovered libtest> --exact <listed name>",
+      "fixture": "Exclusive PostgreSQL 18.7 on 127.0.0.1:63996/open_bots_test. Each global-queue test gets its own database. Real guarded loopback services use synthetic credentials.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-1227-attempt-home-production-call-discovery.txt",
+          "sha256": "21695789b21ac3287dbb270717718d1ba00cc721e49ab71c7a79785361b4b801"
+        },
+        {
+          "path": "logs/p02-1227-attempt-home-production-call.txt",
+          "sha256": "9a76cf6662a65fbaef769fbf2c7dbefe12b68c4e706fce80054d7f1c1c73b3e0"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "D1 through D4 replay and discovery reconciliation"
+      ],
+      "command": "Compare exact successful runtime case names against main and supplemental discovery and prior failure inventories",
+      "fixture": "Current openbot main worktree and local build tools.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-1227-attempt-home-case-reconciliation.txt",
+          "sha256": "7d18e2175e88545bd78ba40017c1b5dc821527bbc5f32f17f7cf5f0ece939a67"
+        },
+        {
+          "path": "logs/p02-d4-runtime-twelve-replay.txt",
+          "sha256": "9e952faaa235b5248de78cb8b7d64f9a783a8ea4611899cf1a5f4597c0abd9fd"
+        },
+        {
+          "path": "logs/p02-d4-focused-retry-tests.txt",
+          "sha256": "4bb6e6f56db1794b41981d5013e6d8672d034538984492a85b8e8bdc385476bd"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "02A.2 and 02A.4 inherited in-app policy and exact reply publication"
+      ],
+      "command": "scripts/test-network-isolation.sh <discovered libtest> <two delivery-policy and reply selectors> --list; db-run <discovered libtest> --exact <listed names>",
+      "fixture": "Exclusive PostgreSQL 18.7 on 127.0.0.1:63996/open_bots_test. Each global-queue test gets its own database. Real guarded loopback services use synthetic credentials.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-1227-attempt-home-mail-lineage-discovery.txt",
+          "sha256": "6c19bdbfb67a9cdde6270f17d37a98f9ae155350606b9927f49ee94eb3239cb9"
+        },
+        {
+          "path": "logs/p02-1227-attempt-home-mail-lineage.txt",
+          "sha256": "4d3e01c534ab65d51f3badda3a6a063a7bf9fb62e7301d9684f8b906082bf3e9"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "02A.4 optional run and turn fields on an intercepted sandbox email"
+      ],
+      "command": "Run-linked sandbox email at the delivery worker",
+      "fixture": "Both sandbox kinds exercised with standalone delivery. Their controlled workflow replies publish locally.",
+      "status": "NOT EXERCISED",
+      "reason": "Supported sandbox roots use in-app-only policy and propagate it to children. There is no current sandbox workflow producer of an email delivery with those lineage fields. Same-tenant capture lookup remains in the writer."
+    },
+    {
+      "criteria": [
+        "02A.5 operator and decision browser"
+      ],
+      "command": "WORKFLOW_DECISION_BROWSER_FIXTURES=<Rust-rendered fixture directory> node --test scripts/tests/workflow-decisions.mjs",
+      "fixture": "System Chrome and the Rust fixtures from the guarded run. Browser and servers on loopback.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-1227-attempt-home-browser.txt",
+          "sha256": "23ff63c1c13acccf6bb498791e2b6b3e9beeb6e78be278bfdce2dfe8f3de07b2"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "02B.5",
+        "CI focused gates",
+        "Runtime UI assets"
+      ],
+      "command": "cargo fmt --all -- --check; git diff HEAD --check; transport, integration, workflow sample and sandbox egress boundary scripts and self-tests; Tailwind asset comparison",
+      "fixture": "Current openbot main worktree and local build tools.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-1227-attempt-home-static.txt",
+          "sha256": "687517d1e81774f35417c3b0ef36c0f83f870d2a888c60c93e2739ae17b14598"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "SQLx schema and query metadata"
+      ],
+      "command": "SQLX_OFFLINE=false db-run cargo sqlx prepare -- --all-targets --locked --offline; SQLX_OFFLINE=false db-run cargo sqlx prepare --check -- --all-targets --locked --offline; compare metadata entry hashes",
+      "fixture": "Exclusive PostgreSQL 18.7 on 127.0.0.1:63996/open_bots_test. Each global-queue test gets its own database. Real guarded loopback services use synthetic credentials.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-1227-attempt-home-sqlx-prepare.txt",
+          "sha256": "97f5909951b02394d6aff02cbf7317be5aee837621afb2f22a2dc8ea90b4c00d"
+        },
+        {
+          "path": "logs/p02-1227-attempt-home-sqlx-check.txt",
+          "sha256": "80d9c7206df9f928b7aaa1148ff59d235929edc33e513adff0ce56e3356a18ed"
+        },
+        {
+          "path": "logs/p02-1227-attempt-home-sqlx-metadata.txt",
+          "sha256": "876ceab003aa49b7717b338a6badffd156c5ab3922a9c2d2d79c052b73a441cf"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Locked offline Rust compilation"
+      ],
+      "command": "scripts/test-network-isolation.sh cargo check --locked --offline --all-targets",
+      "fixture": "Current openbot main worktree and local build tools.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-1227-attempt-home-offline-all-targets.txt",
+          "sha256": "ba834872bacf7e49cd55769adf78314e09cdb9cf61f2839c50978808c48f7446"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Rust source module registration"
+      ],
+      "command": "scripts/test-network-isolation.sh cargo test --locked --offline --test source_modules -- --list; scripts/test-network-isolation.sh cargo test --locked --offline --test source_modules",
+      "fixture": "Current openbot main worktree and local build tools.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-1227-attempt-home-source-modules-discovery.txt",
+          "sha256": "cc95290318698719a447fb8da4c4e3c3aa9b902d11123283fe96a2688698bd53"
+        },
+        {
+          "path": "logs/p02-1227-attempt-home-source-modules.txt",
+          "sha256": "10ee4001f5ac9c0541f81c816f1a99fc6d2e4419009b2911bec48b1530bbb553"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Repository context graph refresh"
+      ],
+      "command": "trail build",
+      "fixture": "Current openbot main worktree and local build tools.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-1227-attempt-home-trail.txt",
+          "sha256": "25a9c5436a50e10f739f4f3f84e1ed123cc543a74eb79d42dcbfb8d807020aae"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Repository context graph check"
+      ],
+      "command": "trail check",
+      "fixture": "Current openbot main worktree and local build tools.",
+      "status": "FAIL",
+      "reason": "The lexical findings and the tool coverage warning are retained for independent disposition in TASK.",
+      "files": [
+        {
+          "path": "logs/p02-1227-attempt-home-trail.txt",
+          "sha256": "25a9c5436a50e10f739f4f3f84e1ed123cc543a74eb79d42dcbfb8d807020aae"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Secret-free retained verification records"
+      ],
+      "command": "db-run python3 <literal fixture credential scanner>",
+      "fixture": "Exclusive PostgreSQL 18.7 on 127.0.0.1:63996/open_bots_test. Each global-queue test gets its own database. Real guarded loopback services use synthetic credentials.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/p02-1227-attempt-home-credential-scan.txt",
+          "sha256": "0669ad7b68779a75606b669d930adff10bc8bf1d411b1031d8fa16e6931dbb31"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Historical guarded learning, room and expanded proof regressions"
+      ],
+      "command": "Guarded replay using the exact names from each recorded discovery",
+      "fixture": "Exclusive PostgreSQL 18.7 on 127.0.0.1:63996/open_bots_test. Each global-queue test gets its own database. Real guarded loopback services use synthetic credentials.",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/p02-1227-replay.txt",
+          "sha256": "1d05e06fbbaba3a99d835e6f332cb00bc2ec65d8287817a588465529523d998d"
+        },
+        {
+          "path": "logs/p02-1227-expanded-replay.txt",
+          "sha256": "50a292de0e7b93edd5d5bf4c7c1f9dbcea92026a2697cd7b49e92fa0ad13a727"
+        },
+        {
+          "path": "logs/p02-1227-expanded-tests.txt",
+          "sha256": "c9b227f52eee6a8061311a36d93b4e9828df8f0935ed583b4149d3faa89cb2f4"
+        },
+        {
+          "path": "logs/p02-1227-control-replay.txt",
+          "sha256": "89d267d2c789b0991b7f80b4963c1c7662d63137098d7bd4fec81105a72cb3aa"
+        },
+        {
+          "path": "logs/p02-1227-control-revised.txt",
+          "sha256": "80e5a78c065cbdf645280a403ad95e2e594e3ba4d4119f733f9647e0fe1b6ad6"
+        },
+        {
+          "path": "logs/p02-1227-workers-retry-revised.txt",
+          "sha256": "1d0e5b8a5faf9fceeba67a385ab1257b2351475194675c3977136695ae99084a"
+        },
+        {
+          "path": "logs/p02-1227-attempt-revised.txt",
+          "sha256": "7124b9bcb03a084b964a1bc4538011c479cea4458597711e1f7c4b28e8cad8a1"
+        },
+        {
+          "path": "logs/p02-1227-attempt-retry-revised.txt",
+          "sha256": "3aee5c814da52c1f13d7bb6a359b85cb5ad747df426987efa9ea4fabe47a3438"
+        },
+        {
+          "path": "logs/p02-1227-attempt-grant-revised.txt",
+          "sha256": "6097a40e93665b53556e74bdbf7ad043d9f6be95e2919e27f4b1c9f4b3219612"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Historical compile diagnostic"
+      ],
+      "command": "Guarded libtest discovery of the worker candidate",
+      "fixture": "Current openbot main worktree and local build tools.",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/p02-1227-workers-discovery.txt",
+          "sha256": "2cf6087d2c8ea068aacc356edb8dfc5e85d4b159fd56086982fd0aa2622f6a29"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "ESC-C003 r1 installer authorization and mapped hosted-agent publication"
+      ],
+      "command": "Run the actual clone or snapshot installer and exercise the resulting active agent revision",
+      "fixture": "P02 attempt runtime fixture with schema-checked agent identity and an immutable active revision.",
+      "status": "NOT EXERCISED",
+      "reason": "The fixture seeds the revision, active grant, placement and address. The p03 setup gate covers durable authorized publication, modeled tools and skills, and installation replay."
+    },
+    {
+      "criteria": [
+        "D4 full learning template in an eval attempt"
+      ],
+      "command": "Full template in an instantiated attempt",
+      "fixture": "P02 interactive lesson and separate bound-attempt business decision fixtures.",
+      "status": "NOT EXERCISED",
+      "reason": "The full learning fixture publishes its analyst through ordinary target management. ESC-C003 r1 covers the actual attempt installer and the resulting learning continuation in p03."
+    },
+    {
+      "criteria": [
+        "02B.2 delegated live model"
+      ],
+      "command": "Authorized live-eval-provider runtime test",
+      "fixture": "P02 local scripted inference.",
+      "status": "NOT EXERCISED",
+      "reason": "The separate company-evals plan owns issuance of a live provider grant and source spend. P02 has no such runtime launch mode."
+    },
+    {
+      "criteria": [
+        "Plan-wide full verification"
+      ],
+      "command": "scripts/check.sh",
+      "fixture": "Current openbot main worktree and local build tools.",
+      "status": "NOT EXERCISED",
+      "reason": "The final p03 gate runs the full suite. P02 uses its approved focused verification matrix."
+    }
+  ]
+}

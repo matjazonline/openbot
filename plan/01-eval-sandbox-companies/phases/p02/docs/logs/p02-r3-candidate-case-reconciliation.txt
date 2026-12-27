@@ -1,0 +1,2 @@
+93 exact discovered cases and observed passes agree without duplicates.
+6 targeted replays, 83 affected controls, 4 real loopback integration controls.

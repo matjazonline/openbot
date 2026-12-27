@@ -1,0 +1,11 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 5 tests
+test adapters::persistence::department::tests::blueprint_export::blueprint_http_grant_export_plan_apply_round_trip_and_enforcement ... ok
+test adapters::persistence::department::tests::blueprint_portability::blueprint_binding_resources_export_roundtrip_slug_rename_and_soft_delete_mcp ... ok
+test adapters::persistence::department::tests::blueprint_portability::blueprint_carried_operations_compile_publish_execute_http_and_mcp ... ok
+test adapters::persistence::department::tests::blueprint_portability::blueprint_integration_portability_e2e_competing_slug_rename_races_apply ... ok
+test adapters::persistence::department::tests::blueprint_portability::blueprint_integration_portability_e2e_across_units_and_companies ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 6546 filtered out; finished in 8.35s
+

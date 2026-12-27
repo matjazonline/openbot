@@ -14,13 +14,15 @@ impl AttributionOutbox for PostgresPersistence {
         sqlx::query(r#"WITH expired AS (
                 SELECT id FROM attribution_lifecycle_outbox WHERE delivery_state = 'delivering'
                     AND lease_until <= clock_timestamp() AND attempts >= 12
+                    AND public.attribution_lifecycle_delivery_allowed(company_id, state)
                 ORDER BY lease_until, id LIMIT 100 FOR UPDATE SKIP LOCKED
             ) UPDATE attribution_lifecycle_outbox AS delivery SET delivery_state = 'failed',
                 execution_id = NULL, lease_until = NULL, completed_at = clock_timestamp(), last_failure = 'lease_expired'
             FROM expired WHERE delivery.id = expired.id"#).execute(&mut *tx).await.map_err(database)?;
         let rows = sqlx::query(r#"WITH due AS (
                 SELECT id FROM attribution_lifecycle_outbox
-                WHERE attempts < 12 AND ((delivery_state = 'pending' AND available_at <= clock_timestamp())
+                WHERE attempts < 12 AND public.attribution_lifecycle_delivery_allowed(company_id, state)
+                    AND ((delivery_state = 'pending' AND available_at <= clock_timestamp())
                     OR (delivery_state = 'delivering' AND lease_until <= clock_timestamp()))
                 ORDER BY available_at, id LIMIT 4 FOR UPDATE SKIP LOCKED
             ) UPDATE attribution_lifecycle_outbox AS delivery SET delivery_state = 'delivering',

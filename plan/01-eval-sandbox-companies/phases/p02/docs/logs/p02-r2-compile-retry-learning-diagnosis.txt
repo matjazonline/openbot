@@ -1,0 +1,18 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 1 test
+
+thread 'adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers' (16582085) panicked at src/adapters/persistence/workflow/sandbox_learning_tests.rs:1531:5:
+assertion `left == right` failed
+  left: [(c84d038a-6bbb-4ee0-b7be-4889c80e8251, true)]
+ right: [(99d7a212-2a79-4060-8a9d-97e88cf976fc, true), (c84d038a-6bbb-4ee0-b7be-4889c80e8251, true)]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers ... FAILED
+
+failures:
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6549 filtered out; finished in 9.78s
+

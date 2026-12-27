@@ -1,0 +1,364 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+✔ library payload carries the agent's own fields and no retired runtime fields (2.137709ms)
+✔ accepted library writes show progress, prevent duplicate submits, and restore on failure (1.424709ms)
+✖ response form supports keyboard navigation and submit and shows request progress without dropping form fields (2207.0725ms)
+✖ calls-from-agents block offers the desk id read-only, reachable by keyboard, and copyable with or without the clipboard API (174.098042ms)
+✖ late attribution and reconnect keep both replies, composer and stream owner (2205.643667ms)
+✖ a reconnect backlog keeps an explicit 200-message live window and the composer (174.097541ms)
+✖ a late body read cannot remove preserved steps after a cancel or navigation (2205.307334ms)
+✖ an actual SSE disconnect reconciles and preserves an unfinished note and disclosure (174.284917ms)
+✖ a waiting parent refreshes a child badge on the child wakeup without reconnecting (69.855042ms)
+✖ board: two window reads completing out of order show the later choice (79.873458ms)
+✖ board: opening a run while a filter read is in flight keeps the chosen filters (68.669417ms)
+✖ list: a wake-up during a filter read reads the new filter instead of undoing it (71.459584ms)
+✖ board: a filter change while a wake-up read is in flight wins (78.845584ms)
+✖ board: a burst of run events reads at most once per two seconds and shows the final state (67.729791ms)
+✖ board: constant change still reads every two seconds and never starves (82.097625ms)
+✖ phone: a stream-driven or polled pane reload leaves the reader on the list; opening a run still moves them (77.266709ms)
+✖ board: reads slower than the interval never overlap and keep landing under constant change (77.950084ms)
+✖ board: a run change during a filter read is read again after it, on the new leaf (66.7545ms)
+✖ board: two quick filter changes do not leave the coalescer waiting for ever (86.993625ms)
+ℹ tests 19
+ℹ suites 0
+ℹ pass 2
+ℹ fail 17
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3514.465625
+
+✖ failing tests:
+
+test at scripts/tests/channel-response-authoring.mjs:16:1
+✖ response form supports keyboard navigation and submit and shows request progress without dropping form fields (2207.0725ms)
+  browserType.launch: Failed to create a ProcessSingleton for your profile directory. This usually means that the profile is already in use by another instance of Chromium.
+  Call log:
+  [2m  - <launching> /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-extensions --disable-features=AcceptCHFrame,AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --enable-automation --enable-unsafe-swiftshader --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/playwright_chromiumdev_profile-X5l6RV --remote-debugging-pipe --no-startup-window[22m
+  [2m  - <launched> pid=37723[22m
+  [2m  - [pid=37723][err] [37723:13843380:1226/175912.157575:ERROR:chrome/browser/process_singleton_posix.cc:1083] Failed to bind() /var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/com.google.Chrome.rdHkcy/SingletonSocket: Operation not permitted (1)[22m
+  [2m  - [pid=37723][err] [37723:13843380:1226/175912.175674:ERROR:chrome/app/chrome_main_delegate.cc:634] Failed to create a ProcessSingleton for your profile directory. This means that running multiple instances would start multiple browser processes rather than opening a new window in the existing process. Aborting now to avoid profile corruption.[22m
+  [2m  - [pid=37723] <gracefully close start>[22m
+  [2m  - [pid=37723] <kill>[22m
+  [2m  - [pid=37723] <will force kill>[22m
+  [2m  - [pid=37723] exception while trying to kill process: Error: kill EPERM[22m
+  [2m  - [pid=37723] <process did exit: exitCode=21, signal=null>[22m
+  [2m  - [pid=37723] starting temporary directories cleanup[22m
+  [2m  - [pid=37723] finished temporary directories cleanup[22m
+  [2m  - [pid=37723] <gracefully close end>[22m
+  
+      at TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/channel-response-authoring.mjs:33:34)
+
+test at scripts/tests/channel-response-authoring.mjs:78:1
+✖ calls-from-agents block offers the desk id read-only, reachable by keyboard, and copyable with or without the clipboard API (174.098042ms)
+  browserType.launch: Failed to create a ProcessSingleton for your profile directory. This usually means that the profile is already in use by another instance of Chromium.
+  Call log:
+  [2m  - <launching> /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-extensions --disable-features=AcceptCHFrame,AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --enable-automation --enable-unsafe-swiftshader --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/playwright_chromiumdev_profile-54yRU1 --remote-debugging-pipe --no-startup-window[22m
+  [2m  - <launched> pid=37746[22m
+  [2m  - [pid=37746][err] [37746:13843511:1226/175912.442751:ERROR:chrome/browser/process_singleton_posix.cc:1083] Failed to bind() /var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/com.google.Chrome.OtHO3F/SingletonSocket: Operation not permitted (1)[22m
+  [2m  - [pid=37746][err] [37746:13843511:1226/175912.443036:ERROR:chrome/app/chrome_main_delegate.cc:634] Failed to create a ProcessSingleton for your profile directory. This means that running multiple instances would start multiple browser processes rather than opening a new window in the existing process. Aborting now to avoid profile corruption.[22m
+  [2m  - [pid=37746] <gracefully close start>[22m
+  [2m  - [pid=37746] <kill>[22m
+  [2m  - [pid=37746] <will force kill>[22m
+  [2m  - [pid=37746] exception while trying to kill process: Error: kill ESRCH[22m
+  [2m  - [pid=37746] <process did exit: exitCode=21, signal=null>[22m
+  [2m  - [pid=37746] starting temporary directories cleanup[22m
+  [2m  - [pid=37746] finished temporary directories cleanup[22m
+  [2m  - [pid=37746] <gracefully close end>[22m
+  
+      at TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/channel-response-authoring.mjs:92:34)
+
+test at scripts/tests/workflow-conversations.mjs:11:1
+✖ late attribution and reconnect keep both replies, composer and stream owner (2205.643667ms)
+  browserType.launch: Failed to create a ProcessSingleton for your profile directory. This usually means that the profile is already in use by another instance of Chromium.
+  Call log:
+  [2m  - <launching> /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-extensions --disable-features=AcceptCHFrame,AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --enable-automation --enable-unsafe-swiftshader --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/playwright_chromiumdev_profile-KrSOyi --remote-debugging-pipe --no-startup-window[22m
+  [2m  - <launched> pid=37722[22m
+  [2m  - [pid=37722][err] [37722:13843379:1226/175912.157569:ERROR:chrome/browser/process_singleton_posix.cc:1083] Failed to bind() /var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/com.google.Chrome.vMQj8l/SingletonSocket: Operation not permitted (1)[22m
+  [2m  - [pid=37722][err] [37722:13843379:1226/175912.175693:ERROR:chrome/app/chrome_main_delegate.cc:634] Failed to create a ProcessSingleton for your profile directory. This means that running multiple instances would start multiple browser processes rather than opening a new window in the existing process. Aborting now to avoid profile corruption.[22m
+  [2m  - [pid=37722] <gracefully close start>[22m
+  [2m  - [pid=37722] <kill>[22m
+  [2m  - [pid=37722] <will force kill>[22m
+  [2m  - [pid=37722] exception while trying to kill process: Error: kill EPERM[22m
+  [2m  - [pid=37722] <process did exit: exitCode=21, signal=null>[22m
+  [2m  - [pid=37722] starting temporary directories cleanup[22m
+  [2m  - [pid=37722] finished temporary directories cleanup[22m
+  [2m  - [pid=37722] <gracefully close end>[22m
+  
+      at TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-conversations.mjs:40:34)
+
+test at scripts/tests/workflow-conversations.mjs:69:1
+✖ a reconnect backlog keeps an explicit 200-message live window and the composer (174.097541ms)
+  browserType.launch: Failed to create a ProcessSingleton for your profile directory. This usually means that the profile is already in use by another instance of Chromium.
+  Call log:
+  [2m  - <launching> /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-extensions --disable-features=AcceptCHFrame,AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --enable-automation --enable-unsafe-swiftshader --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/playwright_chromiumdev_profile-qr50IF --remote-debugging-pipe --no-startup-window[22m
+  [2m  - <launched> pid=37744[22m
+  [2m  - [pid=37744][err] [37744:13843510:1226/175912.442693:ERROR:chrome/browser/process_singleton_posix.cc:1083] Failed to bind() /var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/com.google.Chrome.EPFB0N/SingletonSocket: Operation not permitted (1)[22m
+  [2m  - [pid=37744][err] [37744:13843510:1226/175912.443008:ERROR:chrome/app/chrome_main_delegate.cc:634] Failed to create a ProcessSingleton for your profile directory. This means that running multiple instances would start multiple browser processes rather than opening a new window in the existing process. Aborting now to avoid profile corruption.[22m
+  [2m  - [pid=37744] <gracefully close start>[22m
+  [2m  - [pid=37744] <kill>[22m
+  [2m  - [pid=37744] <will force kill>[22m
+  [2m  - [pid=37744] exception while trying to kill process: Error: kill EPERM[22m
+  [2m  - [pid=37744] <process did exit: exitCode=21, signal=null>[22m
+  [2m  - [pid=37744] starting temporary directories cleanup[22m
+  [2m  - [pid=37744] finished temporary directories cleanup[22m
+  [2m  - [pid=37744] <gracefully close end>[22m
+  
+      at TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-conversations.mjs:107:34)
+
+test at scripts/tests/workflow-runs.mjs:80:1
+✖ a late body read cannot remove preserved steps after a cancel or navigation (2205.307334ms)
+  browserType.launch: Failed to create a ProcessSingleton for your profile directory. This usually means that the profile is already in use by another instance of Chromium.
+  Call log:
+  [2m  - <launching> /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-extensions --disable-features=AcceptCHFrame,AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --enable-automation --enable-unsafe-swiftshader --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/playwright_chromiumdev_profile-VN3ewb --remote-debugging-pipe --no-startup-window[22m
+  [2m  - <launched> pid=37724[22m
+  [2m  - [pid=37724][err] [37724:13843381:1226/175912.157576:ERROR:chrome/browser/process_singleton_posix.cc:1083] Failed to bind() /var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/com.google.Chrome.RWKils/SingletonSocket: Operation not permitted (1)[22m
+  [2m  - [pid=37724][err] [37724:13843381:1226/175912.175673:ERROR:chrome/app/chrome_main_delegate.cc:634] Failed to create a ProcessSingleton for your profile directory. This means that running multiple instances would start multiple browser processes rather than opening a new window in the existing process. Aborting now to avoid profile corruption.[22m
+  [2m  - [pid=37724] <gracefully close start>[22m
+  [2m  - [pid=37724] <kill>[22m
+  [2m  - [pid=37724] <will force kill>[22m
+  [2m  - [pid=37724] exception while trying to kill process: Error: kill EPERM[22m
+  [2m  - [pid=37724] <process did exit: exitCode=21, signal=null>[22m
+  [2m  - [pid=37724] starting temporary directories cleanup[22m
+  [2m  - [pid=37724] finished temporary directories cleanup[22m
+  [2m  - [pid=37724] <gracefully close end>[22m
+  
+      at harness (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:51:34)
+      at async TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:82:19)
+
+test at scripts/tests/workflow-runs.mjs:98:1
+✖ an actual SSE disconnect reconciles and preserves an unfinished note and disclosure (174.284917ms)
+  browserType.launch: Failed to create a ProcessSingleton for your profile directory. This usually means that the profile is already in use by another instance of Chromium.
+  Call log:
+  [2m  - <launching> /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-extensions --disable-features=AcceptCHFrame,AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --enable-automation --enable-unsafe-swiftshader --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/playwright_chromiumdev_profile-Xebxpp --remote-debugging-pipe --no-startup-window[22m
+  [2m  - <launched> pid=37745[22m
+  [2m  - [pid=37745][err] [37745:13843509:1226/175912.442689:ERROR:chrome/browser/process_singleton_posix.cc:1083] Failed to bind() /var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/com.google.Chrome.ppJVcy/SingletonSocket: Operation not permitted (1)[22m
+  [2m  - [pid=37745][err] [37745:13843509:1226/175912.442961:ERROR:chrome/app/chrome_main_delegate.cc:634] Failed to create a ProcessSingleton for your profile directory. This means that running multiple instances would start multiple browser processes rather than opening a new window in the existing process. Aborting now to avoid profile corruption.[22m
+  [2m  - [pid=37745] <gracefully close start>[22m
+  [2m  - [pid=37745] <kill>[22m
+  [2m  - [pid=37745] <will force kill>[22m
+  [2m  - [pid=37745] exception while trying to kill process: Error: kill EPERM[22m
+  [2m  - [pid=37745] <process did exit: exitCode=21, signal=null>[22m
+  [2m  - [pid=37745] starting temporary directories cleanup[22m
+  [2m  - [pid=37745] finished temporary directories cleanup[22m
+  [2m  - [pid=37745] <gracefully close end>[22m
+  
+      at harness (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:51:34)
+      at async TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:99:15)
+
+test at scripts/tests/workflow-runs.mjs:114:1
+✖ a waiting parent refreshes a child badge on the child wakeup without reconnecting (69.855042ms)
+  browserType.launch: Failed to create a ProcessSingleton for your profile directory. This usually means that the profile is already in use by another instance of Chromium.
+  Call log:
+  [2m  - <launching> /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-extensions --disable-features=AcceptCHFrame,AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --enable-automation --enable-unsafe-swiftshader --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/playwright_chromiumdev_profile-j7PLyj --remote-debugging-pipe --no-startup-window[22m
+  [2m  - <launched> pid=37753[22m
+  [2m  - [pid=37753][err] [37753:13843551:1226/175912.515037:ERROR:chrome/browser/process_singleton_posix.cc:1083] Failed to bind() /var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/com.google.Chrome.G6n2Nw/SingletonSocket: Operation not permitted (1)[22m
+  [2m  - [pid=37753][err] [37753:13843551:1226/175912.515292:ERROR:chrome/app/chrome_main_delegate.cc:634] Failed to create a ProcessSingleton for your profile directory. This means that running multiple instances would start multiple browser processes rather than opening a new window in the existing process. Aborting now to avoid profile corruption.[22m
+  [2m  - [pid=37753] <gracefully close start>[22m
+  [2m  - [pid=37753] <kill>[22m
+  [2m  - [pid=37753] <will force kill>[22m
+  [2m  - [pid=37753] exception while trying to kill process: Error: kill EPERM[22m
+  [2m  - [pid=37753] <process did exit: exitCode=21, signal=null>[22m
+  [2m  - [pid=37753] starting temporary directories cleanup[22m
+  [2m  - [pid=37753] finished temporary directories cleanup[22m
+  [2m  - [pid=37753] <gracefully close end>[22m
+  
+      at harness (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:51:34)
+      at async TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:115:15)
+
+test at scripts/tests/workflow-runs.mjs:232:1
+✖ board: two window reads completing out of order show the later choice (79.873458ms)
+  browserType.launch: Failed to create a ProcessSingleton for your profile directory. This usually means that the profile is already in use by another instance of Chromium.
+  Call log:
+  [2m  - <launching> /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-extensions --disable-features=AcceptCHFrame,AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --enable-automation --enable-unsafe-swiftshader --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/playwright_chromiumdev_profile-j7hGVJ --remote-debugging-pipe --no-startup-window[22m
+  [2m  - <launched> pid=37756[22m
+  [2m  - [pid=37756][err] [37756:13843563:1226/175912.595063:ERROR:chrome/browser/process_singleton_posix.cc:1083] Failed to bind() /var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/com.google.Chrome.eZIKAh/SingletonSocket: Operation not permitted (1)[22m
+  [2m  - [pid=37756][err] [37756:13843563:1226/175912.595280:ERROR:chrome/app/chrome_main_delegate.cc:634] Failed to create a ProcessSingleton for your profile directory. This means that running multiple instances would start multiple browser processes rather than opening a new window in the existing process. Aborting now to avoid profile corruption.[22m
+  [2m  - [pid=37756] <gracefully close start>[22m
+  [2m  - [pid=37756] <kill>[22m
+  [2m  - [pid=37756] <will force kill>[22m
+  [2m  - [pid=37756] exception while trying to kill process: Error: kill EPERM[22m
+  [2m  - [pid=37756] <process did exit: exitCode=21, signal=null>[22m
+  [2m  - [pid=37756] starting temporary directories cleanup[22m
+  [2m  - [pid=37756] finished temporary directories cleanup[22m
+  [2m  - [pid=37756] <gracefully close end>[22m
+  
+      at boardHarness (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:192:34)
+      at async TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:233:15)
+
+test at scripts/tests/workflow-runs.mjs:248:1
+✖ board: opening a run while a filter read is in flight keeps the chosen filters (68.669417ms)
+  browserType.launch: Failed to create a ProcessSingleton for your profile directory. This usually means that the profile is already in use by another instance of Chromium.
+  Call log:
+  [2m  - <launching> /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-extensions --disable-features=AcceptCHFrame,AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --enable-automation --enable-unsafe-swiftshader --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/playwright_chromiumdev_profile-5dMZKP --remote-debugging-pipe --no-startup-window[22m
+  [2m  - <launched> pid=37759[22m
+  [2m  - [pid=37759][err] [37759:13843575:1226/175912.663810:ERROR:chrome/browser/process_singleton_posix.cc:1083] Failed to bind() /var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/com.google.Chrome.NNVGdX/SingletonSocket: Operation not permitted (1)[22m
+  [2m  - [pid=37759][err] [37759:13843575:1226/175912.664037:ERROR:chrome/app/chrome_main_delegate.cc:634] Failed to create a ProcessSingleton for your profile directory. This means that running multiple instances would start multiple browser processes rather than opening a new window in the existing process. Aborting now to avoid profile corruption.[22m
+  [2m  - [pid=37759] <gracefully close start>[22m
+  [2m  - [pid=37759] <kill>[22m
+  [2m  - [pid=37759] <will force kill>[22m
+  [2m  - [pid=37759] exception while trying to kill process: Error: kill EPERM[22m
+  [2m  - [pid=37759] <process did exit: exitCode=21, signal=null>[22m
+  [2m  - [pid=37759] starting temporary directories cleanup[22m
+  [2m  - [pid=37759] finished temporary directories cleanup[22m
+  [2m  - [pid=37759] <gracefully close end>[22m
+  
+      at boardHarness (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:192:34)
+      at async TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:249:15)
+
+test at scripts/tests/workflow-runs.mjs:292:1
+✖ list: a wake-up during a filter read reads the new filter instead of undoing it (71.459584ms)
+  browserType.launch: Failed to create a ProcessSingleton for your profile directory. This usually means that the profile is already in use by another instance of Chromium.
+  Call log:
+  [2m  - <launching> /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-extensions --disable-features=AcceptCHFrame,AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --enable-automation --enable-unsafe-swiftshader --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/playwright_chromiumdev_profile-5LHViI --remote-debugging-pipe --no-startup-window[22m
+  [2m  - <launched> pid=37762[22m
+  [2m  - [pid=37762][err] [37762:13843586:1226/175912.735236:ERROR:chrome/browser/process_singleton_posix.cc:1083] Failed to bind() /var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/com.google.Chrome.oZJwvX/SingletonSocket: Operation not permitted (1)[22m
+  [2m  - [pid=37762][err] [37762:13843586:1226/175912.735471:ERROR:chrome/app/chrome_main_delegate.cc:634] Failed to create a ProcessSingleton for your profile directory. This means that running multiple instances would start multiple browser processes rather than opening a new window in the existing process. Aborting now to avoid profile corruption.[22m
+  [2m  - [pid=37762] <gracefully close start>[22m
+  [2m  - [pid=37762] <kill>[22m
+  [2m  - [pid=37762] <will force kill>[22m
+  [2m  - [pid=37762] exception while trying to kill process: Error: kill EPERM[22m
+  [2m  - [pid=37762] <process did exit: exitCode=21, signal=null>[22m
+  [2m  - [pid=37762] starting temporary directories cleanup[22m
+  [2m  - [pid=37762] finished temporary directories cleanup[22m
+  [2m  - [pid=37762] <gracefully close end>[22m
+  
+      at TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:320:34)
+
+test at scripts/tests/workflow-runs.mjs:349:1
+✖ board: a filter change while a wake-up read is in flight wins (78.845584ms)
+  browserType.launch: Failed to create a ProcessSingleton for your profile directory. This usually means that the profile is already in use by another instance of Chromium.
+  Call log:
+  [2m  - <launching> /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-extensions --disable-features=AcceptCHFrame,AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --enable-automation --enable-unsafe-swiftshader --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/playwright_chromiumdev_profile-l5PBHQ --remote-debugging-pipe --no-startup-window[22m
+  [2m  - <launched> pid=37765[22m
+  [2m  - [pid=37765][err] [37765:13843598:1226/175912.813903:ERROR:chrome/browser/process_singleton_posix.cc:1083] Failed to bind() /var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/com.google.Chrome.8pnWXY/SingletonSocket: Operation not permitted (1)[22m
+  [2m  - [pid=37765][err] [37765:13843598:1226/175912.814122:ERROR:chrome/app/chrome_main_delegate.cc:634] Failed to create a ProcessSingleton for your profile directory. This means that running multiple instances would start multiple browser processes rather than opening a new window in the existing process. Aborting now to avoid profile corruption.[22m
+  [2m  - [pid=37765] <gracefully close start>[22m
+  [2m  - [pid=37765] <kill>[22m
+  [2m  - [pid=37765] <will force kill>[22m
+  [2m  - [pid=37765] exception while trying to kill process: Error: kill EPERM[22m
+  [2m  - [pid=37765] <process did exit: exitCode=21, signal=null>[22m
+  [2m  - [pid=37765] starting temporary directories cleanup[22m
+  [2m  - [pid=37765] finished temporary directories cleanup[22m
+  [2m  - [pid=37765] <gracefully close end>[22m
+  
+      at boardHarness (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:192:34)
+      at async TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:350:15)
+
+test at scripts/tests/workflow-runs.mjs:367:1
+✖ board: a burst of run events reads at most once per two seconds and shows the final state (67.729791ms)
+  browserType.launch: Failed to create a ProcessSingleton for your profile directory. This usually means that the profile is already in use by another instance of Chromium.
+  Call log:
+  [2m  - <launching> /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-extensions --disable-features=AcceptCHFrame,AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --enable-automation --enable-unsafe-swiftshader --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/playwright_chromiumdev_profile-V4pxvv --remote-debugging-pipe --no-startup-window[22m
+  [2m  - <launched> pid=37768[22m
+  [2m  - [pid=37768][err] [37768:13843611:1226/175912.881883:ERROR:chrome/browser/process_singleton_posix.cc:1083] Failed to bind() /var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/com.google.Chrome.vYwnNk/SingletonSocket: Operation not permitted (1)[22m
+  [2m  - [pid=37768][err] [37768:13843611:1226/175912.882114:ERROR:chrome/app/chrome_main_delegate.cc:634] Failed to create a ProcessSingleton for your profile directory. This means that running multiple instances would start multiple browser processes rather than opening a new window in the existing process. Aborting now to avoid profile corruption.[22m
+  [2m  - [pid=37768] <gracefully close start>[22m
+  [2m  - [pid=37768] <kill>[22m
+  [2m  - [pid=37768] <will force kill>[22m
+  [2m  - [pid=37768] exception while trying to kill process: Error: kill EPERM[22m
+  [2m  - [pid=37768] <process did exit: exitCode=21, signal=null>[22m
+  [2m  - [pid=37768] starting temporary directories cleanup[22m
+  [2m  - [pid=37768] finished temporary directories cleanup[22m
+  [2m  - [pid=37768] <gracefully close end>[22m
+  
+      at boardHarness (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:192:34)
+      at async TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:368:15)
+
+test at scripts/tests/workflow-runs.mjs:387:1
+✖ board: constant change still reads every two seconds and never starves (82.097625ms)
+  browserType.launch: Failed to create a ProcessSingleton for your profile directory. This usually means that the profile is already in use by another instance of Chromium.
+  Call log:
+  [2m  - <launching> /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-extensions --disable-features=AcceptCHFrame,AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --enable-automation --enable-unsafe-swiftshader --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/playwright_chromiumdev_profile-ctyWgg --remote-debugging-pipe --no-startup-window[22m
+  [2m  - <launched> pid=37772[22m
+  [2m  - [pid=37772][err] [37772:13843623:1226/175912.963574:ERROR:chrome/browser/process_singleton_posix.cc:1083] Failed to bind() /var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/com.google.Chrome.vLXNqw/SingletonSocket: Operation not permitted (1)[22m
+  [2m  - [pid=37772][err] [37772:13843623:1226/175912.963854:ERROR:chrome/app/chrome_main_delegate.cc:634] Failed to create a ProcessSingleton for your profile directory. This means that running multiple instances would start multiple browser processes rather than opening a new window in the existing process. Aborting now to avoid profile corruption.[22m
+  [2m  - [pid=37772] <gracefully close start>[22m
+  [2m  - [pid=37772] <kill>[22m
+  [2m  - [pid=37772] <will force kill>[22m
+  [2m  - [pid=37772] exception while trying to kill process: Error: kill EPERM[22m
+  [2m  - [pid=37772] <process did exit: exitCode=21, signal=null>[22m
+  [2m  - [pid=37772] starting temporary directories cleanup[22m
+  [2m  - [pid=37772] finished temporary directories cleanup[22m
+  [2m  - [pid=37772] <gracefully close end>[22m
+  
+      at boardHarness (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:192:34)
+      at async TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:388:15)
+
+test at scripts/tests/workflow-runs.mjs:418:1
+✖ phone: a stream-driven or polled pane reload leaves the reader on the list; opening a run still moves them (77.266709ms)
+  browserType.launch: Failed to create a ProcessSingleton for your profile directory. This usually means that the profile is already in use by another instance of Chromium.
+  Call log:
+  [2m  - <launching> /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-extensions --disable-features=AcceptCHFrame,AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --enable-automation --enable-unsafe-swiftshader --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/playwright_chromiumdev_profile-JVBhm7 --remote-debugging-pipe --no-startup-window[22m
+  [2m  - <launched> pid=37775[22m
+  [2m  - [pid=37775][err] [37775:13843634:1226/175913.041120:ERROR:chrome/browser/process_singleton_posix.cc:1083] Failed to bind() /var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/com.google.Chrome.KEAKuz/SingletonSocket: Operation not permitted (1)[22m
+  [2m  - [pid=37775][err] [37775:13843634:1226/175913.041334:ERROR:chrome/app/chrome_main_delegate.cc:634] Failed to create a ProcessSingleton for your profile directory. This means that running multiple instances would start multiple browser processes rather than opening a new window in the existing process. Aborting now to avoid profile corruption.[22m
+  [2m  - [pid=37775] <gracefully close start>[22m
+  [2m  - [pid=37775] <kill>[22m
+  [2m  - [pid=37775] <will force kill>[22m
+  [2m  - [pid=37775] exception while trying to kill process: Error: kill EPERM[22m
+  [2m  - [pid=37775] <process did exit: exitCode=21, signal=null>[22m
+  [2m  - [pid=37775] starting temporary directories cleanup[22m
+  [2m  - [pid=37775] finished temporary directories cleanup[22m
+  [2m  - [pid=37775] <gracefully close end>[22m
+  
+      at TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:458:34)
+
+test at scripts/tests/workflow-runs.mjs:484:1
+✖ board: reads slower than the interval never overlap and keep landing under constant change (77.950084ms)
+  browserType.launch: Failed to create a ProcessSingleton for your profile directory. This usually means that the profile is already in use by another instance of Chromium.
+  Call log:
+  [2m  - <launching> /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-extensions --disable-features=AcceptCHFrame,AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --enable-automation --enable-unsafe-swiftshader --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/playwright_chromiumdev_profile-kKdnaO --remote-debugging-pipe --no-startup-window[22m
+  [2m  - <launched> pid=37778[22m
+  [2m  - [pid=37778][err] [37778:13843647:1226/175913.119284:ERROR:chrome/browser/process_singleton_posix.cc:1083] Failed to bind() /var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/com.google.Chrome.ZBnxcA/SingletonSocket: Operation not permitted (1)[22m
+  [2m  - [pid=37778][err] [37778:13843647:1226/175913.119497:ERROR:chrome/app/chrome_main_delegate.cc:634] Failed to create a ProcessSingleton for your profile directory. This means that running multiple instances would start multiple browser processes rather than opening a new window in the existing process. Aborting now to avoid profile corruption.[22m
+  [2m  - [pid=37778] <gracefully close start>[22m
+  [2m  - [pid=37778] <kill>[22m
+  [2m  - [pid=37778] <will force kill>[22m
+  [2m  - [pid=37778] exception while trying to kill process: Error: kill EPERM[22m
+  [2m  - [pid=37778] <process did exit: exitCode=21, signal=null>[22m
+  [2m  - [pid=37778] starting temporary directories cleanup[22m
+  [2m  - [pid=37778] finished temporary directories cleanup[22m
+  [2m  - [pid=37778] <gracefully close end>[22m
+  
+      at boardHarness (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:192:34)
+      at async TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:485:15)
+
+test at scripts/tests/workflow-runs.mjs:507:1
+✖ board: a run change during a filter read is read again after it, on the new leaf (66.7545ms)
+  browserType.launch: Failed to create a ProcessSingleton for your profile directory. This usually means that the profile is already in use by another instance of Chromium.
+  Call log:
+  [2m  - <launching> /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-extensions --disable-features=AcceptCHFrame,AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --enable-automation --enable-unsafe-swiftshader --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/playwright_chromiumdev_profile-qDLav3 --remote-debugging-pipe --no-startup-window[22m
+  [2m  - <launched> pid=37781[22m
+  [2m  - [pid=37781][err] [37781:13843658:1226/175913.186304:ERROR:chrome/browser/process_singleton_posix.cc:1083] Failed to bind() /var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/com.google.Chrome.eEMKe2/SingletonSocket: Operation not permitted (1)[22m
+  [2m  - [pid=37781][err] [37781:13843658:1226/175913.186539:ERROR:chrome/app/chrome_main_delegate.cc:634] Failed to create a ProcessSingleton for your profile directory. This means that running multiple instances would start multiple browser processes rather than opening a new window in the existing process. Aborting now to avoid profile corruption.[22m
+  [2m  - [pid=37781] <gracefully close start>[22m
+  [2m  - [pid=37781] <kill>[22m
+  [2m  - [pid=37781] <will force kill>[22m
+  [2m  - [pid=37781] exception while trying to kill process: Error: kill EPERM[22m
+  [2m  - [pid=37781] <process did exit: exitCode=21, signal=null>[22m
+  [2m  - [pid=37781] starting temporary directories cleanup[22m
+  [2m  - [pid=37781] finished temporary directories cleanup[22m
+  [2m  - [pid=37781] <gracefully close end>[22m
+  
+      at boardHarness (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:192:34)
+      at async TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:508:15)
+
+test at scripts/tests/workflow-runs.mjs:528:1
+✖ board: two quick filter changes do not leave the coalescer waiting for ever (86.993625ms)
+  browserType.launch: Failed to create a ProcessSingleton for your profile directory. This usually means that the profile is already in use by another instance of Chromium.
+  Call log:
+  [2m  - <launching> /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-extensions --disable-features=AcceptCHFrame,AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --enable-automation --enable-unsafe-swiftshader --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/playwright_chromiumdev_profile-yPyf25 --remote-debugging-pipe --no-startup-window[22m
+  [2m  - <launched> pid=37784[22m
+  [2m  - [pid=37784][err] [37784:13843669:1226/175913.273128:ERROR:chrome/browser/process_singleton_posix.cc:1083] Failed to bind() /var/folders/cp/c0_nd46x5q9_blnfm1f72wz40000gn/T/com.google.Chrome.AHBPfx/SingletonSocket: Operation not permitted (1)[22m
+  [2m  - [pid=37784][err] [37784:13843669:1226/175913.273348:ERROR:chrome/app/chrome_main_delegate.cc:634] Failed to create a ProcessSingleton for your profile directory. This means that running multiple instances would start multiple browser processes rather than opening a new window in the existing process. Aborting now to avoid profile corruption.[22m
+  [2m  - [pid=37784] <gracefully close start>[22m
+  [2m  - [pid=37784] <kill>[22m
+  [2m  - [pid=37784] <will force kill>[22m
+  [2m  - [pid=37784] exception while trying to kill process: Error: kill EPERM[22m
+  [2m  - [pid=37784] <process did exit: exitCode=21, signal=null>[22m
+  [2m  - [pid=37784] starting temporary directories cleanup[22m
+  [2m  - [pid=37784] finished temporary directories cleanup[22m
+  [2m  - [pid=37784] <gracefully close end>[22m
+  
+      at boardHarness (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:192:34)
+      at async TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:529:15)

@@ -1,0 +1,20 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+     current_database     |                                                           version                                                           
+--------------------------+-----------------------------------------------------------------------------------------------------------------------------
+ open_bots_esc_p03_round9 | PostgreSQL 18.7 (Homebrew) on aarch64-apple-darwin27.2.0, compiled by Apple clang version 21.0.0 (clang-2100.4.1.1), 64-bit
+(1 row)
+
+                    category                    | calls  | server_execution_ms 
+------------------------------------------------+--------+---------------------
+ other                                          | 106398 |             33693.1
+ other membership checks                        |   9446 |               351.4
+ creation witness and current source membership |   9017 |               395.0
+ agent draft tool associations                  |   6795 |                44.9
+ agent metadata and draft revision              |   5612 |                16.1
+ unit roles                                     |   3979 |               217.1
+ immutable agent revisions                      |   2453 |               112.2
+ active agent revisions                         |   2272 |                40.2
+ workflow binding configurations                |    503 |                22.3
+ Blueprint operation context and receipts       |     14 |                 1.2
+(10 rows)
+

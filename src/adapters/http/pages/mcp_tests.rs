@@ -20,7 +20,12 @@ fn mcp_detail_escapes_drafts_and_keeps_tokens_write_only() {
     let mut draft = DefinitionDraft::stored(&c);
     let attack = format!("<{0}>alert(1)</{0}>", "script");
     draft.slug = attack.clone();
-    let html = detail(company, &c, &draft);
+    let html = detail(
+        company,
+        crate::entities::company::CompanyKind::Production,
+        &c,
+        &draft,
+    );
     assert!(!html.contains(&attack));
     assert!(html.contains("&lt;script&gt;"));
     assert!(html.contains("type=\"password\"") && html.contains("Secret set"));

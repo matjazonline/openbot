@@ -32,10 +32,12 @@ pub fn page(view: &Page<'_>) -> String {
     let company = view.company.id;
     let body = format!(
         r#"<main class="h-full overflow-auto p-6 mx-auto max-w-5xl space-y-6">
+        {banner}
         <a class="link" href="/ui/companies?company_id={company}">Company settings</a>
         <h1 class="text-2xl font-bold">Local agents · {name}</h1>
         <p>Cloudroom runs native agents under the machine's local account. Local profiles are separate from Openbot agents and use the local account's files, tools, provider logins and permission policy.</p>
         {machines}{profiles}{start}{session}</main>"#,
+        banner = super::mailbox::sandbox_banner(view.company),
         name = text(&view.company.name),
         machines = machines::render(view),
         profiles = profiles::render(view),

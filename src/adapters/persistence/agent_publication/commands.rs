@@ -86,6 +86,7 @@ impl AgentPublications for PostgresPersistence {
         if storage::active_on(&mut tx, scope).await? != expected {
             return Err(conflict());
         }
+        check_setup_tool_projection(&mut tx, scope, SetupToolProjection::ClearActive).await?;
         sqlx::query("DELETE FROM agent_active_revisions WHERE company_id=$1 AND agent_id=$2")
             .bind(scope.company.as_uuid())
             .bind(scope.agent.as_uuid())
@@ -114,6 +115,7 @@ fn publication_failure(error: &AppError) -> &'static str {
         | AppError::InteractiveUnsupported
         | AppError::RoomStepUnsupported => "invalid_definition",
         AppError::Conflict(_)
+        | AppError::CloneOnlySetup
         | AppError::Superseded(_)
         | AppError::UnitArchived
         | AppError::UnitArchiveOpenWork { .. } => "conflict",
@@ -143,6 +145,14 @@ pub(super) async fn publish_on(
     tx: &mut Transaction<'_, Postgres>,
     request: &PublishAgent,
 ) -> AppResult<PublishedAgentRevision> {
+    publish_with_ceiling_on(tx, request, None).await
+}
+
+pub(super) async fn publish_with_ceiling_on(
+    tx: &mut Transaction<'_, Postgres>,
+    request: &PublishAgent,
+    setup_ceiling: Option<crate::entities::access_level::AccessLevel>,
+) -> AppResult<PublishedAgentRevision> {
     if let Some(result) = storage::replay_on(tx, request).await? {
         return Ok(result);
     }
@@ -157,7 +167,12 @@ pub(super) async fn publish_on(
     {
         return Err(conflict());
     }
-    let (draft, definition) = capture::capture_on(tx, request.scope).await?;
+    if setup_ceiling.is_none() {
+        check_setup_tool_projection(tx, request.scope, SetupToolProjection::PublishFromDraft)
+            .await?;
+    }
+    let (draft, definition) =
+        capture::capture_with_ceiling_on(tx, request.scope, setup_ceiling).await?;
     if draft != request.expected_draft_revision {
         return Err(conflict());
     }

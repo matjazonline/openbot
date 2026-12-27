@@ -1,0 +1,49 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+    Blocking waiting for file lock on build directory
+   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+error: cannot find macro `json` in this scope
+   --> src/adapters/persistence/workflow/sandbox_room_fairness_tests.rs:151:21
+    |
+151 |             params: json!({}),
+    |                     ^^^^
+
+error: cannot find macro `json` in this scope
+   --> src/adapters/persistence/workflow/sandbox_room_fairness_tests.rs:135:20
+    |
+135 |     let mentions = json!({"type":"array","maxItems":16,"items":{"type":"string","maxLength":160}});
+    |                    ^^^^
+
+error: cannot find macro `json` in this scope
+   --> src/adapters/persistence/workflow/message_publish.rs:319:30
+    |
+319 |         let current_policy = json!({"tool":policy.tool,"approval_required":approval_required});
+    |                              ^^^^
+
+error[E0283]: type annotations needed
+   --> src/adapters/persistence/workflow/sandbox_room_fairness_tests.rs:230:49
+    |
+229 |                     crate::application::ports::thread::qualified_email_identity(
+    |                     ----------------------------------------------------------- required by a bound introduced by this call
+230 |                         "workflow@example.test".into(),
+    |                                                 ^^^^
+    |
+    = note: multiple `impl`s satisfying `_: Into<std::string::String>` found in the following crates: `core`, `unicase`:
+            - impl<'a> Into<std::string::String> for unicase::UniCase<std::string::String>;
+            - impl<T, U> Into<U> for T
+              where U: std::convert::From<T>;
+note: required by a bound in `application::ports::thread::qualified_email_identity`
+   --> src/application/ports/thread/mod.rs:25:47
+    |
+ 25 | pub fn qualified_email_identity(address: impl Into<String>) -> AppResult<QualifiedIdentity> {
+    |                                               ^^^^^^^^^^^^ required by this bound in `qualified_email_identity`
+help: try using a fully qualified path to specify the expected types
+    |
+230 -                         "workflow@example.test".into(),
+230 +                         <&str as Into<T>>::into("workflow@example.test"),
+    |
+help: consider removing this method call, as the receiver has type `&'static str` and `&'static str: Into<std::string::String>` trivially holds
+    |
+230 -                         "workflow@example.test".into(),
+230 +                         "workflow@example.test",
+    |
+

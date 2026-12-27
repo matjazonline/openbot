@@ -3,6 +3,7 @@
 //! owners desk provisioning and the binding lifecycle use.
 use super::native::{NativeWorkflow, WorkflowProvisioning, WorkflowTarget, provision_workflow_on};
 use super::*;
+use crate::adapters::persistence::company_agent::refusal_error;
 use crate::application::agent::AgentKey;
 use crate::application::ports::administration::ManagementTarget;
 use crate::application::workflow::lifecycle::{
@@ -102,6 +103,76 @@ pub(in crate::adapters::persistence) async fn provision_responder_on(
     .execute(&mut **tx)
     .await?;
     Ok(Ok(binding))
+}
+
+pub(in crate::adapters::persistence) async fn provision_setup_responder_on(
+    tx: &mut Transaction<'_, Postgres>,
+    templates: &ProvisioningDeployment,
+    proof: &crate::adapters::persistence::company::sandbox::BindingSetupAuthority,
+    responder: Responder<'_>,
+    mut binding: DeskBinding,
+    active: bool,
+    escalation: Option<crate::entities::workflow_escalation::EscalationPolicy>,
+    command_key: &str,
+) -> AppResult<()> {
+    let unit: Uuid =
+        sqlx::query_scalar("SELECT department_id FROM channels WHERE company_id=$1 AND id=$2")
+            .bind(responder.company.as_uuid())
+            .bind(binding.desk)
+            .fetch_one(&mut **tx)
+            .await?;
+    let unit = DepartmentId::new(unit);
+    proof
+        .verify_unit_on(tx, responder.company, responder.actor, unit)
+        .await?;
+    let workflow = WorkflowId::new(Uuid::new_v4());
+    let version = VersionId::new(Uuid::new_v4());
+    let template_name = match responder.reply_mode {
+        ReplyMode::Autonomous => crate::application::workflow::templates::AUTONOMOUS_RESPONSE,
+        ReplyMode::Reviewed => crate::application::workflow::templates::REVIEWED_SUPPORT,
+    };
+    let template = templates
+        .catalogue
+        .template(template_name)
+        .ok_or_else(missing)?;
+    let source = reply_source(
+        responder.reply_mode,
+        responder.steps,
+        responder.agent_slug,
+        workflow,
+    )
+    .map_err(|error| AppError::BadRequest(error.message.to_string()))?;
+    let draft = CompanyWorkflowDraft::from_template(responder.company, workflow, template, source);
+    super::definitions::insert_copy_on(tx, &draft, responder.actor, unit).await?;
+    publish_draft_on(
+        tx,
+        templates,
+        &draft,
+        responder.actor,
+        version,
+        IdempotencyKey::parse(format!("setup-responder:{}", version.as_uuid()))?,
+    )
+    .await?
+    .map_err(refusal_error)?;
+    let desk = binding.desk;
+    let binding_id = binding.binding;
+    binding.version = version;
+    configure_setup_binding_on(tx, proof, binding, active, escalation).await?;
+    let result = json!({
+        "agent": {"id": responder.agent.to_string(), "slug": responder.agent_slug},
+        "channel": {"id": desk.to_string()},
+        "workflow_id": workflow.as_uuid().to_string(),
+        "version_id": version.as_uuid().to_string(),
+        "binding_id": binding_id.as_uuid().to_string(),
+        "reply_mode": responder.reply_mode.as_str(),
+        "steps": responder.steps,
+    });
+    let digest = format!("{:x}", Sha256::digest(command_key.as_bytes()));
+    sqlx::query("INSERT INTO workflow_provisioning_commands(company_id,command_key,request_digest,actor_id,result)
+                 VALUES ($1,$2,$3,$4,$5)")
+        .bind(responder.company.as_uuid()).bind(command_key).bind(digest).bind(responder.actor.user_id()).bind(result)
+        .execute(&mut **tx).await?;
+    Ok(())
 }
 
 /// Binding `binding`'s responder recomposed with a new reply mode or steps: its definition's next
@@ -225,6 +296,24 @@ pub(in crate::adapters::persistence) async fn publish_template_copy_on(
     templates: &ProvisioningDeployment,
     copy: TemplateCopy<'_>,
 ) -> AppResult<Provisioned<VersionId>> {
+    publish_template_on(tx, templates, copy, None).await
+}
+
+pub(in crate::adapters::persistence) async fn publish_setup_template_on(
+    tx: &mut Transaction<'_, Postgres>,
+    templates: &ProvisioningDeployment,
+    copy: TemplateCopy<'_>,
+    proof: &crate::adapters::persistence::company::sandbox::BindingSetupAuthority,
+) -> AppResult<Provisioned<VersionId>> {
+    publish_template_on(tx, templates, copy, Some(proof)).await
+}
+
+async fn publish_template_on(
+    tx: &mut Transaction<'_, Postgres>,
+    templates: &ProvisioningDeployment,
+    copy: TemplateCopy<'_>,
+    proof: Option<&crate::adapters::persistence::company::sandbox::BindingSetupAuthority>,
+) -> AppResult<Provisioned<VersionId>> {
     if copy.template == crate::application::workflow::templates::LEARNING_REVIEW {
         use crate::application::learning::{MANAGED_PASS_CODE, MANAGED_PASS_MESSAGE};
         return Ok(Err(ProvisioningRefusal::Invalid(format!(
@@ -234,13 +323,19 @@ pub(in crate::adapters::persistence) async fn publish_template_copy_on(
     let workflow = WorkflowId::new(Uuid::new_v4());
     // The copy is the desk unit's (r2.1), so it is that unit's manager who may make it; the
     // product's creating-department rule names one unit per actor (R1-F2).
-    management::authorize_target_on(
-        tx,
-        copy.company,
-        copy.actor,
-        ManagementTarget::Unit(copy.managing),
-    )
-    .await?;
+    if let Some(proof) = proof {
+        proof
+            .verify_unit_on(tx, copy.company, copy.actor, copy.managing)
+            .await?;
+    } else {
+        management::authorize_target_on(
+            tx,
+            copy.company,
+            copy.actor,
+            ManagementTarget::Unit(copy.managing),
+        )
+        .await?;
+    }
     let Some(template) = templates
         .catalogue
         .template(copy.template)
@@ -340,6 +435,37 @@ pub(in crate::adapters::persistence) async fn configure_binding_on(
     )
     .map_err(lifecycle_error)?;
     super::bindings::save_binding_on(tx, &change).await
+}
+
+pub(in crate::adapters::persistence) async fn configure_setup_binding_on(
+    tx: &mut Transaction<'_, Postgres>,
+    proof: &crate::adapters::persistence::company::sandbox::BindingSetupAuthority,
+    binding: DeskBinding,
+    active: bool,
+    escalation: Option<crate::entities::workflow_escalation::EscalationPolicy>,
+) -> AppResult<()> {
+    let bundle = super::definitions::selectable_version_on(tx, binding.company, binding.version)
+        .await?
+        .ok_or_else(|| AppError::Conflict("binding.version_unavailable".into()))?;
+    let change = crate::application::workflow::lifecycle::prepared_setup_configuration(
+        BindingTarget {
+            company: binding.company,
+            actor: binding.actor,
+            binding: binding.binding,
+        },
+        RelatedAssociation::Channel(RelatedChannelId::new(binding.desk)),
+        bundle,
+        binding.stated,
+        escalation,
+    )
+    .map_err(lifecycle_error)?;
+    super::bindings::save_setup_binding_on(tx, &change, proof).await?;
+    if active {
+        let activation =
+            provisioned_activation(binding.actor, change.state(), true).map_err(lifecycle_error)?;
+        super::bindings::save_setup_binding_on(tx, &activation, proof).await?;
+    }
+    Ok(())
 }
 
 /// Activate or pause `binding` as it is configured.
@@ -513,6 +639,25 @@ pub(in crate::adapters::persistence) async fn publish_procedure_on(
     tx: &mut Transaction<'_, Postgres>,
     carried: CarriedWrite<'_>,
 ) -> AppResult<VersionId> {
+    publish_carried_on(tx, carried, None).await
+}
+
+pub(in crate::adapters::persistence) async fn publish_setup_procedure_on(
+    tx: &mut Transaction<'_, Postgres>,
+    carried: CarriedWrite<'_>,
+    proof: &crate::adapters::persistence::company::sandbox::BindingSetupAuthority,
+) -> AppResult<VersionId> {
+    if !matches!(carried.write, ProcedureWrite::Create { .. }) {
+        return Err(missing());
+    }
+    publish_carried_on(tx, carried, Some(proof)).await
+}
+
+async fn publish_carried_on(
+    tx: &mut Transaction<'_, Postgres>,
+    carried: CarriedWrite<'_>,
+    proof: Option<&crate::adapters::persistence::company::sandbox::BindingSetupAuthority>,
+) -> AppResult<VersionId> {
     let (company, actor) = (carried.company, carried.actor);
     let workflow = WorkflowId::new(carried.id);
     let content = crate::application::workflow::lifecycle::DraftContent {
@@ -525,8 +670,17 @@ pub(in crate::adapters::persistence) async fn publish_procedure_on(
         ProcedureWrite::Create { managing } => {
             // The definition is the stating unit's (04C.1), so it is that unit's manager who may
             // make it; the editor's creating-department rule names one unit per actor (R1-F2).
-            management::authorize_target_on(tx, company, actor, ManagementTarget::Unit(managing))
+            if let Some(proof) = proof {
+                proof.verify_unit_on(tx, company, actor, managing).await?;
+            } else {
+                management::authorize_target_on(
+                    tx,
+                    company,
+                    actor,
+                    ManagementTarget::Unit(managing),
+                )
                 .await?;
+            }
             let draft =
                 CompanyWorkflowDraft::saved(company, workflow, first_revision()?, content, None);
             (draft, None, Some(managing))
@@ -566,8 +720,96 @@ pub(in crate::adapters::persistence) async fn publish_procedure_on(
         .await
         .map(DepartmentId::new)?,
     };
-    publish_created_agents_on(tx, &draft, &carried).await?;
-    let version = VersionId::new(Uuid::new_v4());
+    if proof.is_none() {
+        publish_created_agents_on(tx, &draft, &carried).await?;
+    }
+    compile_and_publish_carried(
+        tx,
+        draft,
+        &carried,
+        VersionId::new(Uuid::new_v4()),
+        managing_unit,
+    )
+    .await
+}
+
+/// The graph already checked the exact prior publication and chose fresh local identities.
+/// Shared definition and compiler owners still validate and publish each scheduled version.
+pub(in crate::adapters::persistence) struct SetupCarriedVersion {
+    pub version: VersionId,
+    pub managing_unit: DepartmentId,
+    pub owner: Option<Uuid>,
+    pub previous: Option<VersionId>,
+}
+
+pub(in crate::adapters::persistence) async fn publish_setup_pinned_procedure_on(
+    tx: &mut Transaction<'_, Postgres>,
+    carried: CarriedWrite<'_>,
+    proof: &crate::adapters::persistence::company::sandbox::BindingSetupAuthority,
+    setup: SetupCarriedVersion,
+) -> AppResult<VersionId> {
+    let (company, actor) = (carried.company, carried.actor);
+    let workflow = WorkflowId::new(carried.id);
+    proof
+        .verify_unit_on(tx, company, actor, setup.managing_unit)
+        .await?;
+    let content = crate::application::workflow::lifecycle::DraftContent {
+        title: carried.content.title.clone(),
+        description: carried.content.description.clone(),
+        source: carried.content.source.clone(),
+    };
+    content.check()?;
+    let draft = if let Some(previous) = setup.previous {
+        let owned: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM sandbox_setup_workflow_versions AS mapping
+                          JOIN workflow_definitions AS definition ON (definition.company_id,definition.id)=(mapping.company_id,mapping.workflow_id)
+                          WHERE mapping.company_id=$1 AND mapping.workflow_id=$2 AND mapping.version_id=$3
+                            AND definition.managing_department_id=$4 AND definition.owner_agent_id IS NOT DISTINCT FROM $5)",
+        ).bind(company.as_uuid()).bind(workflow.as_uuid()).bind(previous.as_uuid())
+            .bind(setup.managing_unit.as_uuid()).bind(setup.owner).fetch_one(&mut **tx).await?;
+        if !owned {
+            return Err(missing());
+        }
+        let current = super::definitions::read_draft(tx, company, workflow)
+            .await?
+            .filter(|current| !current.archived)
+            .ok_or_else(missing)?;
+        let expected = current.draft.revision();
+        let next = DraftRevision::new(expected.get().checked_add(1).ok_or_else(missing)?)
+            .ok_or_else(missing)?;
+        let draft = CompanyWorkflowDraft::saved(
+            company,
+            workflow,
+            next,
+            content,
+            current.draft.origin().cloned(),
+        );
+        super::definitions::save_draft_on(tx, &draft, actor, Some(expected), false, None).await?;
+        draft
+    } else {
+        let draft =
+            CompanyWorkflowDraft::saved(company, workflow, first_revision()?, content, None);
+        super::definitions::insert_setup_draft_on(
+            tx,
+            &draft,
+            actor,
+            setup.managing_unit,
+            setup.owner,
+        )
+        .await?;
+        draft
+    };
+    compile_and_publish_carried(tx, draft, &carried, setup.version, setup.managing_unit).await
+}
+
+async fn compile_and_publish_carried(
+    tx: &mut Transaction<'_, Postgres>,
+    draft: CompanyWorkflowDraft,
+    carried: &CarriedWrite<'_>,
+    version: VersionId,
+    managing_unit: DepartmentId,
+) -> AppResult<VersionId> {
+    let (company, actor, workflow) = (carried.company, carried.actor, draft.workflow());
     let assumed = BTreeSet::new();
     let (bundle, selections) = match procedure_bundle_on(
         tx,

@@ -10,7 +10,7 @@ use crate::application::workflow::{
     children::*,
     waits::ParkedWorkflow,
 };
-use admission_write::{FirstJob, ParentLink, RunDeadline, RunRow};
+use admission_write::{FirstJob, ParentLink, RunDeadline, RunRow, RunSeat};
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -233,7 +233,7 @@ enum ChildIdentity<'a> {
 
 /// The admitted facts of one channel-call child, decided before any child row exists.
 pub(super) struct CallChild<'a> {
-    pub actor: WorkflowActor,
+    pub seat: RunSeat,
     /// The destination desk; the child runs on the call's fresh thread there.
     pub desk: Uuid,
     pub request: &'a crate::application::workflow::channel_call::ChannelCallRequest,
@@ -251,7 +251,10 @@ struct ParentRun {
     knowledge_ceiling: i16,
     content_level: i16,
     content_exact: bool,
-    actor_id: Uuid,
+    actor_id: Option<Uuid>,
+    actor_standin_principal_id: Option<Uuid>,
+    actor_standin_membership_id: Option<Uuid>,
+    origin_sandbox_control_id: Option<Uuid>,
     channel_id: Option<Uuid>,
     principal_id: Option<Uuid>,
     thread_id: Option<Uuid>,
@@ -331,7 +334,6 @@ async fn write_call_on(
     .await?;
     let capture = super::agent_manifest::CaptureScope {
         company: scope.company,
-        actor: call.actor,
         binding: start.binding,
         association,
         scope_root: child,
@@ -382,23 +384,33 @@ async fn write_on(
     identity: ChildIdentity<'_>,
 ) -> AppResult<(RunId, ParkedWorkflow)> {
     let parent = sqlx::query_as::<_, ParentRun>(
-        "SELECT actor_id, channel_id, principal_id, thread_id, correlation_id, delivery_policy, knowledge_ceiling::smallint AS knowledge_ceiling, content_level::smallint AS content_level, content_exact FROM workflow_runs \
+        "SELECT actor_id, actor_standin_principal_id, actor_standin_membership_id, origin_sandbox_control_id,\
+           channel_id, principal_id, thread_id, correlation_id, delivery_policy, knowledge_ceiling::smallint AS knowledge_ceiling, content_level::smallint AS content_level, content_exact FROM workflow_runs \
          WHERE company_id=$1 AND id=$2",
     )
     .bind(scope.company.as_uuid())
     .bind(scope.run.as_uuid())
     .fetch_one(&mut *db)
     .await?;
-    let (association, actor) = match identity {
+    let parent_seat = RunSeat::from_columns((
+        parent.actor_id,
+        parent.actor_standin_principal_id,
+        parent.actor_standin_membership_id,
+        parent.origin_sandbox_control_id,
+    ))?;
+    if matches!(parent_seat, RunSeat::StandIn { .. }) {
+        sandbox_run::require_live_on(db, scope.company, scope.run).await?;
+    }
+    let (association, seat) = match identity {
         ChildIdentity::Inherited => (
             association::association_from_columns(association::AssociationColumns {
                 channel_id: parent.channel_id,
                 principal_id: parent.principal_id,
                 thread_id: parent.thread_id,
             })?,
-            parent.actor_id,
+            parent_seat,
         ),
-        ChildIdentity::ChannelCall { call, association } => (association, call.actor.user_id()),
+        ChildIdentity::ChannelCall { call, association } => (association, call.seat),
     };
     let child = RunId::new(Uuid::new_v4());
     let coordinates = child_coordinates(scope, start)?;
@@ -420,6 +432,7 @@ async fn write_on(
             trigger: &trigger,
             association,
             identity,
+            seat,
         },
     )
     .await?;
@@ -443,7 +456,7 @@ async fn write_on(
         child,
     )
     .await?;
-    admission_write::insert_admitted(db, scope.company, child, actor).await?;
+    admission_write::insert_admitted(db, scope.company, child, seat.columns().0).await?;
     let wait = Uuid::new_v4();
     // The stored deadline answers every replay, as for the other waits.
     let deadline = insert_child_wait_on(
@@ -545,6 +558,7 @@ struct NewChild<'a> {
     trigger: &'a TriggerRef,
     association: RelatedAssociation,
     identity: ChildIdentity<'a>,
+    seat: RunSeat,
 }
 
 // Insert the child and prove exact root-manifest membership on the caller's transaction.
@@ -560,20 +574,19 @@ async fn insert_child_on(
         trigger,
         association,
         identity,
+        seat,
     } = new;
-    let (knowledge, content_exact, actor_id) = match identity {
+    let (knowledge, content_exact) = match identity {
         // A child starts from everything its parent consumed, exact or not (E3).
         ChildIdentity::Inherited => (
             super::knowledge::stored_levels(parent.knowledge_ceiling, parent.content_level)?,
             parent.content_exact,
-            parent.actor_id,
         ),
         // A call child starts from its request, already released below its ceiling (D1.4).
         ChildIdentity::ChannelCall { call, .. } => (
             crate::entities::access_level::RunKnowledge::new(call.ceiling, call.content)
                 .map_err(|e| AppError::Internal(e.into()))?,
             call.content_exact,
-            call.actor.user_id(),
         ),
     };
     // The parent's goal first, then the child's own thread and desk (Plan08 03B.2).
@@ -597,7 +610,7 @@ async fn insert_child_on(
             run: child,
             binding: start.binding,
             association,
-            actor_id,
+            seat,
             trigger: trigger.trigger_id(),
             correlation: parent.correlation_id,
             input: start.input,

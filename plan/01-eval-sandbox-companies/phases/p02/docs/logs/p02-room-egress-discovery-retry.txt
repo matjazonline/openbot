@@ -1,0 +1,13 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+warning: associated function `for_fixture` is never used
+  --> src/application/workflow/sandbox_control.rs:40:19
+   |
+30 | impl EvalAttemptControl {
+   | ----------------------- associated function in this implementation
+...
+40 |     pub(crate) fn for_fixture(attempt: CompanyId, eval_run: Uuid) -> Self {
+   |                   ^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+

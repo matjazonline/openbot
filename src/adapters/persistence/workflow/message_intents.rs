@@ -100,7 +100,7 @@ impl IntentRow {
                 replies_to_workflow: self.replies_to_workflow,
             },
             admissible: self.admissible,
-            in_app: self.origin == "application",
+            in_app: matches!(self.origin.as_str(), "application" | "sandbox"),
             reply_to: self.reply_to_message_id.map(CanonicalMessageId::new),
             reply_settled: self.reply_settled,
             responder: self.responder_principal_id,
@@ -116,7 +116,8 @@ impl IntentRow {
 struct CandidateRow {
     id: Uuid,
     configuration_revision: i64,
-    run_as_user_id: Uuid,
+    run_as_user_id: Option<Uuid>,
+    run_as_standin_principal_id: Option<Uuid>,
     message_trigger: String,
 }
 
@@ -128,7 +129,10 @@ impl CandidateRow {
                 u64::try_from(self.configuration_revision).map_err(|_| invalid())?,
             )
             .ok_or_else(invalid)?,
-            run_as: WorkflowActor::authenticated(self.run_as_user_id).map_err(|_| invalid())?,
+            run_as: binding::BindingRunAs::from_columns(
+                self.run_as_user_id,
+                self.run_as_standin_principal_id,
+            )?,
             trigger: self.message_trigger.parse().map_err(|_| invalid())?,
         })
     }
@@ -136,7 +140,7 @@ impl CandidateRow {
 
 /// The eligibility read; `$4` narrows it to one binding for a `Stale` re-read.
 const CANDIDATES: &str = "SELECT binding.id, configuration.revision AS configuration_revision, \
-       configuration.run_as_user_id, configuration.message_trigger \
+       configuration.run_as_user_id, configuration.run_as_standin_principal_id, configuration.message_trigger \
      FROM workflow_bindings AS binding \
      JOIN workflow_message_intents AS intent ON intent.company_id = binding.company_id AND intent.id = $2 \
      LEFT JOIN workflow_escalation_notice_targets AS notice_target ON notice_target.company_id=intent.company_id AND notice_target.message_id=intent.message_id \
@@ -197,6 +201,59 @@ impl ExpiredRow {
     }
 }
 
+async fn claim_intent_page(
+    db: &mut PgConnection,
+    worker: MessageIntentWorkerId,
+    page: i64,
+    share: i64,
+    sandbox: bool,
+) -> AppResult<Vec<IntentRow>> {
+    sqlx::query_as::<_, IntentRow>(
+            "WITH available AS ( \
+               SELECT intent.company_id, intent.id, intent.available_at, \
+                 row_number() OVER (PARTITION BY COALESCE(company.source_company_id, company.id) ORDER BY intent.available_at, intent.id) AS rank \
+               FROM workflow_message_intents AS intent \
+               JOIN companies AS company ON company.id = intent.company_id \
+               WHERE (company.source_company_id IS NOT NULL) = $6 AND ( \
+                 (intent.state = 'pending' AND intent.available_at <= clock_timestamp()) \
+                 OR (intent.state = 'claimed' AND intent.attempts < $4 \
+                     AND intent.lease_expires_at <= clock_timestamp())) \
+             ), picked AS ( \
+               SELECT company_id, id FROM available WHERE rank <= $3 \
+               ORDER BY available_at, id LIMIT $2 \
+             ), locked AS ( \
+               SELECT intent.company_id, intent.id FROM workflow_message_intents AS intent \
+               JOIN picked ON picked.company_id = intent.company_id AND picked.id = intent.id \
+               WHERE (intent.state = 'pending' AND intent.available_at <= clock_timestamp()) \
+                  OR (intent.state = 'claimed' AND intent.attempts < $4 \
+                      AND intent.lease_expires_at <= clock_timestamp()) \
+               FOR UPDATE OF intent SKIP LOCKED \
+             ) \
+             UPDATE workflow_message_intents AS intent SET state = 'claimed', worker_id = $1, \
+               claim_generation = gen_random_uuid(), attempts = intent.attempts + 1, \
+               lease_expires_at = clock_timestamp() + make_interval(secs => $5), \
+               updated_at = clock_timestamp() \
+             FROM locked WHERE intent.company_id = locked.company_id AND intent.id = locked.id \
+             RETURNING intent.company_id, intent.id, intent.claim_generation, intent.message_id, \
+               intent.channel_id, intent.principal_id, intent.thread_id, intent.role, intent.mentioned, intent.admissible, \
+               intent.origin, intent.reply_to_message_id, intent.reply_settled, \
+               intent.responder_principal_id, \
+               intent.delivery_policy, intent.correlation_id, intent.attempts, intent.created_at, \
+               EXISTS (SELECT 1 FROM workflow_message_destinations AS target \
+                 WHERE target.company_id = intent.company_id \
+                   AND target.message_id = intent.reply_to_message_id \
+                   AND target.thread_id = intent.thread_id) AS replies_to_workflow",
+        )
+        .bind(worker.0)
+        .bind(page)
+        .bind(share)
+        .bind(MAX_INTENT_ATTEMPTS)
+        .bind(MESSAGE_INTENT_LEASE.as_secs_f64())
+        .bind(sandbox)
+        .fetch_all(db)
+        .await.map_err(AppError::from)
+}
+
 #[async_trait]
 impl MessageIntentQueue for PostgresPersistence {
     async fn fail_expired_intents(&self, page: u16) -> AppResult<Vec<FailedIntent>> {
@@ -243,53 +300,31 @@ impl MessageIntentQueue for PostgresPersistence {
         worker: MessageIntentWorkerId,
         page: u16,
     ) -> AppResult<Vec<ClaimedIntent>> {
-        // Rank per company before the page limit, so one tenant's backlog cannot fill every page;
-        // the outer lock skips rows another worker holds (p08 F008). A claim whose last lease
-        // lapsed is not claimable: `fail_expired_intents` ends it.
-        let rows = sqlx::query_as::<_, IntentRow>(
-            "WITH available AS ( \
-               SELECT company_id, id, available_at, \
-                 row_number() OVER (PARTITION BY company_id ORDER BY available_at, id) AS rank \
-               FROM workflow_message_intents \
-               WHERE (state = 'pending' AND available_at <= clock_timestamp()) \
-                  OR (state = 'claimed' AND attempts < $4 AND lease_expires_at <= clock_timestamp()) \
-             ), picked AS ( \
-               SELECT company_id, id FROM available WHERE rank <= $3 \
-               ORDER BY available_at, id LIMIT $2 \
-             ), locked AS ( \
-               SELECT intent.company_id, intent.id FROM workflow_message_intents AS intent \
-               JOIN picked ON picked.company_id = intent.company_id AND picked.id = intent.id \
-               WHERE (intent.state = 'pending' AND intent.available_at <= clock_timestamp()) \
-                  OR (intent.state = 'claimed' AND intent.attempts < $4 \
-                      AND intent.lease_expires_at <= clock_timestamp()) \
-               FOR UPDATE OF intent SKIP LOCKED \
-             ) \
-             UPDATE workflow_message_intents AS intent SET state = 'claimed', worker_id = $1, \
-               claim_generation = gen_random_uuid(), attempts = intent.attempts + 1, \
-               lease_expires_at = clock_timestamp() + make_interval(secs => $5), \
-               updated_at = clock_timestamp() \
-             FROM locked WHERE intent.company_id = locked.company_id AND intent.id = locked.id \
-             RETURNING intent.company_id, intent.id, intent.claim_generation, intent.message_id, \
-               intent.channel_id, intent.principal_id, intent.thread_id, intent.role, intent.mentioned, intent.admissible, \
-               intent.origin, intent.reply_to_message_id, intent.reply_settled, \
-               intent.responder_principal_id, \
-               intent.delivery_policy, intent.correlation_id, intent.attempts, intent.created_at, \
-               EXISTS (SELECT 1 FROM workflow_message_destinations AS target \
-                 WHERE target.company_id = intent.company_id \
-                   AND target.message_id = intent.reply_to_message_id \
-                   AND target.thread_id = intent.thread_id) AS replies_to_workflow",
+        let rows = claim_intent_page(
+            &mut *self.pool.acquire().await?,
+            worker,
+            i64::from(page),
+            i64::from(MESSAGE_INTENTS_PER_COMPANY),
+            false,
         )
-        .bind(worker.0)
-        .bind(i64::from(page))
-        .bind(i64::from(MESSAGE_INTENTS_PER_COMPANY))
-        .bind(MAX_INTENT_ATTEMPTS)
-        .bind(MESSAGE_INTENT_LEASE.as_secs_f64())
-        .fetch_all(&self.pool)
         .await?;
+
         let mut claimed: Vec<_> = rows
             .into_iter()
             .map(|row| row.claimed(worker))
             .collect::<AppResult<_>>()?;
+        let remaining = i64::from(page) - claimed.len() as i64;
+        if remaining > 0 {
+            match claim_sandbox_intent_page(&self.pool, worker, remaining, !claimed.is_empty())
+                .await
+            {
+                Ok(sandbox) => claimed.extend(sandbox),
+                Err(error) if !claimed.is_empty() => {
+                    tracing::warn!(worker_id=%worker.0, %error, "Sandbox message claim failed after production claim");
+                }
+                Err(error) => return Err(error),
+            }
+        }
         claimed.sort_by_key(|intent| intent.accepted_at);
         Ok(claimed)
     }
@@ -328,6 +363,97 @@ impl MessageIntentQueue for PostgresPersistence {
             intent.message,
         )
         .await
+    }
+
+    async fn admit_sandbox_binding(
+        &self,
+        intent: &ClaimedIntent,
+        binding: &CandidateBinding,
+        input: &serde_json::Value,
+    ) -> AppResult<AdmissionResult> {
+        let company = intent.claim.company;
+        let mut tx = self.pool.begin().await?;
+        lease::lock_lease_company_on(&mut tx, company).await?;
+        let source: Option<(Uuid, i16)> = sqlx::query_as(
+            "SELECT intent.sandbox_control_id,message.access_level::smallint
+               FROM workflow_message_intents AS intent
+               JOIN messages AS message ON message.company_id=intent.company_id AND message.id=intent.message_id
+              WHERE intent.company_id=$1 AND intent.id=$2 AND worker_id=$3 AND claim_generation=$4
+                AND intent.state='claimed' AND intent.lease_expires_at>clock_timestamp()
+                AND intent.origin='sandbox' AND intent.sandbox_control_id IS NOT NULL FOR UPDATE OF intent",
+        ).bind(company.as_uuid()).bind(intent.claim.intent).bind(intent.claim.worker.0)
+         .bind(intent.claim.generation).fetch_optional(&mut *tx).await?;
+        let Some((control, level)) = source else {
+            return Ok(AdmissionResult::Stale);
+        };
+        let row: Option<CandidateRow> = sqlx::query_as(CANDIDATES)
+            .bind(company.as_uuid())
+            .bind(intent.claim.intent)
+            .bind(Some(binding.id.as_uuid()))
+            .fetch_optional(&mut *tx)
+            .await?;
+        let Some(current) = row.map(CandidateRow::candidate).transpose()? else {
+            return Ok(AdmissionResult::Stale);
+        };
+        if current.revision != binding.revision || current.run_as != binding.run_as {
+            return Ok(AdmissionResult::Stale);
+        }
+        let state =
+            binding_rows::read_binding_at(&mut tx, company, binding.id, Some(binding.revision))
+                .await?
+                .ok_or_else(missing)?;
+        let run = sandbox_run::admit_on(
+            &mut tx,
+            sandbox_run::ControlledAdmission {
+                company,
+                binding: &state.configuration,
+                association: RelatedAssociation::Thread {
+                    target: intent.target,
+                    thread_id: RelatedThreadId::new(intent.thread),
+                },
+                content: level.try_into().map_err(|_| invalid())?,
+                exact: crate::entities::access_level::human_input_exactness(
+                    crate::entities::access_level::HumanInputClass::ConversationalInput,
+                    crate::entities::access_level::ExactnessTarget::Run,
+                ),
+                trigger: TriggerRef::new(
+                    company,
+                    TriggerId::new(intent.claim.intent),
+                    TriggerSource::Message {
+                        message_id: intent.message,
+                    },
+                )
+                .map_err(|_| invalid())?,
+                correlation: intent.correlation.as_uuid(),
+                input,
+                control,
+                room: None,
+            },
+        )
+        .await?;
+        sqlx::query(
+            "INSERT INTO workflow_message_intent_bindings
+                (company_id,intent_id,binding_id,binding_revision,outcome,run_id)
+             VALUES ($1,$2,$3,$4,'admitted',$5) ON CONFLICT DO NOTHING",
+        )
+        .bind(company.as_uuid())
+        .bind(intent.claim.intent)
+        .bind(binding.id.as_uuid())
+        .bind(revision(binding.revision.get())?)
+        .bind(run.as_uuid())
+        .execute(&mut *tx)
+        .await?;
+        channel_reply::link_intent_run_on(
+            &mut tx,
+            company,
+            intent.claim.intent,
+            binding.id,
+            binding.revision,
+            run,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(AdmissionResult::Created(run))
     }
 
     async fn record_binding_outcome(
@@ -446,6 +572,45 @@ impl MessageIntentQueue for PostgresPersistence {
     }
 }
 
+async fn claim_sandbox_intent_page(
+    pool: &sqlx::PgPool,
+    worker: MessageIntentWorkerId,
+    remaining: i64,
+    production_claimed: bool,
+) -> AppResult<Vec<ClaimedIntent>> {
+    let Some(mut tx) = persistence_bound::begin_sandbox_claim(pool, production_claimed).await?
+    else {
+        return Ok(Vec::new());
+    };
+    let held: Option<bool> = sqlx::query_scalar(
+        "SELECT singleton FROM sandbox_message_claim_gate FOR UPDATE SKIP LOCKED",
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if held.is_none() {
+        return Ok(Vec::new());
+    }
+    let active: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM workflow_message_intents AS intent
+           JOIN companies AS company ON company.id=intent.company_id
+          WHERE company.source_company_id IS NOT NULL AND intent.state='claimed'
+            AND intent.lease_expires_at > clock_timestamp()",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    let open = remaining.min((4 - active).max(0));
+    if open == 0 {
+        return Ok(Vec::new());
+    }
+    let claimed = claim_intent_page(&mut tx, worker, open, 4, true)
+        .await?
+        .into_iter()
+        .map(|row| row.claimed(worker))
+        .collect::<AppResult<_>>()?;
+    tx.commit().await?;
+    Ok(claimed)
+}
+
 pub(super) async fn finish_on(
     db: &mut PgConnection,
     claim: IntentClaim,
@@ -520,7 +685,7 @@ struct MessageInputRow {
     clean_text_body: String,
     sender: Option<String>,
 }
-pub(super) async fn trigger_input_on(
+pub(in crate::adapters::persistence) async fn trigger_input_on(
     db: &mut PgConnection,
     company: CompanyId,
     message: CanonicalMessageId,

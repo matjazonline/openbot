@@ -31,6 +31,9 @@ pub mod monitoring;
 pub mod notifications;
 pub mod onboarding;
 pub mod rooms_api;
+mod sandbox_control;
+#[cfg(test)]
+pub(crate) use sandbox_control::test_support::SandboxControlHarness;
 pub mod schedule;
 pub mod skill_library;
 pub mod slack_oauth;
@@ -136,6 +139,7 @@ pub fn router(sessions: Arc<SessionAuthority>) -> Router<AppState> {
         .merge(channel::router())
         .merge(department::router())
         .merge(schedule::router())
+        .merge(sandbox_control::router())
         .merge(skill_library::router())
         .merge(slack_oauth::router())
         .merge(teams_oauth::router())

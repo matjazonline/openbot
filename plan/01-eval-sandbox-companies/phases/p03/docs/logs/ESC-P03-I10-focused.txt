@@ -1,0 +1,68 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 11m 03s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-c5619a10125f30c1)
+adapters::http::routes::ui_departments::blueprint::sandbox_setup::tests::blueprint_ui_root_clone_form_installs_and_reloads_an_owner_scoped_manifest: test
+adapters::persistence::blueprint_apply::sandbox_setup::cost::sandbox_instantiate_cost_exact_threshold_and_incomplete_pairs: test
+adapters::persistence::blueprint_apply::sandbox_setup::cost::sandbox_instantiate_cost_pairs_divergent_phase_outliers_before_ranking: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_every_omission_has_an_explicit_outcome: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_root_setup_replays_and_keeps_source_authority: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_refuses_an_overwide_source_atomically: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_concurrent_same_key_has_one_commit_and_one_replay: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_selected_knowledge_preserves_stored_index_and_freeze_excludes_later_source_write: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_instantiate_source_owned_replay_has_distinct_physical_company: test
+application::blueprint::plan::tests::blueprint_setup_plan_refuses_an_overcost_graph_before_applying: test
+
+13 tests, 0 benchmarks
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 0.97s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-c5619a10125f30c1)
+
+running 13 tests
+test adapters::http::routes::ui_departments::blueprint::sandbox_setup::tests::blueprint_ui_root_clone_form_installs_and_reloads_an_owner_scoped_manifest ... FAILED
+test adapters::persistence::blueprint_apply::sandbox_setup::cost::sandbox_instantiate_cost_exact_threshold_and_incomplete_pairs ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::cost::sandbox_instantiate_cost_pairs_divergent_phase_outliers_before_ranking ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds ... ignored, database-wide counters require a serial run on a quiet dedicated fixture
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing ... ignored, dedicated quiet PostgreSQL CI-class timing run
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_every_omission_has_an_explicit_outcome ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_root_setup_replays_and_keeps_source_authority ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_refuses_an_overwide_source_atomically ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_concurrent_same_key_has_one_commit_and_one_replay ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_selected_knowledge_preserves_stored_index_and_freeze_excludes_later_source_write ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance ... FAILED
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_instantiate_source_owned_replay_has_distinct_physical_company ... ok
+test application::blueprint::plan::tests::blueprint_setup_plan_refuses_an_overcost_graph_before_applying ... ok
+
+failures:
+
+---- adapters::http::routes::ui_departments::blueprint::sandbox_setup::tests::blueprint_ui_root_clone_form_installs_and_reloads_an_owner_scoped_manifest stdout ----
+
+thread 'adapters::http::routes::ui_departments::blueprint::sandbox_setup::tests::blueprint_ui_root_clone_form_installs_and_reloads_an_owner_scoped_manifest' (17310925) panicked at src/adapters/http/routes/ui_department_sandbox_setup.rs:271:14:
+called `Result::unwrap()` on an `Err` value: BadRequest("Invalid clone setup form")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance stdout ----
+
+thread 'adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance' (17310986) panicked at src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:247:10:
+called `Result::unwrap()` on an `Err` value: Database("error returned from database: syntax error at end of input")
+
+
+failures:
+    adapters::http::routes::ui_departments::blueprint::sandbox_setup::tests::blueprint_ui_root_clone_form_installs_and_reloads_an_owner_scoped_manifest
+    adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance
+
+test result: FAILED. 9 passed; 2 failed; 2 ignored; 0 measured; 6551 filtered out; finished in 4.07s
+
+error: test failed, to rerun pass `--lib`

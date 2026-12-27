@@ -1,0 +1,78 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+error[E0433]: cannot find `blueprint_carried_tests` in `persistence`
+   --> src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:597:58
+    |
+597 |                 let body = crate::adapters::persistence::blueprint_carried_tests::schedulable(
+    |                                                          ^^^^^^^^^^^^^^^^^^^^^^^ could not find `blueprint_carried_tests` in `persistence`
+
+error[E0433]: cannot find `blueprint_carried_tests` in `persistence`
+   --> src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:602:51
+    |
+602 |                     crate::adapters::persistence::blueprint_carried_tests::indented(&body, 8);
+    |                                                   ^^^^^^^^^^^^^^^^^^^^^^^ could not find `blueprint_carried_tests` in `persistence`
+
+error[E0433]: cannot find module or crate `plan` in this scope
+    --> src/application/blueprint/plan/../plan_tests.rs:2649:14
+     |
+2649 |     let at = plan::MAX_SETUP_PLAN_COST;
+     |              ^^^^ function `plan` is not a crate or module
+     |
+help: consider importing this module
+     |
+   3 + use crate::blueprint::plan;
+     |
+
+error[E0433]: cannot find module or crate `plan` in this scope
+    --> src/application/blueprint/plan/../plan_tests.rs:2651:19
+     |
+2651 |     let allowed = plan::plan_setup(&blueprint, &inputs, &catalogue)
+     |                   ^^^^ function `plan` is not a crate or module
+     |
+help: consider importing this module
+     |
+   3 + use crate::blueprint::plan;
+     |
+
+error[E0433]: cannot find module or crate `plan` in this scope
+    --> src/application/blueprint/plan/../plan_tests.rs:2655:19
+     |
+2655 |     let refused = plan::plan_setup(&blueprint, &plan_input(at + 1), &catalogue)
+     |                   ^^^^ function `plan` is not a crate or module
+     |
+help: consider importing this module
+     |
+   3 + use crate::blueprint::plan;
+     |
+
+error[E0433]: cannot find module or crate `plan` in this scope
+    --> src/application/blueprint/plan/../plan_tests.rs:2663:9
+     |
+2663 |         plan::plan(&blueprint, &inputs, &Origin::Person, &catalogue)
+     |         ^^^^ function `plan` is not a crate or module
+     |
+help: consider importing this module
+     |
+   3 + use crate::blueprint::plan;
+     |
+
+error[E0382]: borrow of moved value: `db`
+   --> src/adapters/persistence/blueprint_apply/sandbox_setup/capture.rs:216:40
+    |
+192 |     db: &mut PgConnection,
+    |     -- move occurs because `db` has type `&mut sqlx::PgConnection`, which does not implement the `Copy` trait
+...
+203 |     ).bind(company.as_uuid()).bind(&ids).fetch_all(db).await?;
+    |                                                    -- value moved here
+...
+216 |                 check_projected_grants(db, &decoded).await?;
+    |                                        ^^ value borrowed here after move
+    |
+help: consider creating a fresh reborrow of `db` here
+    |
+203 |     ).bind(company.as_uuid()).bind(&ids).fetch_all(&mut *db).await?;
+    |                                                    ++++++
+
+Some errors have detailed explanations: E0382, E0433.
+For more information about an error, try `rustc --explain E0382`.
+error: could not compile `open_bots` (lib test) due to 7 previous errors

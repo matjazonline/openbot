@@ -1,0 +1,18 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+BEGIN
+SELECT 1
+DO
+ALTER TABLE
+DELETE 1
+SET CONSTRAINTS
+ removed_attempt_residue 
+-------------------------
+                       0
+(1 row)
+
+ surviving_clone_connection_kinds 
+----------------------------------
+                                3
+(1 row)
+
+ROLLBACK

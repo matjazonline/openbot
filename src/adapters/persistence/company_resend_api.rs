@@ -66,6 +66,11 @@ struct StoredSecrets {
 
 #[async_trait]
 impl CompanyResendApiAccounts for PostgresPersistence {
+    async fn require_mail_egress(&self, company_id: Uuid) -> AppResult<()> {
+        let mut db = self.pool.acquire().await?;
+        super::company::sandbox::require_live_credentials_on(&mut db, company_id).await
+    }
+
     async fn inbound_credentials(
         &self,
         token: &ResendApiWebhookToken,
@@ -73,7 +78,7 @@ impl CompanyResendApiAccounts for PostgresPersistence {
         let cipher = self.credential_cipher()?;
         let row: Option<(Uuid, String)> = sqlx::query_as(
             "SELECT company_id, signing_secret FROM company_resend_api_integrations \
-             WHERE webhook_token = $1 AND enabled",
+             WHERE webhook_token = $1 AND enabled AND company_is_production(company_id)",
         )
         .bind(token.as_str())
         .fetch_optional(&self.pool)
@@ -109,13 +114,15 @@ impl CompanyResendApiAccounts for PostgresPersistence {
         &self,
         company_id: Uuid,
     ) -> AppResult<Option<ResendApiAccountCredentials>> {
+        let mut db = self.pool.acquire().await?;
+        super::company::sandbox::require_live_credentials_on(&mut db, company_id).await?;
         let cipher = self.credential_cipher()?;
         let row: Option<(String, String)> = sqlx::query_as(
             "SELECT api_key, authserv_id FROM company_resend_api_integrations \
              WHERE company_id = $1 AND enabled",
         )
         .bind(company_id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *db)
         .await
         .map_err(AppError::from)?;
 
@@ -153,7 +160,7 @@ impl CompanyResendApiIntegrationStore for PostgresPersistence {
             "SELECT {INTEGRATION_COLUMNS} \
              FROM company_resend_api_integrations AS integration \
              JOIN companies AS company ON company.id = integration.company_id \
-             WHERE integration.company_id = $1 AND company.user_id = $2"
+             WHERE integration.company_id = $1 AND company.kind = 'production' AND company.user_id = $2"
         ))
         .bind(company_id)
         .bind(user_id)
@@ -175,7 +182,7 @@ impl CompanyResendApiIntegrationStore for PostgresPersistence {
         // The ownership check and the row it guards are taken under one lock, so two saves racing
         // on the same company serialize here rather than one of them minting a second token.
         let owned = sqlx::query_scalar::<_, Uuid>(
-            "SELECT id FROM companies WHERE id = $1 AND user_id = $2 FOR UPDATE",
+            "SELECT id FROM companies WHERE id = $1 AND kind = 'production' AND user_id = $2 FOR UPDATE",
         )
         .bind(company_id)
         .bind(user_id)
@@ -262,7 +269,7 @@ impl CompanyResendApiIntegrationStore for PostgresPersistence {
              SET webhook_token = $3, updated_at = CURRENT_TIMESTAMP \
              FROM companies AS company \
              WHERE integration.company_id = $1 \
-               AND company.id = integration.company_id AND company.user_id = $2 \
+               AND company.id = integration.company_id AND company.kind = 'production' AND company.user_id = $2 \
              RETURNING {INTEGRATION_COLUMNS}"
         ))
         .bind(company_id)
@@ -286,7 +293,7 @@ impl CompanyResendApiIntegrationStore for PostgresPersistence {
             "DELETE FROM company_resend_api_integrations AS integration \
              USING companies AS company \
              WHERE integration.company_id = $1 \
-               AND company.id = integration.company_id AND company.user_id = $2",
+               AND company.id = integration.company_id AND company.kind = 'production' AND company.user_id = $2",
         )
         .bind(company_id)
         .bind(user_id)

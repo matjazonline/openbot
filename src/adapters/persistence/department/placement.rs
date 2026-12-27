@@ -24,8 +24,10 @@ pub(crate) async fn place_in_department_on(
         principal,
         decider: false,
     });
-    let placed =
-        write_placement_on(tx, company, actor, department, principal, true, assignment).await?;
+    let placed = write_placement_on(
+        tx, company, actor, department, principal, true, assignment, None,
+    )
+    .await?;
     if placed.member_added {
         // The caller authorized this placement; the history names the role the actor manages
         // the department with, read under the same company lock.

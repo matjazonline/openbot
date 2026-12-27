@@ -42,6 +42,9 @@ pub const MAX_RESEND_API_CREDENTIAL_BYTES: usize = 512;
 /// a port through which a company's integration could be changed.
 #[async_trait]
 pub trait CompanyResendApiAccounts: Send + Sync {
+    /// External email requires a production tenant even when it uses the deployment relay.
+    async fn require_mail_egress(&self, company_id: Uuid) -> AppResult<()>;
+
     /// The tenant one webhook request belongs to, and the secret it must be proved against.
     ///
     /// A row that is switched off answers `None`: the endpoint stops existing when the

@@ -5,6 +5,7 @@
 use super::*;
 use crate::application::workflow::{
     activation::*,
+    binding::ConfiguredBinding,
     decisions::*,
     waits::{ParkedWorkflow, WaitFailureReason},
 };
@@ -145,11 +146,16 @@ fn stale() -> AppError {
     AppError::Conflict("Workflow decision revision or artifact is stale".into())
 }
 
-/// An eligible reviewer, and whether they take decision email (P08-Q8).
+/// A reviewer's required notice disposition at park time.
+enum ReviewerNotice {
+    Email(String),
+    OptedOut,
+    SandboxStandin,
+}
+
 pub(super) struct Reviewer {
     principal_id: Uuid,
-    email: String,
-    decision_email: bool,
+    notice: ReviewerNotice,
 }
 #[derive(sqlx::FromRow)]
 struct ReviewerRow {
@@ -738,8 +744,14 @@ pub(super) async fn insert_reviewers(
             }
             None => None,
         };
-        sqlx::query("INSERT INTO workflow_decision_reviewers(company_id,decision_id,ordinal,principal_id,notice_delivery_id,notice_opted_out) VALUES($1,$2,$3,$4,$5,$6)")
-            .bind(company.as_uuid()).bind(decision).bind(i16::try_from(ordinal).map_err(|_| invalid())?).bind(reviewer.principal_id).bind(notice).bind(notice.is_none()).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO workflow_decision_reviewers
+            (company_id,decision_id,ordinal,principal_id,notice_delivery_id,notice_opted_out,sandbox_standin)
+            VALUES($1,$2,$3,$4,$5,$6,$7)")
+            .bind(company.as_uuid()).bind(decision).bind(i16::try_from(ordinal).map_err(|_| invalid())?)
+            .bind(reviewer.principal_id).bind(notice)
+            .bind(matches!(reviewer.notice, ReviewerNotice::OptedOut))
+            .bind(matches!(reviewer.notice, ReviewerNotice::SandboxStandin))
+            .execute(&mut *tx).await?;
     }
     Ok(())
 }
@@ -757,15 +769,15 @@ pub(super) fn compose_notices(
     reviewers
         .iter()
         .map(|reviewer| {
-            if !reviewer.decision_email {
+            let ReviewerNotice::Email(email) = &reviewer.notice else {
                 return Ok(None);
-            }
+            };
             notices
                 .compose(&DecisionNotice {
                     company: context.company_id,
                     decision,
                     principal: reviewer.principal_id,
-                    recipient: reviewer.email.clone().into(),
+                    recipient: email.clone().into(),
                     correlation: context.correlation_id,
                     workflow_title: &context.title,
                     step,
@@ -803,6 +815,20 @@ async fn eligible_reviewer(
     scope: ActivationRequest,
     principal: Uuid,
 ) -> AppResult<Option<Reviewer>> {
+    let standin: bool = sqlx::query_scalar(
+        "SELECT NOT company_is_production($1) AND workflow_follow_reviewer_eligible($1,$3,$2)",
+    )
+    .bind(scope.company.as_uuid())
+    .bind(principal)
+    .bind(scope.run.as_uuid())
+    .fetch_one(&mut *db)
+    .await?;
+    if standin {
+        return Ok(Some(Reviewer {
+            principal_id: principal,
+            notice: ReviewerNotice::SandboxStandin,
+        }));
+    }
     let Some(row) = eligible_reviewer_row(db, scope, principal).await? else {
         return Ok(None);
     };
@@ -810,8 +836,11 @@ async fn eligible_reviewer(
         .bind(row.user_id).fetch_optional(&mut *db).await?;
     Ok(Some(Reviewer {
         principal_id: row.principal_id,
-        email: row.email,
-        decision_email: decision_email.unwrap_or(true),
+        notice: if decision_email.unwrap_or(true) {
+            ReviewerNotice::Email(row.email)
+        } else {
+            ReviewerNotice::OptedOut
+        },
     }))
 }
 
@@ -825,7 +854,7 @@ async fn eligible_reviewer_row(
         JOIN users AS account ON account.id=principal.user_id \
         JOIN companies AS company ON company.id=principal.company_id \
         JOIN workflow_runs AS run ON run.company_id=principal.company_id AND run.id=$3 \
-        WHERE principal.company_id=$1 AND principal.id=$2 AND principal.kind='person' \
+        WHERE principal.company_id=$1 AND principal.id=$2 AND principal.kind='person' AND company.kind='production' \
           AND workflow_follow_reviewer_eligible($1,$3,$2) \
         ORDER BY principal.id LIMIT 1 FOR SHARE OF member, principal, account")
         .bind(scope.company.as_uuid()).bind(principal).bind(scope.run.as_uuid()).fetch_optional(db).await?)
@@ -1427,8 +1456,7 @@ async fn submit_business_on(
     if learning_review {
         let eligible: bool = sqlx::query_scalar(
             "SELECT $4 = ANY(workflow_learning_review_managers($1, $2, $3))
-                    AND workflow_learning_review_items_allowed($1, $5, CASE WHEN member.role='owner'
-                        THEN 9::smallint ELSE member.access_level::smallint END, $6)
+                    AND workflow_learning_review_items_allowed($1, member.principal_id, member.role, member.content_access_level::smallint, $6)
                FROM membership_of($5, $1) AS member",
         )
         .bind(scope.company.as_uuid())
@@ -1449,40 +1477,26 @@ async fn submit_business_on(
     let revision = command.expected_revision + 1;
     follow_reviewers::withdraw_on(tx, scope.company, command.decision.0, &[]).await?;
     waits::audit(tx, scope, "decision_submitted").await?;
-    let max_steps = u64::try_from(run.max_steps).map_err(|_| invalid())?;
-    if activation.ordinal > max_steps
-        || (activation.ordinal >= max_steps
-            && matches!(completion.target, TransitionTarget::Step(_)))
-    {
-        wait_commit::fail(tx, scope, WaitFailureReason::ActivationLimit).await?;
-        return Ok(DecisionSubmission {
-            learning_feedback_dropped: false,
-            disposition: DecisionDisposition::Applied,
-            revision,
-            successor: None,
-        });
-    }
-    let source_wait: Uuid = sqlx::query_scalar("UPDATE workflow_waits SET state='completed',settled_at=clock_timestamp() WHERE company_id=$1 AND run_id=$2 AND execution_id=$3 AND state='waiting' RETURNING id")
-        .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(scope.execution.as_uuid()).fetch_one(&mut **tx).await?;
-    sqlx::query("UPDATE workflow_runs SET state='running',waiting_reason=NULL WHERE company_id=$1 AND id=$2")
-        .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).execute(&mut **tx).await?;
-    let successor = Box::pin(batch_commit::complete(
+    let successor = complete_business_on(
         tx,
         app_domain,
         scope,
-        batch_commit::CompletedStep {
-            activated: &activation,
-            graph: binding.bundle().compiled().graph(),
-        },
+        run,
+        &binding,
+        &activation,
         &completion,
-        run.max_steps,
-        completion_job::CompletionOwner::Parked(WaitId::new(source_wait)),
         notices,
-    ))
+    )
     .await?;
     if learning_review && matches!(successor, batch_commit::CompletionProgress::Advanced(_)) {
-        learning_steps::declines::record_on(tx, scope, command, activation.inputs.get("proposal"))
-            .await?;
+        learning_steps::declines::record_on(
+            tx,
+            scope,
+            &command.choice,
+            &command.data,
+            activation.inputs.get("proposal"),
+        )
+        .await?;
     }
     let successor = match successor {
         batch_commit::CompletionProgress::Advanced(next) => next,
@@ -1496,6 +1510,49 @@ async fn submit_business_on(
         successor,
     })
 }
+
+async fn complete_business_on(
+    tx: &mut Transaction<'_, Postgres>,
+    app_domain: Option<&str>,
+    scope: ActivationRequest,
+    run: &waits::WaitRun,
+    binding: &ConfiguredBinding,
+    activation: &ActivatedExecution,
+    completion: &crate::application::workflow::batch::PureCompletion,
+    notices: Option<&DecisionNotices>,
+) -> AppResult<batch_commit::CompletionProgress> {
+    let max_steps = u64::try_from(run.max_steps).map_err(|_| invalid())?;
+    if activation.ordinal > max_steps
+        || (activation.ordinal >= max_steps
+            && matches!(completion.target, TransitionTarget::Step(_)))
+    {
+        wait_commit::fail(tx, scope, WaitFailureReason::ActivationLimit).await?;
+        return Ok(batch_commit::CompletionProgress::Advanced(None));
+    }
+    let source_wait: Uuid = sqlx::query_scalar("UPDATE workflow_waits SET state='completed',settled_at=clock_timestamp() WHERE company_id=$1 AND run_id=$2 AND execution_id=$3 AND state='waiting' RETURNING id")
+        .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(scope.execution.as_uuid()).fetch_one(&mut **tx).await?;
+    sqlx::query("UPDATE workflow_runs SET state='running',waiting_reason=NULL WHERE company_id=$1 AND id=$2")
+        .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).execute(&mut **tx).await?;
+    Box::pin(batch_commit::complete(
+        tx,
+        app_domain,
+        scope,
+        batch_commit::CompletedStep {
+            activated: activation,
+            graph: binding.bundle().compiled().graph(),
+        },
+        completion,
+        run.max_steps,
+        completion_job::CompletionOwner::Parked(WaitId::new(source_wait)),
+        notices,
+    ))
+    .await
+}
+
+#[path = "sandbox_decision.rs"]
+mod sandbox_decision;
+
+pub(super) use sandbox_decision::reviewer_on as sandbox_reviewer_on;
 
 async fn successor_of(
     db: &mut PgConnection,

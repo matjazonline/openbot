@@ -1,0 +1,21 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+    Checking open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+error[E0277]: the trait bound `WorkflowHandlerOutcome: From<WorkflowFailure>` is not satisfied
+   --> src/application/local_agents/workflow/mod.rs:169:84
+    |
+169 |                 crate::application::workflow::actions::sandbox_step_failure(error).into()
+    |                                                                                    ^^^^ unsatisfied trait bound
+    |
+help: the trait `From<WorkflowFailure>` is not implemented for `application::workflow::lease::WorkflowHandlerOutcome`
+      but trait `From<std::result::Result<JsonValue, WorkflowFailure>>` is implemented for it
+   --> src/application/workflow/lease.rs:108:1
+    |
+108 | impl From<WorkflowHandlerResult> for WorkflowHandlerOutcome {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: for that trait implementation, expected `std::result::Result<JsonValue, application::workflow::lease::WorkflowFailure>`, found `application::workflow::lease::WorkflowFailure`
+    = note: required for `application::workflow::lease::WorkflowFailure` to implement `Into<application::workflow::lease::WorkflowHandlerOutcome>`
+    = note: the full name for the type has been written to '/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/target/debug/deps/open_bots-e1854c27a478324f.long-type-10381961358501203951.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+
+For more information about this error, try `rustc --explain E0277`.
+error: could not compile `open_bots` (lib) due to 1 previous error

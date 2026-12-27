@@ -115,6 +115,14 @@ impl CompanyWrite {
         self.name = self.name.trim().to_string();
         self.slug = self.slug.trim().to_lowercase().replace(' ', "-");
 
+        if self
+            .slug
+            .starts_with(crate::entities::company::SANDBOX_SLUG_PREFIX)
+        {
+            return Err(AppError::BadRequest(
+                "That company slug prefix is reserved.".into(),
+            ));
+        }
         if self.name.is_empty() || self.slug.is_empty() {
             return Err(AppError::Internal(
                 "Company name and slug cannot be empty.".into(),
@@ -285,6 +293,20 @@ pub async fn owned_company(
     Err(company_not_found())
 }
 
+/// Ownership for production-only setup and maintenance.
+pub(super) async fn owned_production_company(
+    persistence: &dyn CompanyPersistence,
+    user_id: Uuid,
+    company_id: Uuid,
+) -> AppResult<Company> {
+    let company = owned_company(persistence, user_id, company_id).await?;
+    if company.kind.is_production() {
+        Ok(company)
+    } else {
+        Err(company_not_found())
+    }
+}
+
 /// Resolve a company the caller administers at company level: its owner or a root admin
 /// ([`CompanyMembership::administers_company`]). Everyone else gets the same not-found as for a
 /// missing company.
@@ -407,6 +429,14 @@ impl CompanyUseCases {
         owned_company(self.persistence.as_ref(), user_id, company_id).await
     }
 
+    pub async fn owned_production_company(
+        &self,
+        user_id: Uuid,
+        company_id: Uuid,
+    ) -> AppResult<Company> {
+        owned_production_company(self.persistence.as_ref(), user_id, company_id).await
+    }
+
     /// The caller's access, only when they own the company or are one of its admins.
     pub async fn managed_company(
         &self,
@@ -424,7 +454,11 @@ impl CompanyUseCases {
         company_id: Uuid,
     ) -> AppResult<Option<Company>> {
         require_operator(caller)?;
-        self.persistence.get_by_id(company_id).await
+        Ok(self
+            .persistence
+            .get_by_id(company_id)
+            .await?
+            .filter(|company| company.kind.is_production()))
     }
 
     #[instrument(skip_all)]
@@ -512,14 +546,14 @@ impl CompanyUseCases {
         id: Uuid,
         mut write: CompanyWrite,
     ) -> AppResult<Company> {
-        owned_company(self.persistence.as_ref(), user_id, id).await?;
+        self.owned_production_company(user_id, id).await?;
         write.normalize()?;
         info!(company_id = %id, "Updating company");
         self.persistence.update_for_user(user_id, id, write).await
     }
 
     pub async fn delete_company_for_user(&self, user_id: Uuid, id: Uuid) -> AppResult<()> {
-        owned_company(self.persistence.as_ref(), user_id, id).await?;
+        self.owned_production_company(user_id, id).await?;
         info!(company_id = %id, "Deleting company");
         self.persistence.delete_for_user(user_id, id).await
     }
@@ -848,6 +882,9 @@ mod tests {
         let owner = Uuid::new_v4();
         let stranger = Uuid::new_v4();
         let company = Company {
+            kind: crate::entities::company::CompanyKind::Production,
+            source_company_id: None,
+            sandbox_display: None,
             allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: Uuid::new_v4(),
@@ -884,6 +921,9 @@ mod tests {
         let admin = Uuid::new_v4();
         let member = Uuid::new_v4();
         let company = Company {
+            kind: crate::entities::company::CompanyKind::Production,
+            source_company_id: None,
+            sandbox_display: None,
             allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: Uuid::new_v4(),
@@ -945,6 +985,9 @@ mod tests {
 
     fn acme(owner: Uuid) -> Company {
         Company {
+            kind: crate::entities::company::CompanyKind::Production,
+            source_company_id: None,
+            sandbox_display: None,
             allow_agent_procedures: false,
             channel_defaults: Default::default(),
             id: Uuid::new_v4(),

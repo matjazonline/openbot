@@ -16,6 +16,22 @@ struct Saved {
 }
 #[async_trait]
 impl JevExecutions for PostgresPersistence {
+    async fn sandbox_jev(
+        &self,
+        claim: &ClaimedWorkflow,
+        policy: LeasePolicy,
+    ) -> AppResult<Option<Value>> {
+        use crate::application::workflow::actions::{SandboxEffectDispatcher, SandboxEffectKind};
+        self.dispatch_sandbox_step(
+            claim.fence,
+            policy,
+            SandboxEffectKind::Jev,
+            "jev.evaluate",
+            &claim.activation.inputs,
+        )
+        .await
+    }
+
     async fn replay_jev(
         &self,
         claim: &ClaimedWorkflow,

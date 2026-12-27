@@ -159,11 +159,12 @@ pub fn resolve_role(
         } else {
             holders
         };
-        let expected = match need {
-            RoleNeed::Agent => PrincipalKind::Agent,
-            RoleNeed::People => PrincipalKind::Person,
-        };
-        if holders.iter().any(|holder| holder.kind != expected) {
+        if holders.iter().any(|holder| match need {
+            RoleNeed::Agent => holder.kind != PrincipalKind::Agent,
+            RoleNeed::People => {
+                !matches!(holder.kind, PrincipalKind::Person | PrincipalKind::Standin)
+            }
+        }) {
             return Err(RoleRefusalKind::WrongKind);
         }
         let principals: BTreeSet<_> = holders.iter().map(|holder| holder.principal).collect();

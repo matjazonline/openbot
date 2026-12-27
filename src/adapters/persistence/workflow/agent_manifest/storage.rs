@@ -62,14 +62,12 @@ pub(in crate::adapters::persistence::workflow) async fn selected_on(
     db: &mut PgConnection,
     company: CompanyId,
     run: RunId,
-    actor: WorkflowActor,
     agent: AgentId,
 ) -> AppResult<ResolvedAgent> {
     selected_with_locks_on(
         db,
         company,
         run,
-        actor,
         agent,
         super::super::row_locks::RowLocks::Wait,
     )
@@ -80,7 +78,6 @@ async fn selected_with_locks_on(
     db: &mut PgConnection,
     company: CompanyId,
     run: RunId,
-    actor: WorkflowActor,
     agent: AgentId,
     locks: super::super::row_locks::RowLocks,
 ) -> AppResult<ResolvedAgent> {
@@ -90,20 +87,15 @@ async fn selected_with_locks_on(
          WHERE ownership.company_id=$1 AND ownership.run_id=$2 AND selection.agent_id=$3 FOR SHARE OF ownership,selection")
     ).bind(company.as_uuid()).bind(run.as_uuid()).bind(agent.as_uuid()).fetch_optional(&mut *db).await?;
     let (manifest, revision) = selected.ok_or_else(refused)?;
-    let scope = AgentPublicationScope {
+    let revision = crate::adapters::persistence::agent_publication::storage::revision_owned_on(
+        db,
         company,
-        actor,
         agent,
-    };
-    let revision =
-        crate::adapters::persistence::agent_publication::storage::revision_with_locks_on(
-            db,
-            scope,
-            AgentRevisionId::new(revision),
-            locks,
-        )
-        .await?
-        .ok_or_else(invalid)?;
+        AgentRevisionId::new(revision),
+        locks,
+    )
+    .await?
+    .ok_or_else(invalid)?;
     ResolvedAgent::from_revision(DependencyManifestId::new(manifest), revision)
 }
 
@@ -136,6 +128,7 @@ pub(in crate::adapters::persistence::workflow) async fn workflow_bundle_on(
 }
 
 /// The authored use controls projection; callers cannot downgrade an agent.run checkpoint.
+#[cfg(test)]
 pub(in crate::adapters::persistence::workflow) async fn execution_selection_on(
     db: &mut PgConnection,
     scope: crate::application::workflow::actions::ActionScope,
@@ -152,10 +145,20 @@ pub(in crate::adapters::persistence::workflow) async fn execution_selection_on(
     .await
 }
 
+#[cfg(test)]
 pub(in crate::adapters::persistence::workflow) async fn execution_selection_with_locks_on(
     db: &mut PgConnection,
     scope: crate::application::workflow::actions::ActionScope,
-    actor: WorkflowActor,
+    _actor: WorkflowActor,
+    bundle: &PublishedBundle,
+    locks: super::super::row_locks::RowLocks,
+) -> AppResult<ResolvedAgent> {
+    execution_selection_owned_on(db, scope, bundle, locks).await
+}
+
+pub(in crate::adapters::persistence::workflow) async fn execution_selection_owned_on(
+    db: &mut PgConnection,
+    scope: crate::application::workflow::actions::ActionScope,
     bundle: &PublishedBundle,
     locks: super::super::row_locks::RowLocks,
 ) -> AppResult<ResolvedAgent> {
@@ -181,8 +184,7 @@ pub(in crate::adapters::persistence::workflow) async fn execution_selection_with
     let agent =
         agent_for_step_with_locks_on(db, scope.company, scope.run, bundle, &step, &inputs, locks)
             .await?;
-    let selection =
-        selected_with_locks_on(db, scope.company, scope.run, actor, agent, locks).await?;
+    let selection = selected_with_locks_on(db, scope.company, scope.run, agent, locks).await?;
     Ok(match mode {
         AgentUseMode::Tools => selection,
         AgentUseMode::ModelOnly => selection.model_only(),

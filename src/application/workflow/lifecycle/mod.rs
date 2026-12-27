@@ -9,6 +9,7 @@ pub use contracts::*;
 pub use definitions::{RefusedStepKinds, compile_bundle, compile_bundle_with_policy};
 pub use ports::*;
 pub use provisioned::*;
+pub(crate) use provisioned::{prepared_setup_configuration, prepared_setup_responder};
 
 use super::IdempotencyKey;
 use super::binding::{BindingConfiguration, ConfiguredBinding, ResourceDirectory};

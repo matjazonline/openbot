@@ -113,6 +113,7 @@ impl AdministrationPersistence for PostgresPersistence {
         company: CompanyId,
         target: ManagementTarget,
     ) -> AppResult<Option<ManagementRole>> {
+        super::company::sandbox::enter_operator(self, actor, company.as_uuid()).await?;
         let mut tx = super::agent_publication::begin_bounded(self).await?;
         let role = management_role_on(&mut tx, actor, company, target).await?;
         tx.commit().await?;
@@ -120,6 +121,7 @@ impl AdministrationPersistence for PostgresPersistence {
     }
 
     async fn managed_units(&self, actor: Uuid, company: CompanyId) -> AppResult<Vec<DepartmentId>> {
+        super::company::sandbox::enter_operator(self, actor, company.as_uuid()).await?;
         let units: Vec<Uuid> = sqlx::query_scalar(
             "SELECT id FROM departments WHERE company_id=$2 \
              AND unit_management_role($1,$2,id) IS NOT NULL ORDER BY id",
@@ -137,6 +139,7 @@ impl AdministrationPersistence for PostgresPersistence {
         company: CompanyId,
         archived: crate::entities::department::ArchivedUnits,
     ) -> AppResult<Vec<ManagedUnit>> {
+        super::company::sandbox::enter_operator(self, actor, company.as_uuid()).await?;
         let rows: Vec<(Uuid, String, bool)> = sqlx::query_as(
             "SELECT id, name, is_root FROM departments WHERE company_id=$2 \
              AND ($3 OR archived_at IS NULL) \
@@ -162,6 +165,7 @@ impl AdministrationPersistence for PostgresPersistence {
         actor: Uuid,
         company: CompanyId,
     ) -> AppResult<Option<DepartmentId>> {
+        super::company::sandbox::enter_operator(self, actor, company.as_uuid()).await?;
         let unit: Option<Uuid> = sqlx::query_scalar("SELECT public.default_unit($1,$2)")
             .bind(actor)
             .bind(company.as_uuid())

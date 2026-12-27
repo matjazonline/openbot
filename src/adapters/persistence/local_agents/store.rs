@@ -4,6 +4,8 @@ use super::*;
 impl LocalMachineStore for PostgresPersistence {
     async fn create_pairing(&self, write: PairingCreate) -> AppResult<PairingAttempt> {
         let mut tx = begin(&self.pool).await?;
+        super::super::company::sandbox::require_live_credentials_on(&mut tx, write.company_id)
+            .await?;
         authorize(&mut tx, write.company_id, write.actor_id).await?;
         let active: i64 = sqlx::query_scalar("SELECT count(*) FROM local_pairings WHERE company_id=$1 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at>clock_timestamp()")
             .bind(write.company_id).fetch_one(&mut *tx).await?;
@@ -95,7 +97,7 @@ impl LocalMachineStore for PostgresPersistence {
         let hash = claim.code.verifier();
         let mut tx = begin(&self.pool).await?;
         let company = sqlx::query_scalar::<_, Uuid>(
-            "SELECT company_id FROM local_pairings WHERE code_hash=$1",
+            "SELECT company_id FROM local_pairings WHERE code_hash=$1 AND company_is_production(company_id)",
         )
         .bind(hash.as_bytes().as_slice())
         .fetch_optional(&mut *tx)
@@ -299,7 +301,7 @@ impl LocalMachineStore for PostgresPersistence {
         let mut tx = begin(&self.pool).await?;
         let machine = sqlx::query_as::<_,MachineDb>(&format!("SELECT {MACHINE_COLUMNS} FROM local_machines AS machine JOIN local_machine_credentials AS credential \
             ON credential.company_id=machine.company_id AND credential.machine_id=machine.id AND credential.generation=machine.credential_generation \
-            WHERE credential.verifier=$1 AND credential.revoked_at IS NULL AND machine.installation_id=$2 AND machine.state<>'revoked' FOR UPDATE OF machine"))
+            WHERE credential.verifier=$1 AND credential.revoked_at IS NULL AND machine.installation_id=$2 AND machine.state<>'revoked' AND company_is_production(machine.company_id) FOR UPDATE OF machine"))
             .bind(verifier.as_bytes().as_slice()).bind(installation.as_uuid()).fetch_optional(&mut *tx).await?;
         let Some(machine) = machine else {
             return Ok(None);

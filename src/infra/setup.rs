@@ -273,6 +273,7 @@ fn http_state(f: foundation::Foundation, c: HttpComponents) -> anyhow::Result<Ap
     let blueprint_apply = c.workflow.blueprint_apply();
     let spam_scanning = f.config.spam_scanning();
     let blueprint_deployment = c.workflow.blueprint_deployment();
+    let sandbox_setup = c.workflow.sandbox_setup(spam_scanning);
     let department_workspace = Arc::new(
         crate::application::department_workspace::DepartmentWorkspace::new(
             c.cases.department.clone(),
@@ -338,13 +339,16 @@ fn http_state(f: foundation::Foundation, c: HttpComponents) -> anyhow::Result<Ap
         channel_use_cases: c.cases.channel,
         department_workspace,
         department_use_cases: c.cases.department,
-        blueprint_use_cases: Arc::new(crate::application::blueprint::BlueprintUseCases::new(
-            p.clone(),
-            p.clone(),
-            blueprint_apply,
-            spam_scanning,
-            blueprint_deployment,
-        )),
+        blueprint_use_cases: Arc::new(
+            crate::application::blueprint::BlueprintUseCases::new(
+                p.clone(),
+                p.clone(),
+                blueprint_apply,
+                spam_scanning,
+                blueprint_deployment,
+            )
+            .with_sandbox_setup(sandbox_setup),
+        ),
         schedule_use_cases: c.cases.schedules,
         agent_use_cases: c.cases.agent,
         onboarding_use_cases: c.cases.onboarding,

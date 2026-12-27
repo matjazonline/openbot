@@ -1,0 +1,33 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::http::routes::webhooks::resend_api::tests::a_body_past_the_inbox_bound_is_refused_before_it_is_parsed: test
+adapters::http::routes::webhooks::resend_api::tests::a_redelivery_of_the_same_mail_is_accepted_and_stored_once: test
+adapters::http::routes::webhooks::resend_api::tests::a_signed_received_event_is_stored_under_the_tenant_the_token_names: test
+adapters::http::routes::webhooks::resend_api::tests::a_stored_authserv_id_is_one_token: test
+adapters::http::routes::webhooks::resend_api::tests::a_switched_off_integration_has_no_endpoint_either: test
+adapters::http::routes::webhooks::resend_api::tests::a_token_no_company_holds_has_no_endpoint: test
+adapters::http::routes::webhooks::resend_api::tests::an_unsigned_or_wrongly_signed_request_stores_nothing: test
+adapters::http::routes::webhooks::resend_api::tests::every_other_event_type_is_acknowledged_and_dropped: test
+adapters::http::routes::webhooks::resend_api::tests::the_recipient_in_the_body_does_not_decide_the_tenant: test
+adapters::http::routes::webhooks::resend_api::tests::the_request_bound_is_the_bound_the_inbox_itself_enforces: test
+adapters::http::routes::webhooks::resend_api::tests::the_stored_facts_name_the_delivery_and_never_the_signature: test
+adapters::persistence::company_resend_api::tests::a_blank_secret_keeps_the_stored_one_and_a_new_one_replaces_it: test
+adapters::persistence::company_resend_api::tests::a_credential_moved_between_companies_or_columns_does_not_open: test
+adapters::persistence::company_resend_api::tests::a_disabled_integration_answers_neither_runtime_lookup_but_stays_in_settings: test
+adapters::persistence::company_resend_api::tests::a_first_write_mints_a_token_and_a_second_one_keeps_it: test
+adapters::persistence::company_resend_api::tests::connecting_without_both_secrets_is_refused_rather_than_half_stored: test
+adapters::persistence::company_resend_api::tests::disconnecting_forgets_the_row_and_both_of_its_secrets: test
+adapters::persistence::company_resend_api::tests::nobody_but_the_owner_can_read_write_rotate_or_delete_the_integration: test
+adapters::persistence::company_resend_api::tests::rotating_replaces_the_token_and_the_old_one_stops_resolving: test
+adapters::persistence::company_resend_api::tests::the_webhook_token_finds_the_signing_secret_of_its_own_company_only: test
+adapters::persistence::department::tests::rooms::room_management_audits_every_change: test
+adapters::persistence::memory::delivery_tests::memory_integration_delivery_claims_are_fair_across_companies: test
+adapters::persistence::memory::delivery_tests::memory_integration_delivery_fences_competing_claimants_and_bounds_attempts: test
+adapters::persistence::memory::delivery_tests::memory_integration_delivery_lanes_send_companies_concurrently: test
+adapters::persistence::memory::delivery_tests::memory_integration_delivery_resends_the_same_request_after_an_ambiguous_outcome: test
+adapters::persistence::memory::delivery_tests::memory_integration_delivery_settles_an_unopenable_credential_poison_batch: test
+adapters::persistence::memory::delivery_tests::memory_integration_delivery_settles_unsendable_intents_once_poison_batch: test
+adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_resend_webhook_accepts_a_member_once_and_bounces_mixed_mail_with_its_cause: test
+adapters::resend_api::inbound::tests::address_external_ingress_resend_names_a_person_the_way_it_names_a_desk: test
+application::memory::delivery::tests::memory_integration_delivery_classifies_every_service_answer: test
+
+30 tests, 0 benchmarks

@@ -2,7 +2,7 @@
 //! manifest content. Production admission now always seals a manifest and cannot serve this role.
 use super::*;
 use crate::adapters::persistence::workflow::admission_write::{
-    FirstJob, ParentLink, RunDeadline, RunRow,
+    FirstJob, ParentLink, RunDeadline, RunRow, RunSeat,
 };
 use crate::application::workflow::binding::ConfiguredBinding;
 
@@ -105,7 +105,7 @@ async fn insert(f: &AdmissionFixture, owner: NativeRun<'_>) -> ActivationRequest
             run,
             binding: owner.binding,
             association: RelatedAssociation::Company,
-            actor_id: actor.user_id(),
+            seat: RunSeat::User(actor.user_id()),
             trigger: owner.trigger.trigger_id(),
             correlation: Uuid::new_v4(),
             input: &json!({"value":1}),

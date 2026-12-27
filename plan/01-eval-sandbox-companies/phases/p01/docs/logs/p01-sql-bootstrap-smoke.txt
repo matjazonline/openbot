@@ -1,0 +1,9 @@
+BEGIN
+INSERT 0 1
+INSERT 0 2
+ERROR:  syntax error at end of input
+LINE 2: ...   statement_timestamp() + CASE NEW.kind WHEN 'eval_sandbox'
+                                                                       ^
+QUERY:  NEW.expires_at <= statement_timestamp() OR NEW.expires_at >
+            statement_timestamp() + CASE NEW.kind WHEN 'eval_sandbox'
+CONTEXT:  PL/pgSQL function guard_sandbox_lifecycle_update() line 16 at IF

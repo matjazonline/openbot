@@ -1,0 +1,29 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 2 tests
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers ... FAILED
+test adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_activation_reservation_survives_lease_expiry ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers' (16156288) panicked at src/adapters/persistence/workflow/sandbox_learning_tests.rs:783:9:
+assertion failed: matches!(evidence.sources.as_slice(),
+    [LearningSourceView::Visible {signal_id, ..}] if *signal_id == signal)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_activation_reservation_survives_lease_expiry stdout ----
+
+thread 'adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_activation_reservation_survives_lease_expiry' (16156289) panicked at src/adapters/persistence/workflow/sandbox_room_fairness_tests.rs:410:9:
+assertion `left == right` failed
+  left: 4
+ right: 3
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers
+    adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_activation_reservation_survives_lease_expiry
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 6541 filtered out; finished in 3.85s
+

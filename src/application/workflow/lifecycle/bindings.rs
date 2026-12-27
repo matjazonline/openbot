@@ -28,8 +28,9 @@ impl<A: WorkflowAuthorization, P: BindingLifecycle, V: WorkflowDefinitions, R: R
         // name somebody else and that the run-as is a current owner/admin (p08 D1.1).
         let run_as = request
             .run_as
+            .map(crate::application::workflow::binding::BindingRunAs::from)
             .or(stored_run_as)
-            .unwrap_or(request.target.actor);
+            .unwrap_or_else(|| request.target.actor.into());
         let bundle = self
             .versions
             .selectable_version(request.target.company, request.version)
@@ -56,9 +57,9 @@ impl<A: WorkflowAuthorization, P: BindingLifecycle, V: WorkflowDefinitions, R: R
         configuration.check_message_trigger(request.association)?;
         // Configuration cannot retain foreign/revoked resources even while inactive; automatic
         // runs use them with the run-as authority.
-        configuration
-            .check_readiness(run_as, &self.resources)
-            .await?;
+        if let Some(user) = run_as.user() {
+            configuration.check_readiness(user, &self.resources).await?;
+        }
         let state = BindingState {
             configuration,
             association: request.association,
@@ -101,10 +102,12 @@ impl<A: WorkflowAuthorization, P: BindingLifecycle, V: WorkflowDefinitions, R: R
             .configuration
             .check_message_trigger(state.association)?;
         let run_as = state.configuration.run_as();
-        state
-            .configuration
-            .check_readiness(run_as, &self.resources)
-            .await?;
+        if let Some(user) = run_as.user() {
+            state
+                .configuration
+                .check_readiness(user, &self.resources)
+                .await?;
+        }
         state.active = true;
         self.persist_activity(request, state).await
     }

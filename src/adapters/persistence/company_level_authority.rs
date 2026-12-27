@@ -14,6 +14,7 @@ pub(super) struct LockedMember {
     pub user_id: Uuid,
     role: String,
     access_level: i16,
+    content_access_level: i16,
 }
 impl LockedMember {
     pub(super) fn actor(&self) -> AppResult<LevelActor> {
@@ -45,6 +46,21 @@ impl TeamAuthority {
     pub(super) fn member(&self, user_id: Uuid) -> Option<&LockedMember> {
         self.members.iter().find(|member| member.user_id == user_id)
     }
+    pub(in crate::adapters::persistence) fn content_actor(
+        &self,
+        user: Uuid,
+    ) -> AppResult<LevelActor> {
+        let facts = self
+            .member(user)
+            .ok_or_else(crate::use_cases::company::company_not_found)?;
+        let access_level = AccessLevel::try_from(facts.content_access_level)
+            .map_err(|error| AppError::Internal(error.into()))?;
+        Ok(LevelActor {
+            access_level,
+            ..self.actor
+        })
+    }
+
     pub(in crate::adapters::persistence) fn require_owner(&self) -> AppResult<()> {
         if !self.actor.membership.is_owner() {
             return Err(AppError::Forbidden(
@@ -180,7 +196,8 @@ pub(in crate::adapters::persistence) async fn lock_team(
     .await
     .map_err(database)?;
     let members = sqlx::query_as::<_, LockedMember>(
-        "SELECT member.user_id, member.role, member.access_level::smallint AS access_level \
+        "SELECT member.user_id, member.role, member.access_level::smallint AS access_level,
+                member.content_access_level::smallint AS content_access_level \
          FROM principals AS principal \
          JOIN LATERAL membership_of(principal.user_id, principal.company_id) AS member ON true \
          WHERE principal.company_id = $1 AND principal.user_id = ANY($2) ORDER BY principal.user_id",

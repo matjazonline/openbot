@@ -42,7 +42,7 @@ pub(in crate::adapters::persistence::workflow) async fn resume_on(
         .ok_or_else(invalid)?;
     let action = call.action()?;
     // prelock_on already locks the account/company before wait_commit locks the run.
-    let actor = WorkflowActor::authenticated(action.request().context.actor)?;
+    let actor = WorkflowActor::authenticated(action.request().context.actor.user_id()?)?;
     let current =
         delivery::current_authority_on(tx, action_scope(scope), &call.subject()?, Some(actor))
             .await;

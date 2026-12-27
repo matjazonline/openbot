@@ -1,0 +1,35 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 4 tests
+test adapters::http::routes::connection_levels::tests::sandbox_company_route_tests::sandbox_identity_control_http_uses_session_and_replays_canonical_injection ... 
+thread 'adapters::http::routes::connection_levels::tests::sandbox_company_route_tests::sandbox_identity_control_http_uses_session_and_replays_canonical_injection' (14061664) panicked at src/adapters/http/routes/sandbox_company_route_tests.rs:102:6:
+called `Result::unwrap()` on an `Err` value: NotFound("Workflow resource")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test adapters::persistence::notification::tests::sandbox_egress_mail_notification_worker_skips_retained_sandbox_events ... 
+thread 'adapters::persistence::notification::tests::sandbox_egress_mail_notification_worker_skips_retained_sandbox_events' (14061841) panicked at src/adapters/persistence/notification_tests.rs:119:9:
+assertion `left == right` failed
+  left: ("pending", 0, false)
+ right: ("pending", 0, true)
+FAILED
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_controlled_review_replays_one_submission_and_successor ... 
+thread 'adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_controlled_review_replays_one_submission_and_successor' (14061892) panicked at src/adapters/persistence/workflow/sandbox_reviewer_tests.rs:89:30:
+called `Result::unwrap()` on an `Err` value: WorkflowGuard(WorkflowGuardViolation { guard: WorkflowGuardName("workflow_decision_immutable"), message: "error returned from database: workflow decision facts are immutable" })
+FAILED
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::visibility::sandbox_visibility_activity_uses_current_scope_and_production_rollups ... 
+thread 'adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::visibility::sandbox_visibility_activity_uses_current_scope_and_production_rollups' (14062227) panicked at src/adapters/persistence/workflow/sandbox_visibility_tests.rs:136:9:
+assertion `left == right` failed
+  left: 0
+ right: 1
+FAILED
+
+failures:
+
+failures:
+    adapters::http::routes::connection_levels::tests::sandbox_company_route_tests::sandbox_identity_control_http_uses_session_and_replays_canonical_injection
+    adapters::persistence::notification::tests::sandbox_egress_mail_notification_worker_skips_retained_sandbox_events
+    adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_controlled_review_replays_one_submission_and_successor
+    adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::visibility::sandbox_visibility_activity_uses_current_scope_and_production_rollups
+
+test result: FAILED. 0 passed; 4 failed; 0 ignored; 0 measured; 6537 filtered out; finished in 12.49s
+

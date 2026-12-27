@@ -16,7 +16,7 @@
 //!    bounds), unit scopes, the record and the unit spend cap.
 //!
 //! No step waits on a model or provider call; a dispatch runs after its model turn was saved.
-use super::*;
+use super::{admission_write::RunSeat, *};
 use crate::app_error::ExecutionFailure;
 use crate::application::agent::AgentToolOrigin;
 use crate::application::workflow::channel_call::{
@@ -28,7 +28,9 @@ use crate::application::workflow::channel_reply::ChannelReplySettings;
 use crate::application::workflow::tools::TOOL_LIMIT;
 use crate::application::workflow::waits::ParkedWorkflow;
 use crate::application::workflow::{
-    actions::ActionScope, activation::ActivationRequest, binding::ConfiguredBinding,
+    actions::ActionScope,
+    activation::ActivationRequest,
+    binding::{BindingRunAs, ConfiguredBinding},
     lease::WorkflowFence,
 };
 use crate::domain::workflow::ToolCallId;
@@ -76,7 +78,7 @@ pub(super) struct ChannelCallRecord<'a> {
     pub binding: WorkflowBindingId,
     pub binding_revision: BindingRevision,
     pub settings: &'a ChannelReplySettings,
-    pub run_as: WorkflowActor,
+    pub seat: RunSeat,
 }
 
 pub(super) async fn record_on(
@@ -95,12 +97,13 @@ pub(super) async fn record_on(
         .map(serde_json::to_value)
         .transpose()
         .map_err(|_| invalid())?;
+    let (user, standin, incarnation, control) = record.seat.columns();
     sqlx::query(
         "INSERT INTO workflow_channel_calls(company_id,run_id,execution_id,call_id,arguments_digest, \
            agent_manifest_id,agent_id,agent_revision_id,agent_binding_id,channel_id,binding_id,binding_revision, \
            settings_revision,contract,approval_policy,run_as_user_id,child_run_id,scope_manifest_id, \
-           thread_id,source_message_id) \
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)",
+           thread_id,source_message_id,run_as_standin_principal_id,run_as_standin_membership_id,sandbox_control_id) \
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)",
     )
     .bind(record.scope.company.as_uuid())
     .bind(record.scope.run.as_uuid())
@@ -117,11 +120,14 @@ pub(super) async fn record_on(
     .bind(revision(record.settings.revision.get())?)
     .bind(contract)
     .bind(policy)
-    .bind(record.run_as.user_id())
+    .bind(user)
     .bind(child.as_uuid())
     .bind(manifest.as_uuid())
     .bind(source.thread)
     .bind(source.message.as_uuid())
+    .bind(standin)
+    .bind(incarnation)
+    .bind(control)
     .execute(db)
     .await?;
     Ok(())
@@ -172,9 +178,23 @@ pub(super) async fn start_on(
         ));
     };
     // 1. Accounts, then company ownership.
-    let (actor, hint) = action_authority::prelock_channel_call_on(tx, action, desk)
-        .await?
-        .ok_or_else(missing)?;
+    let (actor, hint, control) = if sandbox_run::is_sandbox_on(tx, scope.company).await? {
+        lease::lock_lease_company_on(tx, scope.company).await?;
+        let (actor, _) = sandbox_run::current_seat_on(tx, scope.company, scope.run).await?;
+        let control: Uuid = sqlx::query_scalar(
+            "SELECT origin_sandbox_control_id FROM workflow_runs WHERE company_id=$1 AND id=$2",
+        )
+        .bind(scope.company.as_uuid())
+        .bind(scope.run.as_uuid())
+        .fetch_one(&mut **tx)
+        .await?;
+        (actor, None, Some(control))
+    } else {
+        let (actor, hint) = action_authority::prelock_channel_call_on(tx, action, desk)
+            .await?
+            .ok_or_else(missing)?;
+        (actor.into(), hint, None)
+    };
     // 2. The fence.
     if !lease::lock_fence(tx, dispatch.fence, Duration::from_secs(1)).await? {
         return Err(AppError::Execution(ExecutionFailure::OwnershipLost));
@@ -203,7 +223,6 @@ pub(super) async fn start_on(
     let selection = agent_origin::channel_call_on(
         tx,
         action,
-        actor,
         caller.bundle(),
         dispatch.origin,
         dispatch.call,
@@ -229,11 +248,12 @@ pub(super) async fn start_on(
     let configuration = state.configuration;
     let run_as = configuration.run_as();
     // 5. The locked settings must be the ones whose account step 1 locked.
-    if hint
-        != Some(action_authority::CallAccountHint {
-            settings_revision: revision(settings.revision.get())?,
-            run_as: run_as.user_id(),
-        })
+    if let BindingRunAs::User(run_as) = run_as
+        && hint
+            != Some(action_authority::CallAccountHint {
+                settings_revision: revision(settings.revision.get())?,
+                run_as: run_as.user_id(),
+            })
     {
         return if account_live_on(tx, run_as).await? {
             Ok(CallStart::Stale)
@@ -251,17 +271,39 @@ pub(super) async fn start_on(
     }
     // 7. Levels: the child reads no higher than the caller, the allowance and `run_as`.
     let levels = caller_levels_on(tx, scope).await?;
-    let ceiling = child_ceiling(
-        levels.ceiling,
-        allowance,
-        super::knowledge::actor_level_on(tx, scope.company, Some(run_as.user_id())).await?,
-    );
+    let inbox = RelatedAssociation::inbox(AddressTarget::Desk(desk));
+    let destination_seat = match (run_as, control) {
+        (BindingRunAs::User(user), None) => (
+            RunSeat::User(user.user_id()),
+            super::knowledge::actor_level_on(tx, scope.company, Some(user.user_id())).await?,
+        ),
+        (BindingRunAs::StandIn(_), Some(control)) => {
+            match sandbox_run::seat_for_binding_on(
+                tx,
+                scope.company,
+                &configuration,
+                inbox,
+                control,
+            )
+            .await
+            {
+                Ok(seat) => seat,
+                Err(error) if destination_refusal(&error) => {
+                    return refused_on(tx, dispatch, desk, DeniedCode::DestinationUnavailable)
+                        .await;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        _ => return refused_on(tx, dispatch, desk, DeniedCode::DestinationUnavailable).await,
+    };
+    let (seat, level) = destination_seat;
+    let ceiling = child_ceiling(levels.ceiling, allowance, level);
     if let Err(error) = release_request(levels.content, ceiling) {
         return Ok(CallStart::Answered(error.to_value()));
     }
     // 8. Destination admission, as a message on the desk is admitted; then the tree limit. A
     //    reviewed desk answers under its captured policy (AWC-P04-D1 D4).
-    let inbox = RelatedAssociation::inbox(AddressTarget::Desk(desk));
     if !destination_admits_on(tx, scope.company, &configuration, inbox, responder).await? {
         return refused_on(tx, dispatch, desk, DeniedCode::DestinationUnavailable).await;
     }
@@ -287,10 +329,10 @@ pub(super) async fn start_on(
         binding: responder.binding,
         binding_revision: responder.configuration_revision,
         settings: &settings,
-        run_as,
+        seat,
     };
     let call = children::CallChild {
-        actor: run_as,
+        seat,
         desk,
         request: &request,
         author,
@@ -321,28 +363,31 @@ pub(super) async fn start_on(
 pub(super) async fn caller_actor_on(
     db: &mut PgConnection,
     scope: ActivationRequest,
-) -> AppResult<WorkflowActor> {
-    let actor: Uuid =
-        sqlx::query_scalar("SELECT actor_id FROM workflow_runs WHERE company_id=$1 AND id=$2")
+) -> AppResult<BindingRunAs> {
+    let (actor, standin) = sqlx::query_as(
+        "SELECT actor_id,actor_standin_principal_id FROM workflow_runs WHERE company_id=$1 AND id=$2",
+    )
             .bind(scope.company.as_uuid())
             .bind(scope.run.as_uuid())
             .fetch_one(db)
             .await?;
-    WorkflowActor::authenticated(actor).map_err(|_| invalid())
+    BindingRunAs::from_columns(actor, standin)
 }
 
 /// The calling run's own binding, read for its actor as a workflow tool call reads it.
 pub(super) async fn caller_binding_on(
     db: &mut PgConnection,
     scope: ActivationRequest,
-    actor: WorkflowActor,
+    actor: BindingRunAs,
 ) -> AppResult<std::sync::Arc<ConfiguredBinding>> {
     let binding_id: Uuid = sqlx::query_scalar(
-        "SELECT binding_id FROM workflow_runs WHERE company_id=$1 AND id=$2 AND actor_id=$3",
+        "SELECT binding_id FROM workflow_runs WHERE company_id=$1 AND id=$2
+           AND actor_id IS NOT DISTINCT FROM $3 AND actor_standin_principal_id IS NOT DISTINCT FROM $4",
     )
     .bind(scope.company.as_uuid())
     .bind(scope.run.as_uuid())
-    .bind(actor.user_id())
+    .bind(actor.columns().0)
+    .bind(actor.columns().1)
     .fetch_optional(&mut *db)
     .await?
     .ok_or_else(missing)?;
@@ -589,9 +634,11 @@ async fn destination_admits_on(
     responder: &crate::application::workflow::channel_reply::SelectedResponder,
 ) -> AppResult<bool> {
     let checked: AppResult<()> = async {
-        management::authorize_association_on(tx, company, configuration.run_as(), association)
-            .await?;
-        bindings::verify_selection(tx, configuration, configuration.run_as()).await?;
+        let actor = configuration.run_as().user();
+        if let Some(user) = actor {
+            management::authorize_association_on(tx, company, user, association).await?;
+        }
+        bindings::verify_selection_for_seat_on(tx, configuration, actor).await?;
         let reach = resources::association_reach_on(tx, company, association).await?;
         resources::check_readiness(
             tx,

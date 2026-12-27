@@ -14,7 +14,7 @@ pub(crate) use super::controls::cancel_for_archive_on;
 
 /// The claim's fence, held for the statement that writes under it.
 const FENCE: &str = "SELECT id FROM room_turns WHERE company_id = $1 AND id = $2 \
-     AND state = 'queued' AND worker_id = $3 AND claim_generation = $4 FOR UPDATE";
+     AND state = 'queued' AND worker_id = $3 AND claim_generation = $4 AND lease_expires_at>clock_timestamp() FOR UPDATE";
 
 #[derive(sqlx::FromRow)]
 struct TurnRow {
@@ -27,8 +27,10 @@ struct TurnRow {
     thread_id: Uuid,
     binding_id: Uuid,
     binding_revision: i64,
-    actor_user_id: Uuid,
-    run_as_user_id: Uuid,
+    actor_user_id: Option<Uuid>,
+    actor_standin_principal_id: Option<Uuid>,
+    run_as_user_id: Option<Uuid>,
+    run_as_standin_principal_id: Option<Uuid>,
     delivery_policy: String,
     correlation_id: Uuid,
     attempts: i16,
@@ -42,7 +44,9 @@ impl TurnRow {
             TurnPrecondition::WaitAnswered
         } else if self.intent_state == "failed" {
             TurnPrecondition::IntentFailed
-        } else if self.run_as_user_id != self.actor_user_id {
+        } else if (self.run_as_user_id, self.run_as_standin_principal_id)
+            != (self.actor_user_id, self.actor_standin_principal_id)
+        {
             TurnPrecondition::ActorChanged
         } else {
             TurnPrecondition::Admissible
@@ -64,12 +68,106 @@ impl TurnRow {
                 u64::try_from(self.binding_revision).map_err(|_| invalid())?,
             )
             .ok_or_else(invalid)?,
-            actor: WorkflowActor::authenticated(self.actor_user_id).map_err(|_| invalid())?,
+            actor: binding::BindingRunAs::from_columns(
+                self.actor_user_id,
+                self.actor_standin_principal_id,
+            )?,
             delivery_policy: DeliveryPolicy::parse(&self.delivery_policy)?,
             correlation: CorrelationId::from(self.correlation_id),
             attempts: self.attempts,
         })
     }
+}
+
+const SANDBOX_ROOM_SLOTS: i64 = 4;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RoomClaimLane {
+    Production,
+    Sandbox,
+}
+
+async fn claim_turn_page(
+    db: &mut PgConnection,
+    worker: MessageIntentWorkerId,
+    page: u16,
+    lane: RoomClaimLane,
+) -> AppResult<Vec<ClaimedTurn>> {
+    // Rank eligible heads by their lane's capacity owner before selecting a page.
+    let rows = sqlx::query_as::<_, TurnRow>(
+        "WITH heads AS ( \
+           SELECT DISTINCT ON (turn.company_id, turn.thread_id) turn.company_id, turn.id, turn.thread_id, \
+             turn.intent_id, turn.available_at, turn.lease_expires_at, turn.attempts \
+           FROM room_turns AS turn JOIN companies AS tenant ON tenant.id=turn.company_id \
+           WHERE turn.state = 'queued' AND company_is_production(tenant.id)=$6 \
+           ORDER BY turn.company_id, turn.thread_id, turn.sequence \
+         ), ready AS ( \
+           SELECT head.company_id, head.id, head.available_at, \
+             row_number() OVER (PARTITION BY COALESCE(tenant.source_company_id, head.company_id) ORDER BY head.available_at, head.id) AS rank \
+           FROM heads AS head JOIN companies AS tenant ON tenant.id=head.company_id \
+           JOIN workflow_message_intents AS intent ON intent.company_id = head.company_id \
+             AND intent.id = head.intent_id AND intent.state IN ('done', 'failed') \
+           JOIN room_threads AS gate ON gate.company_id = head.company_id AND gate.thread_id = head.thread_id \
+           WHERE NOT gate.paused AND head.available_at <= clock_timestamp() AND head.attempts < $4 \
+             AND (head.lease_expires_at IS NULL OR ($6 AND head.lease_expires_at <= clock_timestamp())) \
+             AND NOT EXISTS (SELECT 1 FROM room_turns AS slot WHERE slot.company_id = head.company_id \
+               AND slot.thread_id = head.thread_id AND slot.state IN ('active', 'cancelling')) \
+         ), picked AS ( \
+           SELECT company_id, id FROM ready WHERE rank <= $3 ORDER BY available_at, id LIMIT $2 \
+         ), locked AS ( \
+           SELECT turn.company_id, turn.id FROM room_turns AS turn \
+           JOIN picked ON picked.company_id = turn.company_id AND picked.id = turn.id \
+           WHERE turn.state = 'queued' AND turn.attempts < $4 \
+             AND (turn.lease_expires_at IS NULL OR ($6 AND turn.lease_expires_at <= clock_timestamp())) \
+           FOR UPDATE OF turn SKIP LOCKED \
+         ) \
+         UPDATE room_turns AS turn SET worker_id = $1, claim_generation = gen_random_uuid(), \
+           attempts = turn.attempts + 1, lease_expires_at = clock_timestamp() + make_interval(secs => $5) \
+         FROM locked, workflow_message_intents AS intent, room_discussions AS discussion, \
+           workflow_binding_revisions AS configuration \
+         WHERE turn.company_id = locked.company_id AND turn.id = locked.id \
+           AND intent.company_id = turn.company_id AND intent.id = turn.intent_id \
+           AND discussion.company_id = turn.company_id AND discussion.id = turn.discussion_id \
+           AND configuration.company_id = turn.company_id AND configuration.binding_id = turn.binding_id \
+           AND configuration.revision = turn.binding_revision \
+         RETURNING turn.company_id, turn.id, turn.claim_generation, turn.intent_id, turn.message_id, \
+           turn.channel_id, turn.thread_id, turn.binding_id, turn.binding_revision, discussion.actor_user_id, discussion.actor_standin_principal_id, \
+           configuration.run_as_user_id, configuration.run_as_standin_principal_id, intent.delivery_policy, intent.correlation_id, turn.attempts, \
+           intent.state AS intent_state, intent.outcome AS intent_outcome",
+    )
+    .bind(worker.0)
+    .bind(i64::from(page))
+    .bind(i64::from(crate::application::workflow::message_admission::MESSAGE_INTENTS_PER_COMPANY))
+    .bind(MAX_TURN_ATTEMPTS)
+    .bind(ROOM_TURN_LEASE.as_secs_f64())
+    .bind(lane == RoomClaimLane::Production)
+    .fetch_all(db)
+    .await?;
+    rows.into_iter().map(|row| row.claimed(worker)).collect()
+}
+
+async fn release_expired_sandbox_turns(db: &mut PgConnection) -> AppResult<()> {
+    // A locked expired turn may have an activation in flight. Keep charging its committed
+    // reservation until either the activation commits or a reaper actually owns its row.
+    sqlx::query(
+        "WITH expired AS (
+           SELECT company_id,id,claim_generation FROM room_turns
+           WHERE NOT company_is_production(company_id) AND state='queued'
+             AND claim_generation IS NOT NULL AND lease_expires_at<=clock_timestamp()
+           ORDER BY lease_expires_at,id LIMIT $2 FOR UPDATE SKIP LOCKED
+         )
+         UPDATE room_turns AS turn SET
+           state=CASE WHEN attempts >= $1 THEN 'failed' ELSE 'queued' END,
+           reason=CASE WHEN attempts >= $1 THEN 'room.admission_failed' ELSE NULL END,
+           worker_id=NULL,claim_generation=NULL,lease_expires_at=NULL
+         FROM expired WHERE turn.company_id=expired.company_id AND turn.id=expired.id
+           AND turn.claim_generation=expired.claim_generation",
+    )
+    .bind(MAX_TURN_ATTEMPTS)
+    .bind(SANDBOX_ROOM_SLOTS)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 #[async_trait]
@@ -79,66 +177,37 @@ impl RoomTurnQueue for PostgresPersistence {
         worker: MessageIntentWorkerId,
         page: u16,
     ) -> AppResult<Vec<ClaimedTurn>> {
-        // A claim whose last lease lapsed ends here, observably, and frees its thread's queue.
+        let mut production = self.pool.begin().await?;
         sqlx::query(
-            "UPDATE room_turns SET state = 'failed', reason = 'room.admission_failed', \
-               worker_id = NULL, claim_generation = NULL, lease_expires_at = NULL \
-             WHERE state = 'queued' AND attempts >= $1 AND lease_expires_at <= clock_timestamp()",
+            "WITH expired AS (
+               SELECT company_id,id FROM room_turns
+               WHERE company_is_production(company_id) AND state='queued'
+                 AND attempts >= $1 AND lease_expires_at<=clock_timestamp()
+               ORDER BY lease_expires_at,id LIMIT $2 FOR UPDATE SKIP LOCKED
+             )
+             UPDATE room_turns AS turn SET state='failed',reason='room.admission_failed',
+               worker_id=NULL,claim_generation=NULL,lease_expires_at=NULL
+             FROM expired WHERE turn.company_id=expired.company_id AND turn.id=expired.id",
         )
         .bind(MAX_TURN_ATTEMPTS)
-        .execute(&self.pool)
-        .await?;
-        // Each thread's head: its lowest queued sequence, offered only while no turn on the
-        // thread holds the slot, the thread is not paused and the message's intent is settled
-        // (reply correlation first, 09R-C003 item 2). Ranked per company before the page.
-        let rows = sqlx::query_as::<_, TurnRow>(
-            "WITH heads AS ( \
-               SELECT DISTINCT ON (turn.company_id, turn.thread_id) turn.company_id, turn.id, turn.thread_id, \
-                 turn.intent_id, turn.available_at, turn.lease_expires_at, turn.attempts \
-               FROM room_turns AS turn WHERE turn.state = 'queued' \
-               ORDER BY turn.company_id, turn.thread_id, turn.sequence \
-             ), ready AS ( \
-               SELECT head.company_id, head.id, head.available_at, \
-                 row_number() OVER (PARTITION BY head.company_id ORDER BY head.available_at, head.id) AS rank \
-               FROM heads AS head \
-               JOIN workflow_message_intents AS intent ON intent.company_id = head.company_id \
-                 AND intent.id = head.intent_id AND intent.state IN ('done', 'failed') \
-               JOIN room_threads AS gate ON gate.company_id = head.company_id AND gate.thread_id = head.thread_id \
-               WHERE NOT gate.paused AND head.available_at <= clock_timestamp() AND head.attempts < $4 \
-                 AND (head.lease_expires_at IS NULL OR head.lease_expires_at <= clock_timestamp()) \
-                 AND NOT EXISTS (SELECT 1 FROM room_turns AS slot WHERE slot.company_id = head.company_id \
-                   AND slot.thread_id = head.thread_id AND slot.state IN ('active', 'cancelling')) \
-             ), picked AS ( \
-               SELECT company_id, id FROM ready WHERE rank <= $3 ORDER BY available_at, id LIMIT $2 \
-             ), locked AS ( \
-               SELECT turn.company_id, turn.id FROM room_turns AS turn \
-               JOIN picked ON picked.company_id = turn.company_id AND picked.id = turn.id \
-               WHERE turn.state = 'queued' AND turn.attempts < $4 \
-                 AND (turn.lease_expires_at IS NULL OR turn.lease_expires_at <= clock_timestamp()) \
-               FOR UPDATE OF turn SKIP LOCKED \
-             ) \
-             UPDATE room_turns AS turn SET worker_id = $1, claim_generation = gen_random_uuid(), \
-               attempts = turn.attempts + 1, lease_expires_at = clock_timestamp() + make_interval(secs => $5) \
-             FROM locked, workflow_message_intents AS intent, room_discussions AS discussion, \
-               workflow_binding_revisions AS configuration \
-             WHERE turn.company_id = locked.company_id AND turn.id = locked.id \
-               AND intent.company_id = turn.company_id AND intent.id = turn.intent_id \
-               AND discussion.company_id = turn.company_id AND discussion.id = turn.discussion_id \
-               AND configuration.company_id = turn.company_id AND configuration.binding_id = turn.binding_id \
-               AND configuration.revision = turn.binding_revision \
-             RETURNING turn.company_id, turn.id, turn.claim_generation, turn.intent_id, turn.message_id, \
-               turn.channel_id, turn.thread_id, turn.binding_id, turn.binding_revision, discussion.actor_user_id, \
-               configuration.run_as_user_id, intent.delivery_policy, intent.correlation_id, turn.attempts, \
-               intent.state AS intent_state, intent.outcome AS intent_outcome",
-        )
-        .bind(worker.0)
         .bind(i64::from(page))
-        .bind(i64::from(crate::application::workflow::message_admission::MESSAGE_INTENTS_PER_COMPANY))
-        .bind(MAX_TURN_ATTEMPTS)
-        .bind(ROOM_TURN_LEASE.as_secs_f64())
-        .fetch_all(&self.pool)
+        .execute(&mut *production)
         .await?;
-        rows.into_iter().map(|row| row.claimed(worker)).collect()
+        let mut claimed =
+            claim_turn_page(&mut production, worker, page, RoomClaimLane::Production).await?;
+        production.commit().await?;
+        let remaining = i64::from(page) - claimed.len() as i64;
+        if remaining == 0 {
+            return Ok(claimed);
+        }
+        match claim_sandbox_turn_page(&self.pool, worker, remaining, !claimed.is_empty()).await {
+            Ok(sandbox) => claimed.extend(sandbox),
+            Err(error) if !claimed.is_empty() => {
+                tracing::warn!(worker_id=%worker.0, %error, "Sandbox room claim failed after production claim");
+            }
+            Err(error) => return Err(error),
+        }
+        Ok(claimed)
     }
 
     async fn turn_input(&self, turn: &ClaimedTurn) -> AppResult<serde_json::Value> {
@@ -154,6 +223,71 @@ impl RoomTurnQueue for PostgresPersistence {
 
     async fn settle_turn(&self, claim: TurnClaim, failed: bool, reason: &str) -> AppResult<bool> {
         settle_on(&mut *self.pool.acquire().await?, claim, failed, reason).await
+    }
+
+    async fn admit_sandbox_turn(
+        &self,
+        turn: &ClaimedTurn,
+        input: &serde_json::Value,
+    ) -> AppResult<AdmissionResult> {
+        let company = turn.claim.company;
+        let mut tx = self.pool.begin().await?;
+        lease::lock_lease_company_on(&mut tx, company).await?;
+        if !claim_holds_on(
+            &mut tx,
+            turn.claim,
+            turn.intent,
+            turn.message.as_uuid(),
+            turn.room,
+            turn.thread,
+        )
+        .await?
+        {
+            return Ok(AdmissionResult::Stale);
+        }
+        let (control, level, exact): (Uuid,i16,Option<bool>) = sqlx::query_as(
+            "SELECT discussion.sandbox_control_id,message.access_level::smallint,message.content_exact
+               FROM room_turns AS turn
+               JOIN room_discussions AS discussion ON discussion.company_id=turn.company_id AND discussion.id=turn.discussion_id
+               JOIN messages AS message ON message.company_id=turn.company_id AND message.id=turn.message_id
+              WHERE turn.company_id=$1 AND turn.id=$2",
+        ).bind(company.as_uuid()).bind(turn.claim.turn).fetch_one(&mut *tx).await?;
+        let binding =
+            binding_rows::read_binding_at(&mut tx, company, turn.binding, Some(turn.revision))
+                .await?
+                .ok_or_else(missing)?;
+        if binding.configuration.run_as() != turn.actor || !binding.active {
+            return Ok(AdmissionResult::Stale);
+        }
+        let run = sandbox_run::admit_on(
+            &mut tx,
+            sandbox_run::ControlledAdmission {
+                company,
+                binding: &binding.configuration,
+                association: RelatedAssociation::Thread {
+                    target: AddressTarget::Desk(turn.room),
+                    thread_id: RelatedThreadId::new(turn.thread),
+                },
+                content: level.try_into().map_err(|_| invalid())?,
+                exact: exact.unwrap_or(false),
+                trigger: TriggerRef::new(
+                    company,
+                    TriggerId::new(turn.intent),
+                    TriggerSource::Message {
+                        message_id: turn.message,
+                    },
+                )
+                .map_err(|_| invalid())?,
+                correlation: turn.correlation.as_uuid(),
+                input,
+                control,
+                room: Some(agent_manifest::RoomCapture::Turn),
+            },
+        )
+        .await?;
+        activate_on(&mut tx, turn.claim, run).await?;
+        tx.commit().await?;
+        Ok(AdmissionResult::Created(run))
     }
 
     async fn settle_explained(&self, claim: TurnClaim) -> AppResult<bool> {
@@ -259,6 +393,42 @@ impl RoomTurnQueue for PostgresPersistence {
     }
 }
 
+async fn claim_sandbox_turn_page(
+    pool: &sqlx::PgPool,
+    worker: MessageIntentWorkerId,
+    remaining: i64,
+    production_claimed: bool,
+) -> AppResult<Vec<ClaimedTurn>> {
+    let Some(mut sandbox) =
+        persistence_bound::begin_sandbox_claim(pool, production_claimed).await?
+    else {
+        return Ok(Vec::new());
+    };
+    let acquired: bool = sqlx::query_scalar(
+        "SELECT pg_try_advisory_xact_lock(hashtextextended('openbot sandbox room capacity',0))",
+    )
+    .fetch_one(&mut *sandbox)
+    .await?;
+    if !acquired {
+        return Ok(Vec::new());
+    }
+    release_expired_sandbox_turns(&mut sandbox).await?;
+    let charged: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM room_turns WHERE NOT company_is_production(company_id)
+           AND (state IN ('active','cancelling') OR (state='queued' AND claim_generation IS NOT NULL))",
+    )
+    .fetch_one(&mut *sandbox)
+    .await?;
+    let available = (SANDBOX_ROOM_SLOTS - charged).clamp(0, remaining) as u16;
+    let claimed = if available > 0 {
+        claim_turn_page(&mut sandbox, worker, available, RoomClaimLane::Sandbox).await?
+    } else {
+        Vec::new()
+    };
+    sandbox.commit().await?;
+    Ok(claimed)
+}
+
 /// D1.11: a discussion past its deadline ends `expired`; its open turns end `room.deadline`
 /// through the shared cancellation, and a live run is cancelled in the same commit, so the slot
 /// frees with it. Lock order (r2 F6, r3 F12): company `FOR NO KEY UPDATE` → the active run →
@@ -350,14 +520,14 @@ async fn pause_on(
     paused: bool,
 ) -> AppResult<bool> {
     let allowed: Option<bool> = sqlx::query_scalar(
-        "SELECT company.user_id = $3 OR EXISTS (SELECT 1 FROM room_members AS member \
-             JOIN principals AS person ON person.company_id = member.company_id AND person.id = member.principal_id \
+        "SELECT actor.role = 'owner' OR EXISTS (SELECT 1 FROM room_members AS member \
              JOIN channel_principal_grants AS permission ON permission.company_id = member.company_id \
               AND permission.channel_id = member.channel_id AND permission.principal_id = member.principal_id \
               AND permission.capability = 'participate' \
-             WHERE member.company_id = company.id AND member.channel_id = $2 AND person.kind = 'person' \
-               AND person.user_id = $3) \
-         FROM companies AS company JOIN channels AS room ON room.company_id = company.id \
+             WHERE member.company_id = company.id AND member.channel_id = $2 AND member.principal_id = actor.principal_id) \
+         FROM companies AS company \
+         JOIN LATERAL membership_of($3, company.id) AS actor ON true \
+         JOIN channels AS room ON room.company_id = company.id \
           AND room.id = $2 AND room.kind = 'room' \
          JOIN threads AS thread ON thread.company_id = room.company_id AND thread.channel_id = room.id \
           AND thread.id = $4 \
@@ -559,7 +729,8 @@ struct Explanation {
     paused: bool,
     stale: bool,
     room_use: bool,
-    actor_user_id: Uuid,
+    actor_user_id: Option<Uuid>,
+    actor_standin_principal_id: Option<Uuid>,
     channel_id: Uuid,
 }
 
@@ -574,13 +745,11 @@ async fn explain_on(db: &mut PgConnection, claim: TurnClaim) -> AppResult<Option
                (gate.paused OR gate.pause_revision <> turn.pause_revision) AS paused, \
                (binding.id IS NULL OR NOT binding.active OR binding.configuration_revision <> turn.binding_revision \
                  OR settings.revision IS DISTINCT FROM turn.settings_revision) AS stale, \
-               (EXISTS (SELECT 1 FROM companies AS company WHERE company.id = turn.company_id \
-                   AND company.user_id = discussion.actor_user_id) \
-                 OR EXISTS (SELECT 1 FROM room_members AS member JOIN principals AS person \
-                   ON person.company_id = member.company_id AND person.id = member.principal_id \
+               EXISTS (SELECT 1 FROM membership_of(discussion.actor_user_id, turn.company_id) AS actor \
+                 WHERE actor.role = 'owner' OR EXISTS (SELECT 1 FROM room_members AS member \
                    WHERE member.company_id = turn.company_id AND member.channel_id = turn.channel_id \
-                     AND person.kind = 'person' AND person.user_id = discussion.actor_user_id)) AS room_use, \
-               discussion.actor_user_id, turn.channel_id \
+                     AND member.principal_id = actor.principal_id)) AS room_use, \
+               discussion.actor_user_id,discussion.actor_standin_principal_id, turn.channel_id \
          FROM room_turns AS turn \
          JOIN room_threads AS gate ON gate.company_id = turn.company_id AND gate.thread_id = turn.thread_id \
          JOIN room_discussions AS discussion ON discussion.company_id = turn.company_id \
@@ -609,18 +778,24 @@ async fn explain_on(db: &mut PgConnection, claim: TurnClaim) -> AppResult<Option
         return Ok(Some("room.stale_binding"));
     }
     // Room use, then the unit management `authorize_association_on` requires (D1.4).
-    let manages = match WorkflowActor::authenticated(facts.actor_user_id) {
-        Ok(actor) => super::management::association_role_on(
-            db,
-            claim.company,
-            actor,
-            RelatedAssociation::Channel(RelatedChannelId::new(facts.channel_id)),
-        )
-        .await?
-        .is_some(),
-        Err(_) => false,
+    let association = RelatedAssociation::Channel(RelatedChannelId::new(facts.channel_id));
+    let allowed = match binding::BindingRunAs::from_columns(
+        facts.actor_user_id,
+        facts.actor_standin_principal_id,
+    )? {
+        binding::BindingRunAs::User(actor) => {
+            facts.room_use
+                && management::association_role_on(db, claim.company, actor, association)
+                    .await?
+                    .is_some()
+        }
+        binding::BindingRunAs::StandIn(standin) => {
+            bindings::check_standin_association_on(db, claim.company, standin, association)
+                .await
+                .is_ok()
+        }
     };
-    if !facts.room_use || !manages {
+    if !allowed {
         return Ok(Some("room.actor_unauthorized"));
     }
     Ok(Some("room.unavailable"))
@@ -676,6 +851,7 @@ pub(super) async fn claim_holds_on(
            AND discussion.id = turn.discussion_id \
          JOIN room_members AS member ON member.company_id = turn.company_id \
            AND (member.id IN (turn.member_id, discussion.initiator_member_id) \
+             OR (member.channel_id = turn.channel_id AND member.principal_id = discussion.actor_standin_principal_id) \
              OR (member.channel_id = turn.channel_id AND member.principal_id IN (SELECT person.id \
                FROM principals AS person WHERE person.company_id = turn.company_id \
                  AND person.kind = 'person' AND person.user_id = discussion.actor_user_id))) \
@@ -701,12 +877,17 @@ pub(super) async fn claim_holds_on(
              OR (discussion.initiator_member_id IS NULL AND EXISTS (SELECT 1 FROM companies AS company \
                JOIN principals AS person ON person.company_id = company.id AND person.user_id = company.user_id \
                WHERE company.id = turn.company_id AND person.id = discussion.initiator_principal_id))) \
-           AND (EXISTS (SELECT 1 FROM companies AS company WHERE company.id = turn.company_id \
-               AND company.user_id = discussion.actor_user_id) \
-             OR EXISTS (SELECT 1 FROM room_members AS member JOIN principals AS person \
-               ON person.company_id = member.company_id AND person.id = member.principal_id \
+           AND ((discussion.actor_user_id IS NOT NULL AND EXISTS (SELECT 1 FROM membership_of(discussion.actor_user_id, turn.company_id) AS actor \
+             WHERE actor.role = 'owner' OR EXISTS (SELECT 1 FROM room_members AS member \
                WHERE member.company_id = turn.company_id AND member.channel_id = turn.channel_id \
-                 AND person.kind = 'person' AND person.user_id = discussion.actor_user_id)) \
+                 AND member.principal_id = actor.principal_id))) OR \
+             (discussion.sandbox_control_id IS NOT NULL AND discussion.initiator_member_id IS NOT NULL \
+              AND EXISTS (SELECT 1 FROM room_members AS roster \
+                JOIN department_members AS actor ON actor.company_id=roster.company_id AND actor.id=roster.root_membership_id \
+                JOIN workflow_binding_revisions AS config ON config.company_id=turn.company_id AND config.binding_id=turn.binding_id AND config.revision=turn.binding_revision \
+               WHERE roster.company_id=turn.company_id AND roster.channel_id=turn.channel_id AND roster.member_kind='standin' \
+                 AND roster.principal_id=discussion.actor_standin_principal_id AND roster.root_membership_id=discussion.actor_standin_membership_id \
+                 AND config.run_as_standin_principal_id=roster.principal_id AND config.run_as_standin_membership_id=actor.id))) \
          FOR UPDATE OF turn",
     )
     .bind(company)
@@ -731,12 +912,12 @@ pub(super) async fn activate_on(
 ) -> AppResult<()> {
     let (binding, revision): (Uuid, i64) = sqlx::query_as(
         "UPDATE room_turns SET state = 'active', run_id = $3, worker_id = NULL, claim_generation = NULL, \
-           lease_expires_at = NULL WHERE company_id = $1 AND id = $2 AND state = 'queued' \
+           lease_expires_at = NULL WHERE company_id = $1 AND id = $2 AND state = 'queued' AND worker_id=$4 AND claim_generation=$5 \
          RETURNING binding_id, binding_revision",
     )
     .bind(claim.company.as_uuid())
     .bind(claim.turn)
-    .bind(run.as_uuid())
+    .bind(run.as_uuid()).bind(claim.worker.0).bind(claim.generation)
     .fetch_one(&mut **tx)
     .await?;
     sqlx::query(

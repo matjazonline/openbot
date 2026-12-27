@@ -72,7 +72,8 @@ pub struct ReconciliationRecord {
 pub struct RunEvent {
     pub sequence: i64,
     pub kind: String,
-    pub actor: Uuid,
+    pub actor: super::actions::ExecutionActor,
+    pub sandbox_control: Option<Uuid>,
     pub execution: Option<Uuid>,
     pub decision: Option<Uuid>,
     pub terminal_state: Option<String>,
@@ -124,6 +125,7 @@ pub struct ModelCall {
     pub input_tokens: Option<i64>,
     pub output_tokens: Option<i64>,
     pub usage_source: Option<String>,
+    pub synthetic: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

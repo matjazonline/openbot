@@ -15,19 +15,16 @@ use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 use super::{
-    ensure_live, frozen_inputs_on, load_receipt_on, lock_fenced_facts, resolve_run_desk_on,
-    save_receipt_on,
+    PassSeat, ensure_live, frozen_inputs_on, load_receipt_on, lock_fenced_facts,
+    resolve_run_desk_on, save_receipt_on,
+};
+use crate::adapters::persistence::learning::{
+    LearningWriter,
+    fold::{ReviewedFold, apply_fold_on},
 };
 use crate::adapters::persistence::workflow::{
-    authority, knowledge, memory_steps, persistence_bound::WriteBound,
-    source_metadata::WorkflowSources,
-};
-use crate::adapters::persistence::{
-    administration,
-    learning::{
-        fold::{ReviewedFold, apply_fold_on},
-        rows::actor_provenance_on,
-    },
+    authority, decisions::sandbox_reviewer_on, knowledge, memory_steps,
+    persistence_bound::WriteBound, sandbox_run, source_metadata::WorkflowSources,
 };
 use crate::application::learning::{
     CAP_REACHED_CODE, CHAIN_CAP_REACHED_CODE, FOLD_NEEDED_REASON, LEARNING_CHANGED_CODE, limits,
@@ -44,7 +41,7 @@ use crate::application::workflow::{
 };
 use crate::domain::{
     entities::{
-        access_level::{AccessLevel, LevelActor},
+        access_level::AccessLevel,
         department::{DepartmentId, MAX_DEPARTMENT_DEPTH},
         learning::{
             FoldTarget, LearningId, LearningKind, LearningMode, LearningRetireReason,
@@ -59,8 +56,7 @@ use sqlx::Acquire;
 
 struct ApprovedContext {
     decision_id: Uuid,
-    submitter_user_id: Uuid,
-    submitter_level: LevelActor,
+    writer: LearningWriter,
     dismissals: BTreeSet<Uuid>,
     approved_digests: BTreeMap<String, usize>,
     approved_fold_digests: BTreeMap<String, usize>,
@@ -208,21 +204,35 @@ pub(super) async fn apply_on(
         .filter_map(|source| source.as_str().and_then(|id| Uuid::parse_str(id).ok()))
         .filter(|id| claimed_signals.contains_key(id))
         .collect();
-    let actor_user_id = approved
-        .as_ref()
-        .map(|a| a.submitter_user_id)
-        .unwrap_or(desk_scope.run_as_user_id);
-    let auto_actor = if approved.is_none() {
-        let actor = WorkflowActor::authenticated(actor_user_id)?;
-        match authority::authorize_person_read_on(tx, scope.company, actor).await {
-            Ok(level) => Some(level),
-            Err(crate::app_error::AppError::NotFound(_)) => None,
-            Err(error) => return Err(error.into()),
-        }
+    let writer = if let Some(approval) = &approved {
+        approval.writer.clone()
     } else {
-        None
+        match desk_scope.seat {
+            PassSeat::Person(actor) => {
+                let level = match authority::authorize_person_read_on(tx, scope.company, actor).await {
+                    Ok(level) => Some(level),
+                    Err(crate::app_error::AppError::NotFound(_)) => None,
+                    Err(error) => return Err(error.into()),
+                };
+                LearningWriter::Person { actor, level }
+            }
+            PassSeat::StandIn { principal, level } => LearningWriter::StandIn {
+                principal,
+                level,
+                root_role: sqlx::query_scalar(
+                    "SELECT holder.role FROM department_roles AS holder
+                     JOIN departments AS root ON root.company_id=holder.company_id AND root.id=holder.department_id
+                     WHERE holder.company_id=$1 AND holder.principal_id=$2 AND root.is_root
+                       AND holder.role IN ('owner','admin') ORDER BY holder.role DESC LIMIT 1",
+                )
+                .bind(scope.company.as_uuid())
+                .bind(principal)
+                .fetch_optional(&mut **tx)
+                .await?,
+            },
+        }
     };
-    let actor_provenance = actor_provenance_on(tx, actor_user_id).await?;
+    let actor_provenance = writer.provenance_on(tx).await?;
     let actor_provenance_json = serde_json::to_value(&actor_provenance).map_err(|e| {
         LearningStepError::Storage(crate::app_error::AppError::Internal(e.to_string()))
     })?;
@@ -313,11 +323,8 @@ pub(super) async fn apply_on(
         // Validate level.
         let minimum_level = input_level.max(max_source_level);
         let effective_level = parsed.level.unwrap_or(minimum_level);
-        if let Some(ref approval) = approved {
-            if effective_level < minimum_level
-                && !approval.submitter_level.membership.is_owner()
-                && approval.submitter_level.access_level < minimum_level
-            {
+        if approved.is_some() {
+            if effective_level < minimum_level && !writer.cleared(minimum_level) {
                 push_refused(
                     &mut refused,
                     index,
@@ -326,9 +333,7 @@ pub(super) async fn apply_on(
                 );
                 continue;
             }
-            if !approval.submitter_level.membership.is_owner()
-                && approval.submitter_level.access_level < effective_level
-            {
+            if !writer.cleared(effective_level) {
                 push_refused(
                     &mut refused,
                     index,
@@ -376,10 +381,8 @@ pub(super) async fn apply_on(
             };
             match load_active_target_on(tx, scope.company, target_id, &parsed.scope).await? {
                 Some(t) => {
-                    if let Some(ref approval) = approved {
-                        if !approval.submitter_level.membership.is_owner()
-                            && approval.submitter_level.access_level < t.access_level
-                        {
+                    if approved.is_some() {
+                        if !writer.cleared(t.access_level) {
                             push_refused(
                                 &mut refused,
                                 index,
@@ -426,7 +429,7 @@ pub(super) async fn apply_on(
 
         // Check management authority for this scope.
         let manages_scope =
-            user_manages_scope_on(tx, scope.company, actor_user_id, dept_id, &parsed.scope).await?;
+            writer_manages_scope_on(tx, scope.company, &writer, dept_id, &parsed.scope).await?;
         if approved.is_some() && !manages_scope {
             push_refused(
                 &mut refused,
@@ -464,13 +467,10 @@ pub(super) async fn apply_on(
         // In automatic mode, determine whether the item auto-applies or routes to needs_review.
         if approved.is_none() {
             let scope_auto = scope_is_auto(&parsed.scope, dept_id, &locked);
-            let cleared = auto_actor.as_ref().is_some_and(|actor| {
-                actor.membership.is_owner()
-                    || (actor.access_level >= effective_level
-                        && target_row
-                            .as_ref()
-                            .is_none_or(|target| actor.access_level >= target.access_level))
-            });
+            let cleared = writer.cleared(effective_level)
+                && target_row
+                    .as_ref()
+                    .is_none_or(|target| writer.cleared(target.access_level));
             let can_auto = scope_auto
                 && !pass_external
                 && parsed.op != "retire"
@@ -773,14 +773,9 @@ pub(super) async fn apply_on(
                 );
                 continue;
             };
-            let manages_scope = user_manages_scope_on(
-                tx,
-                scope.company,
-                approval.submitter_user_id,
-                dept_id,
-                &parsed_fold.scope,
-            )
-            .await?;
+            let manages_scope =
+                writer_manages_scope_on(tx, scope.company, &writer, dept_id, &parsed_fold.scope)
+                    .await?;
             if !manages_scope {
                 push_refused(
                     &mut refused_folds,
@@ -795,8 +790,7 @@ pub(super) async fn apply_on(
             match apply_fold_on(
                 &mut sp,
                 scope.company,
-                approval.submitter_user_id,
-                approval.submitter_level,
+                &writer,
                 Some(ReviewedFold {
                     decision_id: approval.decision_id,
                     input_level: fold_input_level.max(proposed_level),
@@ -1067,18 +1061,17 @@ pub(super) async fn apply_on(
     let mut dismissal_refusal = None;
     let mut refused_signal_ids = BTreeSet::new();
     if let Some(approval) = &approved {
-        let authorized = user_manages_scope_on(
+        let authorized = writer_manages_scope_on(
             tx,
             scope.company,
-            actor_user_id,
+            &writer,
             dept_id,
             &LearningScope::Department {
                 department_id: dept_id,
             },
         )
         .await?
-            && (approval.submitter_level.membership.is_owner()
-                || approval.submitter_level.access_level >= input_level);
+            && writer.cleared(input_level);
         if authorized {
             let ids = approval
                 .dismissals
@@ -1480,10 +1473,11 @@ async fn load_approved_decision_on(
         submitted_by: Option<Uuid>,
         data: Option<Value>,
         proposal: Option<Value>,
+        sandbox_control_id: Option<Uuid>,
     }
     let Some(row) = sqlx::query_as::<_, DecisionRow>(
         "SELECT decision.id, decision.choice, decision.submitted_by, decision.data, \
-                execution.frozen_inputs->'proposal' AS proposal \
+                execution.frozen_inputs->'proposal' AS proposal, decision.sandbox_control_id \
            FROM workflow_decisions AS decision \
            JOIN workflow_executions AS execution \
              ON execution.company_id = decision.company_id \
@@ -1512,24 +1506,33 @@ async fn load_approved_decision_on(
         return Err(LearningStepError::ApprovalRequired);
     };
 
-    let submitter_user_id: Option<Uuid> = sqlx::query_scalar(
-        "SELECT user_id FROM principals \
-          WHERE company_id = $1 AND id = $2 AND kind = 'person'",
-    )
-    .bind(company.as_uuid())
-    .bind(principal_id)
-    .fetch_optional(&mut **tx)
-    .await?
-    .flatten();
-    let Some(submitter_user_id) = submitter_user_id else {
-        return Err(LearningStepError::ApprovalRequired);
+    let writer = if let Some(control) = row.sandbox_control_id {
+        sandbox_review_writer_on(tx, company, run, row.id, control, principal_id, &data).await?
+    } else {
+        if sandbox_run::is_sandbox_on(tx, company).await? {
+            return Err(LearningStepError::ApprovalRequired);
+        }
+        let submitter_user_id: Option<Uuid> = sqlx::query_scalar(
+            "SELECT user_id FROM principals
+             WHERE company_id=$1 AND id=$2 AND kind='person'",
+        )
+        .bind(company.as_uuid())
+        .bind(principal_id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .flatten();
+        let actor = WorkflowActor::authenticated(
+            submitter_user_id.ok_or(LearningStepError::ApprovalRequired)?,
+        )
+        .map_err(|_| LearningStepError::ApprovalRequired)?;
+        let level = authority::authorize_person_read_on(tx, company, actor)
+            .await
+            .map_err(|_| LearningStepError::ApprovalRequired)?;
+        LearningWriter::Person {
+            actor,
+            level: Some(level),
+        }
     };
-
-    let wf_actor = WorkflowActor::authenticated(submitter_user_id)
-        .map_err(|_| LearningStepError::ApprovalRequired)?;
-    let submitter_level = authority::authorize_person_read_on(tx, company, wf_actor)
-        .await
-        .map_err(|_| LearningStepError::ApprovalRequired)?;
 
     let items = data
         .get("items")
@@ -1586,11 +1589,75 @@ async fn load_approved_decision_on(
     Ok(ApprovedContext {
         dismissals,
         decision_id: row.id,
-        submitter_user_id,
-        submitter_level,
+        writer,
         approved_digests,
         approved_fold_digests,
         proposed_fold_levels,
+    })
+}
+
+async fn sandbox_review_writer_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    run: RunId,
+    decision: Uuid,
+    control: Uuid,
+    principal: Uuid,
+    data: &Value,
+) -> Result<LearningWriter, LearningStepError> {
+    let expected: Option<(Uuid, i16)> = sqlx::query_as(
+        "SELECT receipt.author_membership_id,GREATEST(run.content_level,receipt.content_level)::smallint
+           FROM sandbox_control_receipts AS receipt
+           JOIN workflow_decisions AS decision ON decision.company_id=receipt.company_id
+             AND decision.id=receipt.target_decision_id AND decision.sandbox_control_id=receipt.id
+           JOIN workflow_runs AS run ON run.company_id=decision.company_id AND run.id=decision.run_id
+           JOIN sandbox_companies AS sandbox ON sandbox.company_id=receipt.company_id
+          WHERE receipt.company_id=$1 AND receipt.id=$2 AND decision.id=$3 AND run.id=$4
+            AND receipt.author_principal_id=$5 AND decision.submitted_by=$5 AND receipt.kind='decision'
+            AND receipt.target_wait_id=decision.wait_id AND receipt.decision_revision=decision.revision-1
+            AND receipt.accepted_xact=decision.submitted_xact AND receipt.logical_key=decision.command_key
+            AND receipt.fingerprint=sha256(convert_to(decision.command_fingerprint,'UTF8'))
+            AND sandbox.status='ready' AND sandbox.expires_at>clock_timestamp()
+            AND (receipt.eval_run_id IS NULL OR receipt.eval_run_id=sandbox.locked_by_eval_run_id)",
+    )
+    .bind(company.as_uuid())
+    .bind(control)
+    .bind(decision)
+    .bind(run.as_uuid())
+    .bind(principal)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let (membership, floor) = expected.ok_or(LearningStepError::ApprovalRequired)?;
+    let (current, level, root_role) =
+        sandbox_reviewer_on(tx, company.as_uuid(), decision, principal)
+            .await
+            .map_err(|error| match error {
+                crate::app_error::AppError::NotFound(_) => LearningStepError::ApprovalRequired,
+                other => other.into(),
+            })?;
+    if current != membership || level.as_i16() < floor {
+        return Err(LearningStepError::ApprovalRequired);
+    }
+    let eligible: bool = sqlx::query_scalar(
+        "SELECT $4=ANY(public.workflow_learning_review_managers($1,$2,$3))
+            AND public.workflow_learning_review_items_allowed($1,$4,$5,$6,$7)",
+    )
+    .bind(company.as_uuid())
+    .bind(run.as_uuid())
+    .bind(decision)
+    .bind(principal)
+    .bind(root_role.as_deref().unwrap_or("member"))
+    .bind(level.as_i16())
+    .bind(data)
+    .fetch_one(&mut **tx)
+    .await?;
+    if !eligible {
+        return Err(LearningStepError::ApprovalRequired);
+    }
+    Ok(LearningWriter::StandIn {
+        principal,
+        level,
+        root_role,
     })
 }
 
@@ -2107,10 +2174,10 @@ fn scope_display_label(
     }
 }
 
-async fn user_manages_scope_on(
+async fn writer_manages_scope_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
-    user_id: Uuid,
+    writer: &LearningWriter,
     dept_id: DepartmentId,
     scope: &LearningScope,
 ) -> Result<bool, LearningStepError> {
@@ -2119,11 +2186,7 @@ async fn user_manages_scope_on(
         LearningScope::Desk { .. } => ManagementTarget::Unit(dept_id),
         LearningScope::Step { workflow_id, .. } => ManagementTarget::Definition(*workflow_id),
     };
-    Ok(
-        administration::management_role_on(tx, user_id, company, target)
-            .await?
-            .is_some(),
-    )
+    Ok(writer.manages_on(tx, company, target).await?)
 }
 
 struct ActiveTarget {

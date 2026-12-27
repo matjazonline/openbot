@@ -59,6 +59,13 @@ impl StandaloneDeliveryEnqueuer for PostgresPersistence {
 
 #[async_trait]
 impl DeliveryQueue for PostgresPersistence {
+    async fn dispatch_boundary(
+        &self,
+        fence: &ExecutionLease<DeliveryId>,
+    ) -> AppResult<crate::transport::queue::DeliveryBoundary> {
+        super::sandbox::dispatch_boundary(self, fence).await
+    }
+
     async fn claim_deliveries(
         &self,
         owner: WorkerId,
@@ -95,7 +102,7 @@ impl DeliveryQueue for PostgresPersistence {
                           OR EXISTS (
                               SELECT 1 FROM message_deliveries AS dependency
                                WHERE dependency.id = delivery.depends_on_delivery_id
-                                 AND dependency.status = '{delivered}'
+                                 AND dependency.status IN ('{delivered}', 'sandbox_intercepted')
                           )
                       )
                     ORDER BY delivery.available_at, delivery.id
@@ -253,6 +260,7 @@ impl DeliveryQueue for PostgresPersistence {
                  FROM message_deliveries AS delivery
                 WHERE part.id = $1 AND part.delivery_id = delivery.id
                   AND part.status IN ({claimable_part})
+                  AND public.company_is_production(delivery.company_id)
                   AND {live_fence}"#,
             live_fence = live_fence_sql(),
         ))

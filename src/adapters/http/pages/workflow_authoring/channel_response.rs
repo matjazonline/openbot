@@ -234,7 +234,7 @@ mod tests {
                 workflow: WorkflowId::new(Uuid::new_v4()),
                 version: VersionId::new(Uuid::new_v4()),
                 params: json!({"token": SECRET_PARAM}),
-                run_as: Uuid::new_v4(),
+                run_as: Uuid::new_v4().into(),
                 message_trigger: None,
                 escalation: None,
             },

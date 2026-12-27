@@ -1,0 +1,7 @@
+Synthetic n=32 component sum and paired p95 ms (1600, 2400)
+Synthetic n=32 component sum and paired p95 ms (2600, 1800)
+Synthetic solo and concurrent p95 ns, per-attempt decision (None means withheld) 2000000000 2000000000 True
+Synthetic solo and concurrent p95 ns, per-attempt decision (None means withheld) 2000000001 2000000000 False
+Synthetic solo and concurrent p95 ns, per-attempt decision (None means withheld) 2000000000 2000000001 False
+Synthetic solo and concurrent p95 ns, per-attempt decision (None means withheld) None 2000000000 None
+Synthetic solo and concurrent p95 ns, per-attempt decision (None means withheld) 2000000000 None None

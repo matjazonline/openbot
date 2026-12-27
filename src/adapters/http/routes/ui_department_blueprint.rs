@@ -12,6 +12,9 @@ use super::*;
 use crate::application::blueprint::{Encoding, parse::MAX_DOCUMENT_BYTES, samples};
 use crate::application::ports::blueprint::ApplyRefusal;
 
+#[path = "ui_department_sandbox_setup.rs"]
+mod sandbox_setup;
+
 /// The import form carries a pasted document and an uploaded file, each at the document bound.
 const IMPORT_BODY_BYTES: usize = 2 * MAX_DOCUMENT_BYTES + 16 * 1024;
 /// The apply form carries the document, form-encoded, and the previewed operation lines.
@@ -21,6 +24,7 @@ const MAX_PREVIEWED_BYTES: usize = 64 * 1024;
 
 pub(super) fn router() -> Router<AppState> {
     Router::new()
+        .merge(sandbox_setup::router())
         .route(
             "/ui/companies/{company_id}/departments/{department_id}/blueprint/export",
             get(export_panel),
@@ -54,6 +58,7 @@ fn shown(error: AppError) -> AppResult<String> {
         AppError::BadRequest(_)
         | AppError::Conflict(_)
         | AppError::Forbidden(_)
+        | AppError::CloneOnlySetup
         | AppError::UnitArchived
         | AppError::ResourceOutsideUnit(_)
         | AppError::WorkflowRole(_) => Ok(error.to_string()),
@@ -99,13 +104,17 @@ async fn export_panel(
         )
         .await
     {
-        Ok((yaml, omitted, declared_spreadsheets)) => Ok(Html(pages::blueprint_export_panel(
-            company_id,
-            unit,
-            &yaml,
-            &omitted,
-            declared_spreadsheets,
-        ))),
+        Ok((yaml, omitted, declared_spreadsheets)) => {
+            let mut html = pages::blueprint_export_panel(
+                company_id,
+                unit,
+                &yaml,
+                &omitted,
+                declared_spreadsheets,
+            );
+            sandbox_setup::append_action(&workspace, company_id, unit, &mut html).await?;
+            Ok(Html(html))
+        }
         Err(error) => Ok(Html(panel_error(&shown(error)?))),
     }
 }

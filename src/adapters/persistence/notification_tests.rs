@@ -74,6 +74,65 @@ async fn release_foreign_claim(
 }
 
 #[tokio::test]
+async fn sandbox_egress_mail_notification_worker_skips_retained_sandbox_events() {
+    use crate::{
+        adapters::persistence::test_support::notification_worker,
+        application::ports::sandbox::{CreateSandbox, SandboxPersistence},
+        domain::workflow::CompanyId,
+        entities::{access_level::AccessLevel, company::SandboxKind},
+    };
+
+    let Some(database) = own_database().await else {
+        return;
+    };
+    let persistence = PostgresPersistence::new(database.pool.clone());
+    let fixture = make_fixture(&persistence).await;
+    let creator: Uuid = sqlx::query_scalar("SELECT user_id FROM companies WHERE id=$1")
+        .bind(fixture.company_id)
+        .fetch_one(&database.pool)
+        .await
+        .unwrap();
+    let production = insert_events(&persistence, fixture.company_id, 1, 0).await[0];
+    let mut skipped = Vec::new();
+    for kind in [SandboxKind::Interactive, SandboxKind::Attempt] {
+        let (company, _) = persistence
+            .create_sandbox(&CreateSandbox {
+                source: CompanyId::new(fixture.company_id),
+                creator,
+                kind,
+                label: "Notification test sandbox".into(),
+                ttl: chrono::Duration::minutes(20),
+                ceiling: AccessLevel::PUBLIC,
+            })
+            .await
+            .unwrap();
+        skipped.push((
+            company.id,
+            insert_events(&persistence, company.id, 1, 0).await[0],
+        ));
+    }
+    let worker = notification_worker(&persistence, Default::default());
+    assert_eq!(worker.drain_once().await.unwrap(), 1);
+    assert_eq!(worker.drain_once().await.unwrap(), 0);
+    assert_ne!(event_state(&persistence, production).await.0, "pending");
+    for (company, event) in skipped {
+        assert_eq!(
+            event_state(&persistence, event).await,
+            ("pending".to_owned(), 0, false)
+        );
+        let effects: (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM notifications WHERE company_id=$1),
+                    (SELECT count(*) FROM message_deliveries WHERE company_id=$1)",
+        )
+        .bind(company)
+        .fetch_one(&database.pool)
+        .await
+        .unwrap();
+        assert_eq!(effects, (0, 0));
+    }
+}
+
+#[tokio::test]
 async fn notification_census_executes_against_postgres() {
     let Some(pool) = test_pool().await else {
         return;

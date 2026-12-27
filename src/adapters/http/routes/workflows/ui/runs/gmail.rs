@@ -301,7 +301,7 @@ fn eligible_target(
 }
 
 pub(super) fn can_select_from(run: &RunSummary, actor: WorkflowActor) -> bool {
-    run.state == RunStateName::Succeeded.as_str() && run.actor == actor.user_id()
+    run.state == RunStateName::Succeeded.as_str() && run.actor == actor.user_id().into()
 }
 
 fn page_input(projection: &Value, query: &str) -> Option<Value> {

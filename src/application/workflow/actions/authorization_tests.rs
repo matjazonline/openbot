@@ -48,7 +48,7 @@ fn authority(request: ActionRequest) -> ActionRunAuthority {
     .unwrap();
     ActionRunAuthority {
         origin: crate::application::workflow::actions::ActionOriginAuthority::Workflow,
-        actor: WorkflowActor::authenticated(request.context.actor).unwrap(),
+        actor: WorkflowActor::authenticated(request.context.actor.user_id().unwrap()).unwrap(),
         action: freeze::freeze(request).unwrap(),
         bundle: Arc::new(bundle),
         resources,
@@ -86,7 +86,10 @@ impl ResourceDirectory for Directory {
         id: RuntimeResourceId,
     ) -> AppResult<Option<ResourceStatus>> {
         assert_eq!(company, self.request.scope.company);
-        assert_eq!(actor.user_id(), self.request.context.actor);
+        assert_eq!(
+            actor.user_id(),
+            self.request.context.actor.user_id().unwrap()
+        );
         if self.mode == 1 {
             return Err(AppError::Database("resource outage".into()));
         }
@@ -136,7 +139,10 @@ impl ActionPolicyDirectory for Policies {
         tool: &TypeName,
     ) -> AppResult<Option<CurrentActionPolicy>> {
         assert_eq!(company, self.request.scope.company);
-        assert_eq!(actor.user_id(), self.request.context.actor);
+        assert_eq!(
+            actor.user_id(),
+            self.request.context.actor.user_id().unwrap()
+        );
         assert_eq!(target, &self.request.target);
         assert_eq!(tool, &self.request.contract.contract.name);
         if self.mode == 1 {

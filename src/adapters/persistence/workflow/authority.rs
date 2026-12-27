@@ -113,7 +113,7 @@ pub(in crate::adapters::persistence) async fn authorize_person_with_locks(
         access_level: i16,
     }
     let facts=sqlx::query_as::<_,MemberAuthority>(
-        &locks.sql("SELECT facts.role, facts.access_level::smallint AS access_level FROM department_members AS member \
+        &locks.sql("SELECT facts.role, facts.content_access_level::smallint AS access_level FROM department_members AS member \
          JOIN LATERAL membership_of(member.root_user_id, member.company_id) AS facts ON facts.id = member.id \
          JOIN principals AS principal ON principal.company_id=member.company_id AND principal.user_id=member.root_user_id \
          WHERE member.company_id=$1 AND member.root_user_id=$2 AND principal.kind='person' \
@@ -150,7 +150,7 @@ pub(in crate::adapters::persistence) async fn authorize_person_read_on(
         access_level: i16,
     }
     let facts = sqlx::query_as::<_, MemberAuthority>(
-        "SELECT facts.role, facts.access_level::smallint AS access_level FROM department_members AS member \
+        "SELECT facts.role, facts.content_access_level::smallint AS access_level FROM department_members AS member \
          JOIN LATERAL membership_of(member.root_user_id, member.company_id) AS facts ON facts.id = member.id \
          JOIN principals AS principal ON principal.company_id=member.company_id AND principal.user_id=member.root_user_id \
          WHERE member.company_id=$1 AND member.root_user_id=$2 AND principal.kind='person'",
@@ -296,6 +296,7 @@ pub(super) async fn builtin_memory_tool(
         return Err(missing());
     }
     if matches!(check, workflow_tools::ToolCheck::Publish)
+        && !crate::adapters::persistence::memory::local_memory_on(db, tool.company_id).await?
         && !crate::adapters::persistence::memory::memory_enabled_on(db, tool.company_id).await?
     {
         return Err(AppError::NotFound(

@@ -1,0 +1,13 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::workflow::tests::change_watch_fixes_tests::sandbox_watcher_http_destination_refuses_keyless_dry_run_and_retained_lease: test
+adapters::persistence::workflow::tests::change_watchers_tests::change_watch_worker_scripted_mcp_and_integration_connected_app_event: test
+adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::vault_gmail::vault_google_e2e_private_http_account_reads_issue_and_passes_selected_data_to_model: test
+adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_integration_http_uses_frozen_keyless_classification: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::execution::native_portability::native_journeys::vault_google_e2e_reviewed_http_body_resumes_after_expiry_with_same_approval: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::execution::native_portability::native_journeys::vault_google_e2e_stalled_refresh_rechecks_disconnect_membership_rebind_and_operation: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::execution::native_portability::shared_runtime::vault_google_e2e_two_pools_http_mcp_share_one_refresh_and_cache_without_sharing_a_session: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::execution::wire::integration_service_contract_http_static_methods_keep_native_effect_and_redaction: test
+adapters::persistence::workflow::tests::mcp_tests::sandbox_tool_wall_integration_mcp_uses_frozen_keyless_classification: test
+adapters::persistence::workflow::tests::mcp_tests::sandbox_tool_wall_native_mcp_intercepts_before_the_eager_session_open: test
+
+10 tests, 0 benchmarks

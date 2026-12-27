@@ -42,6 +42,18 @@ pub(super) async fn create(
         schedule.enabled,
     );
     ScheduleUseCases::validate_write(&write)?;
+    if let Some(setup) = context.setup {
+        return crate::adapters::persistence::workflow::schedules::create_setup_schedule_on(
+            tx,
+            setup.authority,
+            context.company(),
+            context.actor(),
+            desk,
+            &write,
+        )
+        .await
+        .map(drop);
+    }
     create_on(tx, context.company(), context.actor(), desk, &write)
         .await
         .map(drop)

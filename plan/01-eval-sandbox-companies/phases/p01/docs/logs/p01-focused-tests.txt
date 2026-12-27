@@ -1,0 +1,23 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 1.63s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-88e963ee157f2b28)
+
+running 10 tests
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_park_records_standin_review_without_email_or_opt_out ... ok
+test adapters::persistence::company::sandbox::tests::sandbox_auth_creator_cannot_write_a_skill_above_the_ceiling ... ok
+test adapters::persistence::company::sandbox::tests::sandbox_visibility_keeps_company_lists_and_attribution_production_only ... ok
+test adapters::persistence::company::sandbox::tests::identity_quota::sandbox_identity_maps_only_local_standins_and_source_people ... ok
+test adapters::http::routes::connection_levels::tests::sandbox_company_route_tests::sandbox_visibility_direct_ui_marks_only_an_operator_interactive_sandbox ... ok
+test adapters::persistence::company::sandbox::tests::identity_quota::sandbox_quota_competing_sources_share_the_deployment_limit ... ok
+test adapters::persistence::company::sandbox::tests::sandbox_model_content_fence_bounds_internal_knowledge_and_messages ... ok
+test adapters::persistence::company::sandbox::tests::sandbox_auth_entry_revocation_and_ceiling_share_one_gate ... ok
+test adapters::persistence::company::sandbox::tests::identity_quota::sandbox_quota_same_source_competing_creators_leave_one_winner ... ok
+test adapters::persistence::company::sandbox::tests::sandbox_model_enforces_kind_provenance_slug_and_root ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 6496 filtered out; finished in 11.33s
+

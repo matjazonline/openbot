@@ -1,0 +1,25 @@
+runtime boundary gate regression tests passed
+transport boundary check passed
+......................
+----------------------------------------------------------------------
+Ran 22 tests in 0.048s
+
+OK
+integration boundary: production custody, DTO dependencies, nonserializable private results PASS
+integration docs: 3 link sets, 318 startup reset notices, configuration and CI inventory PASS
+......
+----------------------------------------------------------------------
+Ran 6 tests in 0.073s
+
+OK
+workflow sample capability boundary passed
+Sandbox egress inventory matched 1 outbound anchors.
+Sandbox egress boundary self-tests passed.
+Sandbox egress inventory matched 80 outbound anchors.
+≈ tailwindcss v4.1.12
+
+(node:78134) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+/*! 🌼 daisyUI 5.0.50 */
+Done in 466ms
+Formatting, whitespace, selected boundary gates and CSS comparison passed.

@@ -1,0 +1,3 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+    Checking open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+    Finished `dev` profile [unoptimized] target(s) in 3m 33s

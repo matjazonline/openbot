@@ -463,6 +463,7 @@ pub(super) fn canonical_message_hash(
 #[derive(Clone, Copy)]
 pub(crate) enum MessageStampSource {
     Public,
+    Sandbox(crate::application::workflow::sandbox_control::SandboxIngressProof),
     Workflow {
         company: crate::domain::workflow::CompanyId,
         run: crate::domain::workflow::RunId,
@@ -493,6 +494,15 @@ impl MessageStampSource {
                 level: AccessLevel::PUBLIC,
                 content_exact: carries_bit.then_some(false),
             }),
+            Self::Sandbox(proof) if proof.company().as_uuid() == company && !carries_bit => {
+                Ok(MessageStamp {
+                    level: proof.level(),
+                    content_exact: None,
+                })
+            }
+            Self::Sandbox(_) => Err(AppError::NotFound(
+                "Sandbox message proof unavailable".into(),
+            )),
             Self::Relay { level, exact } => Ok(MessageStamp {
                 level,
                 content_exact: carries_bit.then_some(exact),
@@ -815,7 +825,9 @@ pub(super) async fn insert_canonical_message(
         )?;
     }
     let producer = match &stamp {
-        MessageStampSource::Public | MessageStampSource::Relay { .. } => None,
+        MessageStampSource::Public
+        | MessageStampSource::Relay { .. }
+        | MessageStampSource::Sandbox(_) => None,
         MessageStampSource::Workflow { run, .. } => Some(run.as_uuid()),
     };
     // A chat link code in any stored message is readable by everyone who can read the message,
@@ -827,6 +839,10 @@ pub(super) async fn insert_canonical_message(
         &[&write.subject, &write.clean_text_body],
     )
     .await?;
+    let sandbox_control = match stamp {
+        MessageStampSource::Sandbox(proof) => Some(proof.receipt()),
+        _ => None,
+    };
     let stamp = stamp.stamp_on(connection, company_id, write.role).await?;
     let id = write.id;
     if let Some(producer) = producer {
@@ -837,8 +853,8 @@ pub(super) async fn insert_canonical_message(
         r#"INSERT INTO messages (
                 id, company_id, author_principal_id, authored_identity_id, subject,
                 clean_text_body, attachments, direction, role, correlation_id, content_hash,
-                created_at, audience, structured_response, access_level, content_exact
-           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::smallint, $16)"#,
+                created_at, audience, structured_response, access_level, content_exact, sandbox_control_id
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::smallint, $16, $17)"#,
     )
     .bind(id.as_uuid())
     .bind(company_id)
@@ -856,6 +872,7 @@ pub(super) async fn insert_canonical_message(
     .bind(write.structured.as_ref().map(sqlx::types::Json))
     .bind(stamp.level.as_i16())
     .bind(stamp.content_exact)
+    .bind(sandbox_control)
     .execute(&mut *connection)
     .await
     .map_err(AppError::from)?;

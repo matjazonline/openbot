@@ -1,0 +1,74 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+    Checking open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+error[E0433]: cannot find `actions` in `super`
+   --> src/application/workflow/jev_runtime.rs:418:23
+    |
+418 |         return super::actions::sandbox_step_failure(error);
+    |                       ^^^^^^^ could not find `actions` in `super`
+    |
+note: module `crate::adapters::persistence::workflow::actions` exists but is inaccessible
+   --> src/adapters/persistence/workflow/mod.rs:17:1
+    |
+ 17 | mod actions;
+    | ^^^^^^^^^^^^ not accessible
+help: consider importing this module
+    |
+  2 + use crate::application::workflow::actions;
+    |
+help: if you import `actions`, refer to it directly
+    |
+418 -         return super::actions::sandbox_step_failure(error);
+418 +         return actions::sandbox_step_failure(error);
+    |
+
+error[E0599]: no method named `fetch` found for enum `std::option::Option<T>` in the current scope
+   --> src/application/workflow/memory.rs:294:18
+    |
+292 |               let fetched = self
+    |  ___________________________-
+293 | |                 .client
+294 | |                 .fetch(&authority.credential, authority.namespace, ceiling, &ids)
+    | |                 -^^^^^ method not found in `std::option::Option<std::sync::Arc<(dyn application::memory::ports::MemoryClient + 'static)>>`
+    | |_________________|
+    |
+    |
+note: the method `fetch` exists on the type `std::sync::Arc<(dyn application::memory::ports::MemoryClient + 'static)>`
+   --> src/application/memory/ports.rs:496:5
+    |
+496 | /     async fn fetch(
+497 | |         &self,
+498 | |         credential: &ClientCredential,
+499 | |         namespace: NamespaceExternalId,
+500 | |         read_ceiling: u8,
+501 | |         ids: &[Uuid],
+502 | |     ) -> Result<MemoryFetchResult, MemoryServiceError>;
+    | |_______________________________________________________^
+    = help: items from traits can only be used if the trait is implemented and in scope
+    = note: the following traits define an item `fetch`, perhaps you need to implement one of them:
+            candidate #1: `ChangeWatchSourceFetcher`
+            candidate #2: `application::memory::ports::MemoryClient`
+help: consider using `Option::expect` to unwrap the `std::sync::Arc<(dyn application::memory::ports::MemoryClient + 'static)>` value, panicking if the value is an `Option::None`
+    |
+293 |                 .client.expect("REASON")
+    |                        +++++++++++++++++
+
+error[E0277]: the trait bound `WorkflowHandlerOutcome: From<WorkflowFailure>` is not satisfied
+   --> src/application/local_agents/workflow/mod.rs:169:84
+    |
+169 |                 crate::application::workflow::actions::sandbox_step_failure(error).into()
+    |                                                                                    ^^^^ unsatisfied trait bound
+    |
+help: the trait `From<WorkflowFailure>` is not implemented for `application::workflow::lease::WorkflowHandlerOutcome`
+      but trait `From<std::result::Result<JsonValue, WorkflowFailure>>` is implemented for it
+   --> src/application/workflow/lease.rs:108:1
+    |
+108 | impl From<WorkflowHandlerResult> for WorkflowHandlerOutcome {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = help: for that trait implementation, expected `std::result::Result<JsonValue, application::workflow::lease::WorkflowFailure>`, found `application::workflow::lease::WorkflowFailure`
+    = note: required for `application::workflow::lease::WorkflowFailure` to implement `Into<application::workflow::lease::WorkflowHandlerOutcome>`
+    = note: the full name for the type has been written to '/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/target/debug/deps/open_bots-8f3acaa65cedf2fa.long-type-5629414642982004373.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+
+Some errors have detailed explanations: E0277, E0433, E0599.
+For more information about an error, try `rustc --explain E0277`.
+error: could not compile `open_bots` (lib) due to 3 previous errors

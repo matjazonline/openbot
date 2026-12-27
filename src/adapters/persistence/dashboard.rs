@@ -54,7 +54,7 @@ const SCOPE: &str = "{scope}";
 /// One aggregate as the pair of statements it really is: one company's rows, or every company's.
 ///
 /// Built from a template that carries [`SCOPE`] exactly once. The company form puts its predicate
-/// there and the global form puts nothing, so the two differ by that one clause and nothing else.
+/// there. Both forms restrict the operator dashboard to production companies.
 ///
 /// The predicate always binds the statement's *last* parameter. The global form can then leave
 /// that parameter out, instead of carrying one it never reads.
@@ -64,16 +64,20 @@ struct ScopedSql {
 }
 
 impl ScopedSql {
-    /// `predicate` is the whole clause the company form adds, with its own leading `WHERE` or `AND`.
-    fn new(template: &str, predicate: &str) -> Self {
+    fn new(template: &str, clause: &str, tenant: &str, parameter: &str) -> Self {
         assert_eq!(
             template.matches(SCOPE).count(),
             1,
             "a scoped template marks exactly one place for its company predicate"
         );
+        let production = format!("{clause} company_is_production({tenant})");
         Self {
-            company: template.replacen(SCOPE, predicate, 1),
-            global: template.replacen(SCOPE, "", 1),
+            company: template.replacen(
+                SCOPE,
+                &format!("{production} AND {tenant} = {parameter}"),
+                1,
+            ),
+            global: template.replacen(SCOPE, &production, 1),
         }
     }
 
@@ -389,43 +393,51 @@ const OUTSTANDING_SQL: &str = r#"
 /// Assembled at first use rather than on every read. A reading is taken at most once per tick per
 /// view, and there is still no reason to rebuild twenty strings each time.
 static TASK_QUEUE: LazyLock<ScopedSql> =
-    LazyLock::new(|| ScopedSql::new(TASK_QUEUE_SQL, "WHERE company_id = $1"));
+    LazyLock::new(|| ScopedSql::new(TASK_QUEUE_SQL, "WHERE", "company_id", "$1"));
 static TASK_PRESSURE: LazyLock<ScopedSql> =
-    LazyLock::new(|| ScopedSql::new(TASK_PRESSURE_SQL, "WHERE company_id = $1"));
+    LazyLock::new(|| ScopedSql::new(TASK_PRESSURE_SQL, "WHERE", "company_id", "$1"));
 static DELIVERY_QUEUE: LazyLock<ScopedSql> =
-    LazyLock::new(|| ScopedSql::new(DELIVERY_QUEUE_SQL, "WHERE company_id = $1"));
+    LazyLock::new(|| ScopedSql::new(DELIVERY_QUEUE_SQL, "WHERE", "company_id", "$1"));
 static DELIVERY_PRESSURE: LazyLock<ScopedSql> =
-    LazyLock::new(|| ScopedSql::new(DELIVERY_PRESSURE_SQL, "WHERE company_id = $1"));
+    LazyLock::new(|| ScopedSql::new(DELIVERY_PRESSURE_SQL, "WHERE", "company_id", "$1"));
 static THROUGHPUT: LazyLock<ScopedSql> = LazyLock::new(|| {
     ScopedSql::new(
         &format!("{SLOTS_CTE}{THROUGHPUT_BODY}"),
-        "AND company_id = $3",
+        "AND",
+        "company_id",
+        "$3",
     )
 });
 static LATENCY: LazyLock<ScopedSql> = LazyLock::new(|| {
     ScopedSql::new(
         &format!("{SLOTS_CTE}{LATENCY_BODY}"),
-        "AND task.company_id = $3",
+        "AND",
+        "task.company_id",
+        "$3",
     )
 });
 static QUEUE_DEPTH: LazyLock<ScopedSql> = LazyLock::new(|| {
     ScopedSql::new(
         &format!("{SLOTS_CTE}{QUEUE_DEPTH_BODY}"),
-        "AND company_id = $3",
+        "AND",
+        "company_id",
+        "$3",
     )
 });
 static RETRY_RATE: LazyLock<ScopedSql> = LazyLock::new(|| {
     ScopedSql::new(
         &format!("{SLOTS_CTE}{RETRY_RATE_BODY}"),
-        "AND task.company_id = $3",
+        "AND",
+        "task.company_id",
+        "$3",
     )
 });
 static ATTEMPT_STATS: LazyLock<ScopedSql> =
-    LazyLock::new(|| ScopedSql::new(ATTEMPT_STATS_SQL, "AND task.company_id = $2"));
+    LazyLock::new(|| ScopedSql::new(ATTEMPT_STATS_SQL, "AND", "task.company_id", "$2"));
 static TOKENS: LazyLock<ScopedSql> =
-    LazyLock::new(|| ScopedSql::new(TOKENS_SQL, "AND usage.company_id = $2"));
+    LazyLock::new(|| ScopedSql::new(TOKENS_SQL, "AND", "usage.company_id", "$2"));
 static OUTSTANDING: LazyLock<ScopedSql> =
-    LazyLock::new(|| ScopedSql::new(OUTSTANDING_SQL, "AND task.company_id = $2"));
+    LazyLock::new(|| ScopedSql::new(OUTSTANDING_SQL, "AND", "task.company_id", "$2"));
 
 /// A bucketed statement with its parameters bound: the bucket width and the window span as
 /// [`SLOTS_CTE`]'s `$1` and `$2`, then the company, if there is one, as `$3`.

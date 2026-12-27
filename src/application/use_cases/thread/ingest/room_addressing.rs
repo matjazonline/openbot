@@ -30,7 +30,7 @@ impl ThreadUseCases {
                 refuse_structured(draft)?;
                 return Ok(Ok(RoomAddressing::none()));
             }
-            IngressOrigin::TrustedApplication => true,
+            IngressOrigin::TrustedApplication | IngressOrigin::Sandbox(_) => true,
             IngressOrigin::ExternalTransport => false,
         };
         let roster = self

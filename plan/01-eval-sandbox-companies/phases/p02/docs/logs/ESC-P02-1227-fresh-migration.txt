@@ -1,0 +1,5 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+open_bots_test|63996|18.7 (Homebrew)|pg_stat_statements|top|off|0|0
+d291ecfd8edf86e14d2bc7efd43cb29ac76f2cdbf69b7eff70bdf1ffd8dbb701  migrations/20260817000000_init_schema.sql
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+Applied 20260817000000/migrate init schema (501.748ms)

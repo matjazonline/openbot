@@ -22,6 +22,71 @@ struct LoadedCall {
 
 #[async_trait]
 impl MemoryToolPersistence for PostgresPersistence {
+    async fn sandbox_memory_tool(
+        &self,
+        fence: WorkflowFence,
+        call: &MemoryToolCall,
+    ) -> AppResult<Option<Value>> {
+        let scope = fence.scope;
+        let bound = WriteBound::start("sandbox.memory.tool", policy()?);
+        let attempt = bound
+            .attempt(Box::pin(async {
+                let mut connection = bound.acquire(self.pool()).await?;
+                let mut tx = bound.begin(&mut connection).await?;
+                let result = async {
+                    if !super::super::sandbox_run::is_sandbox_on(&mut tx, scope.company).await? {
+                        return Ok(End::Rollback(None));
+                    }
+                    let loaded = load_call(&mut tx, fence, call, &bound).await?;
+                    super::super::memory_steps::read_ceiling_for(&mut tx, fence).await?;
+                    let result = super::super::sandbox_dispatch::capture_memory_on(
+                        &mut tx,
+                        fence,
+                        call.call.as_str().to_owned(),
+                        call.tool.name(),
+                        &call.arguments,
+                        |result| {
+                            validate_result(call.tool, &result)?;
+                            Ok(result)
+                        },
+                    )
+                    .await?;
+                    let result = match result {
+                        Ok(result) => result,
+                        Err(error) => return Ok(End::Commit(Some(Err(error)))),
+                    };
+                    if let Some(completed) = loaded.completed {
+                        if completed != result {
+                            return Err(invalid());
+                        }
+                        return Ok(End::Rollback(Some(Ok(completed))));
+                    }
+                    let write = WorkflowCheckpointWrite {
+                        fence,
+                        checkpoint: loaded.checkpoint.run_id,
+                        expected_revision: loaded.checkpoint.revision,
+                        lease_policy: policy()?,
+                    };
+                    let update = WorkflowCheckpointUpdate::InvocationResult {
+                        invocation: call.invocation()?,
+                        result: result.clone(),
+                    };
+                    if !matches!(
+                        updates::update_on(&mut tx, write, update, &bound).await?,
+                        End::Commit(WriteOutcome::Applied(_))
+                    ) {
+                        return Err(ownership_lost());
+                    }
+                    live(&mut tx, fence, &bound).await?;
+                    Ok(End::Commit(Some(Ok(result))))
+                }
+                .await;
+                bound.end(tx, result).await
+            }))
+            .await;
+        finish(&bound, attempt)?.transpose().map_err(AppError::from)
+    }
+
     async fn memory_tool_context(
         &self,
         fence: WorkflowFence,
@@ -335,6 +400,9 @@ pub(in crate::adapters::persistence::workflow) async fn user_scope_owner_on(
     company: CompanyId,
     run: RunId,
 ) -> AppResult<Option<Uuid>> {
+    if super::super::sandbox_run::is_sandbox_on(db, company).await? {
+        return Ok(None);
+    }
     #[derive(sqlx::FromRow)]
     struct RootRow {
         run_actor: Uuid,

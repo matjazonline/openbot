@@ -1,0 +1,6 @@
+BEGIN
+CREATE FUNCTION
+psql:plan/01-eval-sandbox-companies/phases/p01/docs/logs/ESC-P01-B1-R1-B-scope.sql:53: NOTICE:  above-ceiling documents remaining after replacement: 1
+DO
+SET CONSTRAINTS
+ROLLBACK

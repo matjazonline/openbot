@@ -213,6 +213,15 @@ impl PostgresPersistence {
     }
 }
 
+const AUTHORABLE_REVIEWERS: &str =
+    "FROM principals AS principal JOIN companies AS company ON company.id=principal.company_id
+     WHERE principal.company_id=$1 AND (
+         (company.kind='production' AND principal.kind='person'
+          AND EXISTS (SELECT 1 FROM membership_of(principal.user_id, principal.company_id)))
+         OR EXISTS (SELECT 1 FROM sandbox_standins AS standin
+             WHERE standin.company_id=principal.company_id AND standin.principal_id=principal.id)
+     )";
+
 #[async_trait]
 impl AuthoringReads for PostgresPersistence {
     async fn reviewer_choice(
@@ -220,8 +229,13 @@ impl AuthoringReads for PostgresPersistence {
         company: CompanyId,
         principal: crate::entities::transport::PrincipalId,
     ) -> AppResult<Option<ReviewerChoice>> {
-        let label: Option<String> = sqlx::query_scalar("SELECT principal.display_label FROM principals AS principal JOIN LATERAL membership_of(principal.user_id, principal.company_id) AS member ON true WHERE principal.company_id=$1 AND principal.id=$2 AND principal.kind='person'")
-            .bind(company.as_uuid()).bind(principal.as_uuid()).fetch_optional(self.pool()).await?;
+        let label: Option<String> = sqlx::query_scalar(&format!(
+            "SELECT principal.display_label {AUTHORABLE_REVIEWERS} AND principal.id=$2",
+        ))
+        .bind(company.as_uuid())
+        .bind(principal.as_uuid())
+        .fetch_optional(self.pool())
+        .await?;
         Ok(label.map(|label| ReviewerChoice { principal, label }))
     }
 
@@ -230,8 +244,14 @@ impl AuthoringReads for PostgresPersistence {
         company: CompanyId,
         after: Option<crate::entities::transport::PrincipalId>,
     ) -> AppResult<ReviewerChoices> {
-        let mut rows: Vec<(Uuid, String)> = sqlx::query_as("SELECT principal.id,principal.display_label FROM principals AS principal JOIN LATERAL membership_of(principal.user_id, principal.company_id) AS member ON true WHERE principal.company_id=$1 AND principal.kind='person' AND ($2::uuid IS NULL OR principal.id>$2) ORDER BY principal.id LIMIT 51")
-            .bind(company.as_uuid()).bind(after.map(|id| id.as_uuid())).fetch_all(self.pool()).await?;
+        let mut rows: Vec<(Uuid, String)> = sqlx::query_as(&format!(
+            "SELECT principal.id,principal.display_label {AUTHORABLE_REVIEWERS}
+             AND ($2::uuid IS NULL OR principal.id>$2) ORDER BY principal.id LIMIT 51",
+        ))
+        .bind(company.as_uuid())
+        .bind(after.map(|id| id.as_uuid()))
+        .fetch_all(self.pool())
+        .await?;
         let next =
             (rows.len() > 50).then(|| crate::entities::transport::PrincipalId::new(rows[49].0));
         rows.truncate(50);

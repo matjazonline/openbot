@@ -1,0 +1,7 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+BEGIN
+CREATE FUNCTION
+psql:/tmp/esc-01a2b250.JplGoXdQ/r2-mapping.AVS8hX/retarget.sql:133: NOTICE:  stand-in retarget refused: sandbox_standins_removal
+DO
+SET CONSTRAINTS
+ROLLBACK

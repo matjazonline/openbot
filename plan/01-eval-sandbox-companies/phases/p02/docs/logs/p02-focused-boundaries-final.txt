@@ -1,0 +1,2 @@
+transport boundary check passed
+/bin/bash: scripts/integration-boundary.py: Permission denied

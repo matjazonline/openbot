@@ -55,7 +55,7 @@ async fn direct_thread_ui_exact_message_diagnostics_and_attachment_scope_refuse_
     let exact = |viewer, company_id, selected| {
         crate::adapters::http::routes::ui::message::page(
             State(companies.clone()),
-            State(h.channels.clone()),
+            State(h.persistence.pool().clone()),
             State(h.threads.clone()),
             State(h.reader()),
             viewer,

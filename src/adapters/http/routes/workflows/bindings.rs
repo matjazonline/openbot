@@ -516,6 +516,7 @@ pub(super) fn run_json(run: &RunSummary) -> Value {
         "waiting_reason": run.waiting_reason,
         "revision": run.revision,
         "actor": run.actor,
+        "sandbox_control": run.sandbox_control,
         // WF-C002: a runtime child carries its parent's binding; the list labels it.
         "parent_run_id": run.parent.map(|parent| parent.as_uuid()),
         "rerun_of": run.rerun_of.map(|run| run.as_uuid()),

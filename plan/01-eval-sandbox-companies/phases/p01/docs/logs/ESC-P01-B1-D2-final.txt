@@ -1,0 +1,288 @@
+# ESC p01 company model and authority
+
+The user selected implement-astra-reviewed-2-3 for plan/01-eval-sandbox-companies and then instructed us to stop and write a handoff when p03 is complete. Execute p01, p02 and p03 sequentially. No authorization for p04, p05, commit, deployment or resetting a shared database.
+
+## Session and artifact
+
+- Worktree /Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot on main. Start, review base and HEAD 07cccc9b0fe0cc02aa0cbacd9dddbc5e6ea9696d. Initial digest 21baac3fe13d22431acd4bc22644e3cbc879060bfe7cbe881ffa44c3c8a97897. Exact exclusions plan/01-eval-sandbox-companies/phases/p01/docs and plan/01-eval-sandbox-companies/COORDINATION.md. Preserve the six meeting-bot plan changes and one untracked lineage learning in logs/start-files.txt. Their contents remain included in the snapshot.
+- Authoritative records /Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/plan/01-eval-sandbox-companies/phases/p01/docs. Coordination /Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/plan/01-eval-sandbox-companies/COORDINATION.md checked r2, pinned logs/coordination-r2.txt. No notices or requests. The first draft lacked authority metadata and was superseded before assignment.
+- Root /root 01a2b1b0-7021-7aa0-a70b-0807b2ee14cc verified gpt-6.3-astra/high. Default compaction, threshold unknown. A /root/author requested gpt-6.2-sol/xhigh, B /root/reviewer requested gpt-6.3-astra/high at first gate. Independent contexts. A owns technical TASK sections, B owns review records, root owns status and HANDOFF.
+- Sole active phase. Use disposable fixtures, serialized Cargo and PostgreSQL checks. Prepend /tmp/openbot-esc.ZHksuZgJ to PATH for the skill snapshot script because macOS realpath lacks GNU flags. No skill edits.
+
+## Scope and gates
+
+No earlier phase prerequisite. ESC-P01-B1 covers [01A and 01B](../../../01-sandbox-company-model-and-authority.md) under the [plan decisions](../../../README.md). Own the company, principal, authority, ceiling, quota and visibility contracts and their consumers, including the init migration, tests, SQLx and required documentation. Preserve all original exit criteria. No backward compatibility. Check the five sandbox test families listed in group 01 with discovery first and applicable path gates. Require architecture pass, implementation evidence, independent review and digest validation. Run repository full verification once at the p03 stopping point.
+
+## Progress
+
+Starting discovery. Nothing accepted or integrated. Next action is the decision gate before dependent edits.
+
+## Pre-assignment update
+
+External commit e1c8c8e87a8610fba2ec2aa9710a1ff2b1847418 included all seven existing files byte-for-byte, the draft coordination record and startup logs. Phase start stays 07cccc9b. Current HEAD and review base e1c8c8e87a8610fba2ec2aa9710a1ff2b1847418, digest cdd89901281fd21f20b84b2df2b06423a7f54d6fc9b58a2032a46f043de8d7a8. No implementation changes in that commit. Use coordination r2.
+
+## ESC-P01-B1-D1 architecture decision
+
+Review inputs are the original groups 01 and 05, the README, groups 02–04 for their adjoining
+contracts, coordination r2, and base e1c8c8e87a8610fba2ec2aa9710a1ff2b1847418. Architecture
+review pending. All checks below remain unexercised at this gate.
+
+### Company and lifecycle integrity
+
+Use a typed `CompanyKind` discriminator and source CompanyId at the domain boundary. Carry both
+through the existing `CompanyDb` and access projections. Use the existing init migration. A
+production row defaults to production, has no source, and cannot use the case-normalized `sbx-`
+prefix. Each other kind requires a source. Pin it to a production row with a composite FK and
+make kind and source immutable. Generate the reserved slug from the new company UUID and keep
+it through any rename workflow. The bootstrap root slug uses the same value. Ordinary company
+creation and rename validate the reservation with the shared application validator as well as a
+database CHECK. Ordinary create writes only production.
+
+Give lifecycle its own child row keyed by company ID. Match its source and kind to the company
+through a composite FK including the company ID, source and kind. A deferred reciprocal check
+requires exactly one lifecycle for each sandbox company at commit. A production company cannot
+carry lifecycle or stand-in rows. Keep status and expiry on lifecycle. Use `creating` and
+`deleting` as inaccessible states and require `ready` and a live TTL for interactive access.
+Base and setup digests may be absent until their respective operations succeed. Freeze and
+promotion consume the provenance captured from those operations. Use a typed optional eval-run
+ID for the future freeze lock, without an FK to an unimplemented eval schema.
+
+Put creation, root bootstrap and lifecycle writes in one transaction. Refactor the root writer
+to use a scoped structural membership read for its own new rows. Current `join_root_on` reads
+`membership_of` between inserting the member and role, which cannot bootstrap a `creating`
+company through the interactive gate. The structural read is internal to the write, separate
+from authorization. Do not initialize a sandbox's attribution lifecycle, and keep it out of that
+ledger's existing create/delete trigger. Root memory provisioning and external worker eligibility
+have their own p02 wall. p01 exposes no public sandbox creation or execution.
+
+### Current authority and first entry
+
+Keep `membership_of` as the external SQL authority contract. Factor its root account/member/role
+derivation into a private-in-use query function. Its public result is unchanged for production.
+One sandbox eligibility predicate checks the target kind and lifecycle, resolves the production
+source's live facts, and requires owner/admin with level at least the ceiling. Invoke it for both
+sandbox operator entry and `membership_of`. `eval_attempt` returns no authenticated membership.
+It accepts only the creator's owner membership or a non-creator root admin row once provisioned.
+A fresh transaction sees parent demotion, removal and access-level reduction without writing or
+invalidating the sandbox row. Owner-level 9 remains the root integrity fact. For other operators,
+derive the returned effective level from the sandbox ceiling, already bounded by current source
+authority. The ceiling covers copied content classifications including restricted setup, fixtures
+and knowledge. Stored operator levels and cloned grants are identity metadata. They do not label
+copied content. p03 must determine the content ceiling from the selected snapshot, recheck parent
+read clearance under the creation fence and publish the ceiling and ready state together.
+
+Provision a person with a root administrator role once on explicit entry using a shared
+application/persistence path. The ordinary read and management use cases use this path for an
+explicit target ID, including direct routes that enter through management persistence. Provisioning
+is idempotent and transactional. The production/steady-state read avoids writes. First entry
+locks the account before company locks, checks source eligibility under the source lock, then
+locks the sandbox, checks lifecycle again and upserts only the operator's principal and root
+membership/role. Operator bootstrap avoids ordinary invitation, delivery address and setup
+membership side effects. Keep sandbox people at the root and their department roles to owner/admin.
+Preflights and durable authenticated writes use the gated membership. Existing direct compares
+on `companies.user_id` remain valid for structural maintenance but cannot serve as authenticated
+sandbox authority. Where writes fence access transactionally, the eligibility recheck belongs at
+that fence. Use the existing account-before-company ordering and bounded waits. Missing,
+foreign, demoted, expired and non-interactive targets use the existing refusal/null semantics
+for each API. Database failures propagate.
+
+Here `owned_company` already delegates to `readable_company` and `company_access`.
+`company.update_for_user`, `delete_company_with_cleanup` and storage-specific Resend operations
+still compare IDs directly. Ordinary company-wide update/delete, invites/roster mutations that
+grant real membership, Resend/integration credential changes, and deployment-operator company
+detail are production-only. Scoped normal setup operations go through current membership or
+unit management. System maintenance may use raw company records without conferring a user
+role. Any production company with sandbox children fails deletion atomically in p01 via the
+source FK. The p04 teardown must use the shared source lock and explicitly delete children
+before production deletion. Cleanup and account lifecycle must distinguish internal retained
+rows and current authority, and may not cascade past the explicit teardown.
+
+### Stand-ins and review controls
+
+Add an exhaustively handled `PrincipalKind::Standin` with no user, agent or historical account
+and company-scoped provenance. A database guard binds it to a sandbox, and the mapping
+records the sandbox and original production principal within the declared source. Map at most
+one stand-in per source principal in a sandbox. Keep the original stable ID available for
+promotion when a person is retired. A source must refer to a current person when first mapped.
+Record a deterministic synthetic address in the mapping, ending in `@sandbox.invalid`.
+Only the internal clone/control directory resolves that address. The normal person address,
+linked-identity, invitation, participant claim, credential, notification and external routing
+paths grant it no real identity. A dedicated owner/admin operator never substitutes for
+the same user's stand-in when cloning.
+
+Extend root/non-root member and role guards for the stand-in. The root `admin` role can be a
+simulated stand-in role, still with a real same-root membership witness. The `owner` role retains
+the existing real-person invariant. `heads_unit` and equivalent simulated role selection may
+consider stand-ins, while every authenticated resolver still requires a current person account.
+Ordinary review and comment/original decision guards keep requiring authenticated people. For
+business reviewer configuration and decision roster snapshots, permit a same-company stand-in
+using an explicit sandbox-only no-external-notice variant. Do not model this as a person who
+opted out, or as a recipient with a synthetic user ID. Preserve production notification and
+retirement witnesses. A stand-in can be a configured and recorded reviewer without an
+interactive submission path. A separate control operation in p02 performs the real decision,
+review or reply and persists the stand-in outcome plus current operator or eval-run actor.
+Track this as a required p02 verification dependency. Review domain matches, SQL kind tests,
+decision actor and reviewer columns, and explicit role/directory consumers before acceptance.
+
+### Visibility and quota scopes
+
+Production-only selection applies before ordering, paging and counting. Deliberately keep raw
+ID lookup internal so later runtime/clone work can resolve sandbox metadata. Ordinary slug lookup
+and the owned/accessible/administered/managed lists, invitation data and deployment operator
+inventory use production scope. Scoped setup reads by explicit UUID use the membership gate and
+do not add the sandbox to the ordinary switcher. Return only eligible `eval_sandbox` lifecycle
+summaries for a source-scoped catalog, using the same parent operator condition for each row.
+That catalog is the p04 workspace contract. Do not expose `eval_attempt` on any interactive
+use case. For the existing scoped HTML paths that can render an eval sandbox, pass checked
+company metadata to the shared layout and render a persistent, escaped Sandbox banner. Include
+available parent, base digest and expiry, with later workspace/diff navigation owned by 04.
+Keep existing HTMX fragment boundaries and do not claim a sandbox workspace, promotion or
+execution is shipped in p01. Cross-company work, notifications and counters exclude sandbox rows.
+Interactive scoped setup/runtime views, when relevant, use the authorized sandbox scope.
+Production reporting and usage ledgers may neither register sandboxes nor sum their rows.
+
+Creation limits are code-owned. Use 10 interactive and 8 attempt rows per source, 100 live or
+teardown-pending sandbox companies globally, with maximum lifetimes of 7 days and 1 hour
+respectively. Count staged and deleting rows until teardown removes them to bound physical
+residency even when cleanup is delayed. Expiry cuts off entry immediately. Validate positive
+lifetimes and maxima at admission against the transaction's wall-clock timestamp. Enforce
+source limits under the source company write lock and global count under one dedicated
+transaction-scoped advisory lock, acquired after the source lock and held until commit. Take
+no other source lock while holding the global lock. A denial leaves no root or lifecycle
+residue. The source FK also blocks concurrent source deletion from orphaning children. p03
+reuses this transaction entry for reservation/instantiation. Renewal and teardown in p04
+use the same source fence and TTL/status contract.
+
+### Affected consumers
+
+| Contract | Existing production paths and disposition | Focused checks |
+| --- | --- | --- |
+| Company discriminator, provenance and reserved slug | `CompanyWrite::normalize` and `CompanyPersistence` in use_cases/company.rs; `CompanyDb`, accessible SQL and root bootstrap in persistence/company.rs and company/root.rs; company entity literals, API/UI/sidebar and machine lookup callers; attribution lifecycle trigger at init schema 22559–22572; settings/rename direct writes | sandbox_model_ and sandbox_visibility_ families, all-target metadata and compile |
+| Interactive authority | `readable_company`, `owned_company`, `managed_company`, `administered_company`, `require_management`, `operator_company`; `ManagementTarget` and `AdministrationPersistence::{management_role,managed_units,managed_unit_choices,default_resource_unit}`; `PostgresDepartments` delegates in administration.rs; Blueprint export/preview/apply/history, workflow definition and agent management, unit resources, managed departments; SQL `unit_management_role`, `any_unit_management_role`, `default_unit`, agent and workflow management functions share role derivation. Use the original SQL caller inventory in the discovery log to verify each branch and distinguish production-only callers | sandbox_auth_ negative matrix with permitted production and interactive controls |
+| Root, principal and access fences | company/root.rs, company_invite.rs and company_level_authority.rs; participant and link-code paths; notification principal checks; workflow auth/knowledge/reviewer lock paths; skill and knowledge levels; account lifecycle and member retirement; raw owner and prior actor paths traced in discovery. Separate structural bootstrap/deletion from authenticated reads | sandbox_auth_ plus affected root, membership, reviewer and department regression checks |
+| Stand-in identity | principal domain decoder and explicit matches; SQL `guard_department_principal_kind`, `guard_root_roles`, `heads_unit`, address guards, workflow reviewer rows and guards, approver/address/participant selectors, notification recipient fences; ordinary person route remains account-based | sandbox_identity_ against real tenant member/role/reviewer writes and normal user-identity paths |
+| Lists, user rollups and direct scope | `list_accessible_by_user_id`, `list_by_user_id`, UI default and explicit load helpers, authority/onboarding/company switcher, company_invite list and acceptance, attention/work views, notification list/filter/detail/open, run counters, dashboard scoped/global data, model usage reports and attribution inventory/state; p02 owns external ingress/credential resolver eligibility | sandbox_visibility_ with production, both sandbox kinds and another tenant, actual scoped HTML and report/list assertions |
+| Parent and bounded lifecycle | root bootstrap and `delete_company_with_cleanup`; source/kind composite FK; pending p02 wall, p03 create/ready and p04 renewal/deletion; snapshot and eval actor fields consumed in their owning phases | sandbox_quota_ concurrent source and global last-slot, caps, TTL and source-delete tests |
+
+### Verification contracts
+
+| Criterion | Production path and discriminating case | Decisive assertion | Planned check/status |
+| --- | --- | --- | --- |
+| 01A kinds, source, lifecycle, slug | Fresh schema, actual company create and rename, sandbox bootstrap; raw invalid FK/check writes and commit; wrong lifecycle source/kind, production reserved slug, source reassignment, missing lifecycle, attempted sandbox chain | All invalid writes fail at schema boundary. Valid sandbox read round-trips kind/source/lifecycle and its matching root slug; production still creates and renames outside prefix | sandbox_model_ pending |
+| 01A visibility and operator URL | Seed both kinds, production and a foreign company plus identifiable activity. Use actual accessible/owned/default lists, invitation, dashboard/model report, user work/notifications and counters, sandbox catalog and scoped HTML routes | Ordinary list/report output and aggregates omit sandbox activity with a positive production control. Catalog lists only eligible interactive children under source. Operator direct URL renders banner, outsider and attempt receive ordinary missing response | sandbox_visibility_ pending |
+| 01B current derivation | Table-driven calls to application owner/read/manage/admin/target/Blueprint paths and SQL role resolvers for a foreign user, a removed parent member, a demoted parent admin and a low-level admin. First entry repeated/concurrent for qualifying admin and valid creator control | Same missing response/null as missing company from each resolver after live parent change with sandbox operator rows still present. Successful first entry creates one person/root admin fact; attempted uses of owner-only and production-only surfaces fail with normal semantics | sandbox_auth_ pending |
+| 01B stand-in powers | Create and reject through schema and use real role/reviewer and authenticated login/invitation paths. Produce a reviewer snapshot without notice artifact | Valid sandbox stand-in can hold a root membership and eligible role including simulated admin, and a business review seat. Invalid production placement, owner or account shape fail; no invitation/login/recipient, no ordinary authenticated decision | sandbox_identity_ pending |
+| 01B dual-identity decision | Actual p02 control endpoint/use case delivers a waiting decision or reply for a stand-in. Bad operator, correct operator and eval authority tested against the actual durable decision | Non-operator produces no effect. Successful control changes the actual decision and records the stand-in and controlling actor; no mail target | Required at p02 under sandbox_identity_ plus control-family coverage, open dependency |
+| 01B ceiling | Parent changes below and across ceiling. p03 clone selects/rejects protected records and publishes the maximum content level | An admin at threshold enters while an admin one lower cannot, and a previously eligible one loses access. No copied object exceeds the published ceiling | p01 sandbox_auth_ and p03 sandbox_clone_knowledge_, pending |
+| 01B quotas and TTL | Separate connections compete through the creation transaction for actual last source slot and for last global slot across separate sources; over-bound lifetimes | Exactly one winner per race. Winner's root and lifecycle agree; refusal leaves no residue. Both kinds respect their own count/TTL, expiry blocks interactive access | sandbox_quota_ pending |
+
+Discover before execution with `cargo test --locked --offline --lib sandbox_ -- --list` and
+count each of the five p01 prefixes, then execute each under the session-owned PostgreSQL
+fixture with the same runner filters and record counts, results and retained logs. Use
+`own_database` where tests inspect global counts, claims, or complete tables. Run relevant
+company/root, invitation, department/Blueprint authority, reviewer, notification, dashboard and
+usage test targets after tracing the final changed branches. Run fresh init migration,
+`SQLX_OFFLINE=false cargo sqlx prepare -- --all-targets` and its --check equivalent with the
+session DB, offline check, fmt, diff check, source_modules when adding files, and applicable
+boundary checks. The final scope-wide gate at the p03 checkpoint uses `scripts/check.sh` and
+the runnable required CI checks in group 05B. Report unavailable commands and any later-phase
+criteria explicitly. No behavior checks have executed at D1.
+
+Cross-phase publication requested to root for the lifecycle readiness/fence, source provenance,
+typed selection boundary, stand-in directory and decision split. Pin the reviewed decision
+and accepted p01 artifact before p02 depends on them.
+
+## ESC-P01-B1 architecture review assignment
+
+D1 retained under logs/ESC-P01-B1-D1.txt, SHA256 5928f3e35a0790d51e41b4210d894ca125f6de55487ff7ba4048fdc9019953a1. Coordination r3 checked and retained. Proposed ESC-C001 r1 for downstream receivers. No incoming changes. /root/author verified Sol 6.2/xhigh. Use the root-owned isolated PostgreSQL 18.7 fixture in HANDOFF. Review digest cdd89901281fd21f20b84b2df2b06423a7f54d6fc9b58a2032a46f043de8d7a8. Awaiting independent decision review.
+
+## AR1 disposition
+
+B /root/reviewer 01a2b1b8-26f7-7cd2-a2b2-df02ec65e889 confirmed gpt-6.3-astra/high. ESC-P01-B1-AR1 requires changes for F1 and F2. Both assigned to A for D2. Same artifact and coordination r3. No dependent edits.
+
+## ESC-P01-B1-D2 architecture corrections
+
+D2 extends the retained D1 decision for F1 and F2. Original requirements and base remain the
+same. Coordination r3 has outbound proposed ESC-C001/r1 and no incoming notices.
+
+### F1 — Content ceiling across the lifecycle
+
+The creator remains a level-9 owner as a structural account fact, and keeps normal owner
+management permissions while eligible on the source. Store and validate that level in the root
+membership independently of usable content clearance. Add an effective content clearance to
+the gated membership projection, bounded by the current sandbox ceiling for every operator
+including the creator. Production keeps its current level. Existing owner agreement, team and
+roster checks keep validating the structural level. Content checks use the effective clearance.
+Propagate it through company access and participant/delivery reader levels, workflow
+`actor_level_on` and thread reader levels, view visibility, knowledge permissions, and
+`skill_reader_level` plus the skill create/edit/apply paths that use it or the workflow reader.
+Keep access absence distinct from an authorized level zero. Writers with no interactive
+account, including sandbox runtime and clone stages, derive their permitted content level
+from the same lifecycle ceiling and existing scoped capability. They do not inherit the
+structural owner's level.
+
+Enforce a second, actor-independent invariant at persistence. Use one SQL ceiling check keyed
+by the actual owning company and apply it at the INSERT and level/owner-changing UPDATE of
+current persisted content or setup with a sensitivity classification. An explicit inventory
+from the init schema covers skill revisions and folded/internal learnings, knowledge documents
+and chunks, restricted HTTP/MCP setup, messages and relays, workflow/task/history/knowledge/
+memory evidence and results, retained native MCP content, and learning sources/signals/receipts.
+Resolve indirect ownership via existing tenant-consistent parent keys or verified parent
+lookup, including library skills whose company is null and knowledge chunks that inherit
+classification. Include persisted derived content levels and ceilings. Keep identity grant
+levels, request authorization knobs and audit-only numeric facts outside the content label
+guard. Validate at the row writer even when an authenticated preflight succeeds and when a
+system producer has no caller account. A named database refusal maps to the existing
+controlled application error, and failed transactions retain no version or file metadata.
+Apply the cap to runtime level derivation before persistence so legitimate lower-level
+sandbox work can complete under it. A new phase-owned sink containing leveled content must
+inherit the same invariant or be unreachable from sandbox work.
+
+A new lifecycle sets its candidate ceiling before it writes protected rows. While creating,
+it can raise that ceiling inside the same transaction after checking the parent and selected
+content. After publication the ceiling is fixed for that sandbox. This prevents a concurrent
+write from exceeding a lowered ceiling and lets a ready sandbox accept ordinary writes at
+or below its existing ceiling. No normal edit, renewal or runtime write raises it to bypass
+the guard. p03 computes the maximum from the snapshot before writing. Its internal writes
+and p02's runtime writes use the database fence. A high-clearance fixture or document that
+would raise a ready sandbox's ceiling requires a freshly authorized clone/snapshot operation
+with that ceiling. p04 renewal touches status/TTL only.
+
+Regression path for F1 uses a production level-3 admin who creates a sandbox with ceiling 3.
+Confirm the persisted owner is level 9, then use the real company skill create/revise use
+case to submit a level-4 revision and assert the stored current revision and revision count
+are unchanged. A level-3 write succeeds and the same scope in production honors its
+existing clearance. Exercise the Blueprint skill writer via preview/apply and direct
+PostgreSQL writes to show the invariant survives the shared writer and a system producer
+without a person. Cover a knowledge replacement or cloned knowledge write and a derived
+runtime content row at the database boundary. Verify a current qualifying admin also has
+the same content cap, a demoted owner fails the authority check, and rerun production
+skill, knowledge, and workflow level tests. These assertions extend sandbox_auth_,
+sandbox_model_ and the p03 knowledge checks.
+
+### F2 — Both tenant edges of stand-in provenance
+
+Require the mapping to match its lifecycle's (sandbox company, source company) pair.
+Validate the stand-in ID against (sandbox company ID, principal ID) and the original ID
+against (source company ID, principal ID), in each case with tenant scope in the FK and
+the required principal kind checked at insertion. Keep the original UUID immutable. If the
+source is physically deleted, a nullable live-principal FK witness clears while the
+original UUID remains for the missing-source disposition. A retired person may remain a
+historical principal and cannot be resolved as a current person for promotion. Revalidating
+or deleting a person cannot silently retarget an existing map.
+
+The sandbox_identity_ database mapping matrix inserts a local stand-in linked to a current
+person of its own production source and checks both IDs round-trip. Give each negative case
+otherwise unmapped principals so uniqueness cannot mask the scope constraint. With a valid
+local stand-in, insert a mapping with the declared local source but a real person belonging
+to a different production company. Expect a source-principal composite FK failure. Next try
+to change the declared source to match that foreign person. Expect the lifecycle/source FK
+failure. Finally use an existing stand-in in a different sandbox, with a valid person of
+the declared source. Expect the sandbox-principal composite FK failure. Check the original
+valid row is present with its original IDs after the negative cases. These checks exercise
+true referenced rows in both tenants and the constraints at write/commit, without relying
+on endpoint checks. p04's authorized promotion later reports when that exact source
+principal is no longer current.
+
+Both findings are pending independent recheck and execution. Root may publish a successor
+revision of the proposed outbound notice to carry the write ceiling fence to p02 and p03.

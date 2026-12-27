@@ -1,0 +1,10 @@
+6 0 scripts/sandbox-egress-boundary.py
+53 2 scripts/tests/sandbox-egress-boundary.sh
+27 6 src/adapters/persistence/company/sandbox.rs
+1 5 src/adapters/persistence/mcp.rs
+11 1 src/adapters/persistence/workflow/change_watch_fetch.rs
+112 1 src/adapters/persistence/workflow/change_watch_fixes_tests.rs
+1 5 src/adapters/persistence/workflow/http_tests.rs
+36 8 src/adapters/persistence/workflow/integration_authority.rs
+30 0 src/adapters/persistence/workflow/sandbox_binding_setup_tests.rs
+59 0 src/adapters/persistence/workflow/vault_tests/wire.rs

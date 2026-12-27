@@ -104,9 +104,12 @@ pub struct AssignmentReviewer {
     pub principal_id: PrincipalId,
     pub ordinal: u8,
     pub reviewer_label: String,
-    pub notice_event_id: NotificationEventId,
+    /// Sandbox stand-ins have no notice proof.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub notice_event_id: Option<NotificationEventId>,
     /// An unchanged member retains its original notice proof across later role captures.
-    pub notice_assignment_revision: ReviewerAssignmentRevision,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub notice_assignment_revision: Option<ReviewerAssignmentRevision>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,10 +169,16 @@ impl ReviewerAssignment {
         for reviewer in &self.reviewers {
             if !principals.insert(reviewer.principal_id)
                 || !ordinals.insert(reviewer.ordinal)
-                || !events.insert(reviewer.notice_event_id)
+                || reviewer.notice_event_id.is_some()
+                    != reviewer.notice_assignment_revision.is_some()
+                || reviewer
+                    .notice_event_id
+                    .is_some_and(|event| !events.insert(event))
                 || usize::from(reviewer.ordinal) >= super::registry::MAX_REVIEWERS
                 || reviewer.reviewer_label.len() > MAX_REVIEWER_LABEL_BYTES
-                || reviewer.notice_assignment_revision > self.assignment_revision
+                || reviewer
+                    .notice_assignment_revision
+                    .is_some_and(|origin| origin > self.assignment_revision)
             {
                 return Err(invalid());
             }
@@ -248,11 +257,10 @@ mod tests {
                     principal_id: PrincipalId::new(Uuid::new_v4()),
                     ordinal,
                     reviewer_label: format!("Reviewer {ordinal}"),
-                    notice_event_id: NotificationEventId::random(),
-                    notice_assignment_revision: ReviewerAssignmentRevision::try_from(
-                        u64::from(ordinal) + 1,
-                    )
-                    .unwrap(),
+                    notice_event_id: Some(NotificationEventId::random()),
+                    notice_assignment_revision: Some(
+                        ReviewerAssignmentRevision::try_from(u64::from(ordinal) + 1).unwrap(),
+                    ),
                 })
                 .collect(),
             refusal: None,
@@ -266,10 +274,16 @@ mod tests {
         value.reviewers.reverse();
         assert_eq!(value.canonical_content().unwrap(), canonical);
         let restored = ReviewerAssignment::decode(&value.canonical_content().unwrap()).unwrap();
-        assert_eq!(restored.reviewers[0].notice_assignment_revision.get(), 1);
+        assert_eq!(
+            restored.reviewers[0]
+                .notice_assignment_revision
+                .unwrap()
+                .get(),
+            1
+        );
         assert_eq!(restored.canonical_content().unwrap(), canonical);
         value.reviewers[0].notice_assignment_revision =
-            ReviewerAssignmentRevision::try_from(3).unwrap();
+            Some(ReviewerAssignmentRevision::try_from(3).unwrap());
         assert!(value.validate().is_err());
         let mut value = assignment();
         value.reviewers.clear();

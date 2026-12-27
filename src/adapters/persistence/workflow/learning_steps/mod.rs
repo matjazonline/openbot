@@ -28,6 +28,7 @@ use uuid::Uuid;
 use super::persistence_bound::{Attempt, End, WriteBound};
 use super::*;
 use crate::application::workflow::{
+    binding::BindingRunAs,
     learning_steps::{APPLY_KIND, GATHER_KIND, LearningStepError, WorkflowLearningSteps},
     lease::{ClaimedWorkflow, LeasePolicy},
     polling::WorkflowStepKind,
@@ -255,7 +256,12 @@ pub(super) struct RunDeskScope {
     pub channel_id: Uuid,
     pub department_id: DepartmentId,
     pub department_name: String,
-    pub run_as_user_id: Uuid,
+    pub seat: PassSeat,
+}
+
+pub(super) enum PassSeat {
+    Person(WorkflowActor),
+    StandIn { principal: Uuid, level: AccessLevel },
 }
 
 /// Resolves the registered department and desk of a root admitted as a managed learning pass.
@@ -269,11 +275,12 @@ pub(super) async fn resolve_run_desk_on(
         channel_id: Uuid,
         department_id: Uuid,
         department_name: String,
-        run_as_user_id: Uuid,
+        run_as_user_id: Option<Uuid>,
+        run_as_standin_principal_id: Option<Uuid>,
     }
     let Some(row) = sqlx::query_as::<_, Row>(
         "SELECT run.channel_id, department.id AS department_id, \
-                department.name AS department_name, rev.run_as_user_id \
+                department.name AS department_name, rev.run_as_user_id, rev.run_as_standin_principal_id \
            FROM workflow_runs AS run \
            JOIN departments AS department \
              ON department.company_id = run.company_id \
@@ -293,11 +300,24 @@ pub(super) async fn resolve_run_desk_on(
     else {
         return Err(LearningStepError::ScopeUnavailable);
     };
+    let seat = match (row.run_as_user_id, row.run_as_standin_principal_id) {
+        (Some(user), None) => PassSeat::Person(WorkflowActor::authenticated(user)?),
+        (None, Some(principal)) => {
+            let (current, level) = sandbox_run::current_seat_on(tx, company, run).await?;
+            if current
+                != BindingRunAs::StandIn(crate::entities::transport::PrincipalId::new(principal))
+            {
+                return Err(LearningStepError::ScopeUnavailable);
+            }
+            PassSeat::StandIn { principal, level }
+        }
+        _ => return Err(LearningStepError::ScopeUnavailable),
+    };
     Ok(RunDeskScope {
         channel_id: row.channel_id,
         department_id: DepartmentId::new(row.department_id),
         department_name: row.department_name,
-        run_as_user_id: row.run_as_user_id,
+        seat,
     })
 }
 

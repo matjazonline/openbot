@@ -144,9 +144,10 @@ pub(super) async fn hold_principal_settings(
                   WHERE identity.company_id=$1 AND identity.transport=$6 \
                   AND identity.namespace=$7 AND identity.subject=$8 AND identity.status='verified') END,$10)))",
         ).bind(request.company_id).bind(principal.as_uuid()).bind(intent.settings_revision)
-        .bind(if matches!(author, super::InboundAuthor::Relay(..)) { "relay" } else { "observed" })
+        .bind(if matches!(author, super::InboundAuthor::Relay(..) | super::InboundAuthor::Sandbox(..)) { "relay" } else { "observed" })
         .bind(match author {
             super::InboundAuthor::Relay(sender) => sender.principal().map(PrincipalId::as_uuid),
+            super::InboundAuthor::Sandbox(proof) => Some(proof.author().as_uuid()),
             _ => None,
         })
         .bind(request.envelope.author.transport().as_str())

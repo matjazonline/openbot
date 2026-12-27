@@ -19,6 +19,52 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+/// The configured seat is a tenant-local stand-in or a real authenticated user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BindingRunAs {
+    User(WorkflowActor),
+    StandIn(crate::entities::transport::PrincipalId),
+}
+
+impl From<WorkflowActor> for BindingRunAs {
+    fn from(actor: WorkflowActor) -> Self {
+        Self::User(actor)
+    }
+}
+
+impl BindingRunAs {
+    pub fn from_columns(user: Option<uuid::Uuid>, standin: Option<uuid::Uuid>) -> AppResult<Self> {
+        match (user, standin) {
+            (Some(user), None) => WorkflowActor::authenticated(user).map(Self::User),
+            (None, Some(standin)) if !standin.is_nil() => Ok(Self::StandIn(
+                crate::entities::transport::PrincipalId::new(standin),
+            )),
+            _ => Err(AppError::Internal(
+                "Binding has an invalid run-as seat".into(),
+            )),
+        }
+    }
+
+    pub fn user(self) -> Option<WorkflowActor> {
+        match self {
+            Self::User(actor) => Some(actor),
+            Self::StandIn(_) => None,
+        }
+    }
+
+    pub fn require_user(self) -> AppResult<WorkflowActor> {
+        self.user()
+            .ok_or_else(|| AppError::NotFound("Production workflow seat unavailable".into()))
+    }
+
+    pub fn columns(self) -> (Option<uuid::Uuid>, Option<uuid::Uuid>) {
+        match self {
+            Self::User(actor) => (Some(actor.user_id()), None),
+            Self::StandIn(principal) => (None, Some(principal.as_uuid())),
+        }
+    }
+}
+
 /// Candidate data for one immutable revision. Resource IDs are credential references,
 /// not credentials. Caller-supplied ownership is checked against the frozen bundle.
 pub struct BindingConfiguration {
@@ -28,7 +74,7 @@ pub struct BindingConfiguration {
     pub params: Value,
     pub resources: BTreeMap<ResourceName, RuntimeResourceId>,
     /// Whose authority automatic (message/schedule) runs of this revision act with (p08 D1.1).
-    pub run_as: WorkflowActor,
+    pub run_as: BindingRunAs,
     /// Which accepted messages admit a run; `None` admits none (p08 D1.2).
     pub message_trigger: Option<MessageTrigger>,
     pub escalation: Option<EscalationPolicy>,
@@ -77,7 +123,7 @@ impl ConfiguredBinding {
     pub fn resources(&self) -> &BTreeMap<ResourceName, RuntimeResourceId> {
         &self.configuration.resources
     }
-    pub fn run_as(&self) -> WorkflowActor {
+    pub fn run_as(&self) -> BindingRunAs {
         self.configuration.run_as
     }
     pub fn message_trigger(&self) -> Option<MessageTrigger> {

@@ -1,25 +1,47 @@
 //! Database-backed tests for the credential inventory.
 //!
-//! Every test here works against session-local `CREATE TEMPORARY TABLE` shadows of the credential
-//! tables. Status and rotation sweep whole tables by design, and the suite shares one database, so
-//! a fixture in the real tables would rotate rows belonging to a test running beside it.
+//! The fixtures use production company rows and session-local credential tables. The local
+//! tables allow tests to represent corrupted envelopes and competing legacy ciphertext writes.
 
 use secrecy::{ExposeSecret, SecretString};
 use sqlx::Executor;
 
 use super::*;
-use crate::adapters::persistence::test_support::test_pool;
+use crate::adapters::persistence::test_support::{OwnDatabase, own_database};
 
-async fn isolated_connection() -> Option<PgConnection> {
-    let pool = test_pool().await?;
-    let options = pool.connect_options();
+async fn isolated_connection() -> Option<(OwnDatabase, PgConnection, Uuid)> {
+    use crate::use_cases::{
+        company::{CompanyPersistence, CompanyWrite},
+        user::UserPersistence,
+    };
+
+    let database = own_database().await?;
+    let persistence = PostgresPersistence::new(database.pool.clone());
+    let owner = persistence
+        .create_user("rotator", "rotator@example.test", "hash")
+        .await
+        .unwrap();
+    let company = persistence
+        .create(
+            owner.id,
+            CompanyWrite {
+                name: "Rotation production".into(),
+                slug: "rotation-prod".into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let options = database.pool.connect_options();
     let mut connection = PgConnection::connect_with(&options)
         .await
         .expect("an isolated credential-rotation test connection");
-    // Session-local tables shadow the real ones for this connection only. The fixtures here
-    // share one test database with every other test, and both rotation and status sweep whole
-    // tables by design, so a real-table fixture would rotate rows belonging to a test running
-    // beside it.
+    isolated_rotation_tables(&mut connection).await;
+    Some((database, connection, company.id))
+}
+
+async fn isolated_rotation_tables(connection: &mut PgConnection) {
+    // Keep actual tenant identity and let inventory inspect a local credential fixture.
     for statement in [
         crate::adapters::persistence::integrations::inventory::ISOLATED_TABLE_SQL,
         crate::adapters::persistence::integrations::connect::inventory::ISOLATED_TABLE_SQL,
@@ -79,7 +101,6 @@ async fn isolated_connection() -> Option<PgConnection> {
             .await
             .expect("a session-local credential table");
     }
-    Some(connection)
 }
 
 /// One installation plus one sealed bot token, in the session-local tables.
@@ -200,23 +221,24 @@ async fn simulated_rotation_command(
 
 #[tokio::test]
 async fn two_competing_rotation_commands_have_exactly_one_owner() {
-    let Some(mut first) = isolated_connection().await else {
+    let Some((database, mut first, company)) = isolated_connection().await else {
         return;
     };
-    let Some(mut second) = isolated_connection().await else {
-        return;
-    };
+    let mut second = PgConnection::connect_with(&database.pool.connect_options())
+        .await
+        .unwrap();
+    isolated_rotation_tables(&mut second).await;
     let (old_writer, rotator) = rotation_ciphers();
     insert_credential(
         &mut first,
-        Uuid::new_v4(),
+        company,
         "openai",
         &old_writer.encrypt("first").unwrap(),
     )
     .await;
     insert_credential(
         &mut second,
-        Uuid::new_v4(),
+        company,
         "openai",
         &old_writer.encrypt("second").unwrap(),
     )
@@ -240,11 +262,10 @@ async fn two_competing_rotation_commands_have_exactly_one_owner() {
 
 #[tokio::test]
 async fn stale_rotation_ciphertext_cannot_clobber_a_normal_write() {
-    let Some(mut connection) = isolated_connection().await else {
+    let Some((_database, mut connection, company_id)) = isolated_connection().await else {
         return;
     };
     let (old_writer, rotator) = rotation_ciphers();
-    let company_id = Uuid::new_v4();
     insert_credential(
         &mut connection,
         company_id,
@@ -286,13 +307,13 @@ async fn stale_rotation_ciphertext_cannot_clobber_a_normal_write() {
 
 #[tokio::test]
 async fn a_late_old_writer_is_found_by_the_next_complete_pass() {
-    let Some(mut connection) = isolated_connection().await else {
+    let Some((_database, mut connection, company_id)) = isolated_connection().await else {
         return;
     };
     let (old_writer, rotator) = rotation_ciphers();
     insert_credential(
         &mut connection,
-        Uuid::new_v4(),
+        company_id,
         "openai",
         &old_writer.encrypt("first").unwrap(),
     )
@@ -302,8 +323,8 @@ async fn a_late_old_writer_is_found_by_the_next_complete_pass() {
 
     insert_credential(
         &mut connection,
-        Uuid::new_v4(),
-        "openai",
+        company_id,
+        "late-provider",
         &old_writer.encrypt("late").unwrap(),
     )
     .await;
@@ -317,15 +338,15 @@ async fn a_late_old_writer_is_found_by_the_next_complete_pass() {
 
 #[tokio::test]
 async fn batches_are_bounded_and_a_second_rotation_is_idempotent() {
-    let Some(mut connection) = isolated_connection().await else {
+    let Some((_database, mut connection, company_id)) = isolated_connection().await else {
         return;
     };
     let (old_writer, rotator) = rotation_ciphers();
     for index in 0..205_u16 {
         insert_credential(
             &mut connection,
-            Uuid::from_u128(u128::from(index) + 1),
-            "openai",
+            company_id,
+            &format!("provider-{index}"),
             &old_writer.encrypt("secret").unwrap(),
         )
         .await;
@@ -349,7 +370,7 @@ async fn batches_are_bounded_and_a_second_rotation_is_idempotent() {
 
 #[tokio::test]
 async fn status_and_rotation_reject_malformed_and_unavailable_rows() {
-    let Some(mut connection) = isolated_connection().await else {
+    let Some((_database, mut connection, company_id)) = isolated_connection().await else {
         return;
     };
     let (old_writer, rotator) = rotation_ciphers();
@@ -358,8 +379,8 @@ async fn status_and_rotation_reject_malformed_and_unavailable_rows() {
             .encrypt("unavailable")
             .unwrap()
             .replacen("enc:v1:1:", "enc:v1:3:", 1);
-    insert_credential(&mut connection, Uuid::new_v4(), "openai", "plaintext").await;
-    insert_credential(&mut connection, Uuid::new_v4(), "openai", &unavailable).await;
+    insert_credential(&mut connection, company_id, "openai", "plaintext").await;
+    insert_credential(&mut connection, company_id, "other-provider", &unavailable).await;
 
     let status = credential_status_on_connection(&mut connection, &rotator)
         .await
@@ -379,11 +400,10 @@ async fn status_and_rotation_reject_malformed_and_unavailable_rows() {
 /// would say it was.
 #[tokio::test]
 async fn rotation_covers_integration_credentials_and_only_rewraps_them() {
-    let Some(mut connection) = isolated_connection().await else {
+    let Some((_database, mut connection, company_id)) = isolated_connection().await else {
         return;
     };
     let (old_writer, rotator) = rotation_ciphers();
-    let company_id = Uuid::new_v4();
     insert_credential(
         &mut connection,
         company_id,
@@ -425,7 +445,7 @@ async fn rotation_covers_integration_credentials_and_only_rewraps_them() {
 /// version, which is why rotation opens the payload instead of only unwrapping the data key.
 #[tokio::test]
 async fn a_tampered_integration_envelope_blocks_convergence() {
-    let Some(mut connection) = isolated_connection().await else {
+    let Some((_database, mut connection, _company)) = isolated_connection().await else {
         return;
     };
     let (old_writer, rotator) = rotation_ciphers();
@@ -475,7 +495,7 @@ async fn stored_envelope(
 /// retired version would report itself complete, which is exactly the failure this pins down.
 #[tokio::test]
 async fn rotation_covers_both_resend_api_columns_of_one_row() {
-    let Some(mut connection) = isolated_connection().await else {
+    let Some((_database, mut connection, _company)) = isolated_connection().await else {
         return;
     };
     let (old_writer, rotator) = rotation_ciphers();
@@ -531,7 +551,7 @@ async fn rotation_covers_both_resend_api_columns_of_one_row() {
 /// that only carried the company would step over the second column of every row it visited.
 #[tokio::test]
 async fn the_resend_api_keyset_walks_both_columns_of_every_row() {
-    let Some(mut connection) = isolated_connection().await else {
+    let Some((_database, mut connection, _company)) = isolated_connection().await else {
         return;
     };
     let (old_writer, rotator) = rotation_ciphers();
@@ -564,11 +584,10 @@ async fn the_resend_api_keyset_walks_both_columns_of_every_row() {
 
 #[tokio::test]
 async fn rotation_covers_company_mcp_credentials_with_tenant_bound_envelopes() {
-    let Some(mut connection) = isolated_connection().await else {
+    let Some((_database, mut connection, company)) = isolated_connection().await else {
         return;
     };
     let (old_writer, rotator) = rotation_ciphers();
-    let company = Uuid::new_v4();
     let id = Uuid::new_v4();
     let context = CredentialContext::company_mcp_credential(company, id);
     let sealed = old_writer
@@ -627,7 +646,7 @@ mod http_tests;
 #[tokio::test]
 async fn rotation_covers_memory_client_credentials_with_namespace_bound_envelopes() {
     use crate::adapters::persistence::memory::inventory;
-    let Some(mut connection) = isolated_connection().await else {
+    let Some((_database, mut connection, _company)) = isolated_connection().await else {
         return;
     };
     let (old_writer, rotator) = rotation_ciphers();

@@ -32,7 +32,14 @@ impl DefinitionDraft {
         }
     }
 }
-pub fn shell(title: &str, company: Uuid, body: &str, message: Option<&str>) -> String {
+pub fn shell(
+    title: &str,
+    context: &crate::entities::company::Company,
+    body: &str,
+    message: Option<&str>,
+) -> String {
+    let company = context.id;
+    let banner = super::mailbox::sandbox_banner(context);
     let message = message
         .map(|m| {
             format!(
@@ -44,7 +51,7 @@ pub fn shell(title: &str, company: Uuid, body: &str, message: Option<&str>) -> S
     super::mailbox::ui_layout(
         title,
         &format!(
-            r#"<main class="h-full overflow-auto p-6 mx-auto max-w-4xl space-y-4"><a class="link" href="/ui/companies?company_id={company}">Company settings</a><nav aria-label="Connection settings"><a class="link" href="/ui/companies/{company}/mcp-connections">MCP servers</a> · <a class="link" href="/ui/companies/{company}/http-connections">HTTP connections</a></nav><h1 class="text-2xl font-bold">{title}</h1>{message}{body}</main>"#
+            r#"<main class="h-full overflow-auto p-6 mx-auto max-w-4xl space-y-4">{banner}<a class="link" href="/ui/companies?company_id={company}">Company settings</a><nav aria-label="Connection settings"><a class="link" href="/ui/companies/{company}/mcp-connections">MCP servers</a> · <a class="link" href="/ui/companies/{company}/http-connections">HTTP connections</a></nav><h1 class="text-2xl font-bold">{title}</h1>{message}{body}</main>"#
         ),
     )
 }
@@ -61,7 +68,13 @@ pub fn catalog(
         definition_form(company, None, draft, unit_field)
     )
 }
-pub fn detail(company: Uuid, connection: &CompanyMcpConnection, draft: &DefinitionDraft) -> String {
+pub fn detail(
+    company: Uuid,
+    kind: crate::entities::company::CompanyKind,
+    connection: &CompanyMcpConnection,
+    draft: &DefinitionDraft,
+) -> String {
+    let production = kind.is_production();
     let id = connection.id;
     let revision = connection.revision;
     if crate::application::integrations::manifests::reserved_google_mcp(
@@ -74,7 +87,7 @@ pub fn detail(company: Uuid, connection: &CompanyMcpConnection, draft: &Definiti
         );
     }
     let fields = definition_form(company, Some(connection), draft, "");
-    let credentials = if connection.auth == McpAuth::Bearer {
+    let credentials = if production && connection.auth == McpAuth::Bearer {
         format!(
             r#"<h2 class="text-xl">Bearer token</h2><p>Secret {secret}. Tokens are write-only.</p><form data-submit="busy-once" data-pending-label="Working…" method="post" action="/ui/companies/{company}/mcp-connections/{id}/credential" class="space-y-3"><input type="hidden" name="expected_revision" value="{revision}"><input class="input w-full" type="password" name="token" maxlength="16384" autocomplete="new-password" aria-label="Bearer token"><p>Leave blank to remove the stored token.</p>{button}</form>"#,
             secret = if connection.secret_set {
@@ -91,7 +104,7 @@ pub fn detail(company: Uuid, connection: &CompanyMcpConnection, draft: &Definiti
         r#"<form data-submit="busy-once" data-pending-label="Refreshing tools…" method="post" action="/ui/companies/{company}/mcp-connections/{id}/refresh"><input type="hidden" name="expected_revision" value="{revision}">{button}</form>"#,
         button = button("Test connection / Refresh tools"),
     );
-    let source = if connection.endpoint.as_str().starts_with("https://") {
+    let source = if production && connection.endpoint.as_str().starts_with("https://") {
         format!(
             "<a class=\"link\" href=\"/ui/companies/{company}/connection-credentials/mcp/{id}\">Choose credential source</a>"
         )

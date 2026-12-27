@@ -1,0 +1,285 @@
+    Checking open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+error[E0277]: the trait bound `trigger::MessageTrigger: serde::Serialize` is not satisfied
+    --> src/adapters/persistence/blueprint_apply/sandbox_setup/binding_setup.rs:24:17
+     |
+  24 | #[derive(Clone, Serialize, Deserialize)]
+     |                 ^^^^^^^^^ unsatisfied trait bound
+...
+  30 |     pub trigger: Option<MessageTrigger>,
+     |     --- required by a bound introduced by this call
+     |
+help: the trait `memory_service::_::_serde::Serialize` is not implemented for `trigger::MessageTrigger`
+    --> src/domain/workflow/trigger.rs:433:1
+     |
+ 433 | pub enum MessageTrigger {
+     | ^^^^^^^^^^^^^^^^^^^^^^^
+     = note: for local types consider adding `#[derive(serde::Serialize)]` to your `trigger::MessageTrigger` type
+     = note: for types from other crates check whether the crate offers a `serde` feature flag
+     = help: the following other types implement trait `memory_service::_::_serde::Serialize`:
+               &'a T
+               &'a mut T
+               ()
+               (T,)
+               (T0, T1)
+               (T0, T1, T2)
+               (T0, T1, T2, T3)
+               (T0, T1, T2, T3, T4)
+             and 1956 others
+     = note: required for `std::option::Option<trigger::MessageTrigger>` to implement `memory_service::_::_serde::Serialize`
+note: required by a bound in `memory_service::_::_serde::ser::SerializeStruct::serialize_field`
+    --> /Users/mac03/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/ser/mod.rs:1917:21
+     |
+1915 |     fn serialize_field<T>(&mut self, key: &'static str, value: &T) -> Result<(), Self::Error>
+     |        --------------- required by a bound in this associated function
+1916 |     where
+1917 |         T: ?Sized + Serialize;
+     |                     ^^^^^^^^^ required by this bound in `SerializeStruct::serialize_field`
+     = note: this error originates in the derive macro `Serialize` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `trigger::MessageTrigger: serde::Deserialize<'de>` is not satisfied
+    --> src/adapters/persistence/blueprint_apply/sandbox_setup/binding_setup.rs:30:18
+     |
+  30 |     pub trigger: Option<MessageTrigger>,
+     |                  ^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+     |
+help: the trait `memory_service::_::_serde::Deserialize<'_>` is not implemented for `trigger::MessageTrigger`
+    --> src/domain/workflow/trigger.rs:433:1
+     |
+ 433 | pub enum MessageTrigger {
+     | ^^^^^^^^^^^^^^^^^^^^^^^
+     = note: for local types consider adding `#[derive(serde::Deserialize)]` to your `trigger::MessageTrigger` type
+     = note: for types from other crates check whether the crate offers a `serde` feature flag
+     = help: the following other types implement trait `memory_service::_::_serde::Deserialize<'de>`:
+               `&'a JsonRawValue` implements `memory_service::_::_serde::Deserialize<'de>`
+               `&'a [u8]` implements `memory_service::_::_serde::Deserialize<'de>`
+               `&'a std::path::Path` implements `memory_service::_::_serde::Deserialize<'de>`
+               `&'a str` implements `memory_service::_::_serde::Deserialize<'de>`
+               `()` implements `memory_service::_::_serde::Deserialize<'de>`
+               `(T,)` implements `memory_service::_::_serde::Deserialize<'de>`
+               `(T0, T1)` implements `memory_service::_::_serde::Deserialize<'de>`
+               `(T0, T1, T2)` implements `memory_service::_::_serde::Deserialize<'de>`
+             and 2001 others
+     = note: required for `std::option::Option<trigger::MessageTrigger>` to implement `memory_service::_::_serde::Deserialize<'_>`
+note: required by a bound in `next_element`
+    --> /Users/mac03/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/de/mod.rs:1771:12
+     |
+1769 |     fn next_element<T>(&mut self) -> Result<Option<T>, Self::Error>
+     |        ------------ required by a bound in this associated function
+1770 |     where
+1771 |         T: Deserialize<'de>,
+     |            ^^^^^^^^^^^^^^^^ required by this bound in `SeqAccess::next_element`
+     = note: the full name for the type has been written to '/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/target/debug/deps/open_bots-87938045e8c17bc7.long-type-17837120763524782477.txt'
+     = note: consider using `--verbose` to print the full type name to the console
+
+error[E0277]: the trait bound `trigger::MessageTrigger: serde::Deserialize<'de>` is not satisfied
+    --> src/adapters/persistence/blueprint_apply/sandbox_setup/binding_setup.rs:30:18
+     |
+  30 |     pub trigger: Option<MessageTrigger>,
+     |                  ^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+     |
+help: the trait `memory_service::_::_serde::Deserialize<'_>` is not implemented for `trigger::MessageTrigger`
+    --> src/domain/workflow/trigger.rs:433:1
+     |
+ 433 | pub enum MessageTrigger {
+     | ^^^^^^^^^^^^^^^^^^^^^^^
+     = note: for local types consider adding `#[derive(serde::Deserialize)]` to your `trigger::MessageTrigger` type
+     = note: for types from other crates check whether the crate offers a `serde` feature flag
+     = help: the following other types implement trait `memory_service::_::_serde::Deserialize<'de>`:
+               `&'a JsonRawValue` implements `memory_service::_::_serde::Deserialize<'de>`
+               `&'a [u8]` implements `memory_service::_::_serde::Deserialize<'de>`
+               `&'a std::path::Path` implements `memory_service::_::_serde::Deserialize<'de>`
+               `&'a str` implements `memory_service::_::_serde::Deserialize<'de>`
+               `()` implements `memory_service::_::_serde::Deserialize<'de>`
+               `(T,)` implements `memory_service::_::_serde::Deserialize<'de>`
+               `(T0, T1)` implements `memory_service::_::_serde::Deserialize<'de>`
+               `(T0, T1, T2)` implements `memory_service::_::_serde::Deserialize<'de>`
+             and 2001 others
+     = note: required for `std::option::Option<trigger::MessageTrigger>` to implement `memory_service::_::_serde::Deserialize<'_>`
+note: required by a bound in `next_value`
+    --> /Users/mac03/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/de/mod.rs:1916:12
+     |
+1914 |     fn next_value<V>(&mut self) -> Result<V, Self::Error>
+     |        ---------- required by a bound in this associated function
+1915 |     where
+1916 |         V: Deserialize<'de>,
+     |            ^^^^^^^^^^^^^^^^ required by this bound in `MapAccess::next_value`
+     = note: the full name for the type has been written to '/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/target/debug/deps/open_bots-87938045e8c17bc7.long-type-17837120763524782477.txt'
+     = note: consider using `--verbose` to print the full type name to the console
+
+error[E0277]: the trait bound `trigger::MessageTrigger: serde::Deserialize<'de>` is not satisfied
+   --> src/adapters/persistence/blueprint_apply/sandbox_setup/binding_setup.rs:24:28
+    |
+ 24 | #[derive(Clone, Serialize, Deserialize)]
+    |                            ^^^^^^^^^^^ unsatisfied trait bound
+    |
+help: the trait `memory_service::_::_serde::Deserialize<'_>` is not implemented for `trigger::MessageTrigger`
+   --> src/domain/workflow/trigger.rs:433:1
+    |
+433 | pub enum MessageTrigger {
+    | ^^^^^^^^^^^^^^^^^^^^^^^
+    = note: for local types consider adding `#[derive(serde::Deserialize)]` to your `trigger::MessageTrigger` type
+    = note: for types from other crates check whether the crate offers a `serde` feature flag
+    = help: the following other types implement trait `memory_service::_::_serde::Deserialize<'de>`:
+              `&'a JsonRawValue` implements `memory_service::_::_serde::Deserialize<'de>`
+              `&'a [u8]` implements `memory_service::_::_serde::Deserialize<'de>`
+              `&'a std::path::Path` implements `memory_service::_::_serde::Deserialize<'de>`
+              `&'a str` implements `memory_service::_::_serde::Deserialize<'de>`
+              `()` implements `memory_service::_::_serde::Deserialize<'de>`
+              `(T,)` implements `memory_service::_::_serde::Deserialize<'de>`
+              `(T0, T1)` implements `memory_service::_::_serde::Deserialize<'de>`
+              `(T0, T1, T2)` implements `memory_service::_::_serde::Deserialize<'de>`
+            and 2001 others
+    = note: required for `std::option::Option<trigger::MessageTrigger>` to implement `memory_service::_::_serde::Deserialize<'_>`
+note: required by a bound in `memory_service::_::_serde::__private229::de::missing_field`
+   --> /Users/mac03/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/de.rs:26:8
+    |
+ 24 | pub fn missing_field<'de, V, E>(field: &'static str) -> Result<V, E>
+    |        ------------- required by a bound in this function
+ 25 | where
+ 26 |     V: Deserialize<'de>,
+    |        ^^^^^^^^^^^^^^^^ required by this bound in `missing_field`
+    = note: the full name for the type has been written to '/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/target/debug/deps/open_bots-87938045e8c17bc7.long-type-17837120763524782477.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the derive macro `Deserialize` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `trigger::MessageTrigger: serde::Serialize` is not satisfied
+    --> src/adapters/persistence/blueprint_apply/sandbox_setup/responders.rs:43:17
+     |
+  43 | #[derive(Clone, Serialize, Deserialize)]
+     |                 ^^^^^^^^^ unsatisfied trait bound
+...
+  53 |     trigger: MessageTrigger,
+     |     ------- required by a bound introduced by this call
+     |
+help: the trait `memory_service::_::_serde::Serialize` is not implemented for `trigger::MessageTrigger`
+    --> src/domain/workflow/trigger.rs:433:1
+     |
+ 433 | pub enum MessageTrigger {
+     | ^^^^^^^^^^^^^^^^^^^^^^^
+     = note: for local types consider adding `#[derive(serde::Serialize)]` to your `trigger::MessageTrigger` type
+     = note: for types from other crates check whether the crate offers a `serde` feature flag
+     = help: the following other types implement trait `memory_service::_::_serde::Serialize`:
+               &'a T
+               &'a mut T
+               ()
+               (T,)
+               (T0, T1)
+               (T0, T1, T2)
+               (T0, T1, T2, T3)
+               (T0, T1, T2, T3, T4)
+             and 1958 others
+note: required by a bound in `memory_service::_::_serde::ser::SerializeStruct::serialize_field`
+    --> /Users/mac03/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/ser/mod.rs:1917:21
+     |
+1915 |     fn serialize_field<T>(&mut self, key: &'static str, value: &T) -> Result<(), Self::Error>
+     |        --------------- required by a bound in this associated function
+1916 |     where
+1917 |         T: ?Sized + Serialize;
+     |                     ^^^^^^^^^ required by this bound in `SerializeStruct::serialize_field`
+     = note: this error originates in the derive macro `Serialize` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `trigger::MessageTrigger: serde::Deserialize<'de>` is not satisfied
+    --> src/adapters/persistence/blueprint_apply/sandbox_setup/responders.rs:53:14
+     |
+  53 |     trigger: MessageTrigger,
+     |              ^^^^^^^^^^^^^^ unsatisfied trait bound
+     |
+help: the trait `memory_service::_::_serde::Deserialize<'_>` is not implemented for `trigger::MessageTrigger`
+    --> src/domain/workflow/trigger.rs:433:1
+     |
+ 433 | pub enum MessageTrigger {
+     | ^^^^^^^^^^^^^^^^^^^^^^^
+     = note: for local types consider adding `#[derive(serde::Deserialize)]` to your `trigger::MessageTrigger` type
+     = note: for types from other crates check whether the crate offers a `serde` feature flag
+     = help: the following other types implement trait `memory_service::_::_serde::Deserialize<'de>`:
+               `&'a JsonRawValue` implements `memory_service::_::_serde::Deserialize<'de>`
+               `&'a [u8]` implements `memory_service::_::_serde::Deserialize<'de>`
+               `&'a std::path::Path` implements `memory_service::_::_serde::Deserialize<'de>`
+               `&'a str` implements `memory_service::_::_serde::Deserialize<'de>`
+               `()` implements `memory_service::_::_serde::Deserialize<'de>`
+               `(T,)` implements `memory_service::_::_serde::Deserialize<'de>`
+               `(T0, T1)` implements `memory_service::_::_serde::Deserialize<'de>`
+               `(T0, T1, T2)` implements `memory_service::_::_serde::Deserialize<'de>`
+             and 2006 others
+note: required by a bound in `next_element`
+    --> /Users/mac03/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/de/mod.rs:1771:12
+     |
+1769 |     fn next_element<T>(&mut self) -> Result<Option<T>, Self::Error>
+     |        ------------ required by a bound in this associated function
+1770 |     where
+1771 |         T: Deserialize<'de>,
+     |            ^^^^^^^^^^^^^^^^ required by this bound in `SeqAccess::next_element`
+     = note: the full name for the type has been written to '/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/target/debug/deps/open_bots-87938045e8c17bc7.long-type-17837120763524782477.txt'
+     = note: consider using `--verbose` to print the full type name to the console
+
+error[E0277]: the trait bound `trigger::MessageTrigger: serde::Deserialize<'de>` is not satisfied
+    --> src/adapters/persistence/blueprint_apply/sandbox_setup/responders.rs:53:14
+     |
+  53 |     trigger: MessageTrigger,
+     |              ^^^^^^^^^^^^^^ unsatisfied trait bound
+     |
+help: the trait `memory_service::_::_serde::Deserialize<'_>` is not implemented for `trigger::MessageTrigger`
+    --> src/domain/workflow/trigger.rs:433:1
+     |
+ 433 | pub enum MessageTrigger {
+     | ^^^^^^^^^^^^^^^^^^^^^^^
+     = note: for local types consider adding `#[derive(serde::Deserialize)]` to your `trigger::MessageTrigger` type
+     = note: for types from other crates check whether the crate offers a `serde` feature flag
+     = help: the following other types implement trait `memory_service::_::_serde::Deserialize<'de>`:
+               `&'a JsonRawValue` implements `memory_service::_::_serde::Deserialize<'de>`
+               `&'a [u8]` implements `memory_service::_::_serde::Deserialize<'de>`
+               `&'a std::path::Path` implements `memory_service::_::_serde::Deserialize<'de>`
+               `&'a str` implements `memory_service::_::_serde::Deserialize<'de>`
+               `()` implements `memory_service::_::_serde::Deserialize<'de>`
+               `(T,)` implements `memory_service::_::_serde::Deserialize<'de>`
+               `(T0, T1)` implements `memory_service::_::_serde::Deserialize<'de>`
+               `(T0, T1, T2)` implements `memory_service::_::_serde::Deserialize<'de>`
+             and 2006 others
+note: required by a bound in `next_value`
+    --> /Users/mac03/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/de/mod.rs:1916:12
+     |
+1914 |     fn next_value<V>(&mut self) -> Result<V, Self::Error>
+     |        ---------- required by a bound in this associated function
+1915 |     where
+1916 |         V: Deserialize<'de>,
+     |            ^^^^^^^^^^^^^^^^ required by this bound in `MapAccess::next_value`
+     = note: the full name for the type has been written to '/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/target/debug/deps/open_bots-87938045e8c17bc7.long-type-17837120763524782477.txt'
+     = note: consider using `--verbose` to print the full type name to the console
+
+error[E0277]: the trait bound `trigger::MessageTrigger: serde::Deserialize<'de>` is not satisfied
+   --> src/adapters/persistence/blueprint_apply/sandbox_setup/responders.rs:43:28
+    |
+ 43 | #[derive(Clone, Serialize, Deserialize)]
+    |                            ^^^^^^^^^^^ unsatisfied trait bound
+    |
+help: the trait `memory_service::_::_serde::Deserialize<'_>` is not implemented for `trigger::MessageTrigger`
+   --> src/domain/workflow/trigger.rs:433:1
+    |
+433 | pub enum MessageTrigger {
+    | ^^^^^^^^^^^^^^^^^^^^^^^
+    = note: for local types consider adding `#[derive(serde::Deserialize)]` to your `trigger::MessageTrigger` type
+    = note: for types from other crates check whether the crate offers a `serde` feature flag
+    = help: the following other types implement trait `memory_service::_::_serde::Deserialize<'de>`:
+              `&'a JsonRawValue` implements `memory_service::_::_serde::Deserialize<'de>`
+              `&'a [u8]` implements `memory_service::_::_serde::Deserialize<'de>`
+              `&'a std::path::Path` implements `memory_service::_::_serde::Deserialize<'de>`
+              `&'a str` implements `memory_service::_::_serde::Deserialize<'de>`
+              `()` implements `memory_service::_::_serde::Deserialize<'de>`
+              `(T,)` implements `memory_service::_::_serde::Deserialize<'de>`
+              `(T0, T1)` implements `memory_service::_::_serde::Deserialize<'de>`
+              `(T0, T1, T2)` implements `memory_service::_::_serde::Deserialize<'de>`
+            and 2006 others
+note: required by a bound in `memory_service::_::_serde::__private229::de::missing_field`
+   --> /Users/mac03/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/de.rs:26:8
+    |
+ 24 | pub fn missing_field<'de, V, E>(field: &'static str) -> Result<V, E>
+    |        ------------- required by a bound in this function
+ 25 | where
+ 26 |     V: Deserialize<'de>,
+    |        ^^^^^^^^^^^^^^^^ required by this bound in `missing_field`
+    = note: the full name for the type has been written to '/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/target/debug/deps/open_bots-87938045e8c17bc7.long-type-17837120763524782477.txt'
+    = note: consider using `--verbose` to print the full type name to the console
+    = note: this error originates in the derive macro `Deserialize` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+For more information about this error, try `rustc --explain E0277`.
+error: could not compile `open_bots` (lib) due to 8 previous errors

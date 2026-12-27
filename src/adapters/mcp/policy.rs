@@ -12,6 +12,7 @@ use std::{
 /// Pinning the full URL prevents a tenant from widening an exception to another path or port.
 #[derive(Clone, Default)]
 pub struct EndpointPolicy {
+    deny_all: bool,
     internal: HashSet<McpEndpoint>,
     /// Operator-owned service origins no company connection may reach, exceptions included.
     reserved: Vec<url::Origin>,
@@ -19,6 +20,13 @@ pub struct EndpointPolicy {
     test_root: Option<reqwest::Certificate>,
 }
 impl EndpointPolicy {
+    pub fn deny_all() -> Self {
+        Self {
+            deny_all: true,
+            ..Self::default()
+        }
+    }
+
     /// Refuses every endpoint on `service_url`'s origin (scheme, host, effective port): the
     /// memory service (phase 05 E5). Defense in depth only: no company holds a memory client
     /// credential, and an alias of the same host (an IP for a name) is not recognised.
@@ -47,6 +55,7 @@ impl EndpointPolicy {
             internal.insert(endpoint);
         }
         Ok(Self {
+            deny_all: false,
             internal,
             reserved: Vec::new(),
             #[cfg(test)]
@@ -59,7 +68,15 @@ impl EndpointPolicy {
         self.test_root = Some(root);
         self
     }
+    pub(crate) fn validate_scope(&self) -> AppResult<()> {
+        if self.deny_all {
+            return Err(denied());
+        }
+        Ok(())
+    }
+
     pub fn validate(&self, endpoint: &McpEndpoint) -> AppResult<()> {
+        self.validate_scope()?;
         let url = url::Url::parse(endpoint.as_str()).map_err(|_| denied())?;
         if self.reserved.contains(&url.origin()) {
             return Err(denied());

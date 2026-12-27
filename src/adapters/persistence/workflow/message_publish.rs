@@ -8,6 +8,7 @@ use super::super::action_dispatch::{AuthorizedAction, PostgresActionDispatch, Sq
 use super::super::persistence_bound::{Attempt, End, Evidence, WriteBound};
 use super::*;
 use crate::application::workflow::actions::validate_action_result;
+use serde_json::json;
 
 /// Who is asking for the stored state: a fresh observation or an ambiguous-COMMIT resolution
 /// that may be finding its own park.
@@ -286,6 +287,54 @@ struct PublicationWrite<'a> {
 }
 
 impl<L: SqlLocalAction> PostgresActionDispatch<MessageActionAuthority, L> {
+    async fn authorize_sandbox_publication_on(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        request: &ActionDispatchRequest,
+        bound: &WriteBound,
+    ) -> AppResult<AuthorizedAction> {
+        let scope = request.scope();
+        super::super::lease::lock_lease_company_on(tx, scope.company).await?;
+        super::super::sandbox_run::require_live_on(tx, scope.company, scope.run).await?;
+        if !lease::lock_prelocked_fence(tx, request.fence, bound.server_timeout()).await?
+            || lease::live_window(tx, request.fence, bound.started())
+                .await?
+                .is_none()
+        {
+            return Err(conflict());
+        }
+        let action = super::super::sandbox_dispatch::load_owned_intent_on(tx, request).await?;
+        let operation = action.request();
+        if message_target(&operation.target)? != scope.company.as_uuid() {
+            return Err(missing());
+        }
+        super::super::agent_origin::current_on(tx, operation).await?;
+        let kind = MessageKind::parse(operation.operation_key.as_str()).ok_or_else(missing)?;
+        let tool = builtin_message_snapshot(scope.company, kind)?;
+        let policy = CurrentActionPolicy {
+            tool,
+            approval_required: operation.context.approval_required,
+        };
+        let approval_required = validate_current_authority(operation, &policy)?
+            == ActionAccessDecision::ApprovalRequired;
+        if let MessageArguments::Reply { source, .. } =
+            MessageArguments::parse(kind, &operation.arguments)?
+        {
+            let run = run_route_on(tx, scope).await?;
+            if source_association_on(tx, scope.company, source, run.association).await?
+                != Some(run.association)
+            {
+                return Err(missing());
+            }
+        }
+        let current_policy = json!({"tool":policy.tool,"approval_required":approval_required});
+        Ok(AuthorizedAction {
+            action,
+            current_policy,
+            approval_required,
+        })
+    }
+
     async fn authorize_publication_on(
         &self,
         tx: &mut Transaction<'_, Postgres>,
@@ -293,6 +342,11 @@ impl<L: SqlLocalAction> PostgresActionDispatch<MessageActionAuthority, L> {
         plan: &MessagePlan,
         bound: &WriteBound,
     ) -> AppResult<AuthorizedAction> {
+        if super::super::sandbox_run::is_sandbox_on(tx, request.scope().company).await? {
+            return self
+                .authorize_sandbox_publication_on(tx, request, bound)
+                .await;
+        }
         let actor = super::super::action_authority::prelock_message_on(
             tx,
             request,
@@ -338,6 +392,12 @@ impl<L: SqlLocalAction> PostgresActionDispatch<MessageActionAuthority, L> {
         };
         super::super::token_budget::require_progression(tx, request.fence.scope).await?;
         if approval_required {
+            if matches!(
+                action.request().context.actor,
+                ExecutionActor::StandIn { .. }
+            ) {
+                return Ok(End::Rollback(MessagePublication::ApprovalRequired));
+            }
             return Ok(
                 match super::super::decisions::approvals::park(
                     tx,
@@ -547,10 +607,19 @@ impl<L: SqlLocalAction> MessageDispatch for PostgresActionDispatch<MessageAction
                 let mut conn = bound.acquire(self.persistence.pool()).await?;
                 let mut tx = bound.begin(&mut conn).await?;
                 let observed = async {
-                    let authorized = match self
-                        .authorize_on(&mut tx, request, bound.server_timeout())
-                        .await
+                    let authorization = if super::super::sandbox_run::is_sandbox_on(
+                        &mut tx,
+                        request.scope().company,
+                    )
+                    .await?
                     {
+                        self.authorize_sandbox_publication_on(&mut tx, request, &bound)
+                            .await
+                    } else {
+                        self.authorize_on(&mut tx, request, bound.server_timeout())
+                            .await
+                    };
+                    let authorized = match authorization {
                         Ok(authorized) => authorized,
                         Err(error) => {
                             return Self::rejected_on(&mut tx, request, error).await.map(Some);

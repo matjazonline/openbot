@@ -1,0 +1,112 @@
+⚠ the diff is over 400 KB; only the first 400 KB is checked
+checking 344 changed files against 122 learnings and 5 skills
+
+✗ migrations/20260817000000_init_schema.sql:1021
+  brings back production admin sandbox, which Mac02's learning ruled out
+  Mac02 · Dec 4: Keeping production admins as themselves in the sandbox:
+  behavior would depend on who is an admin.
+✗ migrations/20260817000000_init_schema.sql:25518
+  brings back read create table, which Mac02's learning ruled out
+  Mac02 · Dec 14: Reading the `CREATE TABLE public.workflow_runs` block
+  alone: its `workflow_runs_check CHECK (thread_id IS NULL OR
+  channel_id IS NOT NULL)` suggests direct runs never have a thread.
+✗ migrations/20260817000000_init_schema.sql:25543
+  brings back trigger lineage origin, which Mac03's learning ruled out
+  Mac03 · Dec 15: Raising 23514 from the trigger when the lineage origin
+  is missing.
+✗ migrations/20260817000000_init_schema.sql:25719
+  brings back column scope explicit, which Mac02's learning ruled out
+  Mac02 · Nov 22: Renaming the column to make the scope explicit: about
+  15 SQL statements would change, while none of them reads it as the
+  budget root.
+● .github/workflows/ci.yml:138
+  brings back run check test, which Mac03's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac03 · Dec 15: A BEFORE trigger runs before FK checks, so it masked
+  the FK refusals that the rerun-schema and wakeup-parent guard tests
+  assert.
+● migrations/20260817000000_init_schema.sql:1021
+  brings back source fact company, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 15: An inner native source guard with NOWAIT did not
+  prevent the earlier shared facts helper from taking ordinary waiting
+  account/company locks.
+● migrations/20260817000000_init_schema.sql:1025
+  brings back root department member, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 25: Simulating a teammate leaving by deleting their root
+  `department_members` row raw: blocked by
+  `principals_company_user_fk`.
+● migrations/20260817000000_init_schema.sql:1028
+  brings back content level, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 26: stayed at content level 0.
+● migrations/20260817000000_init_schema.sql:1034
+  brings back member department, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 9: They are a member of the child department, which gives
+  them read access to the parent's members-only desk.
+● migrations/20260817000000_init_schema.sql:13793
+  brings back call run actor, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 22: Running the child as the calling run's actor, with
+  operations authority (the original plan text).
+● migrations/20260817000000_init_schema.sql:16989
+  brings back company root unit, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 9: A real regression test admitted a company-wide root
+  with an own-unit memory tool descendant; the guard would otherwise
+  fail only when that descendant executed, after earlier effects could
+  occur.
+● migrations/20260817000000_init_schema.sql:25523
+  brings back tool check scope, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 9: Tool-port replay checks and a missing-scope-row
+  continuation test passed, but they did not cover a legitimate
+  department deletion that leaves historical scope rows intact.
+● migrations/20260817000000_init_schema.sql:25523
+  brings back check claim message, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 9: Checking whether admission_claim was present
+  incorrectly grouped Message and Schedule together.
+● migrations/20260817000000_init_schema.sql:25717
+  brings back reviewer accepted keep, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 29: Reviewer accepted keeping it.
+● migrations/20260817000000_init_schema.sql:25718
+  brings back original write historical, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 23: The original-write flag alone correctly hid rerun for
+  a historical write after rebinding to a plain workflow.
+● migrations/20260817000000_init_schema.sql:25723
+  brings back read sheet call, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 26: Retrying read-only Sheets calls on the same
+  `OpenedCatalog` session after a transport drop: `rmcp` closes the
+  transport on drop and leaves `pending_call` stale; transient read
+  retry must close the old session, recheck authority on a fresh
+  `McpPreparation::fresh_latch()`, open a fresh
+● migrations/20260817000000_init_schema.sql:25782
+  brings back agent skill, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 11: Agent skills as the store: an agent works at many
+  desks.
+● plan/01-eval-sandbox-companies/COORDINATION.md:27
+  brings back native source guard, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 15: An inner native source guard with NOWAIT did not
+  prevent the earlier shared facts helper from taking ordinary waiting
+  account/company locks.
+● plan/01-eval-sandbox-companies/COORDINATION.md:27
+  brings back keep production sandbox, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 4: Keeping production admins as themselves in the sandbox:
+  behavior would depend on who is an admin.
+● plan/01-eval-sandbox-companies/COORDINATION.md:27
+  brings back tool check miss, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 9: Tool-port replay checks and a missing-scope-row
+  continuation test passed, but they did not cover a legitimate
+  department deletion that leaves historical scope rows intact.
+
+· 4 conflicts · fix them, or say why in the commit message or PR description

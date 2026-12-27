@@ -1,0 +1,22 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+error[E0063]: missing field `setup` in initializer of `persistence::blueprint_plan::Scope<'_>`
+   --> src/adapters/persistence/builder_workflow_tests.rs:413:17
+    |
+413 |     let scope = blueprint_plan::Scope {
+    |                 ^^^^^^^^^^^^^^^^^^^^^ missing `setup`
+
+error[E0063]: missing field `setup` in initializer of `persistence::blueprint_plan::Scope<'_>`
+    --> src/adapters/persistence/workflow/blueprint_tool_runtime_tests.rs:2800:21
+     |
+2800 |         let scope = crate::adapters::persistence::blueprint_plan::Scope {
+     |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ missing `setup`
+
+error[E0063]: missing field `setup` in initializer of `persistence::blueprint_plan::Scope<'_>`
+    --> src/adapters/persistence/workflow/blueprint_tool_runtime_tests.rs:2399:18
+     |
+2399 |     let scope2 = crate::adapters::persistence::blueprint_plan::Scope {
+     |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ missing `setup`
+
+For more information about this error, try `rustc --explain E0063`.
+error: could not compile `open_bots` (lib test) due to 3 previous errors

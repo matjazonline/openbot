@@ -416,6 +416,13 @@ struct ScriptedQueue {
 
 #[async_trait::async_trait]
 impl DeliveryQueue for ScriptedQueue {
+    async fn dispatch_boundary(
+        &self,
+        _: &ExecutionLease<DeliveryId>,
+    ) -> AppResult<crate::transport::queue::DeliveryBoundary> {
+        Ok(crate::transport::queue::DeliveryBoundary::Production)
+    }
+
     async fn census_stuck_deliveries(
         &self,
         _overdue_after: Duration,

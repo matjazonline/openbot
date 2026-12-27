@@ -1,0 +1,61 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 23 tests
+test adapters::http::routes::onboarding::authorization_tests::sandbox_visibility_production_onboarding_refuses_a_current_sandbox_owner ... ok
+test adapters::http::routes::connection_levels::tests::sandbox_company_route_tests::sandbox_visibility_direct_ui_marks_only_an_operator_interactive_sandbox ... ok
+test adapters::http::routes::connection_levels::tests::sandbox_company_route_tests::sandbox_auth_operator_cannot_replace_model_or_mcp_credentials ... ok
+test adapters::persistence::company::sandbox::tests::identity_quota::sandbox_identity_original_witness_survives_replacement_retirement_and_source_principal_deletion ... ok
+test adapters::persistence::company::sandbox::tests::authority::sandbox_model_host_account_deletion_keeps_demoted_creators_retained_tenant ... ok
+test adapters::persistence::company::sandbox::tests::identity_quota::sandbox_quota_attempts_compete_for_eighth_slot_and_bound_ttl ... ok
+test adapters::persistence::company::sandbox::tests::authority::sandbox_auth_direct_resolvers_deny_retained_demoted_expired_and_attempt_owners ... ok
+test adapters::persistence::company::sandbox::tests::identity_quota::sandbox_identity_maps_only_local_standins_and_source_people ... ok
+test adapters::persistence::company::sandbox::tests::authority::sandbox_model_ready_lifecycle_cannot_be_replaced_over_retained_content ... ok
+test adapters::persistence::company::sandbox::tests::identity_quota::sandbox_quota_competing_sources_share_the_deployment_limit ... ok
+test adapters::persistence::company::sandbox::tests::identity_quota::sandbox_identity_standin_cannot_authenticate_or_be_invited_as_a_real_member ... ok
+test adapters::persistence::company::sandbox::tests::identity_quota::sandbox_quota_same_source_competing_creators_leave_one_winner ... ok
+test adapters::persistence::company::sandbox::tests::sandbox_auth_creator_cannot_write_a_skill_above_the_ceiling ... FAILED
+test adapters::persistence::company::sandbox::tests::sandbox_auth_entry_revocation_and_ceiling_share_one_gate ... ok
+test adapters::persistence::company::sandbox::tests::sandbox_model_content_fence_bounds_internal_knowledge_and_messages ... ok
+test adapters::persistence::company::sandbox::tests::sandbox_model_enforces_kind_provenance_slug_and_root ... FAILED
+test adapters::persistence::company::sandbox::tests::sandbox_visibility_keeps_company_lists_and_attribution_production_only ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_park_records_standin_review_without_email_or_opt_out ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::visibility::sandbox_visibility_activity_uses_current_scope_and_production_rollups ... FAILED
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::follow_tests::workflow_reviewer_follow_empty_role_stays_parked_and_repair_has_a_fresh_notice ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::follow_tests::workflow_reviewer_follow_real_role_writer_replaces_only_current_rows_and_preserves_proposal ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_role_admission_parks_only_the_mapped_holder_in_both_review_modes ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_auth_learning_review_uses_simulated_managers_and_effective_operator_clearance ... FAILED
+
+failures:
+
+---- adapters::persistence::company::sandbox::tests::sandbox_auth_creator_cannot_write_a_skill_above_the_ceiling stdout ----
+
+thread 'adapters::persistence::company::sandbox::tests::sandbox_auth_creator_cannot_write_a_skill_above_the_ceiling' (13344789) panicked at src/adapters/persistence/company/sandbox_authority_tests.rs:308:10:
+called `Result::unwrap()` on an `Err` value: Forbidden("Blueprints require public skill revisions.")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::company::sandbox::tests::sandbox_model_enforces_kind_provenance_slug_and_root stdout ----
+
+thread 'adapters::persistence::company::sandbox::tests::sandbox_model_enforces_kind_provenance_slug_and_root' (13344842) panicked at src/adapters/persistence/company/sandbox_tests.rs:221:5:
+assertion `left == right` failed
+  left: Some("sandbox_companies_lifecycle_removal")
+ right: Some("sandbox_companies_lifecycle_required")
+
+---- adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::visibility::sandbox_visibility_activity_uses_current_scope_and_production_rollups stdout ----
+
+thread 'adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::visibility::sandbox_visibility_activity_uses_current_scope_and_production_rollups' (13344971) panicked at src/adapters/persistence/workflow/sandbox_visibility_tests.rs:112:86:
+called `Result::unwrap()` on an `Err` value: Database(PgDatabaseError { severity: Error, code: "23514", message: "new row for relation \"model_usage_calls\" violates check constraint \"model_usage_agent_kind\"", detail: Some("Failing row contains (152ebda7-0d5e-459c-84de-1a1207bb8f51, 2118d773-e77e-41f7-b94c-f12ce96b65e6, ac19f1e5-b45b-4066-b1ca-fe94928cda16, null, 00000000-0000-0000-0000-000000000001, a2387715-768e-4bec-8da0-6f873ddad8b2, aaa8d1da-7bd0-4f6c-9f58-c4ec24418ea1, 967ee1f4-2602-405a-9925-7836fcfeb227, aaa8d1da-7bd0-4f6c-9f58-c4ec24418ea1, 34c13d11-8f71-4b4b-a18f-52b76dc15560, openai, production-calls, 2026-12-26 13:48:59.00882+00, 100, 10, null, null, null, null, null)."), hint: None, position: None, where: None, schema: Some("public"), table: Some("model_usage_calls"), column: None, data_type: None, constraint: Some("model_usage_agent_kind"), file: Some("execMain.c"), line: Some(2097), routine: Some("ExecConstraints") })
+
+---- adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_auth_learning_review_uses_simulated_managers_and_effective_operator_clearance stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_auth_learning_review_uses_simulated_managers_and_effective_operator_clearance' (13345003) panicked at src/adapters/persistence/workflow/sandbox_learning_tests.rs:28:10:
+called `Result::unwrap()` on an `Err` value: Database(PgDatabaseError { severity: Error, code: "23514", message: "workflow knowledge facts cannot be lowered or rewritten", detail: None, hint: None, position: None, where: Some("PL/pgSQL function guard_workflow_run_knowledge() line 11 at RAISE"), schema: None, table: None, column: None, data_type: None, constraint: Some("workflow_guard:workflow_run_knowledge"), file: Some("pl_exec.c"), line: Some(3939), routine: Some("exec_stmt_raise") })
+
+
+failures:
+    adapters::persistence::company::sandbox::tests::sandbox_auth_creator_cannot_write_a_skill_above_the_ceiling
+    adapters::persistence::company::sandbox::tests::sandbox_model_enforces_kind_provenance_slug_and_root
+    adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::visibility::sandbox_visibility_activity_uses_current_scope_and_production_rollups
+    adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_auth_learning_review_uses_simulated_managers_and_effective_operator_clearance
+
+test result: FAILED. 19 passed; 4 failed; 0 ignored; 0 measured; 6494 filtered out; finished in 13.24s
+

@@ -28,6 +28,483 @@ mod reconciliation_integration_tests;
 use super::action_outcome_support::*;
 
 #[tokio::test]
+async fn sandbox_tool_wall_native_http_captures_no_fixture_and_replays_without_provider_entry() {
+    Box::pin(verify_sandbox_http_effect(false)).await;
+}
+
+#[tokio::test]
+async fn sandbox_tool_wall_integration_http_uses_frozen_keyless_classification() {
+    Box::pin(verify_sandbox_http_effect(true)).await;
+}
+
+async fn verify_sandbox_http_effect(integration: bool) {
+    use crate::{
+        application::workflow::{
+            binding::BindingRunAs,
+            lifecycle::{
+                BindingLifecycle, StatedConfiguration, WorkflowDefinitions, prepared_configuration,
+                provisioned_activation,
+            },
+            sandbox_control::{
+                SandboxController, SandboxEffectFixture, SandboxFixtureScope, SandboxFixtureStore,
+                SandboxScheduleFire,
+            },
+        },
+        entities::{
+            access_level::AccessLevel,
+            schedule::{ScheduleTimezone, ScheduleType, ScheduleWrite},
+        },
+        infra::workflow::WorkflowEngine,
+        use_cases::schedule::SchedulePersistence,
+    };
+
+    let (origin, server) =
+        server("HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\n{\"ok\":true}").await;
+    let (fixture, standin, desk) =
+        Box::pin(super::sandbox_binding_setup_tests::ready_standin_desk()).await;
+    let p = fixture.persistence.clone();
+    let actor = fixture.target.actor;
+    let company = fixture.target.company;
+    let native = p
+        .create_http(
+            company,
+            actor,
+            None,
+            HttpConnectionWrite {
+                slug: crate::entities::value_objects::HttpConnectionSlug::from("sandbox-http"),
+                origin: HttpOrigin::parse(&origin).unwrap(),
+                bearer: true,
+            },
+        )
+        .await
+        .unwrap();
+    let (connection, effect) = if integration {
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO workflow_http_connections(company_id,id,unit_id,slug,origin,bearer,sandbox_integration_stub)
+             SELECT company_id,$3,unit_id,'integration-stub',origin,false,true FROM workflow_http_connections
+              WHERE company_id=$1 AND id=$2",
+        ).bind(company.as_uuid()).bind(native.id).bind(id).execute(p.pool()).await.unwrap();
+        let refusal = sqlx::query(
+            "UPDATE workflow_http_connections SET sandbox_integration_stub=false
+            WHERE company_id=$1 AND id=$2",
+        )
+        .bind(company.as_uuid())
+        .bind(id)
+        .execute(p.pool())
+        .await
+        .unwrap_err();
+        assert_eq!(
+            refusal
+                .as_database_error()
+                .and_then(|error| error.constraint()),
+            Some("sandbox_integration_stub_immutable")
+        );
+        (id, SandboxEffectKind::Integration)
+    } else {
+        (native.id, SandboxEffectKind::Http)
+    };
+    let connection = p
+        .register_http_operation(
+            company,
+            actor,
+            connection,
+            native.revision,
+            operation(company, "http.request"),
+        )
+        .await
+        .unwrap();
+    let version = Box::pin(published(&fixture, &connection, Entrance::Http, None)).await;
+    let bundle = p
+        .selectable_version(company, version)
+        .await
+        .unwrap()
+        .unwrap();
+    let binding = WorkflowBindingId::new(Uuid::new_v4());
+    let configured = prepared_configuration(
+        BindingTarget {
+            company,
+            actor,
+            binding,
+        },
+        desk_association(desk),
+        None,
+        bundle,
+        StatedConfiguration {
+            params: json!({}),
+            resources: Some(BTreeMap::from([(
+                ResourceName::parse("service").unwrap(),
+                RuntimeResourceId::new(connection.id),
+            )])),
+            run_as: BindingRunAs::StandIn(standin),
+            message_trigger: None,
+        },
+    )
+    .unwrap();
+    p.save_binding(configured).await.unwrap();
+    let state = p.binding(company, binding).await.unwrap().unwrap();
+    p.save_binding(provisioned_activation(actor, &state, true).unwrap())
+        .await
+        .unwrap();
+    let schedule = SchedulePersistence::create(
+        &p,
+        actor,
+        company,
+        desk,
+        ScheduleWrite {
+            name: "HTTP fixture".into(),
+            schedule_type: ScheduleType::Interval,
+            interval_seconds: Some(3600),
+            scheduled_at: None,
+            timezone: ScheduleTimezone::utc(),
+            binding_id: binding.as_uuid(),
+            enabled: false,
+        },
+    )
+    .await
+    .unwrap();
+    let services = WorkflowEngine::for_tests(p.clone()).services();
+    let claim_run = |key: &'static str| {
+        let services = &services;
+        let p = &p;
+        async move {
+            let occurrence = services
+                .fire_sandbox_schedule(
+                    SandboxController::Operator(actor),
+                    &SandboxScheduleFire {
+                        company,
+                        schedule: schedule.id,
+                        key: IdempotencyKey::parse(key).unwrap(),
+                    },
+                )
+                .await
+                .unwrap();
+            let (run, execution, job): (Uuid, Uuid, Uuid) = sqlx::query_as(
+        "SELECT row.run_id,execution.id,job.id FROM schedule_runs AS row JOIN workflow_executions AS execution
+         ON execution.company_id=row.company_id AND execution.run_id=row.run_id
+         JOIN background_tasks AS job ON job.company_id=execution.company_id AND job.workflow_execution_id=execution.id
+         WHERE row.company_id=$1 AND row.id=$2",
+    ).bind(company.as_uuid()).bind(occurrence).fetch_one(p.pool()).await.unwrap();
+            p.claim_io(
+                crate::application::workflow::activation::ActivationRequest {
+                    company,
+                    run: RunId::new(run),
+                    execution: ExecutionId::new(execution),
+                    job: crate::application::workflow::activation::WorkflowJobId(job),
+                },
+                WorkflowWorkerId(Uuid::new_v4()),
+                lease(),
+            )
+            .await
+            .unwrap()
+            .unwrap()
+        }
+    };
+    let policy = HttpDestinationPolicy::new([origin.clone()]).unwrap();
+    let scoped = policy.for_company(p.pool(), company).await.unwrap();
+    assert!(
+        crate::adapters::guarded_http::client(&scoped, &connection.origin)
+            .await
+            .is_err()
+    );
+    let adapter = HttpRuntime::new(p.clone(), policy.clone(), lease());
+    let claim = claim_run("sandbox-http-run").await;
+    if integration {
+        // A correctly scoped native fixture is deliberately the wrong class for this action.
+        let request = p
+            .http_step_request(&claim, &WorkflowStepKind("http.request".into()))
+            .await
+            .unwrap();
+        let intent = ActionService::new(p.clone())
+            .prepare_step(request)
+            .await
+            .unwrap();
+        p.attach_effect_fixture(
+            SandboxController::Operator(actor),
+            SandboxEffectFixture {
+                scope: SandboxFixtureScope {
+                    company,
+                    run: claim.fence.scope.run,
+                    execution: claim.fence.scope.execution,
+                    level: AccessLevel::PUBLIC,
+                },
+                kind: SandboxEffectKind::Http,
+                operation: TypeName::parse("http.request").unwrap(),
+                logical_key: IdempotencyKey::parse(intent.invocation.as_uuid().to_string())
+                    .unwrap(),
+                argument_digest: intent.approval_subject().argument_digest,
+                result: json!({"status":200,"headers":{},"body":{"wrong_category":true}}),
+            },
+        )
+        .await
+        .unwrap();
+    }
+    for _ in 0..2 {
+        let error = adapter
+            .run(&WorkflowStepKind("http.request".into()), &claim)
+            .await
+            .completed_result()
+            .unwrap_err();
+        assert_eq!(error.failure.code().as_str(), "sandbox_no_fixture");
+    }
+    let captures: Vec<String> = sqlx::query_scalar(
+        "SELECT payload->>'outcome' FROM sandbox_intercepted_effects WHERE company_id=$1 AND source_execution_id=$2 AND kind=$3",
+    ).bind(company.as_uuid()).bind(claim.fence.scope.execution.as_uuid()).bind(effect.as_str()).fetch_all(p.pool()).await.unwrap();
+    assert_eq!(captures, ["sandbox_no_fixture"]);
+    p.release_io(claim.fence, lease(), LeaseReleaseCause::LocalInterruption)
+        .await
+        .unwrap();
+    let configured = claim_run("sandbox-http-fixture").await;
+    let kind = WorkflowStepKind("http.request".into());
+    let request = p.http_step_request(&configured, &kind).await.unwrap();
+    assert_eq!(request.context.sandbox_integration, integration);
+    assert!(request.context.integration.is_none());
+    let frozen = FrozenAction::restore(serde_json::to_value(&request).unwrap()).unwrap();
+    assert!(matches!(
+        p.http_for_action_with_request(&frozen).await,
+        Err(AppError::Execution(
+            crate::app_error::ExecutionFailure::Sandbox(
+                crate::app_error::SandboxFailure::CredentialRefused
+            )
+        ))
+    ));
+    let intent = ActionService::new(p.clone())
+        .prepare_step(request)
+        .await
+        .unwrap();
+    let scope = ActionDispatchRequest {
+        subject: intent.approval_subject(),
+        fence: configured.fence,
+        lease: lease(),
+    };
+    assert!(matches!(
+        p.prepare_integration_invocation(
+            scope,
+            crate::domain::integrations::DispatchId::new(Uuid::new_v4()),
+            chrono::Utc::now() + chrono::Duration::seconds(10),
+            tokio_util::sync::CancellationToken::new(),
+        )
+        .await,
+        Err(AppError::BadRequest(reason)) if reason == "Sandbox business destination is prohibited"
+    ));
+    let expected = json!({"status":200,"headers":{},"body":{"ok":true}});
+    p.attach_effect_fixture(
+        SandboxController::Operator(actor),
+        SandboxEffectFixture {
+            scope: SandboxFixtureScope {
+                company,
+                run: configured.fence.scope.run,
+                execution: configured.fence.scope.execution,
+                level: AccessLevel::PUBLIC,
+            },
+            kind: effect,
+            operation: TypeName::parse("http.request").unwrap(),
+            logical_key: IdempotencyKey::parse(intent.invocation.as_uuid().to_string()).unwrap(),
+            argument_digest: intent.approval_subject().argument_digest,
+            result: expected.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    for _ in 0..2 {
+        let result = adapter
+            .run(&kind, &configured)
+            .await
+            .completed_result()
+            .unwrap();
+        assert_eq!(result, expected);
+    }
+    p.release_io(
+        configured.fence,
+        lease(),
+        LeaseReleaseCause::LocalInterruption,
+    )
+    .await
+    .unwrap();
+    let mismatched = claim_run("sandbox-http-mismatched-fixture").await;
+    let request = p.http_step_request(&mismatched, &kind).await.unwrap();
+    let intent = ActionService::new(p.clone())
+        .prepare_step(request)
+        .await
+        .unwrap();
+    p.attach_effect_fixture(
+        SandboxController::Operator(actor),
+        SandboxEffectFixture {
+            scope: SandboxFixtureScope {
+                company,
+                run: mismatched.fence.scope.run,
+                execution: mismatched.fence.scope.execution,
+                level: AccessLevel::PUBLIC,
+            },
+            kind: effect,
+            operation: TypeName::parse("http.request").unwrap(),
+            logical_key: IdempotencyKey::parse(intent.invocation.as_uuid().to_string()).unwrap(),
+            argument_digest: serde_json::from_value(json!("0".repeat(64))).unwrap(),
+            result: expected.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    for _ in 0..2 {
+        let refusal = adapter
+            .run(&kind, &mismatched)
+            .await
+            .completed_result()
+            .unwrap_err();
+        assert_eq!(
+            refusal.failure.code().as_str(),
+            "sandbox.unexpected_fixture"
+        );
+    }
+    let captured: (i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*),count(*) FILTER(WHERE payload->>'outcome'='fixture'),
+                         count(*) FILTER(WHERE payload->>'outcome'='sandbox.unexpected_fixture')
+         FROM sandbox_intercepted_effects WHERE company_id=$1 AND kind=$2",
+    )
+    .bind(company.as_uuid())
+    .bind(effect.as_str())
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    assert_eq!(captured, (3, 1, 1));
+    p.release_io(
+        mismatched.fence,
+        lease(),
+        LeaseReleaseCause::LocalInterruption,
+    )
+    .await
+    .unwrap();
+    let unexpected = claim_run("sandbox-http-unregistered-effect").await;
+    assert_unknown_sandbox_remote_effect(&p, unexpected, policy).await;
+    if integration {
+        Box::pin(
+            super::sandbox_binding_setup_tests::assert_hosted_integration_class(
+                &fixture,
+                standin,
+                desk,
+                "http.request",
+                json!({"method":"POST","path":"/messages","body":{"message":"local"}}),
+                &origin,
+                expected,
+            ),
+        )
+        .await;
+    }
+    assert_eq!(
+        action_counts(&fixture).await,
+        ActionCounts {
+            dispatches: 0,
+            entries: 0,
+            receipts: 0
+        }
+    );
+    assert!(
+        !server.is_finished(),
+        "sandbox must leave the production loopback provider untouched"
+    );
+
+    let production = Box::pin(setup(&origin, Entrance::Http)).await;
+    assert!(
+        runtime(&production)
+            .run(&production.kind, &production.claim)
+            .await
+            .completed_result()
+            .is_ok()
+    );
+    assert!(server.await.unwrap().contains("fixture-http-secret"));
+}
+
+async fn assert_unknown_sandbox_remote_effect(
+    p: &PostgresPersistence,
+    claim: ClaimedWorkflow,
+    policy: HttpDestinationPolicy,
+) {
+    use crate::adapters::workflow_http::{HttpProvider, NoLocal};
+    use crate::app_error::{ExecutionFailure, SandboxFailure};
+    use tokio_util::sync::CancellationToken;
+
+    let kind = WorkflowStepKind("http.request".into());
+    let mut request = p.http_step_request(&claim, &kind).await.unwrap();
+    let intents = ActionService::new(p.clone());
+    let intent = intents.prepare_step(request.clone()).await.unwrap();
+    let ActionTarget::Connection { resource_kind, .. } = &mut request.target else {
+        panic!("the HTTP request must carry a connection target");
+    };
+    *resource_kind = TypeName::parse("future.external").unwrap();
+    assert!(matches!(
+        intents.prepare_step(request.clone()).await,
+        Err(AppError::NotFound(_))
+    ));
+
+    // Model a future writer which can freeze this target. The current writer's independent
+    // resource check above already refuses it. Restore the immutable-row guard before dispatch.
+    let future = FrozenAction::restore(serde_json::to_value(&request).unwrap()).unwrap();
+    let scope = claim.fence.scope;
+    let mut tx = p.pool().begin().await.unwrap();
+    sqlx::query(
+        "ALTER TABLE workflow_action_intents DISABLE TRIGGER workflow_action_intent_immutable",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let changed = sqlx::query(
+        "UPDATE workflow_action_intents SET operation=$5,operation_digest=$6,idempotency_key=$7
+         WHERE company_id=$1 AND run_id=$2 AND execution_id=$3 AND id=$4",
+    )
+    .bind(scope.company.as_uuid())
+    .bind(scope.run.as_uuid())
+    .bind(scope.execution.as_uuid())
+    .bind(intent.invocation.as_uuid())
+    .bind(future.saved_operation())
+    .bind(future.operation_digest().as_str())
+    .bind(future.idempotency_key().as_str())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(changed.rows_affected(), 1);
+    sqlx::query("SET CONSTRAINTS ALL IMMEDIATE")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "ALTER TABLE workflow_action_intents ENABLE TRIGGER workflow_action_intent_immutable",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let dispatch =
+        action_dispatch::PostgresActionDispatch::new(p.clone(), http::HttpActionAuthority, NoLocal);
+    let provider = HttpProvider {
+        persistence: p.clone(),
+        policy,
+    };
+    let request = ActionDispatchRequest {
+        subject: intent.approval_subject(),
+        fence: claim.fence,
+        lease: lease(),
+    };
+    assert!(matches!(
+        dispatch
+            .remote(&request, &provider, &CancellationToken::new())
+            .await,
+        Err(AppError::Execution(ExecutionFailure::Sandbox(
+            SandboxFailure::UnsupportedEffect
+        )))
+    ));
+    let captured: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sandbox_intercepted_effects
+          WHERE company_id=$1 AND source_execution_id=$2)",
+    )
+    .bind(claim.fence.scope.company.as_uuid())
+    .bind(claim.fence.scope.execution.as_uuid())
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    assert!(!captured);
+}
+
+#[tokio::test]
 async fn workflow_http_real_publication_admission_receipt_restart_and_competitors() {
     let (origin, server) =
         server("HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\n{\"ok\":true}").await;

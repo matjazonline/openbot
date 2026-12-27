@@ -1,0 +1,6 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::http::routes::ui_integrations::tests::google_tests::gmail_mcp_policy_live_schema_drift_disables_without_business_call: test
+adapters::http::routes::ui_integrations::tests::google_tests::gmail_mcp_policy_malformed_wire_schema_requires_fresh_review: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::google_mcp_oauth::calendar_mcp_oauth_g06_userinfo_for_cached_and_renewed_bearer: test
+
+3 tests, 0 benchmarks

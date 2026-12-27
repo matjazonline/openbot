@@ -1,0 +1,8 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+BEGIN
+CREATE TABLE
+CREATE TRIGGER
+INSERT 0 1
+DO
+PREPARE
+ROLLBACK

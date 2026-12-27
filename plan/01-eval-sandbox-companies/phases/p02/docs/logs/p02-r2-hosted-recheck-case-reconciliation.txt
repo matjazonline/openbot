@@ -1,0 +1,4 @@
+The final and preceding guarded discoveries match exactly: 409 main plus 3 supplemental cases.
+The hosted replay candidate passed 16 selected cases: 11 targeted, 3 integration controls, and 2 browser renderers.
+Reuse 396 unaffected exact successes from the prior 398-case continuation. Both renderers ran on both candidates.
+412 distinct passing names match guarded discovery; every R1 case and historical D4 replay is included.

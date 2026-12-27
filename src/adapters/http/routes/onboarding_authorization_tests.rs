@@ -118,3 +118,52 @@ async fn delegated_admin_routes_onboarding_hides_from_leads_and_admins() {
         .await;
     }
 }
+
+#[tokio::test]
+async fn sandbox_visibility_production_onboarding_refuses_a_current_sandbox_owner() {
+    use crate::{
+        application::ports::sandbox::{CreateSandbox, SandboxPersistence},
+        domain::workflow::CompanyId,
+        entities::{access_level::AccessLevel, company::SandboxKind},
+    };
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let (sandbox, _) = f
+        .persistence
+        .create_sandbox(&CreateSandbox {
+            source: CompanyId::new(f.company.id),
+            creator: f.owner.id,
+            kind: SandboxKind::Interactive,
+            label: "Onboarding sandbox".into(),
+            ttl: chrono::Duration::minutes(10),
+            ceiling: AccessLevel::PUBLIC,
+        })
+        .await
+        .unwrap();
+    sqlx::query("UPDATE sandbox_companies SET status='ready' WHERE company_id=$1")
+        .bind(sandbox.id)
+        .execute(f.persistence.pool())
+        .await
+        .unwrap();
+    assert!(
+        f.companies
+            .owned_company(f.owner.id, sandbox.id)
+            .await
+            .is_ok()
+    );
+    denied(
+        channel_step(
+            State(f.companies.clone()),
+            State(f.agents.clone()),
+            State(f.users.clone()),
+            State(f.config.clone()),
+            Fixture::auth(&f.owner),
+            Path(sandbox.id),
+        )
+        .await,
+        axum::http::StatusCode::NOT_FOUND,
+        &sandbox.name,
+    )
+    .await;
+}

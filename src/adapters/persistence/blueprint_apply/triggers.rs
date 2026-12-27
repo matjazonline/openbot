@@ -23,21 +23,39 @@ async fn authorize_desk_trigger(
     context: &Context<'_>,
     desk_id: Uuid,
 ) -> AppResult<()> {
-    let association = RelatedAssociation::Channel(RelatedChannelId::new(desk_id));
-    workflow::management::authorize_association_on(
-        tx,
-        context.company(),
-        context.actor(),
-        association,
-    )
-    .await?;
-    workflow::association::authorize_association(
-        tx,
-        context.company(),
-        context.actor(),
-        association,
-    )
-    .await?;
+    if let Some(setup) = context.setup {
+        let unit: Uuid =
+            sqlx::query_scalar("SELECT department_id FROM channels WHERE company_id=$1 AND id=$2")
+                .bind(context.company().as_uuid())
+                .bind(desk_id)
+                .fetch_one(&mut **tx)
+                .await?;
+        setup
+            .authority
+            .verify_unit_on(
+                tx,
+                context.company(),
+                context.actor(),
+                crate::entities::department::DepartmentId::new(unit),
+            )
+            .await?;
+    } else {
+        let association = RelatedAssociation::Channel(RelatedChannelId::new(desk_id));
+        workflow::management::authorize_association_on(
+            tx,
+            context.company(),
+            context.actor(),
+            association,
+        )
+        .await?;
+        workflow::association::authorize_association(
+            tx,
+            context.company(),
+            context.actor(),
+            association,
+        )
+        .await?;
+    }
     require_active_desk_on(tx, context.company(), desk_id).await?;
     Ok(())
 }

@@ -94,7 +94,8 @@ fn resource_binding(
                 run_as: crate::application::workflow::WorkflowActor::authenticated(
                     uuid::Uuid::from_u128(0xA5),
                 )
-                .unwrap(),
+                .unwrap()
+                .into(),
                 message_trigger: None,
             },
             bundle,

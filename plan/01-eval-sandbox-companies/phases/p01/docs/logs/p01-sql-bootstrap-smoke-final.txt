@@ -1,0 +1,31 @@
+BEGIN
+INSERT 0 1
+INSERT 0 2
+INSERT 0 1
+INSERT 0 2
+INSERT 0 2
+INSERT 0 2
+INSERT 0 2
+SET CONSTRAINTS
+ creating_memberships 
+----------------------
+                    0
+(1 row)
+
+UPDATE 1
+ role  | access_level | content_access_level 
+-------+--------------+----------------------
+ owner |            9 |                    3
+(1 row)
+
+ default_root 
+--------------
+ t
+(1 row)
+
+ production | sandbox_is_production 
+------------+-----------------------
+ t          | f
+(1 row)
+
+ROLLBACK

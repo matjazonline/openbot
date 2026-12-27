@@ -1,4 +1,51 @@
 use super::*;
+
+#[tokio::test]
+async fn sandbox_credential_wall_vault_rejects_production_user_grant_at_sandbox_host_scope() {
+    use crate::{
+        application::ports::sandbox::{CreateSandbox, SandboxPersistence},
+        entities::{access_level::AccessLevel, company::SandboxKind},
+    };
+
+    let setup = Box::pin(setup("https://api.example.test", Entrance::Http)).await;
+    let actor = setup.fixture.target.actor.user_id();
+    let (vault, account) = account(&setup, actor, "scope-test", "fixture-static-key").await;
+    let grant = attach(&setup, &vault, &account).await;
+    let p = &setup.fixture.persistence;
+    for kind in [SandboxKind::Interactive, SandboxKind::Attempt] {
+        let (sandbox, _) = p
+            .create_sandbox(&CreateSandbox {
+                source: setup.fixture.target.company,
+                creator: actor,
+                kind,
+                label: "Vault scope fixture".into(),
+                ttl: ChronoDuration::minutes(20),
+                ceiling: AccessLevel::PUBLIC,
+            })
+            .await
+            .unwrap();
+        let error = sqlx::query(
+            "INSERT INTO integration_use_grants(id,account_id,owner_namespace,owner_subject,
+                   host_scope,host_binding,app_id,app_policy,destination,purpose,account_authorization,revision,enabled)
+             SELECT gen_random_uuid(),account_id,owner_namespace,owner_subject,$2,$2||'/fixture',app_id,
+                    app_policy,destination,purpose,account_authorization,1,true
+               FROM integration_use_grants WHERE id=$1",
+        ).bind(grant.id.as_uuid()).bind(company_binding(sandbox.id).as_str())
+            .execute(p.pool()).await.unwrap_err();
+        assert_eq!(
+            error
+                .as_database_error()
+                .and_then(|error| error.constraint()),
+            Some("sandbox_vault_grant_scope")
+        );
+    }
+    let (invocation, context) = prepared(&setup).await;
+    vault
+        .final_dispatch_guard(&invocation, &context)
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn vault_dispatch_authority_real_persisted_fence_and_exact_invocation_are_required() {
     let setup = Box::pin(setup("https://api.example.test", Entrance::Http)).await;

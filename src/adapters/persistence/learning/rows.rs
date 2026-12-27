@@ -461,7 +461,7 @@ pub(super) async fn load_learning_sources_on(
     let rows: Vec<LearningSourceRow> = sqlx::query_as(
         "SELECT source.learning_id, source.signal_id, source.channel_id, source.kind, \
                 source.external, source.access_level::smallint, source.author, source.captured_at, \
-                (member.role = 'owner' OR member.access_level >= source.access_level) \
+                member.content_access_level >= source.access_level \
                  AND public.notification_principal_can_view($1, source.channel_id, principal.id) AS visible \
            FROM learning_sources AS source \
            JOIN principals AS principal ON principal.company_id = source.company_id \

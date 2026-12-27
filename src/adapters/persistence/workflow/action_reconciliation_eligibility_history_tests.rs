@@ -96,7 +96,7 @@ async fn successor_action(completed: &CompletedAction) -> SuccessorAction {
         run: scope.run,
         execution: scope.execution,
     });
-    action.context.actor = f.binding.target.actor.user_id();
+    action.context.actor = f.binding.target.actor.user_id().into();
     action.contract.policy.recovery = crate::application::agent::ActionRecovery::Reconcile;
     action.arguments = json!({"value":2});
     let intent = ActionService::new(f.persistence().clone())

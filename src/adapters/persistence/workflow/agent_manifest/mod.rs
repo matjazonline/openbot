@@ -2,8 +2,7 @@
 use super::*;
 use crate::application::agent::dependency::{DependencyNode as Node, DependencyWalker};
 use crate::application::agent::{
-    AgentPublicationScope, AgentRevisionSelection, DependencyManifest, MAX_AGENT_DEPENDENCIES,
-    WorkflowVersionSelection,
+    AgentRevisionSelection, DependencyManifest, MAX_AGENT_DEPENDENCIES, WorkflowVersionSelection,
 };
 use crate::entities::agent_capability::{AgentId, AgentRevisionId, DependencyManifestId};
 use std::collections::BTreeMap;
@@ -19,13 +18,14 @@ pub(super) use roles::{
 #[path = "capture_tests.rs"]
 mod tests;
 pub(super) use storage::{
-    agent_for_step_on, attach_child_on, execution_selection_on, execution_selection_with_locks_on,
-    persist_on, selected_on, workflow_bundle_on,
+    agent_for_step_on, attach_child_on, execution_selection_owned_on, persist_on, selected_on,
+    workflow_bundle_on,
 };
+#[cfg(test)]
+pub(super) use storage::{execution_selection_on, execution_selection_with_locks_on};
 
 struct Closure {
     company: CompanyId,
-    actor: WorkflowActor,
     resources: BTreeMap<crate::domain::workflow::ResourceName, RuntimeResourceId>,
     agents: BTreeMap<AgentId, AgentRevisionId>,
     workflows: BTreeMap<VersionId, WorkflowId>,
@@ -58,7 +58,6 @@ fn check_selection_bound(count: usize) -> AppResult<()> {
 #[derive(Clone, Copy)]
 pub(in crate::adapters::persistence::workflow) struct CaptureScope<'a> {
     pub company: CompanyId,
-    pub actor: WorkflowActor,
     pub binding: &'a crate::application::workflow::binding::ConfiguredBinding,
     pub association: RelatedAssociation,
     pub scope_root: RunId,
@@ -95,7 +94,6 @@ impl<'a> CaptureScope<'a> {
     ) -> Self {
         Self {
             company: command.company_id(),
-            actor: command.actor(),
             binding: command.binding(),
             association: command.association(),
             scope_root: command.proposed_run_id(),
@@ -116,7 +114,6 @@ pub(in crate::adapters::persistence::workflow) async fn capture_on(
     let definition = scope.binding.bundle().compiled().graph().definition();
     let mut closure = Closure {
         company: scope.company,
-        actor: scope.actor,
         resources: scope.binding.resources().clone(),
         agents: BTreeMap::new(),
         workflows: BTreeMap::new(),
@@ -238,14 +235,13 @@ impl Closure {
 pub(in crate::adapters::persistence::workflow) async fn workflow_edges_for_test(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
-    actor: WorkflowActor,
+    _actor: WorkflowActor,
     room: Option<RoomCapture>,
     workflow: WorkflowId,
     version: VersionId,
 ) -> AppResult<()> {
     let mut closure = Closure {
         company,
-        actor,
         resources: BTreeMap::new(),
         agents: BTreeMap::new(),
         workflows: BTreeMap::new(),

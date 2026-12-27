@@ -32,9 +32,7 @@ pub(super) async fn prepare_on(
     let reviewers = decisions::approvals::approvers(db, scope, policy.reviewers())
         .await?
         .ok_or_else(missing)?;
-    for reviewer in policy.reviewers() {
-        require_principal_clearance_on(db, scope, *reviewer).await?;
-    }
+    verify_policy_clearance_on(db, scope, policy, None).await?;
     let context: decisions::NoticeContext=sqlx::query_as("SELECT run.company_id,version.title,company.name AS company_label,run.correlation_id \
         FROM workflow_runs AS run JOIN workflow_versions AS version ON version.company_id=run.company_id AND version.id=run.version_id \
         JOIN companies AS company ON company.id=run.company_id WHERE run.company_id=$1 AND run.id=$2")
@@ -63,6 +61,23 @@ pub(super) async fn prepare_on(
         reviewers,
         notices,
     }))
+}
+
+pub(super) async fn verify_policy_clearance_on(
+    db: &mut PgConnection,
+    scope: ActivationRequest,
+    policy: &ReplyApprovalPolicy,
+    decision: Option<Uuid>,
+) -> AppResult<bool> {
+    if sandbox_run::is_sandbox_on(db, scope.company).await?
+        && super::sandbox_reply_policy::validate_live_on(db, scope, policy, decision).await?
+    {
+        return Ok(true);
+    }
+    for reviewer in policy.reviewers() {
+        require_principal_clearance_on(db, scope, *reviewer).await?;
+    }
+    Ok(false)
 }
 
 pub(super) async fn require_principal_clearance_on(

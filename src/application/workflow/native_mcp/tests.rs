@@ -78,7 +78,15 @@ fn native_broker_compiles_real_mcp_contract_and_binds_original_reviewer() {
             json!(18446744073709551615_u64)
         );
         assert_eq!(prepared.argument_digest().len(), 64);
-        assert_eq!(prepared.binding().run_as().user_id(), actor);
+        assert_eq!(
+            prepared
+                .binding()
+                .run_as()
+                .require_user()
+                .unwrap()
+                .user_id(),
+            actor
+        );
     }
 }
 

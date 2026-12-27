@@ -548,17 +548,11 @@ pub(super) fn reader_level(
     }
     let stored = stored
         .ok_or_else(|| AppError::Internal(format!("Missing stored principal level {principal}")))?;
-    let level = AccessLevel::try_from(stored).map_err(|error| {
+    AccessLevel::try_from(stored).map_err(|error| {
         AppError::Internal(format!(
-            "Invalid stored principal level {principal}: {error}"
+            "Invalid stored principal content level {principal}: {error}"
         ))
-    })?;
-    if membership.is_owner() && level != AccessLevel::MAX {
-        return Err(AppError::Internal(format!(
-            "Invalid stored owner level {principal}"
-        )));
-    }
-    Ok(level)
+    })
 }
 
 #[async_trait]
@@ -674,11 +668,10 @@ impl PrincipalAccessPersistence for PostgresPersistence {
     ) -> AppResult<PrincipalAccessContext> {
         let row = sqlx::query_as::<_, IdentityAccessRow>(
             r#"SELECT principal.id AS principal_id, identity.status,
-                      CASE WHEN company.user_id = principal.user_id THEN 'owner' ELSE member.role END AS membership,
-                      member.access_level::smallint AS access_level
+                      member.role AS membership,
+                      member.content_access_level::smallint AS access_level
                FROM participant_identities AS identity
                JOIN principals AS principal ON (principal.company_id, principal.id) = (identity.company_id, identity.principal_id)
-               JOIN companies AS company ON company.id = principal.company_id
                LEFT JOIN LATERAL membership_of(principal.user_id, principal.company_id) AS member ON true
                WHERE identity.company_id=$1 AND identity.transport=$2 AND identity.namespace=$3 AND identity.subject=$4"#)
             .bind(company_id).bind(identity.transport().as_str()).bind(identity.namespace().as_str())
@@ -714,8 +707,8 @@ impl PrincipalAccessPersistence for PostgresPersistence {
     ) -> AppResult<Option<PrincipalAccessContext>> {
         let row = sqlx::query_as::<_, UserAccessRow>(
             r#"SELECT principal.id AS principal_id, account.email_verified_at IS NOT NULL AS email_proved,
-                      CASE WHEN company.user_id = principal.user_id THEN 'owner' ELSE member.role END AS membership,
-                      member.access_level::smallint AS access_level
+                      member.role AS membership,
+                      member.content_access_level::smallint AS access_level
                FROM principals AS principal
                JOIN users AS account ON account.id=principal.user_id
                JOIN companies AS company ON company.id=principal.company_id

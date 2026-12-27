@@ -651,7 +651,7 @@ async fn bare_child(
             association: RelatedAssociation::inbox(crate::entities::address::AddressTarget::Desk(
                 s.desk,
             )),
-            actor_id: s.run_as,
+            seat: crate::adapters::persistence::workflow::admission_write::RunSeat::User(s.run_as),
             trigger: TriggerId::new(Uuid::new_v4()),
             correlation: Uuid::new_v4(),
             input: &json!({}),
@@ -710,7 +710,6 @@ async fn channel_call_manifest_call_scope_requires_invocation() {
         &mut tx,
         super::super::agent_manifest::CaptureScope {
             company: s.company(),
-            actor: WorkflowActor::authenticated(s.run_as).unwrap(),
             binding: &state.configuration,
             association: RelatedAssociation::inbox(crate::entities::address::AddressTarget::Desk(
                 s.desk,

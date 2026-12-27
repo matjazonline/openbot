@@ -112,14 +112,13 @@ enum ResumeAccounts {
 async fn prelock_on(db: &mut PgConnection, scope: ActivationRequest) -> AppResult<ResumeAccounts> {
     let observed = Box::pin(read_on(db, scope, ResumeRead::Observe)).await?;
     let owned = if purpose(observed.as_ref()) == ResumePurpose::Complete {
-        let reply = action_authority::prelock_reply_on(
+        let reply = action_authority::prelock_final_response_on(
             db,
             ActionScope {
                 company: scope.company,
                 run: scope.run,
                 execution: scope.execution,
             },
-            None,
         )
         .await;
         match reply {

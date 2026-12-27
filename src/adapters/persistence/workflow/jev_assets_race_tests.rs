@@ -17,6 +17,14 @@ impl JevAuthorization for FinalGate {
 }
 #[async_trait]
 impl JevExecutions for FinalGate {
+    async fn sandbox_jev(
+        &self,
+        _: &ClaimedWorkflow,
+        _: LeasePolicy,
+    ) -> AppResult<Option<serde_json::Value>> {
+        Ok(None)
+    }
+
     async fn replay_jev(
         &self,
         claim: &ClaimedWorkflow,

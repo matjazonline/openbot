@@ -56,6 +56,7 @@ async fn report_scope(tx: &mut PgConnection, scope: UsageScope) -> AppResult<Opt
     sqlx::query("SET LOCAL statement_timeout = '5s'")
         .execute(&mut *tx)
         .await?;
+    require_production_company(tx, scope.company).await?;
     let root: bool = sqlx::query_scalar("SELECT unit_management_role($1, $2, NULL) IS NOT NULL")
         .bind(scope.actor)
         .bind(scope.company)
@@ -78,11 +79,24 @@ async fn report_scope(tx: &mut PgConnection, scope: UsageScope) -> AppResult<Opt
     Ok(Some(managed))
 }
 
+async fn require_production_company(tx: &mut PgConnection, company: Uuid) -> AppResult<()> {
+    let production: bool = sqlx::query_scalar("SELECT company_is_production($1)")
+        .bind(company)
+        .fetch_one(tx)
+        .await?;
+    if production {
+        Ok(())
+    } else {
+        Err(crate::use_cases::company::company_not_found())
+    }
+}
+
 /// Price writes stay with root management: a price changes every unit's counted spend.
 async fn authorize(tx: &mut PgConnection, scope: UsageScope) -> AppResult<()> {
     sqlx::query("SET LOCAL statement_timeout = '5s'")
         .execute(&mut *tx)
         .await?;
+    require_production_company(tx, scope.company).await?;
     authorize_company(
         tx,
         CompanyId::new(scope.company),
@@ -214,15 +228,15 @@ async fn load_calls(
     // unit is the drill-down.
     Ok(sqlx::query_as(
         "WITH calls AS MATERIALIZED (
-           SELECT requested_at,request_id,provider,model,workflow_id,agent_id,run_id,unit_id,reserved_input,reserved_output,input_tokens,output_tokens,usage_source
+           SELECT requested_at,request_id,provider,model,workflow_id,agent_id,run_id,unit_id,reserved_input,reserved_output,input_tokens,output_tokens,usage_source,synthetic
            FROM (
-             SELECT requested_at,request_id,provider,model,workflow_id,agent_id,run_id,unit_id,reserved_input,reserved_output,input_tokens,output_tokens,usage_source
+             SELECT requested_at,request_id,provider,model,workflow_id,agent_id,run_id,unit_id,reserved_input,reserved_output,input_tokens,output_tokens,usage_source,synthetic
              FROM model_usage_calls WHERE company_id=$1 AND requested_at >= $2 AND requested_at < $3
                AND ($5::uuid[] IS NULL OR unit_id = ANY($5)) AND ($6::uuid IS NULL OR unit_id = $6)
                AND ($7 OR unit_id = $6 OR NOT EXISTS (SELECT 1 FROM departments AS unit
                  WHERE unit.company_id=$1 AND unit.id=unit_id AND unit.archived_at IS NOT NULL))
              UNION ALL
-             SELECT requested_at,request_id,provider,model,workflow_id,agent_id,NULL::uuid,unit_id,reserved_input,reserved_output,input_tokens,output_tokens,usage_source
+             SELECT requested_at,request_id,provider,model,workflow_id,agent_id,NULL::uuid,unit_id,reserved_input,reserved_output,input_tokens,output_tokens,usage_source,synthetic
              FROM model_usage_history WHERE company_id=$1 AND requested_at >= $2 AND requested_at < $3
                AND ($5::uuid[] IS NULL OR unit_id = ANY($5)) AND ($6::uuid IS NULL OR unit_id = $6)
                AND ($7 OR unit_id = $6 OR NOT EXISTS (SELECT 1 FROM departments AS unit
@@ -236,7 +250,7 @@ async fn load_calls(
            COALESCE(calls.input_tokens,calls.reserved_input) AS input_tokens,
            COALESCE(calls.output_tokens,calls.reserved_output) AS output_tokens,calls.usage_source,
            prices.input_micro_usd_per_million AS input_price,prices.output_micro_usd_per_million AS output_price
-         FROM calls LEFT JOIN model_prices AS prices ON prices.company_id=$1
+         FROM calls LEFT JOIN model_prices AS prices ON prices.company_id=$1 AND NOT calls.synthetic
            AND prices.provider=calls.provider AND prices.model=calls.model
          -- The department is the one the call was attributed to (Plan07 02C); its desk is the
          -- run's, which archived usage no longer has.

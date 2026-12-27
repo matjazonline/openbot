@@ -1,0 +1,29 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 10 tests
+test adapters::persistence::knowledge::tests::search::sandbox_memory_wall_knowledge_ranks_only_sandbox_owned_rows_within_ceiling ... ok
+test adapters::persistence::company::sandbox::tests::sandbox_visibility_keeps_company_lists_and_attribution_production_only ... ok
+test adapters::persistence::memory::lifecycle_tests::memory_integration_reconciler_provisions_the_tenant_and_a_namespace_credential ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_controlled_review_replays_one_submission_and_successor ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::channel_reply_e2e::room_transport::room_transport_resend_webhook_accepts_a_member_once_and_bounces_mixed_mail_with_its_cause ... ok
+test adapters::persistence::workflow::tests::http_tests::sandbox_tool_wall_native_http_captures_no_fixture_and_replays_without_provider_entry ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_identity_controlled_reply_settles_exact_wait_and_replays ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_memory_wall_workflow_load_and_save_use_scoped_fixtures_without_memory_service ... ok
+test adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_attempt_cross_desk_call_preserves_its_three_seats_and_eval_run ... FAILED
+test adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_scripted_attempt_decision_requires_its_bound_eval_run ... ok
+
+failures:
+
+---- adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_attempt_cross_desk_call_preserves_its_three_seats_and_eval_run stdout ----
+2026-12-27T13:28:00.809478Z  WARN open_bots::application::workflow::message_admission: A workflow binding did not admit an accepted message company_id=95c26430-56a5-4e7b-a44d-15cb7fff4b5f binding_id=c6f07b14-0527-49a5-a003-2e71c48fdd16 intent_id=b1221808-95e6-4b15-ac45-382954b0e108 reason="input_rejected"
+
+thread 'adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_attempt_cross_desk_call_preserves_its_three_seats_and_eval_run' (16308154) panicked at src/adapters/persistence/workflow/sandbox_binding_setup_tests.rs:788:6:
+called `Result::unwrap()` on an `Err` value: RowNotFound
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_attempt_cross_desk_call_preserves_its_three_seats_and_eval_run
+
+test result: FAILED. 9 passed; 1 failed; 0 ignored; 0 measured; 6535 filtered out; finished in 10.82s
+

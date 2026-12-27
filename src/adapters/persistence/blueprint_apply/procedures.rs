@@ -20,7 +20,11 @@ pub(super) async fn create(
     content: &ProcedureContent,
 ) -> AppResult<()> {
     let managing = bound.unit(unit)?;
-    let refused_kinds = if matches!(
+    let refused_kinds = if context.setup.is_some() {
+        crate::application::workflow::lifecycle::RefusedStepKinds::sandbox_setup(
+            context.templates.refused_kinds(),
+        )
+    } else if matches!(
         context.command.origin,
         crate::application::ports::blueprint::ApplyOrigin::Agent(_)
     ) {
@@ -32,21 +36,51 @@ pub(super) async fn create(
             context.templates.refused_kinds(),
         )
     };
-    let version = publish_procedure_on(
-        tx,
-        CarriedWrite {
-            company: context.company(),
-            actor: context.actor(),
-            id,
-            content,
-            write: ProcedureWrite::Create { managing },
-            refused_kinds,
-            created: &bound.agents,
-        },
-    )
-    .await?;
+    let carried = CarriedWrite {
+        company: context.company(),
+        actor: context.actor(),
+        id,
+        content,
+        write: ProcedureWrite::Create { managing },
+        refused_kinds,
+        created: &bound.agents,
+    };
+    let version = match context.setup {
+        Some(setup) => {
+            crate::adapters::persistence::workflow::provisioning::publish_setup_procedure_on(
+                tx,
+                carried,
+                setup.authority,
+            )
+            .await?
+        }
+        None => publish_procedure_on(tx, carried).await?,
+    };
+    if context.setup.is_some() && has_local_memory(&content.source)? {
+        super::sandbox_setup::assets::protect(tx, context.company(), "workflow", id).await?;
+    }
     bound.procedures.insert(id, version);
     Ok(())
+}
+
+pub(in crate::adapters::persistence::blueprint_apply) fn has_local_memory(
+    source: &str,
+) -> AppResult<bool> {
+    use crate::{
+        adapters::workflow_source::WorkflowSourceDecoder,
+        application::workflow::compiler::{SourceDecoder, parse_workflow},
+        domain::workflow::VersionId,
+    };
+    let decoded = WorkflowSourceDecoder
+        .decode(source)
+        .map_err(|error| AppError::BadRequest(error.message.to_string()))?;
+    let parsed = parse_workflow(&decoded, VersionId::new(Uuid::nil()))
+        .map_err(|error| AppError::BadRequest(error.message.to_string()))?;
+    Ok(parsed
+        .definition
+        .steps
+        .values()
+        .any(|step| matches!(step.step_type.as_str(), "memory.load" | "memory.save")))
 }
 
 /// The next revision of `id`, from the revision the plan read, with the stated content.

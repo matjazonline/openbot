@@ -7,8 +7,8 @@
 
 use super::message_admission::{BindingOutcome, Classified, MessageIntentWorkerId, classify};
 use super::{
-    AdmissionClaim, AdmitWorkflowRequest, DeliveryPolicy, IdempotencyKey, RelatedAssociation,
-    RelatedThreadId, WorkflowActor,
+    AdmissionClaim, AdmissionResult, AdmitWorkflowRequest, DeliveryPolicy, IdempotencyKey,
+    RelatedAssociation, RelatedThreadId,
 };
 use crate::application::app_error::{AppError, AppResult};
 use crate::domain::entities::correlation::CorrelationId;
@@ -70,7 +70,7 @@ pub struct ClaimedTurn {
     pub binding: WorkflowBindingId,
     pub revision: BindingRevision,
     /// The discussion's frozen automation actor.
-    pub actor: WorkflowActor,
+    pub actor: super::binding::BindingRunAs,
     pub delivery_policy: DeliveryPolicy,
     pub correlation: CorrelationId,
     /// Including this claim.
@@ -88,6 +88,12 @@ pub trait RoomTurnQueue: Send + Sync {
         page: u16,
     ) -> AppResult<Vec<ClaimedTurn>>;
     async fn turn_input(&self, turn: &ClaimedTurn) -> AppResult<serde_json::Value>;
+    async fn admit_sandbox_turn(
+        &self,
+        turn: &ClaimedTurn,
+        input: &serde_json::Value,
+    ) -> AppResult<AdmissionResult>;
+
     /// Settle a claimed turn without a run: `refused` or `failed` with a bounded reason.
     async fn settle_turn(&self, claim: TurnClaim, failed: bool, reason: &str) -> AppResult<bool>;
     /// Settle a turn whose admission came back stale or unavailable with the reason that
@@ -164,7 +170,14 @@ impl<Q: RoomTurnQueue, A: RoomTurnAdmitter> RoomTurns<Q, A> {
             return Ok(());
         }
         let input = self.queue.turn_input(&turn).await?;
-        let result = self.admitter.admit(admission_request(&turn, input)?).await;
+        let result = match turn.actor {
+            super::binding::BindingRunAs::User(_) => {
+                self.admitter.admit(admission_request(&turn, input)?).await
+            }
+            super::binding::BindingRunAs::StandIn(_) => {
+                self.queue.admit_sandbox_turn(&turn, &input).await
+            }
+        };
         match classify(result) {
             Classified::Settled(BindingOutcome::Admitted(_)) => {
                 if let Some(admitted) = &self.admitted {
@@ -244,7 +257,7 @@ fn admission_request(
         selection: None,
         history_session: None,
         company_id: company,
-        actor: turn.actor,
+        actor: turn.actor.require_user()?,
         association: RelatedAssociation::Thread {
             target: crate::entities::address::AddressTarget::Desk(turn.room),
             thread_id: RelatedThreadId::new(turn.thread),

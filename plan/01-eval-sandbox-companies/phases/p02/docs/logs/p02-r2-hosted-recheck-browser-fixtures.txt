@@ -1,0 +1,8 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 2 tests
+test adapters::http::pages::workflow_decision::tests::decision_browser_markup_and_closed_draft_recovery ... ok
+test adapters::http::routes::ui::stream_tests::message_source_tests::source_message_outside_window_is_exact_and_authorized ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 6548 filtered out; finished in 1.10s
+

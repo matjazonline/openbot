@@ -1,0 +1,53 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 2.62s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-88e963ee157f2b28)
+
+running 40 tests
+test adapters::http::routes::onboarding::tests::onboarding_pages_render_each_step ... ok
+test adapters::http::routes::onboarding::authorization_tests::onboarding_page_hides_foreign_companies_and_refuses_members ... ok
+test adapters::http::routes::onboarding::authorization_tests::sandbox_visibility_production_onboarding_refuses_a_current_sandbox_owner ... ok
+test adapters::http::routes::onboarding::authorization_tests::onboarding_submission_key_is_required_and_denials_propagate ... ok
+test adapters::http::routes::onboarding::authorization_tests::delegated_admin_routes_onboarding_hides_from_leads_and_admins ... ok
+test adapters::http::routes::onboarding::tests::agent_direct_address_onboarding_completion_reads_back_the_principal ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_authorization_permitted_matches_apply ... ok
+test adapters::persistence::company::sandbox::tests::identity_quota::sandbox_identity_maps_only_local_standins_and_source_people ... ok
+test adapters::persistence::company::sandbox::tests::identity_quota::sandbox_quota_same_source_competing_creators_leave_one_winner ... ok
+test adapters::http::routes::connection_levels::tests::sandbox_company_route_tests::sandbox_visibility_direct_ui_marks_only_an_operator_interactive_sandbox ... ok
+test adapters::persistence::company::sandbox::tests::identity_quota::sandbox_quota_competing_sources_share_the_deployment_limit ... ok
+test adapters::persistence::company::sandbox::tests::sandbox_auth_creator_cannot_write_a_skill_above_the_ceiling ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_creates_every_kind_in_one_operation_and_replans_to_nothing ... ok
+test adapters::persistence::company::sandbox::tests::sandbox_auth_entry_revocation_and_ceiling_share_one_gate ... ok
+test adapters::persistence::department::tests::blueprint_export::blueprint_export_refuses_to_copy_restricted_skill_text ... ok
+test adapters::persistence::department::tests::blueprint_apply_competing::blueprint_apply_competing_a_role_removed_while_waiting_refuses_the_apply_whole ... ok
+test adapters::persistence::company::sandbox::tests::sandbox_model_enforces_kind_provenance_slug_and_root ... ok
+test adapters::persistence::company::sandbox::tests::sandbox_model_content_fence_bounds_internal_knowledge_and_messages ... ok
+test adapters::persistence::company::sandbox::tests::sandbox_visibility_keeps_company_lists_and_attribution_production_only ... ok
+test adapters::persistence::onboarding::tests::agent_default_desk_onboarding_taken_address_rejects_and_commits_nothing ... ok
+test adapters::persistence::onboarding::tests::agent_default_desk_onboarding_names_the_department_on_a_resubmission ... ok
+test adapters::persistence::onboarding::tests::agent_default_desk_onboarding_creates_and_replays_the_first_department ... ok
+test adapters::persistence::onboarding::tests::agent_default_desk_onboarding_without_a_keyed_model_is_rejected ... ok
+test adapters::persistence::onboarding::tests::department_lead_desk_onboarding_address_collision_with_an_agent_is_rejected ... ok
+test adapters::persistence::onboarding::tests::onboarding_cancellation_drops_provider_and_releases_company_lock ... ok
+test adapters::persistence::onboarding::tests::onboarding_denials_and_invalid_selection_have_no_provider_effects ... ok
+test adapters::persistence::onboarding::tests::onboarding_library_model_lookup_failure_remains_an_infrastructure_error ... ok
+test adapters::persistence::onboarding::tests::onboarding_new_key_after_rename_creates_a_fresh_principal ... ok
+test application::use_cases::channel::tests::address_slug_onboarding_names_are_unchanged_by_the_shared_helper ... ok
+test application::use_cases::company::tests::company_crud_flow_works ... ok
+test application::use_cases::company::tests::only_the_owner_may_update_or_delete_and_everyone_else_is_told_nothing ... ok
+test adapters::persistence::onboarding::tests::onboarding_new_owner_with_new_key_does_not_replay_the_previous_owners_command ... ok
+test adapters::persistence::onboarding::tests::onboarding_one_connection_progresses_with_real_custom_library_and_competitor ... ok
+test adapters::persistence::onboarding::tests::onboarding_provider_failure_releases_transaction_for_retry ... ok
+test adapters::persistence::onboarding::tests::onboarding_same_key_custom_competitors_wait_for_company_and_generate_once ... ok
+test adapters::persistence::onboarding::tests::onboarding_same_key_replays_and_new_key_after_agent_rename_is_fresh ... ok
+test adapters::persistence::onboarding::tests::onboarding_second_principal_workflow_error_rolls_back_every_effect ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_park_records_standin_review_without_email_or_opt_out ... ok
+test adapters::persistence::onboarding::tests::onboarding_selection_is_bounded_and_custom_fields_are_paired ... ok
+test adapters::persistence::onboarding::tests::onboarding_prompt_and_operation_timeouts_cancel_and_allow_retry ... ok
+
+test result: ok. 40 passed; 0 failed; 0 ignored; 0 measured; 6467 filtered out; finished in 33.27s
+

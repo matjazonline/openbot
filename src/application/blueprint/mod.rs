@@ -48,6 +48,7 @@ pub struct BlueprintUseCases {
     reads: Arc<dyn BlueprintReads>,
     administration: Arc<dyn AdministrationPersistence>,
     writes: Arc<dyn BlueprintApply>,
+    sandbox_setup: Option<Arc<dyn crate::application::ports::sandbox_setup::SandboxSetup>>,
     spam: SpamScanning,
     /// Plan reads each shipped template's role requirements (plan 10 p04).
     deployment: BlueprintDeployment,
@@ -65,9 +66,24 @@ impl BlueprintUseCases {
             reads,
             administration,
             writes,
+            sandbox_setup: None,
             spam,
             deployment,
         }
+    }
+
+    pub fn with_sandbox_setup(
+        mut self,
+        service: Arc<dyn crate::application::ports::sandbox_setup::SandboxSetup>,
+    ) -> Self {
+        self.sandbox_setup = Some(service);
+        self
+    }
+
+    pub fn sandbox_setup(
+        &self,
+    ) -> Option<&dyn crate::application::ports::sandbox_setup::SandboxSetup> {
+        self.sandbox_setup.as_deref()
     }
 
     /// 01D: the document of a unit the person manages, in the requested encoding. Anyone else,

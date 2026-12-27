@@ -1,0 +1,73 @@
+    Blocking waiting for file lock on build directory
+    Checking open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+error[E0034]: multiple applicable items in scope
+   --> src/adapters/persistence/company/sandbox_tests.rs:133:10
+    |
+133 |         .get_by_id(sandbox.id)
+    |          ^^^^^^^^^ multiple `get_by_id` found
+    |
+note: candidate #1 is defined in an impl of the trait `application::use_cases::company::CompanyPersistence` for the type `persistence::PostgresPersistence`
+   --> src/adapters/persistence/company.rs:166:1
+    |
+166 | #[async_trait]
+    | ^^^^^^^^^^^^^^
+note: candidate #2 is defined in an impl of the trait `application::use_cases::user::ports::UserPersistence` for the type `persistence::PostgresPersistence`
+   --> src/adapters/persistence/user.rs:144:1
+    |
+144 | #[async_trait]
+    | ^^^^^^^^^^^^^^
+help: disambiguate the method for candidate #1
+    |
+131 ~     let loaded = application::use_cases::company::CompanyPersistence::get_by_id(&setup
+132 +         .persistence, sandbox.id)
+    |
+help: disambiguate the method for candidate #2
+    |
+131 ~     let loaded = application::use_cases::user::ports::UserPersistence::get_by_id(&setup
+132 +         .persistence, sandbox.id)
+    |
+
+error[E0034]: multiple applicable items in scope
+   --> src/adapters/persistence/company/sandbox_tests.rs:226:14
+    |
+226 |             .get_by_id(sandbox.id)
+    |              ^^^^^^^^^ multiple `get_by_id` found
+    |
+note: candidate #1 is defined in an impl of the trait `application::use_cases::company::CompanyPersistence` for the type `persistence::PostgresPersistence`
+   --> src/adapters/persistence/company.rs:166:1
+    |
+166 | #[async_trait]
+    | ^^^^^^^^^^^^^^
+note: candidate #2 is defined in an impl of the trait `application::use_cases::user::ports::UserPersistence` for the type `persistence::PostgresPersistence`
+   --> src/adapters/persistence/user.rs:144:1
+    |
+144 | #[async_trait]
+    | ^^^^^^^^^^^^^^
+help: disambiguate the method for candidate #1
+    |
+224 ~         application::use_cases::company::CompanyPersistence::get_by_id(&setup
+225 +             .persistence, sandbox.id)
+    |
+help: disambiguate the method for candidate #2
+    |
+224 ~         application::use_cases::user::ports::UserPersistence::get_by_id(&setup
+225 +             .persistence, sandbox.id)
+    |
+
+error[E0560]: struct `persistence::workflow::decisions::Reviewer` has no field named `email`
+  --> src/adapters/persistence/workflow/decision_card_audience_tests.rs:66:13
+   |
+66 |             email: "reviewer@example.test".into(),
+   |             ^^^^^ `persistence::workflow::decisions::Reviewer` does not have this field
+   |
+   = note: available fields are: `notice`
+
+error[E0560]: struct `persistence::workflow::decisions::Reviewer` has no field named `decision_email`
+  --> src/adapters/persistence/workflow/decision_card_audience_tests.rs:67:13
+   |
+67 |             decision_email: false,
+   |             ^^^^^^^^^^^^^^ `persistence::workflow::decisions::Reviewer` does not have this field
+   |
+   = note: available fields are: `notice`
+
+Stopped stale compile after capturing errors that were fixed in the working tree; current test compile will check the corrected source.

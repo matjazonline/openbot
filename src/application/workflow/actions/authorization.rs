@@ -144,7 +144,7 @@ pub(crate) fn validate_run_authority(
         || subject.invocation.as_uuid().is_nil()
         || authority.action.argument_digest() != &subject.argument_digest
         || authority.bundle.company_id() != scope.company
-        || request.context.actor != authority.actor.user_id()
+        || request.context.actor != authority.actor.user_id().into()
         || authority.resources.len() > 256
     {
         return Err(denied());

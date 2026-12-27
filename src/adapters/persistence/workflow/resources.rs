@@ -1,5 +1,7 @@
 use super::*;
-use crate::application::workflow::binding::{ResourceDirectory, ResourceStatus, validate_resource};
+use crate::application::workflow::binding::{
+    ResourceDirectory, ResourceReadiness, ResourceStatus, validate_resource,
+};
 
 /// HTTP connections, company MCP connections and the company's built-in messaging resource
 /// (identified by the company itself) are the supported resource owners. Supported contracts
@@ -445,10 +447,16 @@ async fn jev_binding_models(
     for (slot, models) in crate::application::workflow::jev::required_models(configuration.bundle)?
     {
         let id = configuration.resources.get(&slot).ok_or_else(missing)?;
-        let connection = jev::connection_on(tx, configuration.company, id.as_uuid())
+        let status = jev::status_on(tx, configuration.company, id.as_uuid())
             .await?
             .ok_or_else(jev::revoked)?;
-        if !connection.enabled || !models.is_subset(&connection.models) {
+        if status.readiness != ResourceReadiness::Ready
+            || !models.iter().all(|model| {
+                status
+                    .supported_contracts
+                    .contains(&model.resource_contract())
+            })
+        {
             return Err(jev::revoked());
         }
     }

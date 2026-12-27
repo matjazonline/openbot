@@ -120,20 +120,40 @@ pub(crate) async fn update_channel_on(
     request: &ChannelUpdate,
     budget: EditBudget,
 ) -> AppResult<i64> {
+    edit_on(tx, request, budget, None).await
+}
+
+pub(in crate::adapters::persistence) async fn update_setup_channel_on(
+    tx: &mut Transaction<'_, Postgres>,
+    request: &ChannelUpdate,
+    budget: EditBudget,
+    proof: &super::company::sandbox::BindingSetupAuthority,
+) -> AppResult<i64> {
+    edit_on(tx, request, budget, Some(proof)).await
+}
+
+async fn edit_on(
+    tx: &mut Transaction<'_, Postgres>,
+    request: &ChannelUpdate,
+    budget: EditBudget,
+    proof: Option<&super::company::sandbox::BindingSetupAuthority>,
+) -> AppResult<i64> {
     bound_statements_on(tx, budget).await?;
     let company = CompanyId::new(request.company_id);
-    sqlx::query_scalar::<_, Uuid>("SELECT id FROM users WHERE id=$1 FOR SHARE")
-        .bind(request.actor.user_id())
-        .fetch_optional(&mut **tx)
-        .await?
-        .ok_or_else(channel_not_found)?;
-    super::workflow::authority::authorize_person_with_locks(
-        tx,
-        company,
-        request.actor,
-        super::workflow::row_locks::RowLocks::Wait,
-    )
-    .await?;
+    if proof.is_none() {
+        sqlx::query_scalar::<_, Uuid>("SELECT id FROM users WHERE id=$1 FOR SHARE")
+            .bind(request.actor.user_id())
+            .fetch_optional(&mut **tx)
+            .await?
+            .ok_or_else(channel_not_found)?;
+        super::workflow::authority::authorize_person_with_locks(
+            tx,
+            company,
+            request.actor,
+            super::workflow::row_locks::RowLocks::Wait,
+        )
+        .await?;
+    }
     // Company serialization stabilizes ownership. Do not lock the desk row before
     // its gate: an ingress holding a read gate may still need to update that row.
     let current = super::department_desks::desk_ownership_on(tx, company, request.channel_id)
@@ -141,14 +161,20 @@ pub(crate) async fn update_channel_on(
         .ok_or_else(channel_not_found)?;
     let destination = request.write.department_id.filter(|unit| *unit != current);
     for unit in std::iter::once(current).chain(destination) {
-        super::administration::management_role_on(
-            tx,
-            request.actor.user_id(),
-            company,
-            crate::application::ports::administration::ManagementTarget::Unit(unit),
-        )
-        .await?
-        .ok_or_else(channel_not_found)?;
+        if let Some(proof) = proof {
+            proof
+                .verify_unit_on(tx, company, request.actor, unit)
+                .await?;
+        } else {
+            super::administration::management_role_on(
+                tx,
+                request.actor.user_id(),
+                company,
+                crate::application::ports::administration::ManagementTarget::Unit(unit),
+            )
+            .await?
+            .ok_or_else(channel_not_found)?;
+        }
     }
     let department = prelock_ownership_on(
         tx,
