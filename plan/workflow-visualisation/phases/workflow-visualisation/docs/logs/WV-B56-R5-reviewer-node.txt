@@ -1,0 +1,13 @@
+✔ agent history loads within the run pane while the outer window stays still (8008.011ms)
+✔ pending explicit history selection survives repeated refreshes with the current authority (3599.483292ms)
+✔ pending history does not reclaim focus after a newer action, explicit blur or background click (6634.884417ms)
+✔ a fresh history response cannot restore focus to a withdrawn Inspect button (2215.486041ms)
+✔ fresh scoped tool and history reads restore only matching open disclosures (3705.252875ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 24723.520833

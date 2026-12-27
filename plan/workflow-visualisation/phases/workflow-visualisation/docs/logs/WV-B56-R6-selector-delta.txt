@@ -1,0 +1,75 @@
+diff --git a/scripts/tests/gmail-batch3-browser.mjs b/scripts/tests/gmail-batch3-browser.mjs
+index 76613a3c..91ba7af9 100644
+--- a/scripts/tests/gmail-batch3-browser.mjs
++++ b/scripts/tests/gmail-batch3-browser.mjs
+@@ -23,7 +23,8 @@ try {
+     }, { timeout: 12000 }).toContain(state);
+   }
+   async function openStep(name) {
+-    await runBody.locator('summary').filter({ has: page.getByText(name, { exact: true }) }).click();
++    await runBody.locator('details[data-run-execution] > summary')
++      .filter({ has: page.getByText(name, { exact: true }) }).click();
+   }
+   async function start(label = 'Start', confirm = false) {
+     const previous = page.url();
+@@ -132,7 +133,8 @@ try {
+     await baseline.route('**/*', route => route.request().url().startsWith(origin) ? route.continue() : route.abort());
+     await baseline.goto(replyUrl);
+     const oldBody = baseline.locator('#run-body');
+-    await oldBody.locator('summary').filter({ has: baseline.getByText('save', { exact: true }) }).click();
++    await oldBody.locator('details[data-run-execution] > summary')
++      .filter({ has: baseline.getByText('save', { exact: true }) }).click();
+     await expect(oldBody).toContainText('Canary reply body for Thursday');
+     await baseline.evaluate(() => {
+       for (const element of document.querySelectorAll('[hx-history="false"]')) {
+diff --git a/src/adapters/http/routes/ui_integrations_gmail_repair_tests.rs b/src/adapters/http/routes/ui_integrations_gmail_repair_tests.rs
+index c6c18aa5..9b49ab69 100644
+--- a/src/adapters/http/routes/ui_integrations_gmail_repair_tests.rs
++++ b/src/adapters/http/routes/ui_integrations_gmail_repair_tests.rs
+@@ -821,10 +821,7 @@ async fn browser_gmail_batch3_reply_and_history_after_clearance_loss() {
+         entities::access_level::AccessLevel,
+         use_cases::company_invite::{CompanyInvitePersistence, MemberLevelChange},
+     };
+-    use axum::{
+-        extract::Path,
+-        routing::{get as route_get, post},
+-    };
++    use axum::{extract::Path, routing::post};
+     use std::time::Duration;
+     for theme in ["dark", "light"] {
+         let journey = Box::pin(Journey::for_app(DRAFT_APP)).await;
+@@ -864,33 +861,7 @@ async fn browser_gmail_batch3_reply_and_history_after_clearance_loss() {
+         let routes = owner_api
+             .router
+             .clone()
+-            .route(
+-                "/assets/htmx-2.0.4.min.js",
+-                route_get(|| async {
+-                    (
+-                        [(header::CONTENT_TYPE, "text/javascript")],
+-                        include_str!("../../../../assets/htmx-2.0.4.min.js"),
+-                    )
+-                }),
+-            )
+-            .route(
+-                "/assets/htmx-ext-sse-2.2.3.js",
+-                route_get(|| async {
+-                    (
+-                        [(header::CONTENT_TYPE, "text/javascript")],
+-                        include_str!("../../../../assets/htmx-ext-sse-2.2.3.js"),
+-                    )
+-                }),
+-            )
+-            .route(
+-                "/assets/app.css",
+-                route_get(|| async {
+-                    (
+-                        [(header::CONTENT_TYPE, "text/css")],
+-                        include_str!("../../../../assets/app.css"),
+-                    )
+-                }),
+-            )
++            .merge(crate::adapters::http::routes::assets::router())
+             // Synthetic clearance change, kept outside the production router.
+             .route(
+                 "/__fixture/clearance/{run}",

@@ -1,0 +1,79 @@
+   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz)
+error[E0252]: the name `registry` is defined multiple times
+   --> src/application/workflow/authoring/tests.rs:208:5
+    |
+  4 | use crate::application::workflow::registry::{self, TYPES};
+    |                                              ---- previous import of the module `registry` here
+...
+208 | use crate::application::workflow::registry;
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `registry` reimported here
+    |
+    = note: `registry` must be defined only once in the type namespace of this module
+
+warning: unused import: `crate::application::workflow::registry`
+   --> src/application/workflow/authoring/tests.rs:208:5
+    |
+208 | use crate::application::workflow::registry;
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0599]: no method named `get` found for type `u64` in the current scope
+  --> src/adapters/http/routes/workflows/ui/runs/map_tests.rs:41:43
+   |
+41 |                 &current.summary.revision.get().to_string(),
+   |                                           ^^^
+   |
+   = help: items from traits can only be used if the trait is implemented and in scope
+   = note: the following traits define an item `get`, perhaps you need to implement one of them:
+           candidate #1: `application::integrations::management::AccountRepository`
+           candidate #2: `application::ports::connect_card_sessions::ConnectCardSessions`
+           candidate #3: `application::ports::department::DepartmentPersistence`
+           candidate #4: `application::use_cases::schedule::SchedulePersistence`
+help: there is a method `ge` with a similar name, but with different arguments
+  --> /rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library/core/src/cmp.rs:1476:4
+
+error[E0308]: mismatched types
+   --> src/adapters/http/routes/workflows/ui/runs/map_tests.rs:37:9
+    |
+ 34 |     let Html(preview) = authoring::save_for_fixture(
+    |                         --------------------------- arguments to this function are incorrect
+...
+ 37 |         f.query(),
+    |         ^^^^^^^^^ expected `CompanyQuery`, found a different `CompanyQuery`
+    |
+    = note: `CompanyQuery` and `CompanyQuery` have similar names, but are actually distinct types
+note: `CompanyQuery` is defined in module `crate::adapters::http::routes::workflows::ui::runs` of the current crate
+   --> src/adapters/http/routes/workflows/ui/runs/mod.rs:209:1
+    |
+209 | pub struct CompanyQuery {
+    | ^^^^^^^^^^^^^^^^^^^^^^^
+note: `CompanyQuery` is defined in module `crate::adapters::http::routes::workflows::ui::authoring` of the current crate
+   --> src/adapters/http/routes/workflows/ui/authoring/mod.rs:204:1
+    |
+204 | pub struct CompanyQuery {
+    | ^^^^^^^^^^^^^^^^^^^^^^^
+note: function defined here
+   --> src/adapters/http/routes/workflows/ui/authoring/mod.rs:55:21
+    |
+ 55 | pub(super) async fn save_for_fixture(
+    |                     ^^^^^^^^^^^^^^^^
+...
+ 58 |     query: Query<CompanyQuery>,
+    |     --------------------------
+
+error[E0599]: no method named `get` found for type `u64` in the current scope
+  --> src/adapters/http/routes/workflows/ui/runs/map_tests.rs:73:55
+   |
+73 |             expected_revision: draft.summary.revision.get(),
+   |                                                       ^^^
+   |
+   = help: items from traits can only be used if the trait is implemented and in scope
+   = note: the following traits define an item `get`, perhaps you need to implement one of them:
+           candidate #1: `application::integrations::management::AccountRepository`
+           candidate #2: `application::ports::connect_card_sessions::ConnectCardSessions`
+           candidate #3: `application::ports::department::DepartmentPersistence`
+           candidate #4: `application::use_cases::schedule::SchedulePersistence`
+help: there is a method `ge` with a similar name, but with different arguments
+  --> /rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library/core/src/cmp.rs:1476:4
+

@@ -1,0 +1,23 @@
+Command: real_tools
+
+running 1 test
+PASS the real tool run uses the final shipped exploration script byte-for-byte
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::autonomous_graph::descendants::history_continuation::agent_history_continuation_two_real_approval_rounds_and_competing_reviewers_preserve_one_exchange has been running for over 60 seconds
+Error: The production activation response did not arrive
+    at Timeout._onTimeout (/private/tmp/wviz-01a2b1b4/b56-r3/tool-browser.cjs:17:29)
+    at listOnTimeout (node:internal/timers:685:17)
+    at process.processTimers (node:internal/timers:618:7)
+
+thread 'adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::autonomous_graph::descendants::history_continuation::agent_history_continuation_two_real_approval_rounds_and_competing_reviewers_preserve_one_exchange' (15127617) panicked at src/adapters/persistence/workflow/jev_end_to_end_tests.rs:288:5:
+workflow browser probe failed: completed-tools
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::autonomous_graph::descendants::history_continuation::agent_history_continuation_two_real_approval_rounds_and_competing_reviewers_preserve_one_exchange ... FAILED
+
+failures:
+
+failures:
+    adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::autonomous_graph::descendants::history_continuation::agent_history_continuation_two_real_approval_rounds_and_competing_reviewers_preserve_one_exchange
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6512 filtered out; finished in 98.64s
+
+Exit status: 101

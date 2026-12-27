@@ -1,0 +1,7 @@
+The full runner had already spawned its library subprocess when the final R5 exact-native repeat replaced the on-disk executable at the same Cargo path.
+Existing older full-run subprocess text mapping
+COMMAND     PID  USER   FD   TYPE DEVICE  SIZE/OFF                NODE NAME
+open_bots 56686 mac03  txt    REG   1,24 677042400            10995948 /Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/target/debug/deps/open_bots-c5619a10125f30c1
+Exact-final executable on disk
+inode 11280618 size 677042400 modified 2026-12-27 01:04:38 +0100 path target/debug/deps/open_bots-c5619a10125f30c1
+The direct bundle and scoped final checks run the newer executable. Later cargo invocations in the original full runner may reuse final source when their turn starts.

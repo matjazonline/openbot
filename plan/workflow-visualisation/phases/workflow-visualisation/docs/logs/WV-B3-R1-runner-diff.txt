@@ -1,0 +1,9 @@
+Test inventory before: 6507
+Test inventory after: 6511
+Tests removed or renamed: 0
+Tests added: 4
++ adapters::http::pages::workflow_authoring::graph::tests::long_stage_discloses_fifty_original_steps_and_keeps_marks_by_id
++ adapters::http::pages::workflow_authoring::graph::tests::wide_and_oversized_forks_keep_labelled_routes_and_the_shared_review_visible
++ application::workflow::authoring::tests::stages_keep_short_chains_expanded_and_fold_long_chains_in_route_order
++ application::workflow::authoring::tests::stages_stop_at_distinct_error_join_and_effect_boundaries
+PASS: all previous names retained and the four new stage tests discovered

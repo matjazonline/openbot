@@ -1,0 +1,57 @@
+Isolated reruns in the owned c fixture under the actual network guard.
+c|C|C|Ä|on
+Both tested implementations and the init schema match the base checkout.
+Command: scripts/test-network-isolation.sh target/debug/open_bots-lib.wv-b56-r4 --exact adapters::persistence::auth_attempts::tests::security_auth_limits_login_counter_is_shared_and_success_resets_it
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 1 test
+
+thread 'adapters::persistence::auth_attempts::tests::security_auth_limits_login_counter_is_shared_and_success_resets_it' (15196098) panicked at src/adapters/persistence/auth_attempts.rs:697:9:
+assertion `left == right` failed
+  left: 1
+ right: 5
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test adapters::persistence::auth_attempts::tests::security_auth_limits_login_counter_is_shared_and_success_resets_it ... FAILED
+
+failures:
+
+failures:
+    adapters::persistence::auth_attempts::tests::security_auth_limits_login_counter_is_shared_and_success_resets_it
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6512 filtered out; finished in 6.20s
+
+Command: scripts/test-network-isolation.sh target/debug/open_bots-lib.wv-b56-r4 --exact adapters::persistence::auth_attempts::tests::security_auth_limits_unicode_registration_aliases_share_budget_and_code_digest
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 1 test
+
+thread 'adapters::persistence::auth_attempts::tests::security_auth_limits_unicode_registration_aliases_share_budget_and_code_digest' (15196335) panicked at src/adapters/persistence/auth_attempts.rs:543:9:
+case alias confirmation failed: Err(BadRequest("Invalid or expired confirmation code"))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test adapters::persistence::auth_attempts::tests::security_auth_limits_unicode_registration_aliases_share_budget_and_code_digest ... FAILED
+
+failures:
+
+failures:
+    adapters::persistence::auth_attempts::tests::security_auth_limits_unicode_registration_aliases_share_budget_and_code_digest
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6512 filtered out; finished in 3.26s
+
+Command: scripts/test-network-isolation.sh target/debug/open_bots-lib.wv-b56-r4 --exact adapters::persistence::database_query_health::tests::database_snapshot_executes_or_reports_that_the_library_needs_preloading
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 1 test
+
+thread 'adapters::persistence::database_query_health::tests::database_snapshot_executes_or_reports_that_the_library_needs_preloading' (15196463) panicked at src/adapters/persistence/database_query_health.rs:272:17:
+assertion failed: !snapshot.utility_tracking
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test adapters::persistence::database_query_health::tests::database_snapshot_executes_or_reports_that_the_library_needs_preloading ... FAILED
+
+failures:
+
+failures:
+    adapters::persistence::database_query_health::tests::database_snapshot_executes_or_reports_that_the_library_needs_preloading
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6512 filtered out; finished in 2.60s
+
+Exit status: 1

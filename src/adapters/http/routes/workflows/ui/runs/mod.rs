@@ -11,11 +11,13 @@ use crate::application::workflow::board::{BoardWindow, RunBoardScope};
 use crate::application::workflow::reads::{
     MAX_BINDING_OPTIONS, MAX_LISTED, PageRequest, RunFilter, RunLineage, RunStateName, RunSummary,
 };
-use crate::application::workflow::run_views::RunView;
+use crate::application::workflow::run_views::{RunReadScope, RunView};
 use crate::domain::workflow::{RunId, WorkflowBindingId, WorkflowId};
 use axum::extract::{Path, Query};
 use serde::Deserialize;
-use std::collections::{BTreeMap, HashMap};
+#[cfg(test)]
+use std::collections::BTreeMap;
+use std::collections::HashMap;
 
 mod controls;
 mod events;
@@ -217,31 +219,6 @@ fn state_filter(state: Option<&str>) -> Option<String> {
         .map(|state| state.as_str().to_owned())
 }
 
-/// The graph's progress marks: a step whose newest activation finished is done; one that has not
-/// is current while the run goes on and stopped once it has ended; a failed run's newest step
-/// failed.
-fn marks(view: &RunView) -> BTreeMap<String, pages::NodeMark> {
-    let mut marks = BTreeMap::new();
-    let ended = pages::run_ended(&view.detail.summary.state);
-    // Oldest first, so a later activation of a step decides its mark.
-    for execution in view.detail.executions.iter().rev() {
-        let mark = if execution.completed_at.is_some() {
-            pages::NodeMark::Done
-        } else if ended {
-            pages::NodeMark::Stopped
-        } else {
-            pages::NodeMark::Current
-        };
-        marks.insert(execution.step.clone(), mark);
-    }
-    if view.detail.summary.state == "failed"
-        && let Some(newest) = view.detail.executions.first()
-    {
-        marks.insert(newest.step.clone(), pages::NodeMark::Failed);
-    }
-    marks
-}
-
 impl Ui {
     /// The run, when the caller may see it: the company is one they manage (`self.company`
     /// first), and the run's channel is one they can see. Anything else is not found.
@@ -296,22 +273,45 @@ impl Ui {
 
     /// What a pane renders from, for a run the caller may see.
     async fn pane_parts(&self, company: Uuid, run: Uuid) -> AppResult<PaneParts> {
-        let view = self.visible_run(company, run).await?;
+        let mut view = self.visible_run(company, run).await?;
+        let company_id = super::company(company);
+        let run_id = RunId::new(run);
         let bundle = self
             .engine
             .run_views()
-            .run_bundle(super::company(company), RunId::new(run))
+            .run_bundle(company_id, run_id)
             .await?;
         let graph_html = match bundle {
-            Some(bundle) => pages::workflow_graph_view(
-                &workflow_graph(bundle.compiled().graph().definition()),
-                &marks(&view),
-            ),
-            None => String::new(),
+            Some(bundle) => {
+                let compiled = bundle.compiled();
+                let definition = compiled.graph().definition();
+                if !view.payload_restricted && definition.steps.keys().any(|id| compiled.rule(id).is_some()) {
+                    // Rule details are configuration payload read from the pinned bundle.
+                    // Check current clearance after loading it, as step history does.
+                    let visibility = self.engine.run_views().run_visibility(RunReadScope {
+                        company: company_id,
+                        run: run_id,
+                        viewer: self.actor()?,
+                    }).await?.ok_or_else(|| AppError::NotFound("Workflow run not found".into()))?;
+                    view.project(visibility);
+                }
+                pages::workflow_run_graph(
+                    &workflow_graph(definition),
+                    &view,
+                    company,
+                    (!view.payload_restricted).then_some(compiled),
+                )
+            }
+            None => r#"<p class="text-sm opacity-70">The workflow map is unavailable because this run's saved workflow bundle is missing.</p>"#.to_owned(),
         };
         let people = self.people(company).await?;
         let calls = self
-            .call_access(company, &view.channel_calls, view.called_by.as_ref())
+            .call_access(
+                company,
+                &view.channel_calls,
+                view.called_by.as_ref(),
+                &view.children,
+            )
             .await?;
         Ok(PaneParts {
             view,
@@ -329,6 +329,7 @@ impl Ui {
         company: Uuid,
         calls: &crate::application::workflow::channel_call_views::ChannelCallPage,
         origin: Option<&crate::application::workflow::channel_call_views::ChannelCallOrigin>,
+        children: &[crate::application::workflow::run_views::ChildRun],
     ) -> AppResult<pages::CallAccess> {
         use crate::application::workflow::RelatedChannelId;
         let company_id = super::company(company);
@@ -338,6 +339,8 @@ impl Ui {
         let runs = calls
             .items
             .iter()
+            // The final batched child read is newer than the call page's copy of this level.
+            .filter(|call| !children.iter().any(|child| child.run == call.child))
             .map(|call| (call.child, call.child_association, call.child_readable))
             .chain(origin.map(|origin| {
                 (
@@ -345,7 +348,12 @@ impl Ui {
                     origin.caller_association,
                     origin.caller_readable,
                 )
-            }));
+            }))
+            .chain(
+                children
+                    .iter()
+                    .map(|child| (child.run, child.association, child.payload_visible)),
+            );
         for (run, association, readable) in runs {
             if readable && visibility.allows(association).await? {
                 access.runs.insert(run.as_uuid());
@@ -1022,7 +1030,9 @@ async fn step(
     if query.calendar_after.is_some() {
         return Ok(Html(calendar.unwrap_or_default()));
     }
-    let calls = ui.call_access(company, &step.channel_calls, None).await?;
+    let calls = ui
+        .call_access(company, &step.channel_calls, None, &step.children)
+        .await?;
     let mut body = pages::run_step_body(&pages::StepBodyView {
         company_id: company,
         run,

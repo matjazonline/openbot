@@ -1,0 +1,3 @@
+Darwin network guard against the owned loopback PostgreSQL cluster
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+1

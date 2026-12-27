@@ -1,0 +1,14 @@
+Pre-existing Doop timeout investigation and affected scope
+ 1:15  up 12 days,  3:11, 11 users, load averages: 12.48 13.01 10.36
+10
+Exact current first scoped timing failure
+document timed out: Some(("running", None, ["edit", "verify_created_canvas", "created_canvas", "read_created", "verify_created_workspace", "created", "create", "verify_workspace", "verify_bot", "profile", "canonical"])); calls=["get_profile", "create_canvas", "get_canvas", "get_canvas", "get_frame"]
+Prior repository review matching the same edit-attempt timeout signature lives in plan/.archive/ui-department/phases/ws2/docs/agent-review-findings.md under UI-DEP-WS2-B10-R3.
+The archived evidence of the matching edit state and final get_frame call predates workflow visualisation.
+document timed out RUN=253f559f-6458-4a8b-8e05-9256aecb15c7: Some(("running", None, ["edit", "verify_created_canvas", "created_canvas", "read_created", "verify_created_workspace", "created", "create", "verify_workspace", "verify_bot", "profile", "canonical"])); calls=["get_profile", "create_canvas", "get_canvas", "get_canvas", "get_frame"]
+The archived learning records the already observed missed-lease-renewal failure under CPU load above the core count. Doop implementations and the worker runtime are unchanged.
+Workflow application and persistence diff against the B5 checkpoint. The listed changes are test fixtures.
+ .../workflow/agent_history_continuation_tests.rs   | 30 +++++++++++++++++-----
+ .../persistence/workflow/jev_end_to_end_tests.rs   | 26 ++++++++++++++-----
+ .../workflow/run_step_tool_calls_tests.rs          | 11 +++++++-
+ 3 files changed, 53 insertions(+), 14 deletions(-)

@@ -1,0 +1,48 @@
+# Run from repository root with python3.
+import tempfile,subprocess,pathlib
+def spans(file,*ranges):
+ lines=pathlib.Path(file).read_text().splitlines(True)
+ return ''.join(''.join(lines[start-1:stop]) for start,stop in ranges)
+src=spans('src/application/workflow/authoring/graph.rs',(2,58),(113,322))
+src+="""
+pub struct CompiledWorkflow;
+fn rule_details(_: &GraphNode, _: &CompiledWorkflow) -> String { unreachable!() }
+// Safe generated IDs only. This probe makes no claims about escaping or authorization.
+fn escape_html_text(s: &str) -> String { s.into() }
+fn escape_html_attr(s: &str) -> String { s.into() }
+mod view {
+use super::*;
+"""
+src+=spans('src/adapters/http/pages/workflow_authoring/graph/mod.rs',(14,584),(720,727))
+src+="""
+}
+fn main(){
+ for id in ["ZUSAMMENFASSUNG_ERSTELLEN","WWWWWWWWWWWWWWWWWWWWWWWWWW"]{
+    let kinds=BTreeMap::from([(id,"data.map"),("route","decision.rule"),("end","decision.human")]);
+    let edges:Vec<_>=[(id,"route","success"),("route","end","manual"),("route",END_NODE,"auto"),("end",END_NODE,"accept"),("end",END_NODE,"reject")].iter().map(|&(from,to,label)|GraphEdge{from:from.into(),to:to.into(),kind:if label=="success"{GraphEdgeKind::Success}else{GraphEdgeKind::Choice},label:label.into()}).collect();
+    let graph=layout_graph(id,&kinds,edges);
+    println!("{}",view::workflow_graph_view(&graph,&BTreeMap::new(),None));
+ }
+}
+"""
+with tempfile.TemporaryDirectory(dir=pathlib.Path(__file__).parent) as tmp:
+ binary=pathlib.Path(tmp)/'probe'
+ subprocess.run(['rustc','--edition','2024','-Awarnings','-o',binary,'-'],input=src,text=True,check=True)
+ html=subprocess.check_output([binary],text=True)
+subprocess.run(['node','-e',"""
+const {chromium}=require('playwright-core');
+(async()=> {
+const browser=await chromium.launch({channel:'chrome',headless:true});
+try {
+const page=await browser.newPage();
+await page.setContent('<!doctype html><html data-theme="light"><body>'+require('fs').readFileSync(0,'utf-8')+'</body></html>');
+await page.addStyleTag({path:'assets/app.css'});
+const widths=await page.evaluate(()=>[...document.querySelectorAll('[data-workflow-map]')].map(map=>{
+ const el=map.querySelector('svg g:has(>title)>text');
+ const b=el.getBBox(), rect=el.previousElementSibling.getBBox();
+ return {text: el.textContent, width:b.width,left:b.x,right:b.x+b.width, rectLeft:rect.x,rectRight:rect.x+rect.width,branches:[...map.querySelectorAll('[data-workflow-branch-label] text')].map(t=>t.textContent),outline:map.querySelector('[data-workflow-step=route]').nextElementSibling.innerText};
+}));
+console.log(widths);
+} finally {await browser.close()}
+})()
+"""],input=html,text=True,check=True)

@@ -1,0 +1,7 @@
+Full verification host: Darwin arm64
+
+Linux namespace scope gate disposition from the actual full invocation
+Linux network-isolation scope: NOT EXERCISED locally; required in CI
+
+Docker CLI preflight
+No docker executable in the invocation PATH. The production image gates require Docker.

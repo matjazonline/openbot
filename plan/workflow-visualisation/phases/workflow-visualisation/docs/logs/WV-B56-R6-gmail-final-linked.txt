@@ -1,0 +1,20 @@
+v24.21.0
+Command: CARGO_BUILD_JOBS=3 scripts/test-network-isolation.sh cargo test --locked --offline --lib -- --ignored --exact Gmail native run journey
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 14m 58s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-c5619a10125f30c1)
+
+running 1 test
+test adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::repair_tests::browser_gmail_batch3_reply_and_history_after_clearance_loss ... Gmail dark browser scalar limits, workflow, history, and fresh read rerun passed
+Gmail light browser scalar limits, workflow, history, and fresh read rerun passed
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6512 filtered out; finished in 78.16s
+
+Exit status: 0

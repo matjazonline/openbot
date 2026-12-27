@@ -1,0 +1,45 @@
+Command: node --test --test-name-pattern=history-and-exchange scenarios scripts/tests/workflow-runs.mjs (installed Chrome)
+✖ a newer explicit exchange wins over an automatic reread in both arrival orders (11202.419291ms)
+✖ pending explicit history selection survives repeated refreshes with the current authority (11470.497ms)
+✔ closing history, leaving a run or choosing the history list discards a pending inspection (7943.191875ms)
+✔ fresh scoped tool and history reads restore only matching open disclosures (3089.189209ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 2
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33980.278083
+
+✖ failing tests:
+
+test at scripts/tests/workflow-runs.mjs:791:1
+✖ a newer explicit exchange wins over an automatic reread in both arrival orders (11202.419291ms)
+  Error: expect(received).toBe(expected) // Object.is equality
+  
+  Expected: true
+  Received: false
+  
+  Call Log:
+  - Timeout 5000ms exceeded while waiting on the predicate
+      at pollMatcher (/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/node_modules/playwright/lib/matchers/expect.js:312:11)
+      at async TestContext.<anonymous> (file:///Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/scripts/tests/workflow-runs.mjs:800:13)
+      at async Test.run (node:internal/test_runner/test:1454:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3)
+
+test at scripts/tests/workflow-runs.mjs:814:1
+✖ pending explicit history selection survives repeated refreshes with the current authority (11470.497ms)
+  Error: expect(received).toBe(expected) // Object.is equality
+  
+  Expected: 1
+  Received: 0
+  
+  Call Log:
+  - Timeout 5000ms exceeded while waiting on the predicate
+      at pollMatcher (/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/node_modules/playwright/lib/matchers/expect.js:312:11)
+      at async takeHistory (file:///Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/scripts/tests/workflow-runs.mjs:759:5)
+      at async TestContext.<anonymous> (file:///Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/scripts/tests/workflow-runs.mjs:823:24)
+      at async Test.run (node:internal/test_runner/test:1454:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1019:7)
+Exit status: 1

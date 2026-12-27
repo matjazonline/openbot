@@ -1,0 +1,29 @@
+Original gate outcome: {'PASS': 27, 'FAIL': 18}
+Gate summary matches unmodified runner
+WV-B56-R5-bundle-scanner matches database failures 1
+WV-FINAL-R1-environment-utf8 matches database failures 3
+WV-FINAL-R1-cloudroom-pinned-peer matches database failures 6
+WV-FINAL-R1-doop-final-scope matches database failures 7
+WV-FINAL-R1-blueprint-journey-final-repeat matches database failures 1
+WV-FINAL-R1-learning-queue matches database failures 1
+WV-FINAL-R1-delayed-message-commit matches database failures 1
+WV-FINAL-R1-cloudroom_protocol_rust_node_command_hash_preserves_exact_deadline_and_text matches database failures 1
+WV-FINAL-R1-cloudroom_submission_rust_node_evidence_has_thread_without_turn_or_terminal_authority matches database failures 1
+Exact failed test names matched across all 22 library, 15 stack and one ignored Gmail scenario. Original aggregate remains failed.
+Actual runner successful: agent_history_level_history_reader_rechecks_demotion_and_inflight_raise_after_payload_fetch 2
+Actual runner successful: jev_end_to_end_mixed_thresholds_automatic_and_uncertain_human 2
+7141cd0535de31ea9799c56e6b6a37bdcd5e48894072fbc135e2a99871250f47  -
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B1-R1.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 0, "PASS": 10}
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B1-R2.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 0, "PASS": 12}
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B2-R1.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 0, "PASS": 9}
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B2-R2.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 0, "PASS": 9}
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B3-R1.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 0, "PASS": 12}
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B4-R1.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 0, "PASS": 12}
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B4-R2.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 0, "PASS": 13}
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B56-R1.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 2, "PASS": 10}
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B56-R2.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 3, "PASS": 4}
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B56-R3.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 2, "PASS": 3}
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B56-R4.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 3, "PASS": 3}
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B56-R5.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 2, "PASS": 7}
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B56-R6.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 2, "PASS": 3}
+13 evidence manifest(s) validated; declared results are not acceptance

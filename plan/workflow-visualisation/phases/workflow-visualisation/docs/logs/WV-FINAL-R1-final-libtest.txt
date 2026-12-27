@@ -1,0 +1,4 @@
+Command: wait_runner
+Pinned final libtest from the exact-final cargo invocation at target/debug/deps/open_bots-c5619a10125f30c1
+4eb9fc2b4368822a1a342e37171dbb1ae508f5a844066bed012a22184a03bb34  target/debug/open_bots-lib.wv-b56-r5
+Exit status: 0

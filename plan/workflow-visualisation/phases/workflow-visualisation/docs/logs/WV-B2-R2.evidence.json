@@ -1,0 +1,142 @@
+{
+  "version": 1,
+  "round": "WV-B2-R2",
+  "artifact": "4217d2147d638fc459b3ecd0c0626cee3f2de1f9f9a84f12580ea075440fadd7",
+  "checks": [
+    {
+      "criteria": [
+        "WV-B2-1",
+        "WV-B2-2",
+        "WV-B2-3",
+        "WV-B2-F1",
+        "WV-B2-F2",
+        "WV-B2-F3"
+      ],
+      "command": "cargo test --locked --offline --lib workflow_authoring",
+      "fixture": "Compiled JEV triage, Gmail preparation, a crowded validated join and distinct reference fixtures, escaped synthetic identifiers, and owned PostgreSQL",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B2-R2-authoring.txt",
+          "sha256": "5e274790a955e035026581a0dc2ea8842be21b9dfb251feaa514c60d8655dcfb"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B2-4",
+        "WV-B2-F2",
+        "WV-B2-F3"
+      ],
+      "command": "cargo test --locked --offline --lib workflows::ui::runs::tests::authorization_tests",
+      "fixture": "Owned workflow_viz_test PostgreSQL 18.7 cluster on isolated Unix socket and migrated per-test databases",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B2-R2-authorization.txt",
+          "sha256": "7db163efe9979bf8dbcee7b4adccb4a8e1d446c9181f0460ea39fcfd210a0dae"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B1-3",
+        "WV-B2-1"
+      ],
+      "command": "cargo test --locked --offline --lib preview_draws_sixty_graph_nodes_and_lists_all_routes_above_the_limit",
+      "fixture": "Owned workflow_viz_test PostgreSQL 18.7 cluster on isolated Unix socket and migrated per-test databases",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B2-R2-preview-limit.txt",
+          "sha256": "e82ac442a5e44577a943d1b592565a34436d38be2c7bc7d0b957239f80960604"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B1-4",
+        "WV-B1-5"
+      ],
+      "command": "cargo test --locked --offline --lib workflows::ui::runs::tests::map_tests",
+      "fixture": "Owned workflow_viz_test PostgreSQL 18.7 cluster on isolated Unix socket and migrated per-test databases",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B2-R2-map-tests.txt",
+          "sha256": "727b7d7ec8bef46638699cc49e3eb82550a2a3cef717a4654f2fb103e3833f31"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B2-G1"
+      ],
+      "command": "cargo fmt --all -- --check",
+      "fixture": "workflow-viz worktree on macOS, locked offline build with dev/test debug info disabled",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B2-R2-format.txt",
+          "sha256": "5e5a13506e1062ae5278198c95baf0ef60409b25068bf1119da8117ba7c3bd6d"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B2-G2"
+      ],
+      "command": "git diff HEAD --check",
+      "fixture": "Temporary index includes the B1 new module",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B2-R2-whitespace.txt",
+          "sha256": "1c08b8e5af0299fac47c12aa462b014bd7684a6b10faa99d5e98f1f2cfc91f5e"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B2-G3"
+      ],
+      "command": "scripts/transport-boundary-check.sh",
+      "fixture": "workflow-viz worktree on macOS, locked offline build with dev/test debug info disabled",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B2-R2-transport.txt",
+          "sha256": "c923ead8c556a6ed82fc4c192c87b3e0b8e00568630d34a849de155536ef1789"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B2-G4"
+      ],
+      "command": "python3 scripts/workflow-sample-boundary.py",
+      "fixture": "workflow-viz worktree on macOS, locked offline build with dev/test debug info disabled",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B2-R2-sample-boundary.txt",
+          "sha256": "228c0f0f23407594379b257a3e3684550f2f3eb1741d27acbc9be312e22e6d2d"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B2-G5"
+      ],
+      "command": "trail check",
+      "fixture": "Temporary index includes the B1 new module, Trail 0.29.0",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B2-R2-trail.txt",
+          "sha256": "0e052dbbc3a034c34f57fd0f4f74eacb294b1a7b86874d57680f8bc1e2b64b31"
+        }
+      ]
+    }
+  ]
+}

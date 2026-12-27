@@ -1,0 +1,59 @@
+Command: real_runs
+PASS the running application serves the final workflow exploration JavaScript byte-for-byte
+PASS setup: one company for the fresh owner — 200 1
+PASS setup: Hold for review published, bound and active — 200 200 {"content_hash":"30836ca638c6c32ea143ef7e21442a8b6149186927a18c0de1496af8a063c3ff","version_id":"6039b1a4-fc33-8666-a5a8-f2030203da7c"} 200 {"active":false,"association":{"kind":"company"},"binding_id":"3cb2a06a-
+PASS setup: Quick map published, bound and active — 200 200 {"content_hash":"4d8f3d7c9db87b5dec5a5f08cb7338ddd3774f1ba2a75db23e05ccb02e26c8b8","version_id":"6259af4a-c74f-8683-a78e-a290fe6522e7"} 200 {"active":false,"association":{"kind":"company"},"binding_id":"4f0a41af-
+PASS setup: five runs started — 201 {"replayed":false,"run_id":"e52d7fcd-de6b-4716-923f-9c88ea110e95"} | 201 {"replayed":false,"run_id":"919b130d-56af-46e8-a424-efd708604406"} | 201 {"replayed":false,"run_id":"06b05a09-40c4-48d9-b332-54ba9d323593"} | 2
+PASS workspace lists the five runs — 5
+PASS a new run appears through the stream, without a navigation — 6
+PASS overlapping wake-ups settle on the current list (12 runs), one list, one pane, one stream owner — 12 1,1,1
+PASS no run listed twice — 12
+PASS opening a run pushes its URL — http://127.0.0.1:63534/ui/workflow-runs?company_id=f57cf269-bea8-4eed-9c12-962e7a1368c1&run_id=ebb6d6ee-4e34-41e3-b1e6-a9965ad9bd96
+PASS the waiting run shows its state, controls and steps — Hold for review waiting (timer) Run ebb6d6ee · revision 13 · started Dec 27, 2026, 12:40 AM GMT+1 · deadline Dec 28, 2026, 12:40 AM GMT+1 Workflow Hold for review, version 6039b1a4 (draft revision 1), frozen when the run
+PASS the run graph is drawn
+PASS hostile input is shown as text, never as markup — true,false 
+PASS Enter on a step opens it and loads what it froze and produced — Steps and routes as a list Start System ▶ entry ✓ done start success → hold ✓ Taken Wait for a timer System Ⅱ waiting hold success → $end start · activation 1 · finished → success Created Dec 27, 2026, 12:40 AM GMT+1 · s
+PASS a change elsewhere reloads the body; the open finished step stays open and loaded — 200 true Steps and routes as a list Start System ▶ entry ✓ done start success → hold ✓ Taken Wait for a timer System ■ stopped
+PASS cancel asks first, naming what stays — Cancel this run? Steps not yet started will not run. No effect of this run has been accepted yet.
+PASS cancel answers on the pane and the run is cancelled — Cancelled (revision 15). Steps not yet started will not run; effects already accepted stay. Hold for review cancelled Run ebb6d6ee · revision 15 · started Dec 27, 2026, 12:40 AM GMT+1 · deadline Dec 28, 2026, 12:40 AM GM
+PASS the answer outlasts the run's own wake-up — Cancelled (revision 15). Steps not yet started will not run; effects already accepted stay. Hold for review cancelled Run ebb6d6ee · revision 15 · started Dec 27, 2026, 12:40 AM GMT+1 · deadline Dec 
+PASS the parked step of the cancelled run reads as stopped, in the list and on the graph — [true,1]
+PASS rerun moves the pane and the URL to the new run — Started run a0f5403c as a rerun of ebb6d6ee. Hold for review queued Run a0f5403c · revision 3 · started Dec 27, 2026, 12:41 AM GMT+1 · deadline Dec 28, 2026, 12:41 AM GMT+1 Workflow Hold for review, http://127.0.0.1:6353
+PASS the list labels the rerun after its wake-up
+PASS Back returns to the cancelled run — http://127.0.0.1:63534/ui/workflow-runs?company_id=f57cf269-bea8-4eed-9c12-962e7a1368c1&run_id=ebb6d6ee-4e34-41e3-b1e6-a9965ad9bd96
+PASS a deep link opens that run
+PASS the state filter keeps only succeeded runs — 10
+PASS a full first page offers Load more — 50
+PASS Load more appends the rest without repeats — 58
+PASS a wake-up after Load more keeps the rows read and the scroll position — 58 -> 58, scroll 3758 -> 3629
+PASS the list highlights the run open in the pane, and only it — ["/ui/workflow-runs/4d69af6f-cf95-4b35-b8cf-093111369752?company_id=f57cf269-bea8-4eed-9c12-962e7a1368c1"]
+PASS setup: three finished runs to rerun — {"items":[{"actor":"b67ee7b3-97d5-49dc-8fd8-982a7b8b6be4","association":{"kind":"company"},"binding_id":"4f0a41af-f204-49bc-a67a-7ce0bda42b29","created_at":"2026-12-26T23:41:19.393710Z","deadline":"20
+PASS a reconnect redraws the body (resync) with the same command key — true ui-rerun-fb5d5bb264416f358c021aab9b52676c ui-rerun-fb5d5bb264416f358c021aab9b52676c
+PASS a lost answer leaves the page as it was
+PASS pressing it again replays the committed rerun instead of starting another — Already started run b28c79f4 as a rerun of 4d69af6f. Quick map queued Run b28c79f4 · revision 3 · started Dec 27, 2026, 1
+PASS after a lost answer and reconnect the page shows the committed rerun and an explicit separate-intent link — true Quick map succeeded Run d36b438d · revision 7 · started Dec 26, 2026 23:41 UTC · deadline Dec 27, 2026 23:41 UTC Workflow Quick map, version 6259af4a (draft revision 1), frozen when the run started.
+PASS a replay after reconnect still opens the original rerun
+PASS a lost second rerun and reconnect retain its key
+PASS repeating the second rerun after reconnect creates no third run
+PASS a waiting run takes no tick
+PASS an open unfinished step stays open across a resync while the run has not moved — true true
+PASS Tab reaches a run link with a visible focus indicator — {"outline":"solid 2px","shadow":"none","href":"/ui/workflow-runs/7b42070a-19d7-43b2-96e2-3d087ad4f758?company_id=f57cf269-bea8-4eed-9c12-962e7a1368c1"}
+PASS Enter on a run link opens its pane — http://127.0.0.1:63534/ui/workflow-runs?company_id=f57cf269-bea8-4eed-9c12-962e7a1368c1&run_id=7b42070a-19d7-43b2-96e2-3d087ad4f758
+PASS light: theme applied and no text under 3:1 — light [{"ratio":3.35,"text":"Board","cls":"tab"},{"ratio":3.35,"text":"Waiting on a person","cls":"tab"},{"ratio":4.55,"text":"Every run of this company's workflows, n","cls":"mt-1 text-xs leading-relaxed opacity-60"}]
+PASS dark: theme applied and no text under 3:1 — dark [{"ratio":4.88,"text":"Board","cls":"tab"},{"ratio":4.88,"text":"Waiting on a person","cls":"tab"},{"ratio":5.12,"text":"succeeded","cls":"badge badge-sm badge-success"}]
+PASS a binding filter shows only that binding and a way back — 4 of 4
+PASS setup: Live map timer published, bound and active — 200 200 {"content_hash":"ec000fa6c552d47283f29c5443fe7e008431611b817ceddfc3e32ead45b9a463","version_id":"91cc3240-cabe-835e-a258-1a6a3a5b7b2c"} 200 {"active":false,"association":{"kind":"company"},"binding_id":"8faa75f4-
+PASS a timer resolved between render and subscription; the open stage, loaded activation and unrelated focus survived, and Back to map returned to the activation link
+PASS a real same-run SSE resync preserves Cancel run focus and the open dependency list without submitting the action
+PASS the cancelled run removes Cancel run and does not focus a different control
+PASS the real stream reconnects after a missed cancellation and reloads the completed activation
+PASS a held older real body response cannot overwrite a newer cancellation
+PASS changing runs while a real activation read is held discards the old inspection
+PASS the 320 px light map retains a keyboard-operable stage and fits its viewport — 320,320
+PASS the 320 px dark map retains a keyboard-operable stage and fits its viewport — 320,320
+PASS every request htmx aborted (4) was a superseded read (GET), never a write — get /ui/workflow-runs/list?part=entries | get /ui/workflow-runs/a0f5403c-2ce5-446e-bd95-4a0f33e1760e?company_id=f57cf269-bea8-4eed-9c12-962e7a1368c1&part=body | get /ui/workflow-runs/d94b123b-1bf5-4261-91c8-32d834c00ecd?
+PASS the six severed SSE sockets report native EventSource errors
+PASS all three intentionally lost answers report sendError
+PASS no unexpected page errors
+55/55 pass
+Exit status: 0

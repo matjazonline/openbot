@@ -1,0 +1,67 @@
+Command: WORKFLOW_TOOL_BROWSER_PROBE=(isolated retained launcher) pinned unchanged worker fixture and final R5 production app
+
+running 1 test
+PASS the real tool run uses the final shipped exploration script byte-for-byte
+PASS the production run is complete and the selected activation shows the saved worker result
+PASS the first real history list arrived while its display was held
+PASS the real first history list remains usable after closing history and after closing the activation
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::autonomous_graph::descendants::history_continuation::agent_history_continuation_two_real_approval_rounds_and_competing_reviewers_preserve_one_exchange has been running for over 60 seconds
+PASS production Agent step kept the worker-attempt focus and correct per-call and history disclosures through two real SSE replacements
+PASS a new explicit exchange wins in both delivery orders on the real authorised history route
+Je [Error]: expect(locator).toBeFocused() failed
+
+Locator:  locator('#run-body[data-run-id="8c639bbb-143d-48c7-8213-acc8674736dc"]').locator('[data-run-execution="c8ae1e26-d02b-4eb5-91f8-c1f88b7e5f6f"] [data-run-step-body]').locator('details[data-run-disclosure=agent-history]').locator('[data-run-history-page] > ol').getByRole('button', { name: 'Inspect exchange 2', exact: true })
+Expected: focused
+Received: inactive
+Timeout:  15000ms
+
+Call log:
+[2m  - Expect "to.be.focused" with timeout 15000ms[22m
+[2m  - waiting for locator('#run-body[data-run-id="8c639bbb-143d-48c7-8213-acc8674736dc"]').locator('[data-run-execution="c8ae1e26-d02b-4eb5-91f8-c1f88b7e5f6f"] [data-run-step-body]').locator('details[data-run-disclosure=agent-history]').locator('[data-run-history-page] > ol').getByRole('button', { name: 'Inspect exchange 2', exact: true })[22m
+[2m    19 × locator resolved to <button type="button" hx-swap="outerHTML" hx-disabled-elt="this" class="btn btn-ghost btn-sm" hx-sync="#agent-history-c8ae1e26-d02b-4eb5-91f8-c1f88b7e5f6f:replace" hx-target="#agent-history-c8ae1e26-d02b-4eb5-91f8-c1f88b7e5f6f-detail" hx-get="/ui/workflow-runs/8c639bbb-143d-48c7-8213-acc8674736dc/steps/c8ae1e26-d02b-4eb5-91f8-c1f88b7e5f6f/history?company_id=eccd9b1d-152b-4196-b2f8-ecc6a3d1d892&exchange=c8ae1e26-d02b-4eb5-91f8-c1f88b7e5f6f">Inspect exchange 2</button>[22m
+[2m       - unexpected value "inactive"[22m
+
+    at Proxy.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/node_modules/playwright/lib/matchers/expect.js:221:24)
+    at replayHistorySelection (/private/tmp/wviz-01a2b1b4/b56-r5/tool-browser.cjs:212:30)
+    at async inspectToolRun (/private/tmp/wviz-01a2b1b4/b56-r5/tool-browser.cjs:141:5)
+    at async /private/tmp/wviz-01a2b1b4/b56-r5/tool-browser.cjs:331:13 {
+  matcherResult: {
+    message: 'expect(locator).toBeFocused() failed\n' +
+      '\n' +
+      `Locator:  locator('#run-body[data-run-id="8c639bbb-143d-48c7-8213-acc8674736dc"]').locator('[data-run-execution="c8ae1e26-d02b-4eb5-91f8-c1f88b7e5f6f"] [data-run-step-body]').locator('details[data-run-disclosure=agent-history]').locator('[data-run-history-page] > ol').getByRole('button', { name: 'Inspect exchange 2', exact: true })\n` +
+      'Expected: focused\n' +
+      'Received: inactive\n' +
+      'Timeout:  15000ms\n' +
+      '\n' +
+      'Call log:\n' +
+      '\x1B[2m  - Expect "to.be.focused" with timeout 15000ms\x1B[22m\n' +
+      `\x1B[2m  - waiting for locator('#run-body[data-run-id="8c639bbb-143d-48c7-8213-acc8674736dc"]').locator('[data-run-execution="c8ae1e26-d02b-4eb5-91f8-c1f88b7e5f6f"] [data-run-step-body]').locator('details[data-run-disclosure=agent-history]').locator('[data-run-history-page] > ol').getByRole('button', { name: 'Inspect exchange 2', exact: true })\x1B[22m\n` +
+      '\x1B[2m    19 × locator resolved to <button type="button" hx-swap="outerHTML" hx-disabled-elt="this" class="btn btn-ghost btn-sm" hx-sync="#agent-history-c8ae1e26-d02b-4eb5-91f8-c1f88b7e5f6f:replace" hx-target="#agent-history-c8ae1e26-d02b-4eb5-91f8-c1f88b7e5f6f-detail" hx-get="/ui/workflow-runs/8c639bbb-143d-48c7-8213-acc8674736dc/steps/c8ae1e26-d02b-4eb5-91f8-c1f88b7e5f6f/history?company_id=eccd9b1d-152b-4196-b2f8-ecc6a3d1d892&exchange=c8ae1e26-d02b-4eb5-91f8-c1f88b7e5f6f">Inspect exchange 2</button>\x1B[22m\n' +
+      '\x1B[2m       - unexpected value "inactive"\x1B[22m\n',
+    pass: false,
+    actual: 'inactive',
+    name: 'toBeFocused',
+    expected: 'focused',
+    log: [
+      '  - Expect "to.be.focused" with timeout 15000ms',
+      `  - waiting for locator('#run-body[data-run-id="8c639bbb-143d-48c7-8213-acc8674736dc"]').locator('[data-run-execution="c8ae1e26-d02b-4eb5-91f8-c1f88b7e5f6f"] [data-run-step-body]').locator('details[data-run-disclosure=agent-history]').locator('[data-run-history-page] > ol').getByRole('button', { name: 'Inspect exchange 2', exact: true })`,
+      '    19 × locator resolved to <button type="button" hx-swap="outerHTML" hx-disabled-elt="this" class="btn btn-ghost btn-sm" hx-sync="#agent-history-c8ae1e26-d02b-4eb5-91f8-c1f88b7e5f6f:replace" hx-target="#agent-history-c8ae1e26-d02b-4eb5-91f8-c1f88b7e5f6f-detail" hx-get="/ui/workflow-runs/8c639bbb-143d-48c7-8213-acc8674736dc/steps/c8ae1e26-d02b-4eb5-91f8-c1f88b7e5f6f/history?company_id=eccd9b1d-152b-4196-b2f8-ecc6a3d1d892&exchange=c8ae1e26-d02b-4eb5-91f8-c1f88b7e5f6f">Inspect exchange 2</button>',
+      '       - unexpected value "inactive"'
+    ],
+    timeout: 15000
+  }
+}
+
+thread 'adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::autonomous_graph::descendants::history_continuation::agent_history_continuation_two_real_approval_rounds_and_competing_reviewers_preserve_one_exchange' (15235051) panicked at src/adapters/persistence/workflow/jev_end_to_end_tests.rs:288:5:
+workflow browser probe failed: completed-tools
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::autonomous_graph::descendants::history_continuation::agent_history_continuation_two_real_approval_rounds_and_competing_reviewers_preserve_one_exchange ... FAILED
+
+failures:
+
+failures:
+    adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::autonomous_graph::descendants::history_continuation::agent_history_continuation_two_real_approval_rounds_and_competing_reviewers_preserve_one_exchange
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6512 filtered out; finished in 96.75s
+
+Exit status: 101

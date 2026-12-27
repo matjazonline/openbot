@@ -1,0 +1,42 @@
+Page errors: []
+Je [Error]: expect(locator).toBeVisible() failed
+
+Locator:  getByText(/Published version/).first()
+Expected: visible
+Received: <element(s) not found>
+Timeout:  5000ms
+
+Call log:
+[2m  - Expect "to.be.visible" with timeout 5000ms[22m
+[2m  - waiting for getByText(/Published version/).first()[22m
+[2m    - waiting for navigation to finish...[22m
+[2m    - navigated to "http://127.0.0.1:53615/ui/workflows?expected_revision=7&command_key=9f5342d5-4938-4ebe-bfcc-bc7cbe3b91bc&previewed_dependencies=ad329ec1ccfe796bc302aa239a31ecf73452fd31fb207fa698f55763280cd6ee"[22m
+
+    at Proxy.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/node_modules/playwright/lib/matchers/expect.js:221:24)
+    at /private/tmp/wviz-01a2b1b4/b4-server/baseline-browser.cjs:135:67 {
+  matcherResult: {
+    message: 'expect(locator).toBeVisible() failed\n' +
+      '\n' +
+      'Locator:  getByText(/Published version/).first()\n' +
+      'Expected: visible\n' +
+      'Received: <element(s) not found>\n' +
+      'Timeout:  5000ms\n' +
+      '\n' +
+      'Call log:\n' +
+      '\x1B[2m  - Expect "to.be.visible" with timeout 5000ms\x1B[22m\n' +
+      '\x1B[2m  - waiting for getByText(/Published version/).first()\x1B[22m\n' +
+      '\x1B[2m    - waiting for navigation to finish...\x1B[22m\n' +
+      '\x1B[2m    - navigated to "http://127.0.0.1:53615/ui/workflows?expected_revision=7&command_key=9f5342d5-4938-4ebe-bfcc-bc7cbe3b91bc&previewed_dependencies=ad329ec1ccfe796bc302aa239a31ecf73452fd31fb207fa698f55763280cd6ee"\x1B[22m\n',
+    pass: false,
+    actual: '<element(s) not found>',
+    name: 'toBeVisible',
+    expected: 'visible',
+    log: [
+      '  - Expect "to.be.visible" with timeout 5000ms',
+      '  - waiting for getByText(/Published version/).first()',
+      '    - waiting for navigation to finish...',
+      '    - navigated to "http://127.0.0.1:53615/ui/workflows?expected_revision=7&command_key=9f5342d5-4938-4ebe-bfcc-bc7cbe3b91bc&previewed_dependencies=ad329ec1ccfe796bc302aa239a31ecf73452fd31fb207fa698f55763280cd6ee"'
+    ],
+    timeout: 5000
+  }
+}

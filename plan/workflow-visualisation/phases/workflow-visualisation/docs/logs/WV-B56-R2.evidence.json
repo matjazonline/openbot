@@ -1,0 +1,192 @@
+{
+  "version": 1,
+  "round": "WV-B56-R2",
+  "artifact": "1f151d0b4dd647ec17fbafa2f86e1bb68ebbffbee1053a06ba9fa5c95b3c21f5",
+  "checks": [
+    {
+      "criteria": [
+        "WV-B56-F1",
+        "WV-B56-F2",
+        "WV-B56-F3"
+      ],
+      "command": "node --test scripts/tests/workflow-runs.mjs scripts/tests/workflow-samples.mjs and scoped fresh history user selection rerun",
+      "fixture": "Actual Chrome with the shipped HTMX and SSE scripts, intentionally reordered local responses.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R2-node.txt",
+          "sha256": "d97f647f4d566fd2139d32ca9fa8bb55c920bf057cf3ae4c75dc9a38d78c322a"
+        },
+        {
+          "path": "logs/WV-B56-R2-history-user-selection.txt",
+          "sha256": "22c6d7f95cb83365119a79d12e8922cd9f2b401072c36a2d27a9a8562eb057d5"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B56-F1",
+        "WV-B56-F2",
+        "WV-B56-F3"
+      ],
+      "command": "Formatting, CSS, JS syntax, transport, sample and integration docs boundaries, runner registration, whitespace and Trail",
+      "fixture": "Final source, owned temporary index includes untracked Rust and JS modules.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R2-format.txt",
+          "sha256": "bd5e168b6aea27bed6b5480e68238fd567c69a702526f107f6a505c5ffa58009"
+        },
+        {
+          "path": "logs/WV-B56-R2-check-css.txt",
+          "sha256": "da42774c07fe677f4c4a4644eb65ce9a65b5ea8ecaa81f975b7059716bdf19ec"
+        },
+        {
+          "path": "logs/WV-B56-R2-js-syntax.txt",
+          "sha256": "70dfd56935c6549a7e006d0ce51b05ef5ee37a56feafb7ccb47cb2229bd7b6c3"
+        },
+        {
+          "path": "logs/WV-B56-R2-transport.txt",
+          "sha256": "afeb9b58a68049c47b7c5a9c9aeb740d00083a4b9621297beb6dd9a184c978e3"
+        },
+        {
+          "path": "logs/WV-B56-R2-sample-boundary.txt",
+          "sha256": "676db97ee000807db0356d714ecd5dba502dc2fe6994e14345aa7dddcf83d6d9"
+        },
+        {
+          "path": "logs/WV-B56-R2-integration-docs.txt",
+          "sha256": "1a53007b81abf708eda58458f4d595da0c517b21f8028b08297d067aab9eb8d5"
+        },
+        {
+          "path": "logs/WV-B56-R2-runner-registration.txt",
+          "sha256": "ed882f279fcf8ba2362c9af33d9fcaec113150f94a8f13b27062ffa0e8ed7a3d"
+        },
+        {
+          "path": "logs/WV-B56-R2-whitespace.txt",
+          "sha256": "191e8160769c3180142d6bb80579d61f9ba81dd46ea0fad6d6e9db20281cdd2b"
+        },
+        {
+          "path": "logs/WV-B56-R2-trail.txt",
+          "sha256": "2968f89ad51296cd7986762205f6f1ca1e8666b75fe4340ad9697a28a8e612b9"
+        },
+        {
+          "path": "logs/WV-B56-R2-callers.txt",
+          "sha256": "59deae5fcf63f4b948281ce7aa6d3db45f5473d5ec448f409e0cfdf74bc03219"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B56-F1",
+        "WV-B56-F3"
+      ],
+      "command": "WORKFLOW_TEST_URL=http://127.0.0.1:53617 node scripts/tests/workflow-runs-browser.cjs",
+      "fixture": "Dedicated temporary PostgreSQL 18.7 and the pinned R2 production app on macOS with real Chrome.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R2-build-server.txt",
+          "sha256": "5bbdf6ca5b82ebe6ac163f5b24a0d3dc4e82f85369ea233c9a9b331d3a1d909d"
+        },
+        {
+          "path": "logs/WV-B56-R2-browser.txt",
+          "sha256": "9e6e64d88b90d8dc8777d482ff767da68924b7c1876fa171b7b8e0029c4a1e68"
+        },
+        {
+          "path": "logs/WV-B56-R2-browser-server.py",
+          "sha256": "10b4f21e3a89e418f061f19c003a5c3f01472be159b8fa034e0f7f6714d7d96b"
+        },
+        {
+          "path": "logs/WV-B56-R2-browser-launch.sh",
+          "sha256": "f9d974c791866497f446d07fc67c4f3a1ab6f648552e9be590b29944e8de0e97"
+        },
+        {
+          "path": "logs/WV-B56-R2-browser-results.json",
+          "sha256": "5b4e9eaee226f115896e050bb4092a6a0eb88d93651024d4704ca9c666c47d1f"
+        },
+        {
+          "path": "logs/WV-B56-R2-live-stage-after-first-subscription.png",
+          "sha256": "e27b10906d8053570890a922c4c4bb53cf78f362e0dde81a3fd4f1ab3072ef25"
+        },
+        {
+          "path": "logs/WV-B56-R2-live-stage-back-to-map.png",
+          "sha256": "674d224bc5d0da9c74afd30f4adb316308e7547c2058293357ec18c7f651a5df"
+        },
+        {
+          "path": "logs/WV-B56-R2-live-map-320-light.png",
+          "sha256": "860a738699cee47740adf551e142d1f6b89f5ddd52eca58484eda13d9b28bbc5"
+        },
+        {
+          "path": "logs/WV-B56-R2-live-map-320-dark.png",
+          "sha256": "c55478df1c9d4d96e41a918c66da695c9ed2a3788357add78322edf594415b77"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B56-F1",
+        "WV-B56-F2"
+      ],
+      "command": "WORKFLOW_TOOL_BROWSER_PROBE=(retained launcher) agent_history_continuation_two_real_approval_rounds_and_competing_reviewers_preserve_one_exchange --nocapture",
+      "fixture": "Dedicated temporary PostgreSQL 18.7 and the pinned R2 production app on macOS with real Chrome. The worker committed the final agent step after two real loopback tool dispatches and recorded history.",
+      "status": "NOT EXERCISED",
+      "files": [],
+      "reason": "The final libtest build is needed for the real completed-agent proof. Chrome protocol coverage already exercised its nested restoration and authority-loss cases."
+    },
+    {
+      "criteria": [
+        "WV-B5-1",
+        "WV-B5-2",
+        "WV-B5-3",
+        "WV-B5-4"
+      ],
+      "command": "Exact live and sample JEV replay with the pinned B5 fixture producer and R2 production server",
+      "fixture": "Dedicated temporary PostgreSQL 18.7 and the pinned R2 production app on macOS with real Chrome. The B5 checkpoint fixture writer supplies only the unchanged worker data.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R2-triage-browser.txt",
+          "sha256": "9238eb581c47f427debbdb6e43ce52fe3869bb427c52453567a7f9a5088c0b8f"
+        },
+        {
+          "path": "logs/WV-B56-R2-triage-launch.sh",
+          "sha256": "65a29085124d3140bc62c913881eded6f23fddd61ebb8c89f88e0386df284d1c"
+        },
+        {
+          "path": "logs/WV-B56-R2-triage-automatic-back-to-map.png",
+          "sha256": "ee736740ceb8c46c3834e5cc814ee6119b9bf8ed0b2ee5790302793f7123d283"
+        },
+        {
+          "path": "logs/WV-B56-R2-triage-automatic-retry-local.png",
+          "sha256": "63c0f1ff421afc3dfc1d95bae86aec953fd5e527663931a2fd7c4feb2f342b6c"
+        },
+        {
+          "path": "logs/WV-B56-R2-triage-reject-activation.png",
+          "sha256": "6afa9509c5ff74b4b0331dfe9e5bb06a44e9ebe9a06e8efdab2c542848b97524"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B56-F1",
+        "WV-B56-F2",
+        "WV-B56-F3"
+      ],
+      "command": "Reusable full-gate executable filters for run pages, renderer, tool trail, history authority, restricted child, JEV and source_modules",
+      "fixture": "Final integrated libtest from the full command, run against owned PostgreSQL databases; same locked target and compiler profile.",
+      "status": "NOT EXERCISED",
+      "files": [],
+      "reason": "Final Rust executable and affected filters have not completed."
+    },
+    {
+      "criteria": [
+        "WV-FINAL"
+      ],
+      "command": "./scripts/check.sh",
+      "fixture": "Dedicated PostgreSQL loopback cluster and repository full gate runner.",
+      "status": "NOT EXERCISED",
+      "files": [],
+      "reason": "Full acceptance will use a separate record after the complete suite and any required rechecks."
+    }
+  ]
+}

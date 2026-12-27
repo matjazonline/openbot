@@ -821,10 +821,7 @@ async fn browser_gmail_batch3_reply_and_history_after_clearance_loss() {
         entities::access_level::AccessLevel,
         use_cases::company_invite::{CompanyInvitePersistence, MemberLevelChange},
     };
-    use axum::{
-        extract::Path,
-        routing::{get as route_get, post},
-    };
+    use axum::{extract::Path, routing::post};
     use std::time::Duration;
     for theme in ["dark", "light"] {
         let journey = Box::pin(Journey::for_app(DRAFT_APP)).await;
@@ -864,33 +861,7 @@ async fn browser_gmail_batch3_reply_and_history_after_clearance_loss() {
         let routes = owner_api
             .router
             .clone()
-            .route(
-                "/assets/htmx-2.0.4.min.js",
-                route_get(|| async {
-                    (
-                        [(header::CONTENT_TYPE, "text/javascript")],
-                        include_str!("../../../../assets/htmx-2.0.4.min.js"),
-                    )
-                }),
-            )
-            .route(
-                "/assets/htmx-ext-sse-2.2.3.js",
-                route_get(|| async {
-                    (
-                        [(header::CONTENT_TYPE, "text/javascript")],
-                        include_str!("../../../../assets/htmx-ext-sse-2.2.3.js"),
-                    )
-                }),
-            )
-            .route(
-                "/assets/app.css",
-                route_get(|| async {
-                    (
-                        [(header::CONTENT_TYPE, "text/css")],
-                        include_str!("../../../../assets/app.css"),
-                    )
-                }),
-            )
+            .merge(crate::adapters::http::routes::assets::router())
             // Synthetic clearance change, kept outside the production router.
             .route(
                 "/__fixture/clearance/{run}",

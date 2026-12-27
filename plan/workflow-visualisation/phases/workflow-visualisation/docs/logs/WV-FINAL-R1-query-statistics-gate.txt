@@ -1,0 +1,8 @@
+Command: production check-support.sh check_query_statistics with the isolated en_US.UTF-8 PostgreSQL 18.7 fixture and both required parameter logging limits set to 0 for this session
+NOTICE:  extension "pg_stat_statements" already exists, skipping
+ openbot_check_query_probe 
+---------------------------
+                         1
+(1 row)
+
+Exit status: 0

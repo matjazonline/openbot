@@ -1,0 +1,2 @@
+Command: git diff HEAD --check (including intent-to-add files in an isolated index)
+Exit status: 0

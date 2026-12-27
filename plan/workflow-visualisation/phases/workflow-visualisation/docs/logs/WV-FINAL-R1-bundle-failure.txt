@@ -1,0 +1,18 @@
+Command: target/debug/deps/open_bots-c5619a10125f30c1 no_function_name_is_declared_twice_in_the_bundle
+
+running 1 test
+
+thread 'adapters::http::pages::tests::no_function_name_is_declared_twice_in_the_bundle' (15138731) panicked at src/adapters/http/pages/tests.rs:4990:5:
+these functions are declared more than once in /assets/app.js, so the last one wins on every page:
+settled (2 declarations)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test adapters::http::pages::tests::no_function_name_is_declared_twice_in_the_bundle ... FAILED
+
+failures:
+
+failures:
+    adapters::http::pages::tests::no_function_name_is_declared_twice_in_the_bundle
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6512 filtered out; finished in 0.12s
+
+Exit status: 101

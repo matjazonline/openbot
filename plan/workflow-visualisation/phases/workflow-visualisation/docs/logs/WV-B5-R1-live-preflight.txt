@@ -1,0 +1,5 @@
+Production app browser preflight against the owned workflow_viz_browser_b5 database
+Production run pages verified a failure in a closed stage and a cancelled timer with separate done and stopped steps.
+Sample page completed automatic with one scripted call (132 tokens).
+Sample page completed accept with one scripted call (132 tokens).
+Sample page completed reject with one scripted call (132 tokens).

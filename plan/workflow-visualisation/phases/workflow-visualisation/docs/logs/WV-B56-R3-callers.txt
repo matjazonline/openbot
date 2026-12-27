@@ -1,0 +1,50 @@
+[trail] refreshed the graph (2 files changed) before answering
+
+restoreHistory · function · assets/workflow-runs-exploration.js:L188-L208
+  calls ← workflow-runs-exploration.js (assets/workflow-runs-exploration.js:L1-L331) [depth 1]
+      188: function restoreHistory(element) {
+
+captureStep · function · assets/workflow-runs-exploration.js:L57-L71
+  calls ← capture (assets/workflow-runs-exploration.js:L73-L111) [depth 1]
+      90: const read = captureStep(loader);
+  calls ← workflow-runs-exploration.js (assets/workflow-runs-exploration.js:L1-L331) [depth 2]
+
+"data-run-history-page|agent_history_detail" — 3 hits in 3 symbols across 2 files (searched 416 indexed files)
+
+agent_history_detail · function · src/adapters/http/pages/workflow_runs/history.rs:L103-L163 · 6 in-edges
+  L103: pub fn agent_history_detail(anchor: HistoryAnchor, detail: &HistoryDetail) -> String {
+
+agent_history_section · function · src/adapters/http/pages/workflow_runs/history.rs:L23-L59 · 2 in-edges
+  L49: r##"<section id="{region}" class="mt-4 space-y-3" aria-label="Agent history" data-run-history-page="{endpoint}">
+
+history · function · src/adapters/http/routes/workflows/ui/runs/history.rs:L12-L66 · 0 in-edges
+  L62: pages::agent_history_detail(anchor, &detail)
+
+"abortHistoryRequest|finishHistoryRequest|historySelections|supersededHistory" — 15 hits in 6 symbols across 1 files (searched 1 indexed files)
+
+abortHistoryRequest · function · assets/workflow-runs-exploration.js:L210-L216 · 2 in-edges
+  L210: function abortHistoryRequest(history) {
+  L214: supersededHistory.add(request);
+
+captureStep · function · assets/workflow-runs-exploration.js:L57-L71 · 1 in-edges
+  L65: exchange: historySelections.has(history) ? historySelections.get(history) :
+
+restoreStep · function · assets/workflow-runs-exploration.js:L176-L186 · 1 in-edges
+  L184: if (read.exchange) historySelections.set(history, read.exchange);
+
+closeHistory · function · assets/workflow-runs-exploration.js:L218-L222 · 1 in-edges
+  L220: historySelections.delete(history);
+  L221: abortHistoryRequest(history);
+
+finishHistoryRequest · function · assets/workflow-runs-exploration.js:L224-L236 · 1 in-edges
+  L224: function finishHistoryRequest(history, { xhr, target, successful }) {
+  L229: historySelections.delete(history);
+
+assets/workflow-runs-exploration.js (module level) · 0 in-edges
+  L10: const historySelections = new WeakMap();
+  L12: const supersededHistory = new WeakSet();
+  L252: abortHistoryRequest(history);
+  L258: historySelections.set(history, exchange);
+  L264: finishHistoryRequest(history, done.detail);
+  L275: if (supersededHistory.has(xhr)) {
+  L289: body.querySelectorAll(historySelector).forEach(abortHistoryRequest);

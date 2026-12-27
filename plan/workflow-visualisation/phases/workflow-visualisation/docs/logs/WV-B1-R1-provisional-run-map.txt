@@ -1,0 +1,7 @@
+
+running 2 tests
+test adapters::http::routes::workflows::ui::runs::tests::map_tests::a_missing_pinned_bundle_explains_the_absent_map_and_keeps_run_history ... ok
+test adapters::http::routes::workflows::ui::runs::tests::map_tests::an_edited_draft_changes_preview_while_the_run_map_stays_pinned ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 6499 filtered out; finished in 4.59s
+

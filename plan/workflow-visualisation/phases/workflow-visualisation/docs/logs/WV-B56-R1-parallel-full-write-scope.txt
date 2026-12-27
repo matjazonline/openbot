@@ -1,0 +1,10 @@
+Full-run write scope during independent focused review
+The current script uses the dedicated PostgreSQL database for migrations and runtime tests. Its mutable verification log is in the excluded phase records directory.
+Cargo compilation and SQLx 0.8.6 check-mode files are under the ignored target directory. SQLx check mode uses sqlx-prepare-check and compares with the committed metadata.
+Plugin packaging and browser fixture output use CHECK_WORK outside the worktree. Independent services extract to mktemp directories. Attribution Cargo outputs and the prepared memory model directory are ignored. Doop receives CHECK_WORK/doop as its output root.
+No remaining gate is configured to rewrite tracked source, tracked lockfiles or nonignored files in the implementation worktree.
+.gitignore:1:/target	target/debug/open_bots
+.gitignore:1:/target	target/sqlx-prepare-check/.probe
+services/memory/.gitignore:1:/target/	services/memory/target/.probe
+services/memory/.gitignore:2:/assets/model/	services/memory/assets/model/.probe
+services/attribution/.gitignore:1:/target	services/attribution/target/.probe

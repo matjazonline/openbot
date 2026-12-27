@@ -1,0 +1,16 @@
+Command: validate all retained implementation and recheck manifests in workflow visualisation only
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B1-R1.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 0, "PASS": 10}
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B1-R2.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 0, "PASS": 12}
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B2-R1.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 0, "PASS": 9}
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B2-R2.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 0, "PASS": 9}
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B3-R1.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 0, "PASS": 12}
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B4-R1.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 0, "PASS": 12}
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B4-R2.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 0, "PASS": 13}
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B56-R1.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 2, "PASS": 10}
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B56-R2.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 3, "PASS": 4}
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B56-R3.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 2, "PASS": 3}
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B56-R4.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 3, "PASS": 3}
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B56-R5.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 2, "PASS": 7}
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B56-R6.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 2, "PASS": 3}
+13 evidence manifest(s) validated; declared results are not acceptance
+Exit status: 0

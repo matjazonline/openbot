@@ -1,0 +1,71 @@
+Completed original ./scripts/check.sh invocation
+07a9243f94c2840cd464e9cdd82b4df82d329c4c86e3c44a32315274a2d438a6  plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B56-R2-full-check.txt
+==> Summary
+PASS 1s    Runner test coverage
+FAIL 0s    Local-agent plugin tests and guards
+FAIL 0s    Reproducible plugin package and runtime install
+PASS 1s    Generated CSS is current
+PASS 81s   Frontend protocols
+PASS 1s    Deployment script tests
+PASS 0s    Knowledge artifact preparation tests
+PASS 8s    Doop runner boundaries
+PASS 3s    Doop probe protocols
+PASS 11s   Formatting
+PASS 0s    Patch whitespace
+PASS 18s   Transport abstraction boundary
+PASS 0s    Workflow sample boundary tests
+PASS 0s    Workflow sample boundary
+PASS 0s    Integration boundary tests
+PASS 5s    Integration boundary
+PASS 0s    Integration documentation
+PASS 2s    Workflow evidence validator fixtures
+FAIL 118s  Retained workflow evidence
+PASS 2s    Fetch locked Rust dependencies
+PASS 1792s Offline compilation
+PASS 1173s Clippy
+PASS 0s    Test database for this run
+PASS 1s    Migrations
+PASS 220s  SQLx metadata matches migrated schema
+PASS 824s  Compile tests
+FAIL 0s    Query statistics prerequisites
+PASS 9s    Integration conformance families are registered
+FAIL 6794s Database-backed test suite (isolated network)
+FAIL 12s   Ignored browser fixture producers
+FAIL 40s   Browser protocols using native markup
+FAIL 5754s Stack budget
+PASS 292s  Lease budget
+PASS 19s   Blueprint hold budget
+FAIL 0s    Knowledge production image
+PASS 57s   Memory model preparation
+FAIL 3s    Memory extracted service suite
+FAIL 41s   Memory backup and restore
+FAIL 3s    Memory standalone journey
+FAIL 11s   OpenBot and memory integration
+FAIL 0s    Memory production image
+FAIL 28s   Attribution extracted service and contracts
+FAIL 20s   Attribution browser integration
+FAIL 0s    Attribution production image
+FAIL 0s    Managed Doop service and private integration
+Exit status: 1
+
+Scoped dispositions for the 18 originally failed gates
+Local-agent plugin tests and guards: passed under pinned Node 24.21.0/npm 11.19.0 with locked dependencies in a disposable copy.
+Reproducible plugin package and runtime install: same pinned replay passed.
+Retained workflow evidence: historical 11A-P02 archive mismatch reproduces on unchanged HEAD bytes. All 13 implementation and review-round manifests for this phase validate.
+Query statistics prerequisites: the exact script gate passed on the separate UTF-8/utility-tracking-off PostgreSQL fixture with both required logging bounds set.
+Database-backed library test suite: original 6446 passed, 22 failed, 45 ignored. All 22 exact failed cases passed scoped retests with the final code or corrected prerequisites. The original early bundle duplicate is fixed and its exact native scan passed. Previously skipped main and source_modules targets each passed separately, 6/6 and 8/8.
+Ignored browser fixture producers: 13/14 originally passed. Exact freshly linked Gmail R6 production-fixture browser replay passed in both themes.
+Browser protocols using native markup: the same 16 native fixture suites all passed with pinned Playwright Chromium, 69/69.
+Stack budget: original 6453 passed, 15 failed, 45 ignored. No stack overflow reported. Each of the 15 exact tests passed on R6 at the same 2 MiB stack, including both actual child-process crash fixtures.
+Knowledge production image: Docker absent, image could not start building.
+Memory extracted service suite: pgvector extension unavailable on owned PostgreSQL. The test runner stopped at its prerequisite.
+Memory backup and restore: Apple's loader rejected the cached SQLx macro image as having a misaligned LINKEDIT string pool.
+Memory standalone journey: original system Python 3.9 lacks tomllib, and the PostgreSQL host lacks pgvector.
+OpenBot and memory integration: Apple's loader rejected the cached SQLx macro image, with the same LINKEDIT alignment error.
+Memory production image: Docker absent, image could not start building.
+Attribution extracted service and contracts: Apple's loader rejected the cached SQLx macro image, with the same LINKEDIT alignment error.
+Attribution browser integration: same cached macro load failure before the browser tests.
+Attribution production image: Docker absent, image could not start building.
+Managed Doop service and private integration: the installed Chrome satisfies the executable-path preflight. The prescribed gate also needs Docker for the managed service acceptance images. No local Docker CLI is available.
+
+Linux namespace scope was explicitly skipped on the actual Darwin host. The ordinary network guard ran and rejected external IPv4 and IPv6 destinations.

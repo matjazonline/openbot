@@ -1,0 +1,12 @@
+Command: target/debug/deps/open_bots-c5619a10125f30c1 run_step_tool_calls
+
+running 5 tests
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::run_step_tool_calls_tests::run_step_tool_calls_renders_ordered_trail_and_inline_errors ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::run_step_tool_calls_tests::run_step_tool_calls_restricted_viewer_gets_no_trail_and_skips_query ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::run_step_tool_calls_tests::run_step_tool_calls_cuts_oversized_arguments_and_result_in_sql ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::run_step_tool_calls_tests::run_step_tool_calls_without_result_shows_state ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::run_step_tool_calls_tests::run_step_tool_calls_over_max_step_items_sets_truncated ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 6508 filtered out; finished in 7.03s
+
+Exit status: 0

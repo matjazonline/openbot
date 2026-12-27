@@ -1,0 +1,5 @@
+Command: SQLX_OFFLINE=false CARGO_INCREMENTAL=0 cargo sqlx prepare -- --locked --offline --all-targets (owned migrated workflow_viz_sqlx)
+    Checking open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz)
+    Finished `dev` profile [unoptimized] target(s) in 7m 47s
+query data written to .sqlx in the current directory; please check this into version control
+Exit status: 0

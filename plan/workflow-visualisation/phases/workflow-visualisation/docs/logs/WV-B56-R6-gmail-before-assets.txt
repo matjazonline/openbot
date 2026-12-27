@@ -1,0 +1,32 @@
+v24.21.0
+Command: pinned Chromium and unchanged final reviewed libtest, local Gmail fixture through the real routes under the unmodified network guard
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 1 test
+test adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::repair_tests::browser_gmail_batch3_reply_and_history_after_clearance_loss ... 
+thread 'adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::repair_tests::browser_gmail_batch3_reply_and_history_after_clearance_loss' (15452764) panicked at src/adapters/http/routes/ui_integrations_gmail_repair_tests.rs:977:9:
+dark: node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+locator.click: Timeout 30000ms exceeded.
+Call log:
+[2m  - waiting for getByRole('link', { name: /Next search page/ })[22m
+
+    at /Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/scripts/tests/gmail-batch3-browser.mjs:56:62 {
+  name: 'TimeoutError'
+}
+
+Node.js v24.21.0
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::repair_tests::browser_gmail_batch3_reply_and_history_after_clearance_loss
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6512 filtered out; finished in 46.59s
+
+Exit status: 101

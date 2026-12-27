@@ -1,0 +1,1037 @@
+{
+  "version": 1,
+  "round": "WV-FINAL-R1",
+  "artifact": "38f44243c9f86d2e2d447955880b0a4e42b3d71df117bf75257723a89277ed1c",
+  "checks": [
+    {
+      "criteria": [
+        "WV-FINAL"
+      ],
+      "command": "./scripts/check.sh",
+      "fixture": "Unmodified complete gate runner in owned PostgreSQL 18.7 on 127.0.0.1:53618. R3 and R4 client changes landed during offline compilation. R5 followed the original frontend, compile and part of the database run. R6 is a two-file ignored Gmail browser fixture correction after the original browser gates. See the accompanying scope record and final R5 checks for exact replay of the affected source.",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/WV-B56-R2-full-check.txt",
+          "sha256": "07a9243f94c2840cd464e9cdd82b4df82d329c4c86e3c44a32315274a2d438a6"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-full-summary.txt",
+          "sha256": "26cc829645cdae6367df7d44fa14f5fe0c549460e4e9bee1e2fdaec13fdd3df2"
+        },
+        {
+          "path": "logs/WV-B56-R5-execution-scope.txt",
+          "sha256": "ac0b4ffd0dcae4e6569f2501795c004c499e15caadc12bab42f0d7463c26b4fb"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-library-scope.txt",
+          "sha256": "e7e74782615dea18f6a46c60ee7703ab523af17f2dd5e872af0cc876ec2d2d4a"
+        }
+      ],
+      "reason": "Full runner failed these recorded gates: Local-agent plugin tests and guards, Reproducible plugin package and runtime install, Retained workflow evidence, Query statistics prerequisites, Database-backed test suite (isolated network), Ignored browser fixture producers, Browser protocols using native markup, Stack budget, Knowledge production image, Memory extracted service suite, Memory backup and restore, Memory standalone journey, OpenBot and memory integration, Memory production image, Attribution extracted service and contracts, Attribution browser integration, Attribution production image, Managed Doop service and private integration"
+    },
+    {
+      "criteria": [
+        "WV-FINAL-LINUX-NETWORK"
+      ],
+      "command": "Linux namespace scope check in ./scripts/check.sh",
+      "fixture": "Actual full runner host is Darwin.",
+      "status": "NOT EXERCISED",
+      "files": [
+        {
+          "path": "logs/WV-B56-R2-full-check.txt",
+          "sha256": "07a9243f94c2840cd464e9cdd82b4df82d329c4c86e3c44a32315274a2d438a6"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-platform.txt",
+          "sha256": "405e8d0d3b0227f1627d10dd4c8a6a5d51adf804e5abc06c9f9105846e494a93"
+        }
+      ],
+      "reason": "Scope test requires Linux and remains required in CI."
+    },
+    {
+      "criteria": [
+        "WV-FINAL-IMAGES"
+      ],
+      "command": "Knowledge production image in ./scripts/check.sh",
+      "fixture": "Current host has no usable Docker CLI.",
+      "status": "NOT EXERCISED",
+      "files": [
+        {
+          "path": "logs/WV-B56-R2-full-check.txt",
+          "sha256": "07a9243f94c2840cd464e9cdd82b4df82d329c4c86e3c44a32315274a2d438a6"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-platform.txt",
+          "sha256": "405e8d0d3b0227f1627d10dd4c8a6a5d51adf804e5abc06c9f9105846e494a93"
+        }
+      ],
+      "reason": "The gate failed to start its image build because Docker was unavailable."
+    },
+    {
+      "criteria": [
+        "WV-FINAL-IMAGES"
+      ],
+      "command": "Memory production image in ./scripts/check.sh",
+      "fixture": "Current host has no usable Docker CLI.",
+      "status": "NOT EXERCISED",
+      "files": [
+        {
+          "path": "logs/WV-B56-R2-full-check.txt",
+          "sha256": "07a9243f94c2840cd464e9cdd82b4df82d329c4c86e3c44a32315274a2d438a6"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-platform.txt",
+          "sha256": "405e8d0d3b0227f1627d10dd4c8a6a5d51adf804e5abc06c9f9105846e494a93"
+        }
+      ],
+      "reason": "The gate failed to start its image build because Docker was unavailable."
+    },
+    {
+      "criteria": [
+        "WV-FINAL-IMAGES"
+      ],
+      "command": "Attribution production image in ./scripts/check.sh",
+      "fixture": "Current host has no usable Docker CLI.",
+      "status": "NOT EXERCISED",
+      "files": [
+        {
+          "path": "logs/WV-B56-R2-full-check.txt",
+          "sha256": "07a9243f94c2840cd464e9cdd82b4df82d329c4c86e3c44a32315274a2d438a6"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-platform.txt",
+          "sha256": "405e8d0d3b0227f1627d10dd4c8a6a5d51adf804e5abc06c9f9105846e494a93"
+        }
+      ],
+      "reason": "The gate failed to start its image build because Docker was unavailable."
+    },
+    {
+      "criteria": [
+        "WV-FINAL-RETAINED-ARCHIVE"
+      ],
+      "command": "Exact archive evidence validator and original full Retained workflow evidence gate",
+      "fixture": "The failed archived Clippy log has the exact same SHA-256 as HEAD. Earlier access-rules manifests expect different bytes. The entire affected archive has no worktree delta.",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-archive-evidence.txt",
+          "sha256": "21848382f1b689e1ce56375203510c9ccdd5283855a1e66d122d4c558f31745c"
+        }
+      ],
+      "reason": "The previously archived log still mismatches two historical manifest hashes."
+    },
+    {
+      "criteria": [
+        "WV-FINAL-RETAINED-PHASE"
+      ],
+      "command": "Exact evidence validator across all thirteen workflow visualisation batch and correction manifests",
+      "fixture": "Worktree phase evidence only. The unrelated archive mismatch is separately recorded.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-phase-evidence.txt",
+          "sha256": "083c076ad0efb0120e9cc36dde18dc9488b6c9f571c78c00d4a1e79894ea7dbe"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-NON-LIBRARY"
+      ],
+      "command": "Main binary and source_modules test executables via the network guard",
+      "fixture": "Compiled during the full invocation and executed separately after its all-targets command stopped at the library result. Their source is unchanged. The source module test also reads the final current Git worktree.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-non-library-targets.txt",
+          "sha256": "63dc9f070cb1f4afa1ed347898916f4457c4e24063be6d05e0b8fe16bf0bc6ff"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-MEMORY-SERVICE"
+      ],
+      "command": "Original Memory extracted, backup/restore, standalone, and OpenBot/memory service gates",
+      "fixture": "Unchanged memory service and repo gate code. The local PostgreSQL 18 fixture lacks pgvector and the local Python 3.9 lacks tomllib. The cached SQLx macro image failed to load on Darwin for the build-dependent gates.",
+      "status": "NOT EXERCISED",
+      "files": [
+        {
+          "path": "logs/WV-B56-R2-full-check.txt",
+          "sha256": "07a9243f94c2840cd464e9cdd82b4df82d329c4c86e3c44a32315274a2d438a6"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-external-services.txt",
+          "sha256": "aed4d19fa3f3a8040a9fa82351f354867e2fbd8a85d12406b7b1eb37f4496547"
+        }
+      ],
+      "reason": "The service scenarios could not reach their assertions under the recorded dependencies and loader error."
+    },
+    {
+      "criteria": [
+        "WV-FINAL-ATTRIBUTION-SERVICE"
+      ],
+      "command": "Original Attribution extracted service/contract and browser integration gates",
+      "fixture": "Unchanged attribution service and repo gate code, with the original Darwin misaligned LINKEDIT failure loading the SQLx macro image.",
+      "status": "NOT EXERCISED",
+      "files": [
+        {
+          "path": "logs/WV-B56-R2-full-check.txt",
+          "sha256": "07a9243f94c2840cd464e9cdd82b4df82d329c4c86e3c44a32315274a2d438a6"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-external-services.txt",
+          "sha256": "aed4d19fa3f3a8040a9fa82351f354867e2fbd8a85d12406b7b1eb37f4496547"
+        }
+      ],
+      "reason": "The service and browser scenarios did not reach their assertions after the recorded native build failure."
+    },
+    {
+      "criteria": [
+        "WV-FINAL-DOOP-SERVICE"
+      ],
+      "command": "Original managed Doop service and private integration gate, plus executable prerequisite preflight",
+      "fixture": "Installed local system Chrome answers the same version invocation. The prescribed gate requires Docker and the original runner did not set its Chrome path.",
+      "status": "NOT EXERCISED",
+      "files": [
+        {
+          "path": "logs/WV-B56-R2-full-check.txt",
+          "sha256": "07a9243f94c2840cd464e9cdd82b4df82d329c4c86e3c44a32315274a2d438a6"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-doop-prerequisites.txt",
+          "sha256": "6b5a474d0497f736c59811d55c4e774beed1d8bf3e6275e4f136d342671aa445"
+        }
+      ],
+      "reason": "The installed browser is available, but the managed integration image cannot run without Docker."
+    },
+    {
+      "criteria": [
+        "WV-FINAL-ENV"
+      ],
+      "command": "check_plugin and check_plugin_package from scripts/check-support.sh",
+      "fixture": "Disposable copy of the unchanged plugin and gate script using verified Node 24.21.0, bundled npm 11.19.0 and npm ci. Original full runner lacked those local prerequisites.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-plugin-pinned.txt",
+          "sha256": "a13eb89be11066d381c87ca5695df0a68bdcc73cb2d9b43a32b505f39ab74682"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-plugin-pinned-gates.txt",
+          "sha256": "5d37d05d8555a219649cde37b8674d4c9d945691d9c8db601fe13b3a0443af23"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-ENV"
+      ],
+      "command": "check_query_statistics from scripts/check-support.sh",
+      "fixture": "Owned en_US.UTF-8 PostgreSQL 18.7, pg_stat_statements tracking utility disabled, both log parameter limits 0 as required by the gate. The original full database fixture had utility tracking on.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-query-statistics-gate-prerequisite.txt",
+          "sha256": "27972e96ff42b65db435895567993238b5779c66b2ca9cce51068d09af7e219c"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-query-statistics-gate.txt",
+          "sha256": "a772e0e2a51c19eb611ddfab898a01a6b6a2943e00e9f2c37fcd75fdb4a4bd7f"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-ENV"
+      ],
+      "command": "Exact Cloudroom counted-peer tests via the network guard",
+      "fixture": "Final linked executable, pinned Node and plugin test peer built in a disposable checkout, with independent PostgreSQL. Reproduced the missing-peer assertion before installing the ignored peer fixture.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-cloudroom-missing-peer.txt",
+          "sha256": "cf757fbe07d1c8819914b87073dae17cb6d1afd3f108e30389b3dcf6b3dd51be"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-cloudroom-pinned-peer.txt",
+          "sha256": "3c224ec748be2800fc30b75e393a5802e4a246b0d5ba7f39bf96c5984e9caf13"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-DOOP"
+      ],
+      "command": "Exact failed Doop Agent document tests serialized via the network guard",
+      "fixture": "Final linked executable, separate PostgreSQL, and a representative earlier B5-linked run. The same document-edit deadline signature predates this phase under host load. The Doop driver and worker are unchanged.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-doop-first-exact.txt",
+          "sha256": "987df8e47c5f0d0f9cca845a863677cb573001ffdcae420ecf61560ab01ee086"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-doop-b5-checkpoint.txt",
+          "sha256": "e3b482d2c8f8041aaf28a24b21d1dcc99628e2e401d8e15a3fedb942e621479e"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-doop-timing-scope.txt",
+          "sha256": "be214e9355d62579c9e1fc305a30528a190cb6ccf1e6b18098ca2423380c520d"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-doop-final-scope.txt",
+          "sha256": "d6c52a3731573b337f7c77bf5ebceac929570b6c3050d726e4d6c0604aef4598"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-BLUEPRINT"
+      ],
+      "command": "Alternating exact blueprint journey test repetitions via the network guard",
+      "fixture": "Final linked test and earlier B5-linked test in the independent PostgreSQL fixture. The original run and first exact retry hit the unchanged apply deadline. The B5 run and later final-linked replay passed.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-blueprint-journey.txt",
+          "sha256": "382f8ede3520950c99716d6a647f69a2f558c61d12075e71439595b904e084c5"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-blueprint-journey-b5.txt",
+          "sha256": "0f436ff10bc4216921d56507ef82823870f66fb3027d394b1d5f8f5534e5e199"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-blueprint-journey-final-repeat.txt",
+          "sha256": "3997c5560a09fbedc59b67d010b7676c54e620bf79d9b83e760a06afee3c6a23"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-LEARNING-QUEUE"
+      ],
+      "command": "Exact linked final binary test through the network guard: learning_e2e_only_registered_pass_can_claim_the_department_queue",
+      "fixture": "Separate owned PostgreSQL fixture. The test case retains its unchanged source from the original full invocation.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-learning-queue.txt",
+          "sha256": "3cdbbf5c357a3ec2bc95833293a183653807cc9e3609305a06d24a4801ca0e8b"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-MESSAGE-FENCE"
+      ],
+      "command": "Exact linked final binary test through the network guard: workflow_message_race_delayed_commit_past_fence_expiry_or_deadline_rolls_back",
+      "fixture": "Separate owned PostgreSQL fixture. The test case retains its unchanged source from the original full invocation.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-delayed-message-commit.txt",
+          "sha256": "829114f1eb5e8bd492d3ed25f011c656da463608f061f0015a72ffea2b8b65de"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-STACK"
+      ],
+      "command": "Exact failed cases from the original stack gate on the exact final linked executable at 2 MiB",
+      "fixture": "Final R6 libtest, unmodified network guard, stock 2 MiB stack, pinned Node and owned UTF-8 PostgreSQL. The original complete 2 MiB aggregate results are separately retained in the full invocation log.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-stack-failed-cases.txt",
+          "sha256": "9807b33d9991a270d33fd18ac930be3873953a38c5e9f1eb886bd5c575d0cf22"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-r6-libtest.txt",
+          "sha256": "9b593fca36372c5ff1dfdcf21e97329b3a41926b5fabc1b2194787464777b7ef"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-BUNDLE"
+      ],
+      "command": "Native Rust shared-bundle declaration test and the same declaration scan on the exact final served app asset",
+      "fixture": "Direct reproduced failure on R4, actual Rust test passed after the R5 rename, and the exact final HTTP-served asset passes the declaration scan after the separate focus correction.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-bundle-failure.txt",
+          "sha256": "e4c8cc9de1f6279bb1689592e6f64396d0ea006c30410c3594b856439524f978"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-bundle-rename-proof.txt",
+          "sha256": "e2a5a217be5cccca5ec6b9d6996aaa6534b42ee16aecbe30329e94386f84c253"
+        },
+        {
+          "path": "logs/WV-B56-R5-bundle-scanner-before-focus.txt",
+          "sha256": "5c0b0807edc8aa61495ba6a486b46cfaf8ece0d3f05e6ea1e7f10bdf08b78734"
+        },
+        {
+          "path": "logs/WV-B56-R5-served-bundle-scan.txt",
+          "sha256": "c4d202ff4f69151ec7b359a96487692eb8ceaede4d5cb3ddc203dc052c4a9388"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B56-F2",
+        "WV-B56-F4",
+        "WV-B56-F5",
+        "WV-B56-F6",
+        "WV-B56-F7",
+        "WV-B56-R5-NESTED"
+      ],
+      "command": "node --test scripts/tests/workflow-runs.mjs scripts/tests/workflow-samples.mjs",
+      "fixture": "Chrome with pinned HTMX/SSE. The nested-container baseline reproduces missing initial GET. Final tests cover inner scrolling, both close/reopen paths, retry, empty and restricted 200, and all earlier races.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R5-nested-scroll-baseline.txt",
+          "sha256": "c369082a51afd8c1718fef334781b49a18cf63e7e41abd9f4c6a9406fda87092"
+        },
+        {
+          "path": "logs/WV-B56-R5-history-focus-baseline.txt",
+          "sha256": "931586c1651cedf1c2d79a1b35d4f81482f5d6ca0d488b94da25555b813a43db"
+        },
+        {
+          "path": "logs/WV-B56-R5-history-focus.txt",
+          "sha256": "65561509e0ab7a7e44db1c1dd3af13bb3c2c55a10969382e06da1f4f990e4411"
+        },
+        {
+          "path": "logs/WV-B56-R5-node.txt",
+          "sha256": "55ed263089a66bf0512b2d3e134e2c482b4ab4ce150164fd814e8023764f947d"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B56-F2",
+        "WV-B56-F6",
+        "WV-B56-R5-NESTED"
+      ],
+      "command": "Generated native Agent history fixtures and node --test scripts/tests/agent-history-browser.mjs",
+      "fixture": "Actual generated loader and history fragments from R5 before the client-only focus correction, which does not change the renderer or these fixture inputs. Chrome keyboard pagination, failure and retry preserved.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R5-native-history-browser.txt",
+          "sha256": "0320aa8628a0f2cc4ecb6baabeec5f0ed68a1716f5e98f6b40838792513d74ac"
+        },
+        {
+          "path": "logs/WV-B56-R5-native-history-loader.html",
+          "sha256": "2eca649b7848dfd73b8b5de414d9e79a69b83d1dff7a12adf00958ec0724b1a0"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B6-1",
+        "WV-B6-2",
+        "WV-B56-F3"
+      ],
+      "command": "Dedicated R5 WORKFLOW_TEST_URL node scripts/tests/workflow-runs-browser.cjs",
+      "fixture": "Actual Chrome under pinned Node 24.21.0 with the final production app. The launch proves that /assets/app.js includes the final script byte-for-byte. The earlier completed Node 26 assertion run stopped during shutdown.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R5-build-final.txt",
+          "sha256": "2f69078860443c28a7217bdbd1a4e3a3b9cdda9a43aa379c6c43dbce385507a7"
+        },
+        {
+          "path": "logs/WV-B56-R5-pin-identity.txt",
+          "sha256": "779c4c489590ee23ec09134dc33291ec517d21bb55532cb92b1dddcef2db8249"
+        },
+        {
+          "path": "logs/WV-B56-R5-browser.txt",
+          "sha256": "887fccfa5ad902e9be3b09b92686fc2430466467a291cdc1b5456cda2271ebd2"
+        },
+        {
+          "path": "logs/WV-B56-R5-browser-server.py",
+          "sha256": "9a0fa154a3a00f10208538c93b681644c84343e42bfeabc9145f3aca612a4d57"
+        },
+        {
+          "path": "logs/WV-B56-R5-live-launch.sh",
+          "sha256": "5f8c4aac261e00035a3f7198466d6e736d4df6fbb144afafc8e51e2eabc3375c"
+        },
+        {
+          "path": "logs/WV-B56-R5-browser-node26-teardown.txt",
+          "sha256": "6545d13f6dbf44355d6ce9bdd74b1e16f48e5955dda9ebe0360da1a509f984f4"
+        },
+        {
+          "path": "logs/WV-B56-R5-browser-alternative-teardown.txt",
+          "sha256": "0e401bb77d7accc08d631c1608bf825672a5bc2e2103215591b7998372a02ef3"
+        },
+        {
+          "path": "logs/WV-B56-R5-live-results.json",
+          "sha256": "92b4da5da5a8ce22583b84f0f12c550cad122a3fa3900fe450219540e9449266"
+        },
+        {
+          "path": "logs/WV-B56-R5-live-stage-after-first-subscription.png",
+          "sha256": "5eff3ee38fc24950fa1194fd646a83c8b428e3d4a2c486c273329ae5cf674961"
+        },
+        {
+          "path": "logs/WV-B56-R5-live-stage-back-to-map.png",
+          "sha256": "ae7ea42460952fc6c92a79224844757125bc5746de609a2c73ce087c5138e8fe"
+        },
+        {
+          "path": "logs/WV-B56-R5-live-map-320-light.png",
+          "sha256": "b8a59af134ec1684adbbf46b07a9431d9af85694e9ffbd58dc9bed17b3004d68"
+        },
+        {
+          "path": "logs/WV-B56-R5-live-map-320-dark.png",
+          "sha256": "c9cdec63bcacab9cd60d365b41b589148966e53113ff2cb070df02379bbd78ff"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B56-F2",
+        "WV-B56-F4",
+        "WV-B56-F5",
+        "WV-B56-F6",
+        "WV-B56-F7",
+        "WV-B56-R5-NESTED"
+      ],
+      "command": "Existing two-approval worker fixture and final R5 production tool/history browser replay",
+      "fixture": "Real worker fixture, two loopback tool dispatches, recorded history and requests through the final production app, with exact client asset byte check. The replay uses a bounded shutdown for the disposable browser. Browser coverage substitutes the restricted 200 representation deliberately. Real backend authority checks are separate.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-r4-tool-history-diagnostics.txt",
+          "sha256": "1c29566e3998c28090f08739ed386796c610714e9276db6cb063ac6ba0887dba"
+        },
+        {
+          "path": "logs/WV-B56-R5-tool-native-focus-failure.txt",
+          "sha256": "0a17d48e9377268570699b5bc70cbf82192f2eff1b47ce82361998b6723f0e5c"
+        },
+        {
+          "path": "logs/WV-B56-R5-tool-browser-node26-teardown.txt",
+          "sha256": "3b2a8f975992f0463c9754c1ffc713ce61e294cf2eee7d814f4990091634df9a"
+        },
+        {
+          "path": "logs/WV-B56-R5-tool-browser-node24-teardown.txt",
+          "sha256": "6a40b9df3eaa02e4ad345917594e8ede22e87ca0fa251505ac80f63aa33d0855"
+        },
+        {
+          "path": "logs/WV-B56-R5-tool-browser-alternative-teardown.txt",
+          "sha256": "ad12d817e2bf28fe218252f79ba6d0853de670e78bb3ae4fab72533b9d7ee14b"
+        },
+        {
+          "path": "logs/WV-B56-R5-tool-browser.txt",
+          "sha256": "b9e61b3af5fe2a15de0a0f2fba1ed6f1db7323070252c1e5c0774aacf19468b3"
+        },
+        {
+          "path": "logs/WV-B56-R5-tool-probe.cjs",
+          "sha256": "6e2c31d03658746ff63f7f0c5f332764f9ed9b1813f11d8fe1556e593f575b9d"
+        },
+        {
+          "path": "logs/WV-B56-R5-tool-launch.sh",
+          "sha256": "ea29216d228938c9635e2d91a6f287c50cb7d1b0f94e47bd3de47189c423f242"
+        },
+        {
+          "path": "logs/WV-B56-R5-tool-bind.c",
+          "sha256": "fb981d11e5c04f90f038308ddba180daf416dabcce12924619f85d5d283355e4"
+        },
+        {
+          "path": "logs/WV-B56-R5-tool-worker-attempts.png",
+          "sha256": "089ea678f84acb76bd4891a3bf6389418da6336aedbec26a183a0571f0ffa3e2"
+        },
+        {
+          "path": "logs/WV-B56-R5-tool-agent-history.png",
+          "sha256": "847e20de4d20fff8e5755faaf5ff768265de463e1616f08f786e9774128449ab"
+        },
+        {
+          "path": "logs/WV-B56-R5-tool-selected-exchange.png",
+          "sha256": "6a0ff1d0bc3c359cc186cbe368ea84a0481ce16739b3d9d6b818b943c14ae46d"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-STATIC"
+      ],
+      "command": "Formatting, CSS, JS syntax, transport, sample/docs boundaries, runner registration, whitespace and Trail",
+      "fixture": "Final R5 source and scoped Trail note. The execution scope records which portions of the unmodified full run predate this correction.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R5-format.txt",
+          "sha256": "bd5e168b6aea27bed6b5480e68238fd567c69a702526f107f6a505c5ffa58009"
+        },
+        {
+          "path": "logs/WV-B56-R5-check-css.txt",
+          "sha256": "59f6ac6d0af836a9dbfe6ef05b22c21e261998873b60012659f21eaa35f75bf5"
+        },
+        {
+          "path": "logs/WV-B56-R5-js-syntax.txt",
+          "sha256": "70dfd56935c6549a7e006d0ce51b05ef5ee37a56feafb7ccb47cb2229bd7b6c3"
+        },
+        {
+          "path": "logs/WV-B56-R5-transport.txt",
+          "sha256": "afeb9b58a68049c47b7c5a9c9aeb740d00083a4b9621297beb6dd9a184c978e3"
+        },
+        {
+          "path": "logs/WV-B56-R5-sample-boundary.txt",
+          "sha256": "676db97ee000807db0356d714ecd5dba502dc2fe6994e14345aa7dddcf83d6d9"
+        },
+        {
+          "path": "logs/WV-B56-R5-integration-docs.txt",
+          "sha256": "1a53007b81abf708eda58458f4d595da0c517b21f8028b08297d067aab9eb8d5"
+        },
+        {
+          "path": "logs/WV-B56-R5-runner-registration.txt",
+          "sha256": "4413d80e43ff45b218cd0029a51ac75c2316771786c2ffb574cde51eeef70bfb"
+        },
+        {
+          "path": "logs/WV-B56-R5-whitespace.txt",
+          "sha256": "191e8160769c3180142d6bb80579d61f9ba81dd46ea0fad6d6e9db20281cdd2b"
+        },
+        {
+          "path": "logs/WV-B56-R5-trail.txt",
+          "sha256": "ad5ff17b74350c8caf541a99c1256d4d691e2f3883a4b7fbbd8c9868a9a402af"
+        },
+        {
+          "path": "logs/WV-B56-R5-callers.txt",
+          "sha256": "69e3b19fa72d0dd58350352de2f2e9ac185e0c078e6d4a653d2f95ce31de3778"
+        },
+        {
+          "path": "logs/WV-B56-R5-execution-scope.txt",
+          "sha256": "ac0b4ffd0dcae4e6569f2501795c004c499e15caadc12bab42f0d7463c26b4fb"
+        },
+        {
+          "path": "logs/WV-B56-R5-trail-note.txt",
+          "sha256": "50ef06688ab0d118fd1ba76d5a5bcd42003f64edd839bd13cf0004d5a1ac6794"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-ENV"
+      ],
+      "command": "Exact auth and snapshot tests under the native network guard with both owned PostgreSQL fixtures",
+      "fixture": "Full-run C collation and utility tracking enabled reproduce the failures. Isolated en_US.UTF-8 collation and utility tracking disabled give three successful tests; the app implementations and init schema have no delta from HEAD.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-environment-c.txt",
+          "sha256": "b95b186155ae4b9e0ebc85f0f583bb72e732b0952d8bb2a9382f6775b47d83f6"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-environment-utf8.txt",
+          "sha256": "75e7b41ec33a6d3f4e3c9b6f80781affd20c9404f8f8d53dce303e13b80587fc"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-GMAIL-NATIVE"
+      ],
+      "command": "Existing ignored Gmail browser test via the network guard, first with pinned Chromium and then a diagnostic exact app bundle",
+      "fixture": "Pinning Playwright Chromium removes Darwin Chrome singleton socket startup failure. The original source reports the two matches. An exact native activation locator alone reveals the missing app asset. The old fixture returns authentic 404s and both themes pass when the diagnostic supplies the exact final app asset. The diagnostic uses the same original full browser assertions.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-playwright-install.txt",
+          "sha256": "f20dc41b3afeb56521e82f7533ee4436c28ee4e0639f134a5f0ff4b52e5e2b5a"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-gmail-native-guard.txt",
+          "sha256": "8916b3c3214a402958e28142fbde3ac6159641f50c0fb715bde3f6ee1a9d9b4b"
+        },
+        {
+          "path": "logs/WV-B56-R6-gmail-before-assets.txt",
+          "sha256": "168133a79a78b4d88156ecd14068a13ceb04f5805f692ba893f2e1e1531c8e49"
+        },
+        {
+          "path": "logs/WV-B56-R6-diagnostic-app-asset.txt",
+          "sha256": "516c01b559d41cb03956bc5207185b74102c990cd1d87f3e72d0a2f9ec6843fd"
+        },
+        {
+          "path": "logs/WV-B56-R6-diagnostic-app-asset.cjs",
+          "sha256": "1fab23101d58663a42c68bc683851e3e23ef08c05b892d2d46afca7c01af1ac4"
+        },
+        {
+          "path": "logs/WV-B56-R6-selector-delta.txt",
+          "sha256": "af7aee613e45366fedde42735139c071633965dc27b5bdd16fb21ca53d5ff930"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-BROWSER-FIXTURES"
+      ],
+      "command": "Unchanged 16 native-markup protocol test files with pinned Playwright Chromium",
+      "fixture": "The original full run generated the native fixtures using the final R5 production binary. Exact script presence is verified. Parallelism is reduced to two. The R6 delta changes only the separate Gmail browser fixture and its exact activation selectors.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-native-browser-fixture-identity.txt",
+          "sha256": "1570cec19e9ebf5e6c31add79fcbf069aa1f8b55409eb49f77e7872bcc78c309"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-native-browser-gate.txt",
+          "sha256": "2be8c2fd94513787e4fe1f1d1c8b560a8615cb9f2c6d8525bdd772331af45a24"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-STATIC"
+      ],
+      "command": "Formatting, JS syntax, transport guard, integration checks, whitespace and Trail",
+      "fixture": "Final R6 change against R5 is limited to the ignored Gmail Rust browser fixture and its browser test. The complete production source retains all R5 coverage.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R6-format.txt",
+          "sha256": "bd5e168b6aea27bed6b5480e68238fd567c69a702526f107f6a505c5ffa58009"
+        },
+        {
+          "path": "logs/WV-B56-R6-js-syntax.txt",
+          "sha256": "8154968ce471d995a3abca826c8b987b5dcfc108a4744e4307744a746256fac4"
+        },
+        {
+          "path": "logs/WV-B56-R6-transport.txt",
+          "sha256": "9afcf6f25eff7fb56fff35d6a22c2a7a582bb19b141be1616f839cda1f8ecdd5"
+        },
+        {
+          "path": "logs/WV-B56-R6-integration-boundary.txt",
+          "sha256": "5fbc15fe18e04d2b128dbfab10cda50a7d8479565d4db3f0d3e1a772484e01f0"
+        },
+        {
+          "path": "logs/WV-B56-R6-whitespace.txt",
+          "sha256": "1bbcffe891d3f3b5e865bf10ec9c9a378d562f2dc5b45d1a8a7fece54ca6cc3b"
+        },
+        {
+          "path": "logs/WV-B56-R6-trail.txt",
+          "sha256": "f9d7fad62e5d387c650438f8e03965b2a62e0ea3382e0c8a18621e20bf5a9bf7"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-PLUGIN-WIRE"
+      ],
+      "command": "Exact cross-language test via the network guard: cloudroom_protocol_rust_node_command_hash_preserves_exact_deadline_and_text",
+      "fixture": "Final R5 production-linked Rust executable with the unchanged locked zod dependency and pinned Node, matching CI prerequisites.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-cloudroom_protocol_rust_node_command_hash_preserves_exact_deadline_and_text.txt",
+          "sha256": "6177764960e2381837f1811df78c58cccc60b6139cabd60d4bdd5fb0f06bd17a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-PLUGIN-WIRE"
+      ],
+      "command": "Exact cross-language test via the network guard: cloudroom_submission_rust_node_evidence_has_thread_without_turn_or_terminal_authority",
+      "fixture": "Final R5 production-linked Rust executable with the unchanged locked zod dependency and pinned Node, matching CI prerequisites.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-cloudroom_submission_rust_node_evidence_has_thread_without_turn_or_terminal_authority.txt",
+          "sha256": "bfca5e6797648d39b91b5a0d8a52dfb434ac62c4a336dd2232546e9d73abe5d4"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-GMAIL-LINKED"
+      ],
+      "command": "scripts/test-network-isolation.sh cargo test --locked --offline --lib -- --ignored --exact Gmail native run journey",
+      "fixture": "Actual R6 fixture with production routes, shared asset router, pinned Chrome, owned UTF-8 PostgreSQL and native guard. The original Chrome launch and R5 fixture failures are retained in the correction evidence above.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R6-gmail-final-linked.txt",
+          "sha256": "131f85a828151efbcdb2748f5fc6255681c065f72c44a78b6f1759017584704c"
+        },
+        {
+          "path": "logs/WV-B56-R6-gmail-final-linked.sh",
+          "sha256": "b1ee9c9ed22b1b527057b8d7e0f75fbb918065abd4118d2bef1ee427ccb5f484"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-r6-libtest.txt",
+          "sha256": "9b593fca36372c5ff1dfdcf21e97329b3a41926b5fabc1b2194787464777b7ef"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-BUNDLE-NATIVE-FINAL"
+      ],
+      "command": "cargo test --locked --offline --lib no_function_name_is_declared_twice_in_the_bundle",
+      "fixture": "Actual R5 linked Rust shared-bundle declaration test after the final focus correction.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R5-bundle-scanner.txt",
+          "sha256": "b43908ec46b6dbd72df64daef4b3677ec33265ebb447aad7fd6f920200c445e1"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-RUST"
+      ],
+      "command": "cargo fmt --all -- --check",
+      "fixture": "Final R5 source.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-final-format.txt",
+          "sha256": "bd5e168b6aea27bed6b5480e68238fd567c69a702526f107f6a505c5ffa58009"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-RUST"
+      ],
+      "command": "cargo clippy --locked --offline --all-targets -- -D warnings",
+      "fixture": "Final R5 source on the shared locked offline target.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-final-clippy.txt",
+          "sha256": "18645ad5b4f82408aca765834c03882cec56b00058c1f736e5f6de125e7492b4"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-RUST"
+      ],
+      "command": "scripts/test-network-isolation.sh final R5 libtest workflows::ui::runs",
+      "fixture": "Final linked library test executable and owned UTF-8 PostgreSQL 18.7.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-run-routes.txt",
+          "sha256": "345defde8d492a072c583c5fae2e69881e649c3d21af9af332d2415af3f557df"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-final-libtest.txt",
+          "sha256": "d8ef37d4d0311a4093bfcc4e376a091e928790637f80a68b898a9c3b1bb53811"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-RUST"
+      ],
+      "command": "scripts/test-network-isolation.sh final R5 libtest agent_history_views_",
+      "fixture": "Final linked library executable and owned UTF-8 PostgreSQL 18.7. This run also produces the native browser fragments.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-history-authority.txt",
+          "sha256": "5daddb9d5769a443a24a6bf72838ed0fd5e7dcf0c7347970d6150e5937a098d4"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-final-libtest.txt",
+          "sha256": "d8ef37d4d0311a4093bfcc4e376a091e928790637f80a68b898a9c3b1bb53811"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-RUST"
+      ],
+      "command": "node --test scripts/tests/agent-history-browser.mjs",
+      "fixture": "Actual Chrome under pinned Node with the fragments from the exact-final Rust executable.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-native-history-browser.txt",
+          "sha256": "08426ef271aac810611fd28cc1a0a4c9fedc5ccb48b26ed7c9b35cff2ef94fba"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-final-libtest.txt",
+          "sha256": "d8ef37d4d0311a4093bfcc4e376a091e928790637f80a68b898a9c3b1bb53811"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-native-history-loader.html",
+          "sha256": "c061faf853a2b6eecbcaeeb7ee313bd9ef9c98bb4a4d33626afec7b5e9097d99"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B5",
+        "WV-B6",
+        "WV-B56-F2"
+      ],
+      "command": "Shared linked test executable with filter workflows::ui::runs",
+      "fixture": "Pre-R5 linked test executable against owned PostgreSQL 18.7. R5 changes the history renderer trigger and client restoration. Final affected renderer, protocol and actual route replays are retained separately.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R2-run-filters.txt",
+          "sha256": "366cd41985206973a6628a53f592786a4572dc8b405101174fbf80dbcccdfc98"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B5",
+        "WV-B6",
+        "WV-B56-F2"
+      ],
+      "command": "Shared linked test executable with filter workflow_authoring",
+      "fixture": "Pre-R5 linked test executable against owned PostgreSQL 18.7. R5 changes the history renderer trigger and client restoration. Final affected renderer, protocol and actual route replays are retained separately.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R2-render-filters.txt",
+          "sha256": "833f329f977f07dd3bb15dca3f3a0c697f1e2dac652e095abd9ec70c356ac585"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B5",
+        "WV-B6",
+        "WV-B56-F2"
+      ],
+      "command": "Shared linked test executable with filter run_step_tool_calls",
+      "fixture": "Pre-R5 linked test executable against owned PostgreSQL 18.7. R5 changes the history renderer trigger and client restoration. Final affected renderer, protocol and actual route replays are retained separately.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R2-tool-filters.txt",
+          "sha256": "c2f1cc724a84cd2edc4ee6434cb5e75a2d40fce6293e16b5dd9d0801663c9652"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B5",
+        "WV-B6",
+        "WV-B56-F2"
+      ],
+      "command": "Shared linked test executable with filter agent_history_views_",
+      "fixture": "Pre-R5 linked test executable against owned PostgreSQL 18.7. R5 changes the history renderer trigger and client restoration. Final affected renderer, protocol and actual route replays are retained separately.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R2-history-authority.txt",
+          "sha256": "c676ad63a1acf514ec5fe232f84459b66e3a548f72e02fc470010a94897112ac"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B5",
+        "WV-B6",
+        "WV-B56-F2"
+      ],
+      "command": "Shared linked test executable with filter channel_call_views_foreign_scope",
+      "fixture": "Pre-R5 linked test executable against owned PostgreSQL 18.7. R5 changes the history renderer trigger and client restoration. Final affected renderer, protocol and actual route replays are retained separately.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R2-restricted-child.txt",
+          "sha256": "977d32f33548b61d0798b377da1d0447191bbd5ff2df406428c02e31a0e0996a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B5",
+        "WV-B6",
+        "WV-B56-F2"
+      ],
+      "command": "Shared linked test executable with filter workflow_sample_jev_mixed_thresholds_automatic_and_human_paths",
+      "fixture": "Pre-R5 linked test executable against owned PostgreSQL 18.7. R5 changes the history renderer trigger and client restoration. Final affected renderer, protocol and actual route replays are retained separately.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R2-sample-jev.txt",
+          "sha256": "22e967cf3f26e6c7c0446214ebc789d653ef13119c5f5c99adf14b1f2bf71235"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B5",
+        "WV-B6",
+        "WV-B56-F2"
+      ],
+      "command": "Shared linked test executable with filter source_modules",
+      "fixture": "Pre-R5 linked test executable against owned PostgreSQL 18.7. R5 changes the history renderer trigger and client restoration. Final affected renderer, protocol and actual route replays are retained separately.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R2-source-modules.txt",
+          "sha256": "4a746eb9659d3463f1a36051ba4f613089f7764aba0c0665ade0a329316e032d"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B5-1",
+        "WV-B5-2",
+        "WV-B5-3",
+        "WV-B5-4"
+      ],
+      "command": "Exact production JEV live and Sample journeys, with pinned B5 fixture producer",
+      "fixture": "R2 application on owned PostgreSQL and true JEV processing. Later history lifecycle, trigger and focus changes are exercised with exact final production bytes above.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R2-triage-browser.txt",
+          "sha256": "9238eb581c47f427debbdb6e43ce52fe3869bb427c52453567a7f9a5088c0b8f"
+        },
+        {
+          "path": "logs/WV-B56-R2-triage-automatic-back-to-map.png",
+          "sha256": "ee736740ceb8c46c3834e5cc814ee6119b9bf8ed0b2ee5790302793f7123d283"
+        },
+        {
+          "path": "logs/WV-B56-R2-triage-automatic-retry-local.png",
+          "sha256": "63c0f1ff421afc3dfc1d95bae86aec953fd5e527663931a2fd7c4feb2f342b6c"
+        },
+        {
+          "path": "logs/WV-B56-R2-triage-reject-activation.png",
+          "sha256": "6afa9509c5ff74b4b0331dfe9e5bb06a44e9ebe9a06e8efdab2c542848b97524"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B6-3"
+      ],
+      "command": "Independent reader UI exercise and retest",
+      "fixture": "Independent unfamiliar agent in actual Chrome on the editor and run pane. Reader evidence precedes later history-only changes.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R1-reader-first.md",
+          "sha256": "276137ba8f63fc08cb3ca8af195cd3368990aa202335f8bd44d17c37888049f4"
+        },
+        {
+          "path": "logs/WV-B56-R1-reader-retest.md",
+          "sha256": "0c7543247f199d0f9e9fdc5f68a08a37b74c204674be4c7bfc6a6530a93b8230"
+        },
+        {
+          "path": "logs/WV-B56-R1-reader-jev-conditions.png",
+          "sha256": "772ade2ae1e05ea3ce88d202d8af18d7eed71216bc38702c887e8f26b8c882e3"
+        },
+        {
+          "path": "logs/WV-B56-R1-reader-retest-09-return.png",
+          "sha256": "4a9d89df74e029f62bb24b4e29608ae087a4a6d7893d4a0ac4682ede7af39151"
+        }
+      ]
+    }
+  ]
+}

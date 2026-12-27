@@ -1,0 +1,3 @@
+Pinned production binary SHA-256 2ff95707f059622bc02c3fc7acd0d2e7c765d2743cffa35ffe9c068321955317
+Final exploration JavaScript SHA-256 aca2d2aead65d7f18b760703df289e69c6384aeaf51efd943042285667bc74e9
+The pinned binary embeds the exact final asset and the intersect-once renderer fragment.

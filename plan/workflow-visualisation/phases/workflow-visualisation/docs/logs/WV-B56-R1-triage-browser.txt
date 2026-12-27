@@ -1,0 +1,17 @@
+Command: WORKFLOW_TRIAGE_BROWSER_PROBE=(final production app probe) B5 checkpoint fixture producer jev_end_to_end_mixed_thresholds_automatic_and_uncertain_human --nocapture
+
+running 1 test
+test adapters::persistence::workflow::tests::jev_end_to_end_tests::jev_end_to_end_mixed_thresholds_automatic_and_uncertain_human has been running for over 60 seconds
+Sample page completed automatic with one scripted call (132 tokens).
+{"scenario":"automatic","path":"automatic","pendingDecision":false,"activationRequests":["/ui/workflow-runs/1f3116eb-9cbe-44eb-8ab4-c8000c27c2df/steps/7954e8bf-0cad-4214-9463-b7ce81d3b5cb","/ui/workflow-runs/1f3116eb-9cbe-44eb-8ab4-c8000c27c2df/steps/7954e8bf-0cad-4214-9463-b7ce81d3b5cb"],"modeScrollRetained":true,"narrowLayout":{"visible":320,"layout":320}}
+{"scenario":"accept-waiting","path":"uncertain","pendingDecision":true,"activationRequests":["/ui/workflow-runs/b7f9d40c-0e13-4d7d-9aa3-c0e527f1e5f0/steps/37587ddb-017f-4de2-86b2-2c6e91868ae8"],"modeScrollRetained":true,"narrowLayout":{"visible":320,"layout":320}}
+Sample page completed accept with one scripted call (132 tokens).
+{"scenario":"accept","path":"uncertain","pendingDecision":false,"activationRequests":["/ui/workflow-runs/b7f9d40c-0e13-4d7d-9aa3-c0e527f1e5f0/steps/37587ddb-017f-4de2-86b2-2c6e91868ae8"],"modeScrollRetained":true,"narrowLayout":{"visible":320,"layout":320}}
+{"scenario":"reject-waiting","path":"uncertain","pendingDecision":true,"activationRequests":["/ui/workflow-runs/f5c9e612-a6cd-4a57-9628-68f24f8451c0/steps/ca7f4df4-e3d9-4f31-ae8a-5809cab706d0"],"modeScrollRetained":true,"narrowLayout":{"visible":320,"layout":320}}
+Sample page completed reject with one scripted call (132 tokens).
+{"scenario":"reject","path":"uncertain","pendingDecision":false,"activationRequests":["/ui/workflow-runs/f5c9e612-a6cd-4a57-9628-68f24f8451c0/steps/ca7f4df4-e3d9-4f31-ae8a-5809cab706d0"],"modeScrollRetained":true,"narrowLayout":{"visible":320,"layout":320}}
+test adapters::persistence::workflow::tests::jev_end_to_end_tests::jev_end_to_end_mixed_thresholds_automatic_and_uncertain_human ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6512 filtered out; finished in 272.73s
+
+Exit status: 0

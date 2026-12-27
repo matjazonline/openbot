@@ -1,0 +1,38 @@
+Command: node --test --test-name-pattern focused Review paths scripts/tests/workflow-runs.mjs (installed Chrome)
+✔ a second same-run refresh carries an open attempt and its focus past an interrupted reread (2406.04675ms)
+✔ an interrupted restore does not reclaim newer focus or reopen a step the viewer closed (2104.29025ms)
+✖ fresh scoped tool and history reads restore only matching open disclosures (7203.649416ms)
+✔ resync keeps authorised dependencies and cancel focus without submitting the action (1703.451208ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 3
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13861.930625
+
+✖ failing tests:
+
+test at scripts/tests/workflow-runs.mjs:769:1
+✖ fresh scoped tool and history reads restore only matching open disclosures (7203.649416ms)
+  Error: expect(locator).not.toHaveAttribute(expected) failed
+  
+  Locator: locator('details[data-run-disclosure="tool:0:1:result"]')
+  Expected string: not ""
+  Received string: ""
+  Timeout: 5000ms
+  
+  Call log:
+  [2m  - Expect "to.have.attribute.value" with timeout 5000ms[22m
+  [2m  - waiting for locator('details[data-run-disclosure="tool:0:1:result"]')[22m
+  [2m    9 × locator resolved to <details open="" data-run-disclosure="tool:0:1:result">…</details>[22m
+  [2m      - unexpected value ""[22m
+  
+      at Proxy.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/node_modules/playwright/lib/matchers/expect.js:221:24)
+      at TestContext.<anonymous> (file:///Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/scripts/tests/workflow-runs.mjs:804:57)
+      at async Test.run (node:internal/test_runner/test:1454:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1019:7) {
+    matcherResult: { name: 'toHaveAttribute', expected: '', message: `expect(locator).not.toHaveAttribute(expected) failed\n\nLocator: locator('details[data-run-disclosure="tool:0:1:result"]')\nExpected string: not ""\nReceived string: ""\nTimeout: 5000ms\n\nCall log:\n\x1B[2m  - Expect "to.have.attribute.value" with timeout 5000ms\x1B[22m\n\x1B[2m  - waiting for locator('details[data-run-disclosure="tool:0:1:result"]')\x1B[22m\n\x1B[2m    9 × locator resolved to <details open="" data-run-disclosure="tool:0:1:result">…</details>\x1B[22m\n\x1B[2m      - unexpected value ""\x1B[22m\n`, pass: true, actual: '', log: [ '  - Expect "to.have.attribute.value" with timeout 5000ms', `  - waiting for locator('details[data-run-disclosure="tool:0:1:result"]')`, '    9 × locator resolved to <details open="" data-run-disclosure="tool:0:1:result">…</details>', '      - unexpected value ""' ], timeout: 5000 }
+  }
+Exit status: 1

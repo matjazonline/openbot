@@ -10,3 +10,4 @@ plan/.archive/departments/03-principal-addresses/phases/p04/docs/logs/** -text -
 plan/.archive/departments/04-root-unit/phases/p02/docs/logs/** -text -whitespace
 plan/.archive/departments/04-root-unit/phases/p03/docs/logs/** -text -whitespace
 plan/.archive/departments/05-scopes/phases/*/docs/logs/** -text -whitespace
+plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/** -text -whitespace

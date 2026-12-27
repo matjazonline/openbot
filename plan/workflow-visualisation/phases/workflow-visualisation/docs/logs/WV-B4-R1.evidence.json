@@ -1,0 +1,229 @@
+{
+  "version": 1,
+  "round": "WV-B4-R1",
+  "artifact": "40252c494006e6d6ddcda8185741a13a2de04832f163110661f2fd713ba5cd16",
+  "checks": [
+    {
+      "criteria": [
+        "WV-B4-1",
+        "WV-B4-2",
+        "WV-B1-3"
+      ],
+      "command": "CARGO_INCREMENTAL=0 cargo test --locked --offline --lib workflows::ui::authoring",
+      "fixture": "Owned PostgreSQL 18.7 cluster on isolated Unix socket and migrated per-test databases",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B4-R1-authoring.txt",
+          "sha256": "9bd3703406d1c61e371e618f8c72a6ab3138be02576bc4484c85a79f79c87762"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B4-1",
+        "WV-B4-2",
+        "WV-B2-1",
+        "WV-B3-2"
+      ],
+      "command": "CARGO_INCREMENTAL=0 cargo test --locked --offline --lib workflow_authoring",
+      "fixture": "Compiled examples and retained topology/rendering cases. Owned PostgreSQL 18.7 cluster on isolated Unix socket and migrated per-test databases",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B4-R1-rendering.txt",
+          "sha256": "e1b799cc6803f09378380de1970d5cca421f5cd59ebe163544bde6f702d09edb"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B2-4"
+      ],
+      "command": "CARGO_INCREMENTAL=0 cargo test --locked --offline --lib workflows::ui::runs::tests::authorization_tests",
+      "fixture": "Owned PostgreSQL 18.7 cluster on isolated Unix socket and migrated per-test databases",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B4-R1-authorization.txt",
+          "sha256": "da2cdd43266bbba70b89f7ad28f310f5db94c7901b2a044746b3d2e21c456ea3"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B1-4",
+        "WV-B1-5"
+      ],
+      "command": "CARGO_INCREMENTAL=0 cargo test --locked --offline --lib workflows::ui::runs::tests::map_tests",
+      "fixture": "Owned PostgreSQL 18.7 cluster on isolated Unix socket and migrated per-test databases",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B4-R1-map-tests.txt",
+          "sha256": "def94c694046614dffd86e8aaa64744a4fa6e698f5976bc7e4c4b695dbf8d498"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B4-1",
+        "WV-B4-2",
+        "WV-B4-3"
+      ],
+      "command": "WORKFLOW_TEST_URL=http://127.0.0.1:53615 node scripts/tests/workflow-authoring-browser.cjs",
+      "fixture": "Installed Chrome against the real application at 127.0.0.1:53615 and fresh owned workflow_viz_browser_b4_review database. Synthetic account, translated fork, folded path and shared review.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B4-R1-build-server.txt",
+          "sha256": "4b84b83ef3e6e981b056b88d738f8908d8dc16ca1accc648acb98443209499db"
+        },
+        {
+          "path": "logs/WV-B4-R1-browser.txt",
+          "sha256": "09e2058bb6d495e4b85cd1798c1c612086ece1869ed1296aa96f918bffcf7aeb"
+        },
+        {
+          "path": "logs/WV-B4-R1-browser-result.json",
+          "sha256": "d2c0c7af4894bd68603be7216ab239b9bf3f46c40594d5b2f699a116a1398aba"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B4-1",
+        "WV-B4-2",
+        "WV-B4-3"
+      ],
+      "command": "Inspect full-page captures and computed browser evidence at 1400 and 320 px in both themes",
+      "fixture": "Installed Chrome against the real application at 127.0.0.1:53615 and fresh owned workflow_viz_browser_b4_review database. Synthetic account, translated fork, folded path and shared review.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B4-R1-visual-checks.txt",
+          "sha256": "4d263e1dcae7643f23461d9c3bea9f254bc666589daecc39df186b8097be5492"
+        },
+        {
+          "path": "logs/WV-B4-R1-map-1400-dark.png",
+          "sha256": "b6a8ebe9a7d2a19c060c2954486e5322f8bfac972f92b60cbf2b463d5875657f"
+        },
+        {
+          "path": "logs/WV-B4-R1-map-1400-light.png",
+          "sha256": "16587888525e8df7f8a95c99194e327f1924afbd878a253f1c78adb3a978c096"
+        },
+        {
+          "path": "logs/WV-B4-R1-map-320-dark.png",
+          "sha256": "f91fb04d8cb7bc99a01f9fe88654d2d2f522578f665516851d24fc281f0030c5"
+        },
+        {
+          "path": "logs/WV-B4-R1-map-320-light.png",
+          "sha256": "2c132941fb093cef0e9ecc96ebeb985488190f95d84d4c435e234266b7f43a7a"
+        },
+        {
+          "path": "logs/WV-B4-R1-map-open-1400-light.png",
+          "sha256": "6f880c8641f92a35ddf46bdd8aed0650c59bdda6e565ba653354db63b02334f6"
+        },
+        {
+          "path": "logs/WV-B4-R1-map-open-320-light.png",
+          "sha256": "80eb4c9805f904fcd9af03944b288aef8986fd04a40ba5a6dc0c041cbaa57a8a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B4-G1"
+      ],
+      "command": "npm run build:css and npm run check:css",
+      "fixture": "Pinned npm lock dependencies including Tailwind 4.1.12 and daisyUI 5.0.50",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B4-R1-build-css.txt",
+          "sha256": "464e3a668157198742f57099dbbf887581963ea2054a51619b7881a6f3a0a859"
+        },
+        {
+          "path": "logs/WV-B4-R1-check-css.txt",
+          "sha256": "200206d8cb1e33e948f115d4ffba4cf0bb3003421ac5cfc380628c12ef8620ef"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B4-G2"
+      ],
+      "command": "cargo fmt --all -- --check and node --check scripts/tests/workflow-authoring-browser.cjs",
+      "fixture": "workflow-viz worktree on macOS, locked offline build with dev/test debug info disabled",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B4-R1-format.txt",
+          "sha256": "bd5e168b6aea27bed6b5480e68238fd567c69a702526f107f6a505c5ffa58009"
+        },
+        {
+          "path": "logs/WV-B4-R1-js-syntax.txt",
+          "sha256": "b1c9cebcfa21a1832e00ac5a2ee1ea9fce540e0c843d90f7a28e765b2b48021f"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B4-G3"
+      ],
+      "command": "git diff HEAD --check",
+      "fixture": "Temporary index includes the accepted B1 and B3 untracked Rust modules",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B4-R1-whitespace.txt",
+          "sha256": "191e8160769c3180142d6bb80579d61f9ba81dd46ea0fad6d6e9db20281cdd2b"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B4-G4"
+      ],
+      "command": "scripts/transport-boundary-check.sh",
+      "fixture": "workflow-viz worktree on macOS, locked offline build with dev/test debug info disabled",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B4-R1-transport.txt",
+          "sha256": "9afcf6f25eff7fb56fff35d6a22c2a7a582bb19b141be1616f839cda1f8ecdd5"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B4-G5"
+      ],
+      "command": "python3 scripts/workflow-sample-boundary.py",
+      "fixture": "workflow-viz worktree on macOS, locked offline build with dev/test debug info disabled",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B4-R1-sample-boundary.txt",
+          "sha256": "676db97ee000807db0356d714ecd5dba502dc2fe6994e14345aa7dddcf83d6d9"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B4-G6"
+      ],
+      "command": "trail check and production caller inventory",
+      "fixture": "Temporary index includes the accepted B1 and B3 untracked Rust modules, Trail 0.29.0",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B4-R1-trail.txt",
+          "sha256": "6aec581039b0a2c2330f83318b335da37cdab466a1c2648aaeeb2a67ccda6715"
+        },
+        {
+          "path": "logs/WV-B4-R1-callers.txt",
+          "sha256": "3cbf141142c84888e3895339e6aaf5d69cd6d97d0114b6925063cf4afbbcbd62"
+        }
+      ]
+    }
+  ]
+}

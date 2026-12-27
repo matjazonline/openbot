@@ -1,0 +1,22 @@
+[
+  {
+    text: '▶ ZUSAMMENFASSUNG ERSTELLEN',
+    width: 231,
+    left: 8.5,
+    right: 239.5,
+    rectLeft: 16,
+    rectRight: 232,
+    branches: [ 'accept → end', 'reject → end', 'manual → end', 'auto → end' ],
+    outline: 'manual → end\nauto → end'
+  },
+  {
+    text: '▶ WWWWWWWWWWWWWWWWWWWWWWWWWW',
+    width: 348.375,
+    left: -50.1875,
+    right: 298.1875,
+    rectLeft: 16,
+    rectRight: 232,
+    branches: [ 'accept → end', 'reject → end', 'manual → end', 'auto → end' ],
+    outline: 'manual → end\nauto → end'
+  }
+]

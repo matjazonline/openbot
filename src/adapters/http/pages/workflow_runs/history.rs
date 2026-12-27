@@ -46,12 +46,13 @@ pub fn agent_history_section(anchor: HistoryAnchor, page: &HistoryPage) -> Strin
         ""
     };
     format!(
-        r##"<section id="{region}" class="mt-4 space-y-3" aria-label="Agent history">
+        r##"<section id="{region}" class="mt-4 space-y-3" aria-label="Agent history" data-run-history-page="{endpoint}">
         <h3 class="font-semibold">Agent history</h3>
         <p class="text-xs opacity-70">Produced output is separate from workflow completion and message delivery.</p>
         <p class="text-xs">Expired payloads: {expired}. Earlier payloads expired through exchange {through}.</p>
         <ol class="space-y-2">{entries}{empty}</ol><nav aria-label="Agent history pages">{latest}{next}</nav>
-        <div id="{region}-detail" aria-live="polite"></div></section>"##,
+        <div id="{region}-detail" aria-live="polite" data-run-history-inspection></div></section>"##,
+        endpoint = escape_html_attr(&anchor.endpoint()),
         expired = page.expired_count,
         through = page.expired_through_order
     )
@@ -148,11 +149,15 @@ pub fn agent_history_detail(anchor: HistoryAnchor, detail: &HistoryDetail) -> St
     if let Some(source) = &entry.source {
         body.push_str(&source_link(anchor.company, source));
     }
+    let exchange = entry
+        .exchange
+        .map(|id| id.as_uuid().to_string())
+        .unwrap_or_default();
     if let Some(payload) = &detail.payload {
-        body.push_str(&payload_body(anchor, payload));
+        body.push_str(&payload_body(anchor, payload, &exchange));
     }
     format!(
-        r#"<article id="{}-detail" class="space-y-3" aria-live="polite" tabindex="-1">{body}</article>"#,
+        r#"<article id="{}-detail" class="space-y-3" aria-live="polite" tabindex="-1" data-run-history-exchange="{exchange}">{body}</article>"#,
         anchor.region()
     )
 }
@@ -195,20 +200,20 @@ fn json(value: &serde_json::Value) -> String {
     )
 }
 
-fn payload_body(anchor: HistoryAnchor, payload: &HistoryPayload) -> String {
+fn payload_body(anchor: HistoryAnchor, payload: &HistoryPayload, exchange: &str) -> String {
     let output = payload
         .output
         .as_ref()
         .map(json)
         .unwrap_or_else(|| "<p>No logical output produced.</p>".into());
     let mut body = format!(
-        "<details><summary>Original input</summary>{}</details><details><summary>Produced output</summary>{output}</details>",
+        r#"<details data-run-disclosure="history:{exchange}:input"><summary>Original input</summary>{}</details><details data-run-disclosure="history:{exchange}:output"><summary>Produced output</summary>{output}</details>"#,
         json(&payload.input)
     );
     if let Some(frozen) = &payload.frozen {
         let safe = serde_json::to_value(frozen).unwrap_or(serde_json::Value::Null);
         body.push_str(&format!(
-            "<details><summary>Exact frozen context and model request</summary>{}</details>",
+            r#"<details data-run-disclosure="history:{exchange}:frozen"><summary>Exact frozen context and model request</summary>{}</details>"#,
             json(&safe)
         ));
         body.push_str("<ul aria-label=\"Selected source availability\">");
@@ -254,8 +259,8 @@ fn payload_body(anchor: HistoryAnchor, payload: &HistoryPayload) -> String {
 pub fn agent_history_loader(anchor: HistoryAnchor) -> String {
     let region = anchor.region();
     format!(
-        r##"<details class="mt-4"><summary>Agent history</summary>
-        <section id="{region}" aria-label="Agent history" hx-get="{}" hx-trigger="revealed once"
+        r##"<details class="mt-4" data-run-disclosure="agent-history"><summary>Agent history</summary>
+        <section id="{region}" aria-label="Agent history" data-run-history-loader hx-get="{}" hx-trigger="intersect once"
           hx-target="this" hx-swap="outerHTML" hx-sync="#{region}:replace">
           <p role="status">Loading agent history…</p></section></details>"##,
         escape_html_attr(&anchor.endpoint())

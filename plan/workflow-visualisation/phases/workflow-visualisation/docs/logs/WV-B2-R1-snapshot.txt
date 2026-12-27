@@ -1,0 +1,14 @@
+base:   e1c8c8e87a8610fba2ec2aa9710a1ff2b1847418
+digest: d06974acc2b0b252bedd2e312f87ed135a29101f99df4d16dfc426e7b3651f96
+files:
+  plan/workflow-visualisation/COORDINATION.md
+  src/adapters/http/pages/workflow_authoring/graph.rs
+  src/adapters/http/pages/workflow_authoring/preview.rs
+  src/adapters/http/routes/workflows/ui/authoring/tests.rs
+  src/adapters/http/routes/workflows/ui/runs/authorization_tests.rs
+  src/adapters/http/routes/workflows/ui/runs/map_tests.rs
+  src/adapters/http/routes/workflows/ui/runs/mod.rs
+  src/adapters/http/routes/workflows/ui/runs/runs_tests.rs
+  src/adapters/persistence/workflow/run_views.rs
+  src/application/workflow/authoring/tests.rs
+  src/application/workflow/sample/jev_tests.rs

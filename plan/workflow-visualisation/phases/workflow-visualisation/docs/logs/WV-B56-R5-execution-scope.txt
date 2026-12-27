@@ -1,0 +1,24 @@
+Final write and verification scope
+
+The complete unmodified ./scripts/check.sh invocation started on 2026-12-26 22:36:05 CET on R2 in its owned PostgreSQL 18.7 fixture on loopback 53618.
+R3 and R4 corrected client protocol handling during the full offline compile. The full frontend run therefore has the earlier scope. Offline compilation, Clippy, fresh migration, SQLx preparation, and the head of the isolated database test suite preceded the final R5 edits.
+R5 introduces no database, authority, dependency, execution or persistence changes. The final source delta since reviewed R4 is the scoped history listener and focus handling, its existing-step route trigger, matching client and Node fixture, and the narrow Trail learning.
+Final app built with cargo build --locked --offline --bin open_bots, pinned and verified from actual shipped HTTP bytes. The exact R5 Node protocol, Rust shared-bundle declaration scanner, native loader fixture and production Chrome run/agent journeys directly cover the R5 source change. The independent final full gate evidence records earlier unchanged coverage and the exact result of the original runner.
+
+Final source times in local timezone
+2026-12-27 00:26:46 +0100 assets/workflow-runs-exploration.js
+2026-12-27 00:26:46 +0100 scripts/tests/workflow-runs.mjs
+2026-12-26 23:58:11 +0100 src/adapters/http/pages/workflow_runs/history.rs
+2026-12-27 00:22:15 +0100 .trail/learnings/2026-12-26-load-agent-history-when-the-run-mac03.md
+
+Delta against WV-B56-R4 isolated snapshot index
+ assets/workflow-runs-exploration.js              | 29 +++++++--
+ scripts/tests/workflow-runs.mjs                  | 81 ++++++++++++++++++++++--
+ src/adapters/http/pages/workflow_runs/history.rs |  2 +-
+ 3 files changed, 100 insertions(+), 12 deletions(-)
+.trail/learnings/2026-12-26-load-agent-history-when-the-run-mac03.md
+
+Final app and served asset pins
+Pinned production binary SHA-256 2ff95707f059622bc02c3fc7acd0d2e7c765d2743cffa35ffe9c068321955317
+Final exploration JavaScript SHA-256 aca2d2aead65d7f18b760703df289e69c6384aeaf51efd943042285667bc74e9
+The pinned binary embeds the exact final asset and the intersect-once renderer fragment.

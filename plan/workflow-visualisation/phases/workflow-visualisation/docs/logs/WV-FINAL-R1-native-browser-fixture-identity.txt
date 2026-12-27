@@ -1,0 +1,3 @@
+Command: assert_fixture
+PASS the preserved native browser fixture contains the exact final explored-run script.
+Exit status: 0

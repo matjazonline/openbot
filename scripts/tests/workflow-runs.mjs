@@ -7,18 +7,23 @@ import { chromium, expect } from '@playwright/test';
 
 const read = path => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 const script = read('src/adapters/http/pages/workflow_runs/mod.rs')
-    .split('const WORKFLOW_RUNS_SCRIPT: &str = r#"')[1].split('"#;')[0];
+    .split('const WORKFLOW_RUNS_SCRIPT: &str = r#"')[1].split('"#;')[0] +
+    '\n' + read('assets/workflow-runs-exploration.js');
+const requestErrors = read('src/adapters/http/pages/mailbox.rs')
+    .split('const REQUEST_ERROR_SCRIPT: &str = r##"')[1].split('"##;')[0];
 const assets = { '/htmx.js': read('assets/htmx-2.0.4.min.js'), '/runs.js': script,
-    '/sse.js': read('assets/htmx-ext-sse-2.2.3.js') };
+    '/sse.js': read('assets/htmx-ext-sse-2.2.3.js'), '/request-errors.js': requestErrors };
 const body = (state, child = 'queued') => `<div id="run-body"><span hidden hx-get="/body" hx-trigger="sse:resync, sse:run-child"
     hx-target="#run-body" hx-swap="outerHTML" hx-sync="#run-body:replace"></span>
     <p id="state">${state}</p><p id="child-state">${child}</p><details id="run-step-finished" hx-preserve="true"><summary>Finished step</summary><p>Output</p></details>
     <details id="run-reconcile" hx-preserve="true"><summary>Record what happened</summary><textarea name="note"></textarea></details>
     <form hx-post="/cancel" hx-target="#run-pane" hx-swap="outerHTML"><button>Cancel</button></form></div>`;
-const pane = state => `<section id="run-pane">${body(state)}</section>`;
 
-async function harness() {
+async function harness(render = body) {
     const pending = [];
+    const detailReads = [];
+    const historyReads = [];
+    const runPane = (state, run = 'first') => `<section id="run-pane">${render(state, undefined, run)}</section>`;
     const streams = new Set();
     let connections = 0;
     const server = createServer((request, response) => {
@@ -35,12 +40,14 @@ async function harness() {
             return;
         }
         if (request.url === '/body') { pending.push(response); return; }
+        if (request.url.startsWith('/step/')) { detailReads.push(response); return; }
+        if (request.url.startsWith('/history')) { historyReads.push({ url: request.url, response }); return; }
         response.setHeader('Content-Type', 'text/html');
-        if (request.url === '/cancel') return response.end(pane('cancelled'));
-        if (request.url === '/other') return response.end(pane('other run'));
+        if (request.url === '/cancel') return response.end(runPane('cancelled'));
+        if (request.url === '/other') return response.end(runPane('other run', 'other'));
         response.end(`<!doctype html><html><head><script src="/htmx.js"></script>
             <script src="/sse.js"></script><script defer src="/runs.js"></script></head><body>
-            <main hx-ext="sse" sse-connect="/events">${pane('waiting')}
+            <main hx-ext="sse" sse-connect="/events">${runPane('waiting')}
             <a id="other" hx-get="/other" hx-target="#run-pane" hx-swap="outerHTML" hx-sync="#run-pane:replace">Other run</a>
             </main></body></html>`);
     });
@@ -60,16 +67,16 @@ async function harness() {
         await new Promise(resolve => server.close(resolve));
         throw error;
     }
-    return { page, pending, streams, connections: () => connections,
+    return { page, pending, detailReads, historyReads, streams, connections: () => connections,
         async respond(state, child) {
             await expect.poll(() => pending.length).toBeGreaterThan(0);
             const response = pending.shift();
-            response.end(body(state, child));
+            response.end(render(state, child));
             await page.waitForTimeout(150);
         },
         async close() {
             await browser.close();
-            for (const response of [...streams, ...pending]) response.destroy();
+            for (const response of [...streams, ...pending, ...detailReads, ...historyReads.map(read => read.response)]) response.destroy();
             server.closeAllConnections();
             await new Promise(resolve => server.close(resolve));
             assert.deepEqual(errors, []);
@@ -539,5 +546,693 @@ test('board: two quick filter changes do not leave the coalescer waiting for eve
         h.wake('runs');
         await expect.poll(() => h.reads.length, { timeout: 4000 }).toBe(4);
         assert.equal(h.reads[3].window, 'month');
+    } finally { await h.close(); }
+});
+
+test('map modes keep the opened stage, step and scroll, and details load once with a local retry', async () => {
+    const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
+    try {
+        const page = await browser.newPage();
+        let requests = 0;
+        let release;
+        const blocked = new Promise(resolve => { release = resolve; });
+        await page.route('http://workflow-map.test/**', async route => {
+            const path = new URL(route.request().url()).pathname;
+            if (assets[path]) {
+                return route.fulfill({ contentType: 'text/javascript', body: assets[path] });
+            }
+            if (path === '/workspace-error') {
+                return route.fulfill({ status: 503, body: 'Workspace unavailable' });
+            }
+            if (path === '/step') {
+                requests++;
+                if (requests === 1) {
+                    await blocked;
+                    return route.fulfill({ status: 503, body: '' });
+                }
+                return route.fulfill({ contentType: 'text/html', body: '<p>Saved output</p>' });
+            }
+            await route.fulfill({ contentType: 'text/html', body: `<!doctype html>
+                <script src="/htmx.js"></script><script defer src="/runs.js"></script>
+                <script defer src="/request-errors.js"></script>
+                <div id="request-error-toast" class="hidden"><p id="request-error-message"></p></div>
+                <button type="button" hx-get="/workspace-error">Another operation</button>
+                <div id="run-body" style="overflow:auto;height:300px">
+                <div style="height:120px"></div>
+                <div data-workflow-map data-workflow-view="run">
+                    <button data-workflow-mode="run" aria-pressed="true">This run</button>
+                    <button data-workflow-mode="workflow" aria-pressed="false">Workflow</button>
+                    <details open><summary>Outline</summary>
+                    <details data-workflow-stage="prepare"><summary>Preparation stage</summary>
+                        <details data-workflow-step="prepare-end"><summary>Prepare end</summary>
+                            <a data-workflow-activation="latest" href="/step">Activation 2</a>
+                        </details>
+                    </details>
+                    <button data-workflow-reveal="prepare-end">Reveal prepare-end</button></details>
+                </div>
+                <div style="height:380px"></div>
+                <details data-run-execution="latest"><summary>Latest step detail</summary>
+                    <div data-run-step-body data-request-error="local" hx-get="/step" hx-trigger="load-run-step" hx-sync="this:drop">
+                        <p data-run-step-status role="status">Loading step details…</p>
+                        <button data-run-step-retry hidden>Retry</button>
+                    </div>
+                </details></div>` });
+        });
+        await page.goto('http://workflow-map.test/');
+        const map = page.locator('[data-workflow-map]');
+        const stage = map.locator('[data-workflow-stage]');
+        const step = stage.locator('[data-workflow-step]');
+        await map.getByRole('button', { name: 'Reveal prepare-end' }).click();
+        await expect(stage).toHaveAttribute('open', '');
+        await expect(step).toHaveAttribute('open', '');
+        await expect(step.locator('summary')).toBeFocused();
+        const scroller = page.locator('#run-body');
+        await scroller.evaluate(element => { element.scrollTop = 90; });
+        await map.getByRole('button', { name: 'Workflow', exact: true }).click();
+        await expect(map).toHaveAttribute('data-workflow-view', 'workflow');
+        await expect(map.getByRole('button', { name: 'Workflow', exact: true })).toHaveAttribute('aria-pressed', 'true');
+        await map.getByRole('button', { name: 'This run', exact: true }).click();
+        await expect(map).toHaveAttribute('data-workflow-view', 'run');
+        assert.equal(await scroller.evaluate(element => element.scrollTop), 90);
+        await expect(stage).toHaveAttribute('open', '');
+        await expect(step).toHaveAttribute('open', '');
+        assert.equal(requests, 0);
+        await step.getByRole('link', { name: 'Activation 2' }).click();
+        const row = page.locator('[data-run-execution="latest"]');
+        const body = row.locator('[data-run-step-body]');
+        await expect(body).toHaveAttribute('aria-busy', 'true');
+        await expect(row.locator('summary')).toBeFocused();
+        release();
+        await expect(body.getByRole('status')).toHaveText('Step details are unavailable.');
+        await expect(page.locator('#request-error-toast')).toHaveClass('hidden');
+        await expect(body).not.toHaveAttribute('aria-busy', 'true');
+        await body.getByRole('button', { name: 'Retry' }).click();
+        await expect(body.getByText('Saved output')).toBeVisible();
+        await row.locator('summary').click();
+        await row.locator('summary').click();
+        await expect(body.getByText('Saved output')).toBeVisible();
+        assert.equal(requests, 2);
+        await page.getByRole('button', { name: 'Another operation' }).click();
+        await expect(page.locator('#request-error-toast')).not.toHaveClass('hidden');
+        await expect(page.locator('#request-error-message')).toContainText('Workspace unavailable');
+    } finally { await browser.close(); }
+});
+
+const explorationBody = (state, visibility = 'visible', run = 'first') => `<div id="run-body" data-run-id="${run}" data-run-company="our-company" data-run-visibility="${visibility}">
+    <span hidden hx-get="/body" hx-trigger="sse:resync, sse:run-child" hx-target="#run-body" hx-swap="outerHTML" hx-sync="#run-body:replace"></span>
+    <p id="state">${state}</p>
+    <div data-run-scroll>
+        ${state === 'cancelled' ? '' : '<form hx-post="/cancel" hx-target="#run-pane" hx-swap="outerHTML"><button data-run-control="cancel">Cancel run</button></form>'}
+        <details data-run-disclosure="dependencies"><summary>Agent revisions and workflow versions</summary><p>Current dependencies</p></details>
+        <div data-workflow-map data-workflow-view="run">
+            <button type="button" data-workflow-mode="run" aria-pressed="true">This run</button>
+            <button type="button" data-workflow-mode="workflow" aria-pressed="false">Workflow</button>
+            <details open data-run-disclosure="outline"><summary>Outline</summary>
+                <details data-workflow-stage="prepare"><summary>Preparation stage</summary>
+                    <details data-workflow-step="prepare-end"><summary>Prepare end</summary>
+                        <a data-workflow-activation="saved" href="/step/${run}">Activation 2</a>
+                    </details>
+                </details>
+            </details>
+        </div>
+        <details data-run-execution="saved"><summary>Saved step</summary>
+            <button type="button" data-run-map-back hidden>Back to map</button>
+            <div data-run-step-body hx-get="/step/${run}" hx-trigger="load-run-step" hx-sync="this:drop">
+                <p data-run-step-status role="status">Loading step details…</p>
+                <button data-run-step-retry hidden>Retry</button>
+            </div>
+        </details>
+        <details data-run-disclosure="inputs"><summary>Input and parameters</summary><p>Current input</p></details>
+    </div></div>`;
+
+function stepResult(text) {
+    return `<details data-run-disclosure="attempts"><summary>Worker attempts</summary><p>${text}</p></details>`;
+}
+
+async function replyStep(h, text) {
+    await expect.poll(() => h.detailReads.length).toBe(1);
+    h.detailReads.shift().end(stepResult(text));
+}
+
+function wake(h) {
+    for (const stream of h.streams) stream.write('event: run-child\ndata: {}\n\n');
+}
+
+test('a second same-run refresh carries an open attempt and its focus past an interrupted reread', async () => {
+    const h = await harness(explorationBody);
+    try {
+        await h.respond('waiting');
+        await h.page.getByText('Saved step', { exact: true }).click();
+        await replyStep(h, 'Initial attempt payload');
+        const summary = h.page.getByText('Worker attempts', { exact: true });
+        await summary.click();
+        await expect(summary).toBeFocused();
+        wake(h);
+        await h.respond('refresh 1');
+        await expect.poll(() => h.detailReads.length).toBe(1);
+        const stale = h.detailReads.shift();
+        await expect(h.page.getByText('Initial attempt payload')).toHaveCount(0);
+        wake(h);
+        await h.respond('refresh 2');
+        await replyStep(h, 'New attempt payload');
+        stale.end(stepResult('Old attempt payload'));
+        await expect(h.page.getByText('New attempt payload')).toBeVisible();
+        await expect(h.page.getByText('Old attempt payload')).toHaveCount(0);
+        await expect(summary).toBeFocused();
+    } finally { await h.close(); }
+});
+
+test('an interrupted restore does not reclaim newer focus or reopen a step the viewer closed', async () => {
+    const h = await harness(explorationBody);
+    try {
+        await h.respond('waiting');
+        const row = h.page.getByText('Saved step', { exact: true });
+        await row.click();
+        await replyStep(h, 'Initial attempt payload');
+        await h.page.getByText('Worker attempts', { exact: true }).click();
+        wake(h);
+        await h.respond('fresh body');
+        const unrelated = h.page.getByRole('button', { name: 'Cancel run' });
+        await unrelated.focus();
+        await unrelated.blur();
+        await replyStep(h, 'Refreshed attempt payload');
+        await expect(h.page.getByText('Refreshed attempt payload')).toBeVisible();
+        await expect(h.page.locator('body')).toBeFocused();
+
+        wake(h);
+        await h.respond('restore before closing');
+        await expect.poll(() => h.detailReads.length).toBe(1);
+        const closedRead = h.detailReads.shift();
+        await row.click();
+        wake(h);
+        await h.respond('still closed');
+        closedRead.end(stepResult('Payload for closed step'));
+        await expect(h.page.locator('[data-run-execution=saved]')).not.toHaveAttribute('open', '');
+        await expect(h.page.getByText('Payload for closed step')).toHaveCount(0);
+        assert.equal(h.detailReads.length, 0);
+    } finally { await h.close(); }
+});
+
+function toolAndHistory(text, includeSecondResult = true) {
+    return `<details data-run-disclosure="tool:0:0:arguments"><summary>Arguments</summary><p>${text} first arguments</p></details>
+        <details data-run-disclosure="tool:0:0:result"><summary>Result</summary><p>${text} first result</p></details>
+        <details data-run-disclosure="tool:0:1:arguments"><summary>Arguments</summary><p>${text} second arguments</p></details>
+        ${includeSecondResult ? `<details data-run-disclosure="tool:0:1:result"><summary>Result</summary><p>${text} second result</p></details>` : ''}
+        <details data-run-disclosure="agent-history"><summary>Agent history</summary>
+            <section id="agent-history-saved" data-run-history-loader hx-get="/history" hx-trigger="intersect once"
+                hx-target="this" hx-swap="outerHTML" hx-sync="#agent-history-saved:replace"><p role="status">Loading agent history…</p></section>
+        </details>`;
+}
+
+const historyPage = `<section id="agent-history-saved" data-run-history-page="/history">
+    <ol><li data-history-order="1"><button hx-get="/history?exchange=first" hx-target="#agent-history-saved-detail" hx-swap="outerHTML" hx-sync="#agent-history-saved:replace" hx-disabled-elt="this">Inspect exchange 1</button></li>
+    <li data-history-order="2"><button hx-get="/history?exchange=second" hx-target="#agent-history-saved-detail" hx-swap="outerHTML" hx-sync="#agent-history-saved:replace" hx-disabled-elt="this">Inspect exchange 2</button></li></ol>
+    <button hx-get="/history" hx-target="#agent-history-saved" hx-swap="outerHTML" hx-sync="#agent-history-saved:replace" hx-disabled-elt="this">Latest exchanges</button>
+    <div id="agent-history-saved-detail" data-run-history-inspection></div></section>`;
+
+const restrictedHistoryPage = historyPage.replace(/<button hx-get="[^"]+exchange=.*?<\/button>/g, '');
+const restrictedHistoryArticle = '<article id="agent-history-saved-detail" class="space-y-3" aria-live="polite" tabindex="-1" data-run-history-exchange=""><h4>Exchange 2 · Restricted exchange (completed)</h4></article>';
+
+function historyInspection(text, exchange = 'second') {
+    return `<article id="agent-history-saved-detail" data-run-history-exchange="${exchange}">
+        <details data-run-disclosure="history:${exchange}:input"><summary>Original input</summary><p>${text}</p></details></article>`;
+}
+
+async function takeHistory(h, url) {
+    await expect.poll(() => h.historyReads.length).toBe(1);
+    const read = h.historyReads.shift();
+    assert.equal(read.url, url);
+    return read.response;
+}
+
+async function replyToolStep(h, text, includeSecondResult) {
+    await expect.poll(() => h.detailReads.length).toBe(1);
+    h.detailReads.shift().end(toolAndHistory(text, includeSecondResult));
+}
+
+const inspectExchange = (h, order) => h.page.getByRole('button', { name: `Inspect exchange ${order}` });
+const inspectedExchange = h => h.page.locator('[data-run-history-exchange]');
+
+async function openFirstExchange(h) {
+    await h.respond('waiting');
+    await h.page.getByText('Saved step', { exact: true }).click();
+    await replyToolStep(h, 'Initial tools');
+    await h.page.getByText('Agent history', { exact: true }).click();
+    (await takeHistory(h, '/history')).end(historyPage);
+    await inspectExchange(h, 1).click();
+    (await takeHistory(h, '/history?exchange=first')).end(historyInspection('Earlier history payload', 'first'));
+    await h.page.getByText('Original input', { exact: true }).click();
+}
+
+async function refreshHistory(h, state) {
+    wake(h);
+    await h.respond(state);
+    await replyToolStep(h, state);
+    (await takeHistory(h, '/history')).end(historyPage);
+}
+
+test('agent history loads within the run pane while the outer window stays still', async () => {
+    const render = (...args) => explorationBody(...args).replace('<div data-run-scroll>',
+        '<div data-run-scroll style="height: 240px; overflow-y: auto">');
+    const h = await harness(render);
+    try {
+        await h.respond('waiting');
+        await h.page.getByText('Saved step', { exact: true }).click();
+        await expect.poll(() => h.detailReads.length).toBe(1);
+        h.detailReads.shift().end(toolAndHistory('Nested tools').replace('<details data-run-disclosure="agent-history">',
+            '<div style="height: 760px">Saved tool output</div><details data-run-disclosure="agent-history">'));
+        const history = h.page.locator('[data-run-disclosure="agent-history"]');
+        await expect(history).not.toHaveAttribute('open', '');
+        await history.evaluate(details => { details.open = true; });
+        const loader = history.locator('[data-run-history-loader]');
+        const before = await loader.evaluate(node => ({
+            windowY: window.scrollY,
+            clipped: node.getBoundingClientRect().top > node.closest('[data-run-scroll]').getBoundingClientRect().bottom,
+        }));
+        assert.equal(before.clipped, true);
+        assert.equal(h.historyReads.length, 0);
+        await loader.scrollIntoViewIfNeeded();
+        (await takeHistory(h, '/history')).end(historyPage);
+        await expect(inspectExchange(h, 1)).toBeVisible();
+        assert.equal(await h.page.evaluate(() => window.scrollY), before.windowY);
+        assert.equal(h.historyReads.length, 0);
+    } finally { await h.close(); }
+});
+
+test('closing the history or activation during its first list read still allows reopening', async () => {
+    for (const closeHistory of [true, false]) {
+        const h = await harness(explorationBody);
+        try {
+            await h.respond('waiting');
+            const step = h.page.getByText('Saved step', { exact: true });
+            const history = h.page.getByText('Agent history', { exact: true });
+            await step.click();
+            await replyToolStep(h, 'Initial tools');
+            await history.click();
+            const request = await takeHistory(h, '/history');
+            const summary = closeHistory ? history : step;
+            await summary.click();
+            await expect(summary.locator('..')).not.toHaveAttribute('open', '');
+            assert.equal(request.destroyed, false);
+
+            if (closeHistory) {
+                request.end(historyPage);
+                const hiddenInspect = h.page.locator('button[hx-get="/history?exchange=first"]');
+                await expect(hiddenInspect).toHaveCount(1);
+                await expect(hiddenInspect).toBeHidden();
+                await summary.click();
+            } else {
+                await summary.click();
+                request.end(historyPage);
+            }
+            await expect(inspectExchange(h, 1)).toBeVisible();
+            assert.equal(h.historyReads.length, 0);
+            await inspectExchange(h, 1).click();
+            (await takeHistory(h, '/history?exchange=first')).end(historyInspection('Loaded after reopening', 'first'));
+            await expect(inspectedExchange(h)).toHaveAttribute('data-run-history-exchange', 'first');
+        } finally { await h.close(); }
+    }
+});
+
+test('reopening retries a failed initial history list and accepts a successful empty history', async () => {
+    const h = await harness(explorationBody);
+    try {
+        await h.respond('waiting');
+        await h.page.getByText('Saved step', { exact: true }).click();
+        await replyToolStep(h, 'Initial tools');
+        const summary = h.page.getByText('Agent history', { exact: true });
+        await summary.click();
+        (await takeHistory(h, '/history')).writeHead(500).end('Unavailable');
+        await expect(h.page.getByRole('status')).toContainText('Reopen Agent history to retry');
+        await summary.click();
+        await summary.click();
+        (await takeHistory(h, '/history')).end('<section id="agent-history-saved"><p>This step has no recorded agent exchange.</p></section>');
+        await expect(h.page.getByText('This step has no recorded agent exchange.')).toBeVisible();
+        await summary.click();
+        await summary.click();
+        await expect(h.page.getByText('This step has no recorded agent exchange.')).toBeVisible();
+        assert.equal(h.historyReads.length, 0);
+    } finally { await h.close(); }
+});
+
+test('a restricted 200 clears both explicit and restored selections through later clearance changes', async () => {
+    for (const explicit of [true, false]) {
+        const h = await harness(explorationBody);
+        try {
+            await openFirstExchange(h);
+            if (explicit) await inspectExchange(h, 2).click();
+            else {
+                wake(h);
+                await h.respond('restricted now');
+                await replyToolStep(h, 'fresh authorised activation');
+                (await takeHistory(h, '/history')).end(restrictedHistoryPage);
+            }
+            (await takeHistory(h, explicit ? '/history?exchange=second' : '/history?exchange=first')).end(restrictedHistoryArticle);
+            await expect(inspectedExchange(h)).toHaveAttribute('data-run-history-exchange', '');
+            await expect(h.page.getByText('Earlier history payload')).toHaveCount(0);
+            wake(h);
+            await h.respond('still restricted');
+            await replyToolStep(h, 'newest authorised activation');
+            (await takeHistory(h, '/history')).end(restrictedHistoryPage);
+            await expect(h.page.getByRole('button', { name: 'Latest exchanges' })).toBeVisible();
+            await expect(inspectedExchange(h)).toHaveCount(0);
+            assert.equal(h.historyReads.length, 0);
+
+            await refreshHistory(h, 'clearance restored');
+            await expect(inspectExchange(h, 1)).toBeVisible();
+            await expect(inspectedExchange(h)).toHaveCount(0);
+            assert.equal(h.historyReads.length, 0);
+            await inspectExchange(h, 1).click();
+            (await takeHistory(h, '/history?exchange=first')).end(historyInspection('New explicit choice after restored clearance', 'first'));
+            await expect(inspectedExchange(h)).toHaveAttribute('data-run-history-exchange', 'first');
+        } finally { await h.close(); }
+    }
+});
+
+test('empty fresh history forgets the previous exchange selection', async () => {
+    const emptySections = [
+        '<section id="agent-history-saved"><p>This step has no recorded agent exchange.</p></section>',
+        '<section id="agent-history-saved" data-run-history-page="/history"><ol><li>No inspectable exchanges in this page.</li></ol><div data-run-history-inspection></div></section>',
+    ];
+    for (const section of emptySections) {
+        const h = await harness(explorationBody);
+        try {
+            await openFirstExchange(h);
+            wake(h);
+            await h.respond('history emptied');
+            await replyToolStep(h, 'fresh step');
+            (await takeHistory(h, '/history')).end(section);
+            await expect(h.page.getByText(/This step has no recorded agent exchange|No inspectable exchanges/)).toBeVisible();
+            await expect(inspectedExchange(h)).toHaveCount(0);
+            assert.equal(h.historyReads.length, 0);
+            await refreshHistory(h, 'history available again');
+            await expect(inspectExchange(h, 1)).toBeVisible();
+            await expect(inspectedExchange(h)).toHaveCount(0);
+            assert.equal(h.historyReads.length, 0);
+        } finally { await h.close(); }
+    }
+});
+
+test('a newer explicit exchange wins over an automatic reread in both arrival orders', async () => {
+    for (const obsoleteFirst of [true, false]) {
+        const h = await harness(explorationBody);
+        try {
+            await openFirstExchange(h);
+            await refreshHistory(h, 'fresh history list');
+            const obsolete = await takeHistory(h, '/history?exchange=first');
+            await inspectExchange(h, 2).click();
+            const latest = await takeHistory(h, '/history?exchange=second');
+            await expect.poll(() => obsolete.destroyed).toBe(true);
+            if (obsoleteFirst) {
+                obsolete.end(historyInspection('Obsolete automatic article', 'first'));
+                await expect(inspectedExchange(h)).toHaveCount(0);
+            }
+            latest.end(historyInspection('Latest explicit article'));
+            await expect(inspectedExchange(h)).toHaveAttribute('data-run-history-exchange', 'second');
+            if (!obsoleteFirst) obsolete.end(historyInspection('Obsolete automatic article', 'first'));
+            await expect(inspectedExchange(h)).toHaveAttribute('data-run-history-exchange', 'second');
+            await expect(h.page.getByText('Obsolete automatic article')).toHaveCount(0);
+        } finally { await h.close(); }
+    }
+});
+
+test('pending explicit history selection survives repeated refreshes with the current authority', async () => {
+    const h = await harness(explorationBody);
+    try {
+        await openFirstExchange(h);
+        await inspectExchange(h, 2).click();
+        const pending = await takeHistory(h, '/history?exchange=second');
+        await expect(inspectExchange(h, 2)).toBeDisabled();
+        await expect(h.page.locator('body')).toBeFocused();
+        await refreshHistory(h, 'first fresh body');
+        const replaced = await takeHistory(h, '/history?exchange=second');
+        await refreshHistory(h, 'second fresh body');
+        const newest = await takeHistory(h, '/history?exchange=second');
+        pending.end(historyInspection('Detached explicit article'));
+        replaced.end(historyInspection('Detached automatic article'));
+        await expect(inspectedExchange(h)).toHaveCount(0);
+        newest.end(historyInspection('Current authorised article'));
+        await expect(inspectedExchange(h)).toHaveAttribute('data-run-history-exchange', 'second');
+        await expect(inspectExchange(h, 2)).toBeFocused();
+        await expect(h.page.getByText('Detached explicit article')).toHaveCount(0);
+
+        await inspectExchange(h, 1).click();
+        const removed = await takeHistory(h, '/history?exchange=first');
+        await refreshHistory(h, 'selected exchange now denied');
+        (await takeHistory(h, '/history?exchange=first')).writeHead(404).end('Unavailable');
+        removed.end(historyInspection('Previously authorised article', 'first'));
+        await expect(inspectedExchange(h)).toHaveCount(0);
+        await refreshHistory(h, 'denied exchange stays cleared');
+        await expect(inspectExchange(h, 1)).toBeVisible();
+        assert.equal(h.historyReads.length, 0);
+        await expect(inspectedExchange(h)).toHaveCount(0);
+    } finally { await h.close(); }
+});
+
+test('pending history does not reclaim focus after a newer action, explicit blur or background click', async () => {
+    for (const change of ['new focus', 'blur', 'background']) {
+        const h = await harness(explorationBody);
+        try {
+            await openFirstExchange(h);
+            await inspectExchange(h, 2).click();
+            const pending = await takeHistory(h, '/history?exchange=second');
+            await expect(inspectExchange(h, 2)).toBeDisabled();
+            const other = h.page.getByRole('button', { name: 'Cancel run' });
+            if (change === 'background') await h.page.locator('#state').click();
+            else {
+                await other.focus();
+                if (change === 'blur') await other.blur();
+            }
+            await refreshHistory(h, 'fresh history after new focus');
+            (await takeHistory(h, '/history?exchange=second')).end(historyInspection('Current authorised article'));
+            pending.end(historyInspection('Detached explicit article'));
+            await expect(inspectedExchange(h)).toHaveAttribute('data-run-history-exchange', 'second');
+            const expected = change === 'new focus' ? other : h.page.locator('body');
+            await expect(expected).toBeFocused();
+        } finally { await h.close(); }
+    }
+});
+
+test('a fresh history response cannot restore focus to a withdrawn Inspect button', async () => {
+    const h = await harness(explorationBody);
+    try {
+        await openFirstExchange(h);
+        await inspectExchange(h, 2).click();
+        const pending = await takeHistory(h, '/history?exchange=second');
+        await expect(inspectExchange(h, 2)).toBeDisabled();
+        wake(h);
+        await h.respond('exchange access withdrawn');
+        await replyToolStep(h, 'fresh step');
+        (await takeHistory(h, '/history')).end(restrictedHistoryPage);
+        (await takeHistory(h, '/history?exchange=second')).end(restrictedHistoryArticle);
+        pending.end(historyInspection('Detached explicit article'));
+        await expect(inspectedExchange(h)).toHaveAttribute('data-run-history-exchange', '');
+        await expect(inspectExchange(h, 2)).toHaveCount(0);
+        await expect(h.page.locator('body')).toBeFocused();
+    } finally { await h.close(); }
+});
+
+test('closing history, leaving a run or choosing the history list discards a pending inspection', async () => {
+    for (const transition of ['close', 'navigate', 'list', 'deny']) {
+        const h = await harness(explorationBody);
+        try {
+            await openFirstExchange(h);
+            await inspectExchange(h, 2).click();
+            const old = await takeHistory(h, '/history?exchange=second');
+            const title = h.page.getByText('Agent history', { exact: true });
+            if (transition === 'navigate') {
+                await h.page.locator('#other').click();
+                await expect(h.page.locator('#run-body')).toHaveAttribute('data-run-id', 'other');
+            } else if (transition === 'close') {
+                await title.click();
+                wake(h);
+                await h.respond('fresh closed history');
+                await replyToolStep(h, 'fresh closed step');
+                await expect(title.locator('..')).not.toHaveAttribute('open', '');
+            } else if (transition === 'list') {
+                await h.page.getByRole('button', { name: 'Latest exchanges' }).click();
+                const oldPage = await takeHistory(h, '/history');
+                await refreshHistory(h, 'fresh list');
+                oldPage.end(historyPage);
+            } else {
+                old.writeHead(403).end('Unavailable');
+                await expect(inspectedExchange(h)).toHaveCount(0);
+                await refreshHistory(h, 'revoked access');
+            }
+            if (transition !== 'deny') old.end(historyInspection('Discarded response'));
+            await expect(h.page.getByText('Discarded response')).toHaveCount(0);
+            await expect(inspectedExchange(h)).toHaveCount(0);
+            assert.equal(h.historyReads.length, 0);
+        } finally { await h.close(); }
+    }
+});
+
+test('fresh scoped tool and history reads restore only matching open disclosures', async () => {
+    const h = await harness(explorationBody);
+    try {
+        await h.respond('waiting');
+        await h.page.getByText('Saved step', { exact: true }).click();
+        await replyToolStep(h, 'Old');
+        const disclosure = key => h.page.locator(`details[data-run-disclosure="${key}"]`);
+        await disclosure('tool:0:0:arguments').locator('summary').click();
+        await disclosure('tool:0:1:result').locator('summary').click();
+        await disclosure('agent-history').locator('summary').click();
+        (await takeHistory(h, '/history')).end(historyPage);
+        await h.page.getByRole('button', { name: 'Inspect exchange 2' }).click();
+        (await takeHistory(h, '/history?exchange=second')).end(historyInspection('Previous history payload'));
+        const historySummary = disclosure('history:second:input').locator('summary');
+        await historySummary.click();
+
+        wake(h);
+        await h.respond('refresh with fresh calls');
+        await replyToolStep(h, 'Fresh', false);
+        const staleHistory = await takeHistory(h, '/history');
+        await expect(h.page.getByText('Fresh first arguments')).toBeVisible();
+        await expect(disclosure('tool:0:1:result')).toHaveCount(0);
+        await expect(disclosure('tool:0:0:result')).not.toHaveAttribute('open', '');
+        await expect(disclosure('tool:0:1:arguments')).not.toHaveAttribute('open', '');
+        await expect(disclosure('agent-history')).toHaveAttribute('open', '');
+        await expect(h.page.getByText('Previous history payload')).toHaveCount(0);
+
+        wake(h);
+        await h.respond('refresh while history is loading');
+        await replyToolStep(h, 'Newest');
+        (await takeHistory(h, '/history')).end(historyPage);
+        (await takeHistory(h, '/history?exchange=second')).end(historyInspection('Newest history payload'));
+        staleHistory.end(historyPage);
+        await expect(h.page.getByText('Newest history payload')).toBeVisible();
+        await expect(historySummary).toBeFocused();
+        await expect(disclosure('tool:0:1:result')).not.toHaveAttribute('open', '');
+
+        wake(h);
+        await h.respond('fresh history authorization');
+        await replyToolStep(h, 'Revoked');
+        (await takeHistory(h, '/history')).end(historyPage);
+        (await takeHistory(h, '/history?exchange=second')).writeHead(404).end('Unavailable');
+        await expect(disclosure('history:second:input')).toHaveCount(0);
+        await expect(h.page.getByText('Newest history payload')).toHaveCount(0);
+        await h.page.getByRole('button', { name: 'Inspect exchange 1' }).click();
+        (await takeHistory(h, '/history?exchange=first')).end(historyInspection('Different authorised exchange', 'first'));
+        await expect(disclosure('history:first:input')).not.toHaveAttribute('open', '');
+
+        wake(h);
+        await h.respond('history restoration before a new choice');
+        await replyToolStep(h, 'New choice');
+        (await takeHistory(h, '/history')).end(historyPage);
+        const superseded = await takeHistory(h, '/history?exchange=first');
+        await h.page.getByRole('button', { name: 'Inspect exchange 2' }).click();
+        (await takeHistory(h, '/history?exchange=second')).end(historyInspection('Viewer-selected exchange'));
+        superseded.end(historyInspection('Superseded exchange', 'first'));
+        await expect(disclosure('history:second:input')).toHaveCount(1);
+        await expect(disclosure('history:first:input')).toHaveCount(0);
+    } finally { await h.close(); }
+});
+
+test('resync keeps authorised dependencies and cancel focus without submitting the action', async () => {
+    const h = await harness(explorationBody);
+    try {
+        await h.respond('waiting');
+        await h.page.getByText('Agent revisions and workflow versions').click();
+        const cancel = h.page.getByRole('button', { name: 'Cancel run' });
+        const cancelPosts = [];
+        h.page.on('request', request => { if (request.method() === 'POST') cancelPosts.push(request.url()); });
+        await cancel.focus();
+        wake(h);
+        await h.respond('still waiting');
+        await expect(h.page.getByText('Current dependencies')).toBeVisible();
+        await expect(cancel).toBeFocused();
+        assert.equal(cancelPosts.length, 0);
+        wake(h);
+        await h.respond('cancelled');
+        await expect(cancel).toHaveCount(0);
+        await expect(h.page.locator('body')).toBeFocused();
+        assert.equal(cancelPosts.length, 0);
+    } finally { await h.close(); }
+});
+
+test('reconnect restores an open map and attempt from fresh same-run markup and clears restricted details', async () => {
+    const h = await harness(explorationBody);
+    try {
+        await expect(h.page.locator('#state')).toHaveText('waiting');
+        await h.respond('changed before subscription');
+        await expect(h.page.locator('#state')).toHaveText('changed before subscription');
+        await h.page.getByRole('button', { name: 'Workflow', exact: true }).click();
+        await h.page.getByText('Preparation stage', { exact: true }).click();
+        await h.page.getByText('Prepare end', { exact: true }).click();
+        await h.page.getByRole('link', { name: 'Activation 2' }).click();
+        await replyStep(h, 'Old attempt payload');
+        await h.page.getByText('Worker attempts', { exact: true }).click();
+        const inputs = h.page.locator('[data-run-disclosure="inputs"]');
+        await inputs.locator('summary').click();
+        const otherFocus = h.page.locator('#other');
+        await otherFocus.evaluate(node => node.tabIndex = 0);
+        await otherFocus.focus();
+
+        for (const stream of h.streams) stream.destroy();
+        await expect.poll(h.connections).toBe(2);
+        await h.respond('resolved while disconnected');
+        await expect(h.page.locator('#state')).toHaveText('resolved while disconnected');
+        await expect(h.page.getByRole('button', { name: 'Workflow', exact: true })).toHaveAttribute('aria-pressed', 'true');
+        await expect(h.page.locator('[data-workflow-stage="prepare"]')).toHaveAttribute('open', '');
+        await expect(h.page.locator('[data-workflow-step="prepare-end"]')).toHaveAttribute('open', '');
+        await expect(inputs).toHaveAttribute('open', '');
+        await expect(otherFocus).toBeFocused();
+        await expect(h.page.getByText('Old attempt payload')).toHaveCount(0);
+        await replyStep(h, 'Fresh attempt payload');
+        await expect(h.page.getByText('Fresh attempt payload')).toBeVisible();
+        const back = h.page.getByRole('button', { name: 'Back to map', exact: true });
+        await expect(back).toBeVisible();
+        await back.focus();
+        await h.page.keyboard.press('Enter');
+        await expect(h.page.getByRole('link', { name: 'Activation 2' })).toBeFocused();
+
+        wake(h);
+        await h.respond('restricted now', 'restricted');
+        await expect(h.page.locator('#state')).toHaveText('restricted now');
+        await expect(h.page.locator('[data-run-execution="saved"]')).not.toHaveAttribute('open', '');
+        await expect(h.page.getByText('Fresh attempt payload')).toHaveCount(0);
+        assert.equal(h.detailReads.length, 0);
+        wake(h);
+        await expect.poll(() => h.pending.length).toBe(1);
+        h.pending.shift().writeHead(404).end('Unavailable');
+        await expect(h.page.getByRole('status')).toHaveText('This run is unavailable.');
+        await expect(h.page.locator('[data-workflow-map]')).toHaveCount(0);
+    } finally { await h.close(); }
+});
+
+test('out-of-order updates and a late detail read cannot move exploration to another run', async () => {
+    const h = await harness(explorationBody);
+    try {
+        await h.respond('waiting');
+        await h.page.getByRole('button', { name: 'Workflow', exact: true }).click();
+        await h.page.getByText('Preparation stage', { exact: true }).click();
+        await h.page.getByText('Saved step', { exact: true }).click();
+        await expect.poll(() => h.detailReads.length).toBe(1);
+        const firstDetail = h.detailReads.shift();
+
+        wake(h);
+        await expect.poll(() => h.pending.length).toBe(1);
+        const older = h.pending.shift();
+        wake(h);
+        await h.respond('latest body');
+        older.end(explorationBody('old body'));
+        await expect(h.page.locator('#state')).toHaveText('latest body');
+        await expect(h.page.locator('[data-workflow-stage="prepare"]')).toHaveAttribute('open', '');
+        await expect(h.page.getByRole('button', { name: 'Workflow', exact: true })).toHaveAttribute('aria-pressed', 'true');
+        const restored = h.page.locator('[data-run-execution="saved"]');
+        await expect(restored).toHaveAttribute('open', '');
+        await expect(restored.locator('[data-run-step-body]')).toHaveAttribute('data-step-load', 'loading');
+        await expect.poll(() => h.detailReads.length).toBe(1);
+        const pending = h.detailReads.shift();
+
+        await h.page.locator('#other').click();
+        await expect(h.page.locator('#state')).toHaveText('other run');
+        firstDetail.end(stepResult('Old detail'));
+        pending.end(stepResult('Late detail'));
+        await expect(h.page.locator('[data-workflow-stage="prepare"]')).not.toHaveAttribute('open', '');
+        await expect(h.page.getByRole('button', { name: 'This run', exact: true })).toHaveAttribute('aria-pressed', 'true');
+        await expect(h.page.locator('[data-run-execution="saved"]')).not.toHaveAttribute('open', '');
+        await expect(h.page.getByText('Late detail')).toHaveCount(0);
+        await expect(h.page.getByText('Old detail')).toHaveCount(0);
     } finally { await h.close(); }
 });

@@ -1,0 +1,116 @@
+Command: trail check (including intent-to-add files in an isolated index)
+⬆ trail 0.29.0 → 0.32.0 available: run `trail upgrade` (restart your agent after).
+checking 14 changed files against 120 learnings and 5 skills
+
+● src/adapters/http/pages/workflow_authoring/graph/mod.rs:1
+  brings back copy section workflow, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 21: Trusting the "Operator starters and company copies"
+  section of the workflow language doc to see whether copying is
+  wired.
+● src/adapters/http/pages/workflow_authoring/graph/mod.rs:1
+  brings back check root agent, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 9: Checking only the root PublishedBundle and its children
+  missed agent-tool workflow edges.
+● src/adapters/http/pages/workflow_authoring/graph/mod.rs:2
+  brings back check role list, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 16: Checking for a nonempty department role list during
+  discovery worked for the original role selectors but misclassified
+  the managed learning reviewer selector.
+● src/adapters/http/pages/workflow_authoring/graph/mod.rs:2
+  brings back original run every, which Mac03's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac03 · Dec 14: original, with a new `run.id`, so every rerun sends
+  fresh keys and duplicates the writes.
+● src/adapters/http/pages/workflow_authoring/graph/mod.rs:13
+  brings back label every message, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 22: A second label naming the origin department on every
+  message and memory: too heavy.
+● src/adapters/http/pages/workflow_authoring/graph/mod.rs:18
+  brings back base request left, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 23: Screening the base instructions and then screening the
+  eventual provider request left a gap.
+● src/adapters/http/pages/workflow_authoring/graph/mod.rs:27
+  brings back run check parent, which Mac03's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac03 · Dec 15: A BEFORE trigger runs before FK checks, so it masked
+  the FK refusals that the rerun-schema and wakeup-parent guard tests
+  assert.
+● src/adapters/http/pages/workflow_authoring/graph/mod.rs:27
+  brings back child call run, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 22: Running the child as the calling run's actor, with
+  operations authority (the original plan text).
+● src/adapters/http/pages/workflow_authoring/graph/mod.rs:33
+  brings back never call tool, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 15: A model following them literally never calls the sixth
+  tool, so it never sees the guides.
+● src/adapters/http/pages/workflow_authoring/graph/mod.rs:145
+  brings back initial decision role, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 9: The initial Phase 01 design reused synchronous
+  decision-email composition during followed-role updates.
+● src/adapters/http/pages/workflow_authoring/graph/mod.rs:409
+  brings back inner shared wait, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 15: An inner native source guard with NOWAIT did not
+  prevent the earlier shared facts helper from taking ordinary waiting
+  account/company locks.
+● src/adapters/http/pages/workflow_authoring/graph/tests.rs:2
+  brings back company section workflow, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 21: Trusting the "Operator starters and company copies"
+  section of the workflow language doc to see whether copying is
+  wired.
+● src/adapters/http/pages/workflow_authoring/graph/tests.rs:2
+  brings back check publishedbundle published, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 9: Checking only the root PublishedBundle and its children
+  missed agent-tool workflow edges.
+● src/adapters/http/pages/workflow_authoring/graph/tests.rs:2
+  brings back source shared wait, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 15: An inner native source guard with NOWAIT did not
+  prevent the earlier shared facts helper from taking ordinary waiting
+  account/company locks.
+● src/adapters/http/pages/workflow_authoring/graph/tests.rs:21
+  brings back run check schema, which Mac03's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac03 · Dec 15: A BEFORE trigger runs before FK checks, so it masked
+  the FK refusals that the rerun-schema and wakeup-parent guard tests
+  assert.
+● src/adapters/http/pages/workflow_authoring/graph/tests.rs:21
+  brings back test view boundary, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 9: Model tests that revoke View only after admitting the
+  schedule cannot catch this boundary error.
+● src/adapters/http/pages/workflow_authoring/graph/tests.rs:21
+  brings back check miss row, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 9: Tool-port replay checks and a missing-scope-row
+  continuation test passed, but they did not cover a legitimate
+  department deletion that leaves historical scope rows intact.
+● src/adapters/http/pages/workflow_authoring/graph/tests.rs:22
+  brings back check department role, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 16: Checking for a nonempty department role list during
+  discovery worked for the original role selectors but misclassified
+  the managed learning reviewer selector.
+● src/adapters/http/pages/workflow_authoring/graph/tests.rs:22
+  brings back original run every, which Mac03's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac03 · Dec 14: original, with a new `run.id`, so every rerun sends
+  fresh keys and duplicates the writes.
+● src/adapters/http/pages/workflow_authoring/graph/tests.rs:38
+  brings back second label department, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 22: A second label naming the origin department on every
+  message and memory: too heavy.
+
+· no conflicts · 20 worth a look
+Exit status: 0

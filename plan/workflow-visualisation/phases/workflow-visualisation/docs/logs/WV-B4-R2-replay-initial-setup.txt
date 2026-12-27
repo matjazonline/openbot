@@ -1,0 +1,40 @@
+Replay at reviewed WV-B4-R1 application binary with the compiled correction fixture.
+COMMAND     PID  USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME
+open_bots 83816 mac03   28u  IPv4 0xb4e266ecd3110f45      0t0  TCP 127.0.0.1:53615 (LISTEN)
+Page errors: []
+Je [Error]: expect(page).not.toHaveURL(expected) failed
+
+Expected pattern: not /\/login/
+Received string: "http://127.0.0.1:53615/login"
+Timeout: 5000ms
+
+Call log:
+[2m  - Expect "to.have.url" with timeout 5000ms[22m
+[2m    9 × unexpected value "http://127.0.0.1:53615/login"[22m
+
+    at Proxy.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/node_modules/playwright/lib/matchers/expect.js:221:24)
+    at /private/tmp/wviz-01a2b1b4/b4-r2/replay.cjs:306:32
+    at runNextTicks (node:internal/process/task_queues:65:5)
+    at process.processImmediate (node:internal/timers:541:9) {
+  matcherResult: {
+    name: 'toHaveURL',
+    expected: /\/login/,
+    message: 'expect(page).not.toHaveURL(expected) failed\n' +
+      '\n' +
+      'Expected pattern: not /\\/login/\n' +
+      'Received string: "http://127.0.0.1:53615/login"\n' +
+      'Timeout: 5000ms\n' +
+      '\n' +
+      'Call log:\n' +
+      '\x1B[2m  - Expect "to.have.url" with timeout 5000ms\x1B[22m\n' +
+      '\x1B[2m    9 × unexpected value "http://127.0.0.1:53615/login"\x1B[22m\n',
+    pass: true,
+    actual: 'http://127.0.0.1:53615/login',
+    log: [
+      '  - Expect "to.have.url" with timeout 5000ms',
+      '    9 × unexpected value "http://127.0.0.1:53615/login"'
+    ],
+    timeout: 5000
+  }
+}
+Exit status: 1

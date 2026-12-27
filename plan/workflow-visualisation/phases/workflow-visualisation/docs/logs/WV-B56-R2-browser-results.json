@@ -1,0 +1,277 @@
+[
+  {
+    "name": "setup: one company for the fresh owner",
+    "ok": true,
+    "detail": "200 1"
+  },
+  {
+    "name": "setup: Hold for review published, bound and active",
+    "ok": true,
+    "detail": "200 200 {\"content_hash\":\"a5eb93c9ec07ca8a3cab3760f2d66905e9acc00f7a096f1f24f8f38c421567d0\",\"version_id\":\"dfdab688-a073-897c-a451-ef2a4ba1bcde\"} 200 {\"active\":false,\"association\":{\"kind\":\"company\"},\"binding_id\":\"4c0b440d-0c77-4c9a-8b07-d8380f877b8f\",\"configuration_revision\":1,\"escalation\":null,\"state_revision\":1} 200"
+  },
+  {
+    "name": "setup: Quick map published, bound and active",
+    "ok": true,
+    "detail": "200 200 {\"content_hash\":\"92f1e45c20685fbb7b28071816b89439a3a2aaad86df55f8d92c644ac340c322\",\"version_id\":\"fb4c3d26-cb5e-8674-8462-4f030c9ed9c0\"} 200 {\"active\":false,\"association\":{\"kind\":\"company\"},\"binding_id\":\"ffcffdb3-5621-46bf-8724-07c396f05ff5\",\"configuration_revision\":1,\"escalation\":null,\"state_revision\":1} 200"
+  },
+  {
+    "name": "setup: five runs started",
+    "ok": true,
+    "detail": "201 {\"replayed\":false,\"run_id\":\"7c734239-aad9-4a7d-89e1-457f534354de\"} | 201 {\"replayed\":false,\"run_id\":\"a7bb349e-2f65-4115-a913-0996b133c33c\"} | 201 {\"replayed\":false,\"run_id\":\"31824858-ead9-499f-b15b-0b338fbbd61a\"} | 201 {\"replayed\":false,\"run_id\":\"9075b93b-622b-496d-8ddb-75edd3e1063a\"} | 201 {\"replayed\":false,\"run_id\":\"a02a8435-7b97-4d58-9bb5-704e031214c7\"}"
+  },
+  {
+    "name": "workspace lists the five runs",
+    "ok": true,
+    "detail": "5"
+  },
+  {
+    "name": "a new run appears through the stream, without a navigation",
+    "ok": true,
+    "detail": "6"
+  },
+  {
+    "name": "overlapping wake-ups settle on the current list (12 runs), one list, one pane, one stream owner",
+    "ok": true,
+    "detail": "12 1,1,1"
+  },
+  {
+    "name": "no run listed twice",
+    "ok": true,
+    "detail": "12"
+  },
+  {
+    "name": "opening a run pushes its URL",
+    "ok": true,
+    "detail": "http://127.0.0.1:62139/ui/workflow-runs?company_id=706e2e40-a3ff-460d-9079-0fe4f3fa199f&run_id=9075b93b-622b-496d-8ddb-75edd3e1063a"
+  },
+  {
+    "name": "the waiting run shows its state, controls and steps",
+    "ok": true,
+    "detail": "Hold for review\nwaiting (timer)\n\nRun 9075b93b · revision 13 · started Dec 26, 2026, 10:37 PM GMT+1 · deadline Dec 27, 2026, 10:37 PM GMT+1\n\nWorkflow Hold for review, version dfdab688 (draft revision 1), frozen when the run started.\nBinding 4c0b440d · Company-wide · started by b2a41b737\nCaptured depe"
+  },
+  {
+    "name": "the run graph is drawn",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "hostile input is shown as text, never as markup",
+    "ok": true,
+    "detail": "true,false "
+  },
+  {
+    "name": "Enter on a step opens it and loads what it froze and produced",
+    "ok": true,
+    "detail": "Steps and routes as a list\nStart System \n▶\nentry \n✓\ndone start\nsuccess → hold ✓ Taken\nWait for a timer System \nⅡ\nwaiting hold\nsuccess → $end start · activation 1 · finished → success\n\nCreated Dec 26, 2026, 10:37 PM GMT+1 · started Dec 26, 2026, 10:37 PM GMT+1 · finished Dec 26, 2026, 10:37 PM GMT+1 "
+  },
+  {
+    "name": "a change elsewhere reloads the body; the open finished step stays open and loaded",
+    "ok": true,
+    "detail": "200 true Steps and routes as a list\nStart System \n▶\nentry \n✓\ndone start\nsuccess → hold ✓ Taken\nWait for a timer System \n■\nstopped"
+  },
+  {
+    "name": "cancel asks first, naming what stays",
+    "ok": true,
+    "detail": "Cancel this run? Steps not yet started will not run. No effect of this run has been accepted yet."
+  },
+  {
+    "name": "cancel answers on the pane and the run is cancelled",
+    "ok": true,
+    "detail": "Cancelled (revision 15). Steps not yet started will not run; effects already accepted stay.\nHold for review\ncancelled\n\nRun 9075b93b · revision 15 · started Dec 26, 2026, 10:37 PM GMT+1 · deadline Dec 27, 2026, 10:37 PM GMT+1\n\nWorkflow Hold for review, version dfdab688 (draft revision 1), frozen when"
+  },
+  {
+    "name": "the answer outlasts the run's own wake-up",
+    "ok": true,
+    "detail": "Cancelled (revision 15). Steps not yet started will not run; effects already accepted stay.\nHold for review\ncancelled\n\nRun 9075b93b · revision 15 · started Dec 26, 2026, 10:37 PM GMT+1 · deadline Dec "
+  },
+  {
+    "name": "the parked step of the cancelled run reads as stopped, in the list and on the graph",
+    "ok": true,
+    "detail": "[true,1]"
+  },
+  {
+    "name": "rerun moves the pane and the URL to the new run",
+    "ok": true,
+    "detail": "Started run ebc72251 as a rerun of 9075b93b.\nHold for review\nqueued\n\nRun ebc72251 · revision 3 · started Dec 26, 2026, 10:37 PM GMT+1 · deadline Dec 27, 2026, 10:37 PM GMT+1\n\nWorkflow Hold for review, http://127.0.0.1:62139/ui/workflow-runs?company_id=706e2e40-a3ff-460d-9079-0fe4f3fa199f&run_id=ebc72251-c4a5-45ca-aa52-9ad8791bcc0a"
+  },
+  {
+    "name": "the list labels the rerun after its wake-up",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Back returns to the cancelled run",
+    "ok": true,
+    "detail": "http://127.0.0.1:62139/ui/workflow-runs?company_id=706e2e40-a3ff-460d-9079-0fe4f3fa199f&run_id=9075b93b-622b-496d-8ddb-75edd3e1063a"
+  },
+  {
+    "name": "a deep link opens that run",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "the state filter keeps only succeeded runs",
+    "ok": true,
+    "detail": "10"
+  },
+  {
+    "name": "a full first page offers Load more",
+    "ok": true,
+    "detail": "50"
+  },
+  {
+    "name": "Load more appends the rest without repeats",
+    "ok": true,
+    "detail": "58"
+  },
+  {
+    "name": "a wake-up after Load more keeps the rows read and the scroll position",
+    "ok": true,
+    "detail": "58 -> 58, scroll 3758 -> 3629"
+  },
+  {
+    "name": "the list highlights the run open in the pane, and only it",
+    "ok": true,
+    "detail": "[\"/ui/workflow-runs/b55555fb-83eb-45a2-b777-7c5928b8e2d2?company_id=706e2e40-a3ff-460d-9079-0fe4f3fa199f\"]"
+  },
+  {
+    "name": "setup: three finished runs to rerun",
+    "ok": true,
+    "detail": "{\"items\":[{\"actor\":\"23a865c5-e47a-439d-87df-2748cf6185bc\",\"association\":{\"kind\":\"company\"},\"binding_id\":\"ffcffdb3-5621-46bf-8724-07c396f05ff5\",\"created_at\":\"2026-12-26T21:37:29.267627Z\",\"deadline\":\"20"
+  },
+  {
+    "name": "a reconnect redraws the body (resync) with the same command key",
+    "ok": true,
+    "detail": "true ui-rerun-c7d7def8219312dd6c459367c0afcbd8 ui-rerun-c7d7def8219312dd6c459367c0afcbd8"
+  },
+  {
+    "name": "a lost answer leaves the page as it was",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "pressing it again replays the committed rerun instead of starting another",
+    "ok": true,
+    "detail": "Already started run 56d9dc75 as a rerun of b55555fb.\nQuick map\nsucceeded\n\nRun 56d9dc75 · revision 7 · started Dec 26, 20 1"
+  },
+  {
+    "name": "after a lost answer and reconnect the page shows the committed rerun and an explicit separate-intent link",
+    "ok": true,
+    "detail": "true Quick map\nsucceeded\n\nRun 8a079c14 · revision 7 · started Dec 26, 2026 21:37 UTC · deadline Dec 27, 2026 21:37 UTC\n\nWorkflow Quick map, version fb4c3d26 (draft revision 1), frozen when the run started."
+  },
+  {
+    "name": "a replay after reconnect still opens the original rerun",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "a lost second rerun and reconnect retain its key",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "repeating the second rerun after reconnect creates no third run",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "a waiting run takes no tick",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "an open unfinished step stays open across a resync while the run has not moved",
+    "ok": true,
+    "detail": "true true"
+  },
+  {
+    "name": "Tab reaches a run link with a visible focus indicator",
+    "ok": true,
+    "detail": "{\"outline\":\"solid 2px\",\"shadow\":\"none\",\"href\":\"/ui/workflow-runs/b873fbb5-5275-4c0f-a9a1-9a42504442ff?company_id=706e2e40-a3ff-460d-9079-0fe4f3fa199f\"}"
+  },
+  {
+    "name": "Enter on a run link opens its pane",
+    "ok": true,
+    "detail": "http://127.0.0.1:62139/ui/workflow-runs?company_id=706e2e40-a3ff-460d-9079-0fe4f3fa199f&run_id=b873fbb5-5275-4c0f-a9a1-9a42504442ff"
+  },
+  {
+    "name": "light: theme applied and no text under 3:1",
+    "ok": true,
+    "detail": "light [{\"ratio\":3.35,\"text\":\"Board\",\"cls\":\"tab\"},{\"ratio\":3.35,\"text\":\"Waiting on a person\",\"cls\":\"tab\"},{\"ratio\":4.55,\"text\":\"Every run of this company's workflows, n\",\"cls\":\"mt-1 text-xs leading-relaxed opacity-60\"}]"
+  },
+  {
+    "name": "dark: theme applied and no text under 3:1",
+    "ok": true,
+    "detail": "dark [{\"ratio\":4.88,\"text\":\"Board\",\"cls\":\"tab\"},{\"ratio\":4.88,\"text\":\"Waiting on a person\",\"cls\":\"tab\"},{\"ratio\":5.12,\"text\":\"succeeded\",\"cls\":\"badge badge-sm badge-success\"}]"
+  },
+  {
+    "name": "a binding filter shows only that binding and a way back",
+    "ok": true,
+    "detail": "4 of 4"
+  },
+  {
+    "name": "setup: Live map timer published, bound and active",
+    "ok": true,
+    "detail": "200 200 {\"content_hash\":\"3b7fc71fa0b3ae9d7ee1ffd230eb62d5bc377aff845df17a57d132e8233c8369\",\"version_id\":\"b3b9fea7-3432-8056-81ce-b40e73cc01ef\"} 200 {\"active\":false,\"association\":{\"kind\":\"company\"},\"binding_id\":\"bafeb1f0-ad07-4100-9e06-aa3ce9478746\",\"configuration_revision\":1,\"escalation\":null,\"state_revision\":1} 200"
+  },
+  {
+    "name": "a timer resolved between render and subscription; the open stage, loaded activation and unrelated focus survived, and Back to map returned to the activation link",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "a real same-run SSE resync preserves Cancel run focus and the open dependency list without submitting the action",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "the cancelled run removes Cancel run and does not focus a different control",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "the real stream reconnects after a missed cancellation and reloads the completed activation",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "a held older real body response cannot overwrite a newer cancellation",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "changing runs while a real activation read is held discards the old inspection",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "the 320 px light map retains a keyboard-operable stage and fits its viewport",
+    "ok": true,
+    "detail": "320,320"
+  },
+  {
+    "name": "the 320 px dark map retains a keyboard-operable stage and fits its viewport",
+    "ok": true,
+    "detail": "320,320"
+  },
+  {
+    "name": "every request htmx aborted (5) was a superseded read (GET), never a write",
+    "ok": true,
+    "detail": "get /ui/workflow-runs/list?part=entries | get /ui/workflow-runs/list?part=entries | get /ui/workflow-runs/ebc72251-c4a5-45ca-aa52-9ad8791bcc0a?company_id=706e2e40-a3ff-460d-9079-0fe4f3fa199f&part=body | get /ui/workflow-runs/49d6c6a2-8255-458a-8618-90f663e9425a?company_id=706e2e40-a3ff-460d-9079-0fe4f3fa199f&part=body | get /ui/workflow-runs/49d6c6a2-8255-458a-8618-90f663e9425a/steps/08f0eb52-9ee4"
+  },
+  {
+    "name": "the six severed SSE sockets report native EventSource errors",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "all three intentionally lost answers report sendError",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "no unexpected page errors",
+    "ok": true,
+    "detail": ""
+  }
+]

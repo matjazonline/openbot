@@ -1,0 +1,126 @@
+Command: trail check (isolated worktree index includes new modules and asset)
+⚠ the diff is over 400 KB; only the first 400 KB is checked
+checking 38 changed files against 120 learnings and 5 skills
+
+● assets/app.css:2
+  brings back reverse transition button, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 23: The reverse transition exposed a Rerun button and
+  redirected a previously read-only run into a draft selection,
+  despite locked admission refusing the write.
+● assets/app.css:2
+  brings back company section workflow, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 21: Trusting the "Operator starters and company copies"
+  section of the workflow language doc to see whether copying is
+  wired.
+● assets/app.css:2
+  brings back screen base request, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 23: Screening the base instructions and then screening the
+  eventual provider request left a gap.
+● assets/app.css:2
+  brings back step end run, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 11: An analysis step at the end of every run: a model call
+  on every run, it can't tell a one-off from a pattern, and it sits
+  inside the business run.
+● assets/app.css:2
+  brings back company wide root, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 9: A real regression test admitted a company-wide root
+  with an own-unit memory tool descendant; the guard would otherwise
+  fail only when that descendant executed, after earlier effects could
+  occur.
+● assets/app.css:2
+  brings back lead workflow found, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 20: Calling it from every pass configuration made the
+  local lead's update fail with Workflow resource not found.
+● assets/app.css:2
+  brings back inner fact wait, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 15: An inner native source guard with NOWAIT did not
+  prevent the earlier shared facts helper from taking ordinary waiting
+  account/company locks.
+● assets/app.css:2
+  brings back input valid selected, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 9: Inputs therefore still looked valid while every
+  selected option vanished from its select.
+● assets/workflow-runs-exploration.js:2
+  brings back button read run, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 23: The reverse transition exposed a Rerun button and
+  redirected a previously read-only run into a draft selection,
+  despite locked admission refusing the write.
+● assets/workflow-runs-exploration.js:2
+  brings back trigger run parent, which Mac03's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac03 · Dec 15: A BEFORE trigger runs before FK checks, so it masked
+  the FK refusals that the rerun-schema and wakeup-parent guard tests
+  assert.
+● assets/workflow-runs-exploration.js:53
+  brings back native source prevent, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 15: An inner native source guard with NOWAIT did not
+  prevent the earlier shared facts helper from taking ordinary waiting
+  account/company locks.
+● docs/workflow-operations.md:55
+  brings back read action decision, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 26: Reading `action.request().context.approval_required`
+  inside `decision_approvals::proposal`: `context.approval_required`
+  starts `false` during preparation because approval is evaluated
+  dynamically against live
+  `workflow_mcp_operations.approval_required`; every
+  `decision_approvals::proposal` call is for a `ProtectedAction`
+  approval decision.
+● docs/workflow-operations.md:55
+  brings back check agent tool, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 9: Checking only the root PublishedBundle and its children
+  missed agent-tool workflow edges.
+● docs/workflow-operations.md:58
+  brings back rule pend decision, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 16: A shipped pass finished its review rule and left the
+  review job pending without creating a decision.
+● docs/workflow-operations.md:60
+  brings back step every run, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 11: An analysis step at the end of every run: a model call
+  on every run, it can't tell a one-off from a pattern, and it sits
+  inside the business run.
+● docs/workflow-verification.md:54
+  brings back check agent tool, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 9: Checking only the root PublishedBundle and its children
+  missed agent-tool workflow edges.
+● docs/workflow-verification.md:56
+  brings back step check database, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 29: So steps inside any compact bound could still fail the
+  CHECK, surfacing as a rolled-back database error instead of a
+  refusal.
+● docs/workflow-verification.md:56
+  brings back test real step, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 15: The role-selector helper test passed while the real
+  mcp_step_request boundary still blocked; the new genuine
+  originating-workflow test and PostgreSQL wait sampling exposed it.
+● docs/workflow-verification.md:57
+  brings back read run locked, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 23: The reverse transition exposed a Rerun button and
+  redirected a previously read-only run into a draft selection,
+  despite locked admission refusing the write.
+● docs/workflow-verification.md:57
+  brings back step end run, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 11: An analysis step at the end of every run: a model call
+  on every run, it can't tell a one-off from a pattern, and it sits
+  inside the business run.
+
+· no conflicts · 20 worth a look
+Exit status: 0

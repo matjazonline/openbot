@@ -1,0 +1,2 @@
+Command: node --check scripts/tests/workflow-authoring-browser.cjs
+Exit status: 0

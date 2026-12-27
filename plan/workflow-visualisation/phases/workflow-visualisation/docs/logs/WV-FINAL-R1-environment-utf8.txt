@@ -1,0 +1,28 @@
+Isolated reruns in the owned utf8 fixture under the actual network guard.
+c|en_US.UTF-8|en_US.UTF-8|ä|off
+Both tested implementations and the init schema match the base checkout.
+Command: scripts/test-network-isolation.sh target/debug/open_bots-lib.wv-b56-r4 --exact adapters::persistence::auth_attempts::tests::security_auth_limits_login_counter_is_shared_and_success_resets_it
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 1 test
+test adapters::persistence::auth_attempts::tests::security_auth_limits_login_counter_is_shared_and_success_resets_it ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6512 filtered out; finished in 5.42s
+
+Command: scripts/test-network-isolation.sh target/debug/open_bots-lib.wv-b56-r4 --exact adapters::persistence::auth_attempts::tests::security_auth_limits_unicode_registration_aliases_share_budget_and_code_digest
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 1 test
+test adapters::persistence::auth_attempts::tests::security_auth_limits_unicode_registration_aliases_share_budget_and_code_digest ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6512 filtered out; finished in 1.97s
+
+Command: scripts/test-network-isolation.sh target/debug/open_bots-lib.wv-b56-r4 --exact adapters::persistence::database_query_health::tests::database_snapshot_executes_or_reports_that_the_library_needs_preloading
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 1 test
+test adapters::persistence::database_query_health::tests::database_snapshot_executes_or_reports_that_the_library_needs_preloading ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6512 filtered out; finished in 1.92s
+
+Exit status: 0

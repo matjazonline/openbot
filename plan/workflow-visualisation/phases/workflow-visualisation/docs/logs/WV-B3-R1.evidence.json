@@ -1,0 +1,192 @@
+{
+  "version": 1,
+  "round": "WV-B3-R1",
+  "artifact": "8dba262a76d9cd278146a43dcc3a8773c5c0064e2451ff6bb9c05f427f246202",
+  "checks": [
+    {
+      "criteria": [
+        "WV-B3-1",
+        "WV-B3-2"
+      ],
+      "command": "cargo test --locked --offline --lib workflow::authoring",
+      "fixture": "Validated 50-step and short paths, distinct success and final-error routes, join, waits, write, child call and unknown type",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B3-R1-topology.txt",
+          "sha256": "df42c437c442125797048ecda88b3df765ac11079a0aec11a61b7f4513219ca3"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B3-1",
+        "WV-B3-2",
+        "WV-B3-3"
+      ],
+      "command": "cargo test --locked --offline --lib workflow_authoring",
+      "fixture": "Compiled 50-step chain, wide fork and above-limit fork, all original step IDs and labelled routes, stable marked step and a visible shared review",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B3-R1-rendering.txt",
+          "sha256": "e40106caadc0c7ada16a690a1c36798c80891264be19be72b00dfca73d69bf20"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B1-3",
+        "WV-B3-3"
+      ],
+      "command": "cargo test --locked --offline --lib preview_draws_sixty_graph_nodes_and_lists_all_routes_above_the_limit",
+      "fixture": "Timer waits preserve 60/61 visible nodes including the end in the real preview handler. Owned workflow_viz_test PostgreSQL 18.7 cluster on isolated Unix socket and migrated per-test databases",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B3-R1-preview-limit.txt",
+          "sha256": "c94d8d4493306c56268054486059d2dc754d6d778873066dfdb87b8e6026ff09"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B2-4"
+      ],
+      "command": "cargo test --locked --offline --lib workflows::ui::runs::tests::authorization_tests",
+      "fixture": "Owned workflow_viz_test PostgreSQL 18.7 cluster on isolated Unix socket and migrated per-test databases",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B3-R1-authorization.txt",
+          "sha256": "2b74160b744bfd5b0f0cd7b7c00a2cd273a3f91436e2cec9089b99a91da3dadf"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B1-4",
+        "WV-B1-5"
+      ],
+      "command": "cargo test --locked --offline --lib workflows::ui::runs::tests::map_tests",
+      "fixture": "Owned workflow_viz_test PostgreSQL 18.7 cluster on isolated Unix socket and migrated per-test databases",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B3-R1-map-tests.txt",
+          "sha256": "588b4fdb60123b7f8707d892b4828d28737046dd7c316c1cf9f66227d3fee507"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B3-G1"
+      ],
+      "command": "CARGO_INCREMENTAL=0 cargo test --locked --offline --test source_modules",
+      "fixture": "workflow-viz worktree on macOS, locked offline build with dev/test debug info disabled",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B3-R1-source-modules.txt",
+          "sha256": "e6bfa465bb58a9b0bdeade5749dfc098b5a0c30a146b09cf5e692cf305a2504e"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B3-G2"
+      ],
+      "command": "libtest --list on the accepted B2 and current B3 lib runners, compared by exact test name",
+      "fixture": "Before/after full test inventories with the same renderer module path and exact name delta",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B3-R1-runner-before.txt",
+          "sha256": "c753e4568391addb84c93b55552440f9b9c3fb5a527bea52117b4a68cdb202f6"
+        },
+        {
+          "path": "logs/WV-B3-R1-runner-after.txt",
+          "sha256": "0f9cfa629d6e0972962afd2a1d392db5754ab818bd2dcd32eed06fc4b68836f1"
+        },
+        {
+          "path": "logs/WV-B3-R1-runner-diff.txt",
+          "sha256": "0e75187cabbff46c66a04b3c1fc9c1f6e6817cad5730bbc3f02ab1b787231ec8"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B3-G3"
+      ],
+      "command": "cargo fmt --all -- --check",
+      "fixture": "workflow-viz worktree on macOS, locked offline build with dev/test debug info disabled",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B3-R1-format.txt",
+          "sha256": "bd5e168b6aea27bed6b5480e68238fd567c69a702526f107f6a505c5ffa58009"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B3-G4"
+      ],
+      "command": "git diff HEAD --check",
+      "fixture": "Temporary index includes the B1 new module and two moved renderer module files",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B3-R1-whitespace.txt",
+          "sha256": "fd2f2f4c0507a328d79aaf29eaf747e5c6e396f8b135da9944ad20d39fb3fb09"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B3-G5"
+      ],
+      "command": "scripts/transport-boundary-check.sh",
+      "fixture": "workflow-viz worktree on macOS, locked offline build with dev/test debug info disabled",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B3-R1-transport.txt",
+          "sha256": "9afcf6f25eff7fb56fff35d6a22c2a7a582bb19b141be1616f839cda1f8ecdd5"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B3-G6"
+      ],
+      "command": "python3 scripts/workflow-sample-boundary.py",
+      "fixture": "workflow-viz worktree on macOS, locked offline build with dev/test debug info disabled",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B3-R1-sample-boundary.txt",
+          "sha256": "676db97ee000807db0356d714ecd5dba502dc2fe6994e14345aa7dddcf83d6d9"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B3-G7"
+      ],
+      "command": "trail check and production caller inventory",
+      "fixture": "Temporary index includes the B1 new module and two moved renderer module files, Trail 0.29.0",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B3-R1-trail.txt",
+          "sha256": "aaae756702e94f1e7808c08efa4a754271d103f96843b89af2d5e6e948cf334b"
+        },
+        {
+          "path": "logs/WV-B3-R1-callers.txt",
+          "sha256": "2f4dbaa78036e41f680c4070fc45a9d43da3ae463daf52c84f08da679dc3bd48"
+        }
+      ]
+    }
+  ]
+}

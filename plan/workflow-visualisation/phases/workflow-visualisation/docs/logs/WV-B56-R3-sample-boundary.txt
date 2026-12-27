@@ -1,0 +1,3 @@
+Command: python3 scripts/workflow-sample-boundary.py
+workflow sample capability boundary passed
+Exit status: 0

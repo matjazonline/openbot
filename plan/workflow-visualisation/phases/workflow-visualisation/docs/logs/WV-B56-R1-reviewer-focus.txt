@@ -1,0 +1,2 @@
+before [ 'waiting', true, 'BUTTON', 'Cancel run' ]
+after [ 'refresh 1', false, 'BODY', false ]

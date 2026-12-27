@@ -1,0 +1,34 @@
+   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 58m 45s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-88e963ee157f2b28)
+
+running 8 tests
+test adapters::http::pages::workflow_authoring::graph::tests::channel_call_authoring_response_step_labels ... ok
+test adapters::http::pages::workflow_authoring::sample::tests::channel_reply_authoring_sample_preview_escapes_content_and_explains_human_waits ... ok
+test adapters::http::pages::workflow_authoring::graph::tests::hostile_identifiers_are_escaped_and_long_branch_labels_are_bounded ... ok
+test adapters::http::pages::workflow_authoring::channel_response::tests::channel_call_authoring_desk_card ... ok
+test adapters::http::pages::workflow_authoring::graph::tests::parallel_choices_final_error_grouping_and_default_remain_distinct ... FAILED
+test adapters::http::pages::workflow_authoring::graph::tests::triage_shows_responsibility_and_inclusive_checks_with_the_original_units ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::jev_tests::workflow_authoring_jev_company_forms_permissions_rotation_and_readiness ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::jev_tests::workflow_authoring_jev_catalogue_binding_and_sample ... ok
+
+failures:
+
+---- adapters::http::pages::workflow_authoring::graph::tests::parallel_choices_final_error_grouping_and_default_remain_distinct stdout ----
+
+thread 'adapters::http::pages::workflow_authoring::graph::tests::parallel_choices_final_error_grouping_and_default_remain_distinct' (13122010) panicked at src/adapters/http/pages/workflow_authoring/graph.rs:543:10:
+called `Result::unwrap()` on an `Err` value: Diagnostic { code: "reference.optional", message: "Schema does not guarantee this path; use an explicit default", field_path: "/steps/start/rule/cases/0/when/or/0/lt/0/ref", span: SourceSpan { start: 325, end: 345, line: 1, column: 326 }, instance_path: None, schema_path: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::http::pages::workflow_authoring::graph::tests::parallel_choices_final_error_grouping_and_default_remain_distinct
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 6497 filtered out; finished in 2.79s
+
+error: test failed, to rerun pass `--lib`

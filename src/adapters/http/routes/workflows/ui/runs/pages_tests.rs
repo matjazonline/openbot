@@ -161,6 +161,7 @@ fn sample_view(
     let now = chrono::Utc::now();
     RunView {
         payload_restricted: false,
+        terminal_execution: None,
         response: None,
         dependencies: None,
         calls: Default::default(),
@@ -242,9 +243,12 @@ fn an_unfinished_step_of_an_ended_run_reads_as_stopped() {
     };
     let steps = vec![parked, started];
     let waiting = sample_view("waiting", Some("timer"), steps.clone(), Vec::new());
-    assert_eq!(marks(&waiting)["hold"], pages::NodeMark::Current);
+    assert_eq!(
+        pages::run_graph_marks(&waiting)["hold"],
+        pages::NodeMark::Current
+    );
     let cancelled = sample_view("cancelled", None, steps, Vec::new());
-    let marked = marks(&cancelled);
+    let marked = pages::run_graph_marks(&cancelled);
     assert_eq!(
         (marked["hold"], marked["start"]),
         (pages::NodeMark::Stopped, pages::NodeMark::Done)
@@ -289,4 +293,75 @@ fn knowledge_view_run_pane_drops_input_parameter_and_action_payloads() {
     });
     assert!(html.contains("Restricted run content"));
     assert!(!html.contains("private-input-canary") && !html.contains("private-param-canary"));
+}
+
+#[test]
+fn the_map_keeps_earlier_activations_but_marks_the_latest_one() {
+    use crate::application::workflow::reads::ExecutionSummary;
+    let older = Uuid::new_v4();
+    let latest = Uuid::new_v4();
+    let now = chrono::Utc::now();
+    let executions = vec![
+        ExecutionSummary {
+            execution: latest,
+            step: "start".into(),
+            activation: 3,
+            activated_at: Some(now),
+            completed_at: None,
+            route: None,
+        },
+        ExecutionSummary {
+            execution: older,
+            step: "start".into(),
+            activation: 1,
+            activated_at: Some(now),
+            completed_at: Some(now),
+            route: Some("success".into()),
+        },
+    ];
+    let run = sample_view("running", None, executions, Vec::new());
+    let graph = crate::application::workflow::authoring::WorkflowGraph {
+        nodes: vec![
+            crate::application::workflow::authoring::GraphNode {
+                id: "start".into(),
+                kind: "data.map".into(),
+                entry: true,
+                layer: 0,
+                slot: 0,
+            },
+            crate::application::workflow::authoring::GraphNode {
+                id: "$end".into(),
+                kind: String::new(),
+                entry: false,
+                layer: 1,
+                slot: 0,
+            },
+        ],
+        edges: vec![crate::application::workflow::authoring::GraphEdge {
+            from: "start".into(),
+            to: "$end".into(),
+            label: "success".into(),
+            kind: crate::application::workflow::authoring::GraphEdgeKind::Success,
+        }],
+        layers: 2,
+        width: 1,
+    };
+    assert_eq!(
+        pages::run_graph_marks(&run)["start"],
+        pages::NodeMark::Current
+    );
+    let html = pages::workflow_run_graph(&graph, &run, Uuid::new_v4(), None);
+    assert!(
+        html.contains(r#"data-workflow-route="traversed""#),
+        "{html}"
+    );
+    let newest = html
+        .find(&format!(r#"data-workflow-activation="{latest}""#))
+        .unwrap();
+    let earlier = html
+        .find(&format!(r#"data-workflow-activation="{older}""#))
+        .unwrap();
+    assert!(newest < earlier);
+    assert!(html[newest..earlier].contains("Activation 3 · latest"));
+    assert!(html[earlier..].contains("Activation 1</a> · success"));
 }

@@ -1,0 +1,381 @@
+{
+  "version": 1,
+  "round": "WV-B56-R1",
+  "artifact": "ab55273edf23b0b42ccfbca9ab02d2480c154fc4dce7bb58937009fa33e9ed17",
+  "checks": [
+    {
+      "criteria": [
+        "WV-B5-1",
+        "WV-B5-4",
+        "WV-B6-1",
+        "WV-B6-2"
+      ],
+      "command": "node --test scripts/tests/workflow-runs.mjs scripts/tests/workflow-samples.mjs",
+      "fixture": "Installed Chrome with repository HTMX and browser scripts",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R1-focused-node.txt",
+          "sha256": "f0c6455ec8ba762dd9706639a300a363527a96f3254887529919759c81f3a6d0"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B5-1",
+        "WV-B5-2",
+        "WV-B5-3",
+        "WV-B5-4",
+        "WV-B6-1",
+        "WV-B6-2"
+      ],
+      "command": "WORKFLOW_TEST_URL=http://127.0.0.1:53617 node scripts/tests/workflow-runs-browser.cjs",
+      "fixture": "Dedicated production app bound to 127.0.0.1:53617 and migrated workflow_viz_browser_b56_local_feedback fixture. The later Clippy-only binding refactor is documented in the SVG equivalence check.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R1-build-final-server.txt",
+          "sha256": "1ebf663621f16199b594ab93105fbc0474953e56c72aac1def50d492420e7931"
+        },
+        {
+          "path": "logs/WV-B56-R1-browser.txt",
+          "sha256": "db45a90b089a557b884a878235c67375b9d17ab7ea66c0716dc359c8e82974a4"
+        },
+        {
+          "path": "logs/WV-B56-R1-browser-launch.sh",
+          "sha256": "bfea4b9b08dad25e6254e3a9e6a4dace2f89356cbd11c086ef7e86860e955d47"
+        },
+        {
+          "path": "logs/WV-B56-R1-browser-results.json",
+          "sha256": "37ef976d730532c34c547ae8f32c33a44683c5f67582b43683c9f57673f3f76a"
+        },
+        {
+          "path": "logs/WV-B56-R1-visual-checks.txt",
+          "sha256": "31a72d533e75f013dd0087f364ac09ef34524443c118a162c169238e8cc057a2"
+        },
+        {
+          "path": "logs/WV-B56-R1-live-stage-after-first-subscription.png",
+          "sha256": "6ed2bcb9cc4282fd70b3d649a1fd74ed0ab2a29bdfbc1bc813b9a4908330d45f"
+        },
+        {
+          "path": "logs/WV-B56-R1-live-stage-back-to-map.png",
+          "sha256": "78dcf829ccd82b7c347c3e692bc0f8a6f38feadebf9719854767a16b22279dcb"
+        },
+        {
+          "path": "logs/WV-B56-R1-live-map-320-light.png",
+          "sha256": "b637efb4ab1d6f17b3ac4a6cd9e056c85d37666bd82d3356557fcd4c8bbbcbce"
+        },
+        {
+          "path": "logs/WV-B56-R1-live-map-320-dark.png",
+          "sha256": "51196df26366d85d665b14966bbca24bce44ac354dcc1cd5710f72614211290e"
+        },
+        {
+          "path": "logs/WV-B56-R1-theme-light-run.png",
+          "sha256": "fde71a6a0d464015c8512075d7bdc03753c398c8af9441bc1bf6c4b4aaf6b211"
+        },
+        {
+          "path": "logs/WV-B56-R1-theme-dark-run.png",
+          "sha256": "365eeaa8fb802cf7badb456ba16e1597f61fb11f79043063369c021c18d053a8"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B5-1",
+        "WV-B5-2",
+        "WV-B5-3",
+        "WV-B5-4",
+        "WV-B6-1"
+      ],
+      "command": "WORKFLOW_TRIAGE_BROWSER_PROBE=(retained fixture probe) B5 checkpoint fixture producer jev_end_to_end_mixed_thresholds_automatic_and_uncertain_human --nocapture with the integrated pre-lint-refactor production app",
+      "fixture": "Production runtime with the pinned JEV triage fixture, local scripted model output and Chrome on 127.0.0.1:53615. The app opened the actual sample and run pages in owned test databases. This exactly replayed all B56 behaviors before the later Clippy-only binding refactor.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R1-triage-browser.txt",
+          "sha256": "5bde8f13808d532c39a076bf133117429e225a589a70e9d89fe064a2d57ebc66"
+        },
+        {
+          "path": "logs/WV-B56-R1-triage-browser.cjs",
+          "sha256": "3fc08c8af77e597310460c9d99107a4cebf64987b01358d6c5a448e39ea5fbf7"
+        },
+        {
+          "path": "logs/WV-B56-R1-triage-launch.sh",
+          "sha256": "487e7d5d9c77c66f5c1eac568f9fb2735512124acbef977f7ab96f668b14a868"
+        },
+        {
+          "path": "logs/WV-B56-R1-triage-server.py",
+          "sha256": "57afeb5408646df9b1abfabd98595562e1500f32902481ce829b8c68aa8bec43"
+        },
+        {
+          "path": "logs/WV-B56-R1-triage-automatic-sample.png",
+          "sha256": "5e688c8375f9cf73ea5414fc95e70f8c4f2aa4c69bf8a4fd00eed54d25f3b960"
+        },
+        {
+          "path": "logs/WV-B56-R1-triage-automatic-run-default.png",
+          "sha256": "a1fe3a259d28350ff97c491d3122b601da0d85a167939b4693695f266a34b6a6"
+        },
+        {
+          "path": "logs/WV-B56-R1-triage-automatic-back-to-map.png",
+          "sha256": "638cfd2383eb1e222d20ae483058c2274a2adff33b086bd88eb26e7d1c7ecadd"
+        },
+        {
+          "path": "logs/WV-B56-R1-triage-automatic-retry-local.png",
+          "sha256": "8cd3b1473bc60b7e681d2b4b8c3343b042647b45e5d5055768ab16d7284f0fcb"
+        },
+        {
+          "path": "logs/WV-B56-R1-triage-accept-waiting-run-default.png",
+          "sha256": "923f2d42493c1bfd1ab6b855e45127a04cc6f9817a8ffe73fc890dc904181cb5"
+        },
+        {
+          "path": "logs/WV-B56-R1-triage-accept-run-default.png",
+          "sha256": "32b2c3d1e8d2ad4fcb13de6292652b92a4e6ebfc34ec79f178e3cc3ddcc01985"
+        },
+        {
+          "path": "logs/WV-B56-R1-triage-reject-activation.png",
+          "sha256": "b0862b0b2492e5ee7c77a61b3fc77b60a641cda44a8d3b21d06d78b565c84c60"
+        },
+        {
+          "path": "logs/WV-B56-R1-triage-reject-run-320.png",
+          "sha256": "e0b0dc8a1231fec0d0b68802a511eadf7b05b4ef2567620d2b88c95403cac797"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B5-1",
+        "WV-B5-2",
+        "WV-B5-3",
+        "WV-B5-4"
+      ],
+      "command": "B5 checkpoint open_bots libtest run, renderer, restricted-child and sample filters",
+      "fixture": "Owned PostgreSQL 18.7 on its isolated Unix socket and migrated per-test databases on macOS. Pinned B5 checkpoint 8363efdf0163db3020832cf78e8b99a0a574233de4b07bc11d4e96d29495625c.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B5-R1-runs.txt",
+          "sha256": "e408d5c00fb155b88f853b67c950f33e54477fd375680a6c08964095738527be"
+        },
+        {
+          "path": "logs/WV-B5-R1-rendering.txt",
+          "sha256": "600c85901e3260efeec9566ffac00d58b30d489a9ff0470a24b37310aaa480fc"
+        },
+        {
+          "path": "logs/WV-B5-R1-restricted-child.txt",
+          "sha256": "86daee35338f4c1e8d33725dde000f285b4506f269cb7036b3645c2004fd8c2e"
+        },
+        {
+          "path": "logs/WV-B5-R1-sample-triage.txt",
+          "sha256": "023c3c3f4dda5304a7957b2bc7466d075223de3ec7453205c480e59510a9df00"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B5-G1",
+        "WV-B5-G2"
+      ],
+      "command": "B5 checkpoint SQLx prepare and source_modules",
+      "fixture": "Owned PostgreSQL 18.7 on its isolated Unix socket and migrated per-test databases on macOS. SQL reads and Rust module wiring were unchanged in B6.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B5-R1-sqlx-prepare.txt",
+          "sha256": "96c043e7056fc8dbe324f1ffa7d2aa687a41345e3cdcb9aafc063cb43e4db941"
+        },
+        {
+          "path": "logs/WV-B5-R1-source-modules.txt",
+          "sha256": "e0c440918bc0490af9ea2d46c07a4efde7fc70a626ae74606bdef8dd3cee441a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B5-1",
+        "WV-B5-2",
+        "WV-B5-3",
+        "WV-B5-4",
+        "WV-B5-G2"
+      ],
+      "command": "Final combined focused Rust filters and source_modules",
+      "fixture": "Owned PostgreSQL 18.7 on its isolated Unix socket and migrated per-test databases on macOS",
+      "status": "NOT EXERCISED",
+      "files": [],
+      "reason": "The final test binary is still compiling. This source review keeps the integrated Rust rerun pending and its mutable logs outside this manifest."
+    },
+    {
+      "criteria": [
+        "WV-B6-3"
+      ],
+      "command": "Independent reader task on the editor and actual run pane, before and after the fixes",
+      "fixture": "Independent unfamiliar agent using actual Chrome pages in the owned reader fixture at 127.0.0.1:53616.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R1-reader-first.md",
+          "sha256": "276137ba8f63fc08cb3ca8af195cd3368990aa202335f8bd44d17c37888049f4"
+        },
+        {
+          "path": "logs/WV-B56-R1-reader-09-automatic-map.png",
+          "sha256": "1d2e9ca6503bc85a10391db7579079cb83135b6a17330e2e2e570f3de0a4f0c9"
+        },
+        {
+          "path": "logs/WV-B56-R1-reader-13-route.png",
+          "sha256": "18b423ad0b805371972c5c569fa7daa9f571d1d1a5307c7bbbbb60e29deee11b"
+        },
+        {
+          "path": "logs/WV-B56-R1-reader-15-drilldown.png",
+          "sha256": "a1cb75716892d7012d0ff6baff78cee44d36958bc9a9831569b2f6f9f8262764"
+        },
+        {
+          "path": "logs/WV-B56-R1-reader-20-review-map.png",
+          "sha256": "a0978b49e53c92050909695e0853191d882c67e41582c45b35de42f7dbd6a305"
+        },
+        {
+          "path": "logs/WV-B56-R1-reader-23-review-expanded.png",
+          "sha256": "1df69f1f0c77f6ffc12cc99490c0d39ebb1bc002fc3441e1297b21a06ba721be"
+        },
+        {
+          "path": "logs/WV-B56-R1-reader-28-decision.png",
+          "sha256": "0491268748f21d534edc1652010fab07a156ab5bd7e4ac3af5b5b082ad119aca"
+        },
+        {
+          "path": "logs/WV-B56-R1-reader-jev-validated.png",
+          "sha256": "7fd242165bafabcc8d9853d5249602bf2d2b84c633de3fc6d53044ee39c115cd"
+        },
+        {
+          "path": "logs/WV-B56-R1-reader-jev-conditions.png",
+          "sha256": "772ade2ae1e05ea3ce88d202d8af18d7eed71216bc38702c887e8f26b8c882e3"
+        },
+        {
+          "path": "logs/WV-B56-R1-reader-jev-preview.txt",
+          "sha256": "2260cae537e3dfdd7d42c3751ee2ae04d24b49c754af26ecc5401593ca580e02"
+        },
+        {
+          "path": "logs/WV-B56-R1-reader-retest.md",
+          "sha256": "0c7543247f199d0f9e9fdc5f68a08a37b74c204674be4c7bfc6a6530a93b8230"
+        },
+        {
+          "path": "logs/WV-B56-R1-reader-retest-04-steps.png",
+          "sha256": "f0339e1f2866e429f960e4a1cddde9b1bf2bcfe2e65c954c88d11547887c4bf1"
+        },
+        {
+          "path": "logs/WV-B56-R1-reader-retest-07-attempt.png",
+          "sha256": "f0b8904095eb3365d845df6910a5255707488f65bd9b5bb4c2a8e469d3244296"
+        },
+        {
+          "path": "logs/WV-B56-R1-reader-retest-09-return.png",
+          "sha256": "4a9d89df74e029f62bb24b4e29608ae087a4a6d7893d4a0ac4682ede7af39151"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B56-G1"
+      ],
+      "command": "git diff HEAD --check; trail check and production caller inventory",
+      "fixture": "Temporary index includes all new Rust modules and the new asset. Trail 0.29.0.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R1-whitespace.txt",
+          "sha256": "191e8160769c3180142d6bb80579d61f9ba81dd46ea0fad6d6e9db20281cdd2b"
+        },
+        {
+          "path": "logs/WV-B56-R1-trail.txt",
+          "sha256": "57b7d6e4778ee1029fb23a98a9f1650a7c5df698018b1e0f9f143e9fd73242c4"
+        },
+        {
+          "path": "logs/WV-B56-R1-callers.txt",
+          "sha256": "3df71d5223b0459885c71688fe7154f29e65022531d8ca3e17faea05bff3c810"
+        },
+        {
+          "path": "logs/WV-B56-R1-parallel-full-write-scope.txt",
+          "sha256": "26fec255e6a8b6a252bd93239d899933f7b59a6b40b54e3c6b5919495d777865"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B56-G2"
+      ],
+      "command": "cargo fmt --all -- --check, npm run check:css, JavaScript syntax and registered path gates",
+      "fixture": "Combined final worktree and locked tooling.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R1-format.txt",
+          "sha256": "bd5e168b6aea27bed6b5480e68238fd567c69a702526f107f6a505c5ffa58009"
+        },
+        {
+          "path": "logs/WV-B56-R1-check-css.txt",
+          "sha256": "681941624578ea3c2560aa07eb195f8e787d7cc4b63c310c317fa42938e15c80"
+        },
+        {
+          "path": "logs/WV-B56-R1-js-syntax.txt",
+          "sha256": "70dfd56935c6549a7e006d0ce51b05ef5ee37a56feafb7ccb47cb2229bd7b6c3"
+        },
+        {
+          "path": "logs/WV-B56-R1-transport.txt",
+          "sha256": "afeb9b58a68049c47b7c5a9c9aeb740d00083a4b9621297beb6dd9a184c978e3"
+        },
+        {
+          "path": "logs/WV-B56-R1-sample-boundary.txt",
+          "sha256": "676db97ee000807db0356d714ecd5dba502dc2fe6994e14345aa7dddcf83d6d9"
+        },
+        {
+          "path": "logs/WV-B56-R1-integration-docs.txt",
+          "sha256": "1a53007b81abf708eda58458f4d595da0c517b21f8028b08297d067aab9eb8d5"
+        },
+        {
+          "path": "logs/WV-B56-R1-runner-registration.txt",
+          "sha256": "c78c119fc9cbf2770a86d91ba915b4aeffa1d795d235b3d30b73e66b1881f250"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B5-1",
+        "WV-B5-2"
+      ],
+      "command": "Compare SVG edge renderer coordinate calculations and path values against the B5 checkpoint",
+      "fixture": "Final source compared with the checkpoint implementation. The integrated browser binary preceded this binding-only correction.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R1-svg-refactor-equivalence.txt",
+          "sha256": "b4f306deb2ca5e4313fa585edc6dac613934991d092f9fd45fc50c8c43ac95f8"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-B5-3",
+        "WV-B5-4"
+      ],
+      "command": "B5 checkpoint stock-stack JEV test and comparative test discovery",
+      "fixture": "Owned PostgreSQL 18.7 on its isolated Unix socket and migrated per-test databases on macOS with local model response, 2 MiB libtest stack, and exact checkpoint runner inventory.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B5-R1-stock-stack-triage.txt",
+          "sha256": "5a6cb033b12aba6634875d31033c4f2df4843f0ec045e56d902b98fa5659759e"
+        },
+        {
+          "path": "logs/WV-B5-R1-runner-discovery.txt",
+          "sha256": "11890e20fb18dcf4e27fe75056fd89494cec963f5f20c84f5da05c4cbf7097a5"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL"
+      ],
+      "command": "./scripts/check.sh and corrected locked offline compilation and Clippy",
+      "fixture": "Dedicated loopback PostgreSQL cluster on 127.0.0.1:53618",
+      "status": "NOT EXERCISED",
+      "files": [],
+      "reason": "The full invocation and corrected compiler gates remain in progress. Their mutable logs are reserved for later integration evidence."
+    }
+  ]
+}

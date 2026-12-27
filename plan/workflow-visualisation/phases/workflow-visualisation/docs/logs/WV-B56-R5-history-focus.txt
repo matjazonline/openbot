@@ -1,0 +1,14 @@
+Command: node --test --test-name-pattern=history focus cases scripts/tests/workflow-runs.mjs (production-shaped disabled controls)
+✔ agent history loads within the run pane while the outer window stays still (3715.245458ms)
+✔ pending explicit history selection survives repeated refreshes with the current authority (3591.733042ms)
+✔ pending history does not reclaim focus after a newer action, explicit blur or background click (5739.339416ms)
+✔ a fresh history response cannot restore focus to a withdrawn Inspect button (2146.024709ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 15946.375167
+Exit status: 0

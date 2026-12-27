@@ -1,0 +1,35 @@
+Command: production-shaped Chrome test with native request-disabling, before focus correction
+✖ pending explicit history selection survives repeated refreshes with the current authority (12032.155833ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12810.862083
+
+✖ failing tests:
+
+test at scripts/tests/workflow-runs.mjs:959:1
+✖ pending explicit history selection survives repeated refreshes with the current authority (12032.155833ms)
+  Error: expect(locator).toBeFocused() failed
+  
+  Locator:  getByRole('button', { name: 'Inspect exchange 2' })
+  Expected: focused
+  Received: inactive
+  Timeout:  5000ms
+  
+  Call log:
+  [2m  - Expect "to.be.focused" with timeout 5000ms[22m
+  [2m  - waiting for getByRole('button', { name: 'Inspect exchange 2' })[22m
+  [2m    9 × locator resolved to <button hx-swap="outerHTML" hx-disabled-elt="this" hx-get="/history?exchange=second" hx-sync="#agent-history-saved:replace" hx-target="#agent-history-saved-detail">Inspect exchange 2</button>[22m
+  [2m      - unexpected value "inactive"[22m
+  
+      at Proxy.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/node_modules/playwright/lib/matchers/expect.js:221:24)
+      at TestContext.<anonymous> (file:///Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/scripts/tests/workflow-runs.mjs:976:45)
+      at async Test.run (node:internal/test_runner/test:1454:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    matcherResult: { message: `expect(locator).toBeFocused() failed\n\nLocator:  getByRole('button', { name: 'Inspect exchange 2' })\nExpected: focused\nReceived: inactive\nTimeout:  5000ms\n\nCall log:\n\x1B[2m  - Expect "to.be.focused" with timeout 5000ms\x1B[22m\n\x1B[2m  - waiting for getByRole('button', { name: 'Inspect exchange 2' })\x1B[22m\n\x1B[2m    9 × locator resolved to <button hx-swap="outerHTML" hx-disabled-elt="this" hx-get="/history?exchange=second" hx-sync="#agent-history-saved:replace" hx-target="#agent-history-saved-detail">Inspect exchange 2</button>\x1B[22m\n\x1B[2m      - unexpected value "inactive"\x1B[22m\n`, pass: false, actual: 'inactive', name: 'toBeFocused', expected: 'focused', log: [ '  - Expect "to.be.focused" with timeout 5000ms', "  - waiting for getByRole('button', { name: 'Inspect exchange 2' })", '    9 × locator resolved to <button hx-swap="outerHTML" hx-disabled-elt="this" hx-get="/history?exchange=second" hx-sync="#agent-history-saved:replace" hx-target="#agent-history-saved-detail">Inspect exchange 2</button>', '      - unexpected value "inactive"' ], timeout: 5000 }
+  }
+Exit status: 1

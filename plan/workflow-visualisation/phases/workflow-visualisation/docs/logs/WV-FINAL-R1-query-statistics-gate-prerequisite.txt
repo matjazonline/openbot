@@ -1,0 +1,4 @@
+Command: production check-support.sh check_query_statistics with the isolated en_US.UTF-8 PostgreSQL 18.7 fixture
+NOTICE:  extension "pg_stat_statements" already exists, skipping
+required PostgreSQL setting: log_parameter_max_length=0 (see README.md)
+Exit status: 1

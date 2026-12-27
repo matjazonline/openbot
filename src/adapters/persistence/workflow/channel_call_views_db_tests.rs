@@ -436,6 +436,15 @@ async fn channel_call_views_foreign_scope() {
         !call_row(&admin_page, record.call_id).contains(&run_link(child)),
         "no link to an unreadable child"
     );
+    let execution = Some(scope.execution.as_uuid());
+    let restricted_step = page(&s, admin, scope.run, execution).await.unwrap();
+    assert!(
+        !restricted_step.contains(&run_link(child)),
+        "{restricted_step}"
+    );
+    assert!(!admin_page.contains(&run_link(child)), "{admin_page}");
+    let owner_step = page(&s, owner, scope.run, execution).await.unwrap();
+    assert!(owner_step.contains(&run_link(child)), "{owner_step}");
     let owner_page = page(&s, owner, scope.run, None).await.unwrap();
     assert!(
         call_row(&owner_page, record.call_id).contains(&run_link(child)),

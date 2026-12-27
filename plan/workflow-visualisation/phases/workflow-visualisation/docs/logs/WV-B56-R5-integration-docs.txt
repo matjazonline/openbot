@@ -1,0 +1,3 @@
+Command: python3 scripts/check-integration-docs.py
+integration docs: 3 link sets, 317 startup reset notices, configuration and CI inventory PASS
+Exit status: 0

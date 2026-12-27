@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "round": "WV-B56-R6",
+  "artifact": "38f44243c9f86d2e2d447955880b0a4e42b3d71df117bf75257723a89277ed1c",
+  "checks": [
+    {
+      "criteria": [
+        "WV-FINAL-GMAIL-NATIVE"
+      ],
+      "command": "Existing ignored Gmail browser test via the network guard, first with pinned Chromium and then a diagnostic exact app bundle",
+      "fixture": "Pinning Playwright Chromium removes Darwin Chrome singleton socket startup failure. The original source reports the two matches. An exact native activation locator alone reveals the missing app asset. The old fixture returns authentic 404s and both themes pass when the diagnostic supplies the exact final app asset. The diagnostic uses the same original full browser assertions.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-playwright-install.txt",
+          "sha256": "f20dc41b3afeb56521e82f7533ee4436c28ee4e0639f134a5f0ff4b52e5e2b5a"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-gmail-native-guard.txt",
+          "sha256": "8916b3c3214a402958e28142fbde3ac6159641f50c0fb715bde3f6ee1a9d9b4b"
+        },
+        {
+          "path": "logs/WV-B56-R6-gmail-before-assets.txt",
+          "sha256": "168133a79a78b4d88156ecd14068a13ceb04f5805f692ba893f2e1e1531c8e49"
+        },
+        {
+          "path": "logs/WV-B56-R6-diagnostic-app-asset.txt",
+          "sha256": "516c01b559d41cb03956bc5207185b74102c990cd1d87f3e72d0a2f9ec6843fd"
+        },
+        {
+          "path": "logs/WV-B56-R6-diagnostic-app-asset.cjs",
+          "sha256": "1fab23101d58663a42c68bc683851e3e23ef08c05b892d2d46afca7c01af1ac4"
+        },
+        {
+          "path": "logs/WV-B56-R6-selector-delta.txt",
+          "sha256": "af7aee613e45366fedde42735139c071633965dc27b5bdd16fb21ca53d5ff930"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-GMAIL-LINKED"
+      ],
+      "command": "scripts/test-network-isolation.sh cargo test --locked --offline --lib -- --ignored --exact Gmail native run journey",
+      "fixture": "Actual final R6 Rust browser fixture with the production asset router, pinned Chromium and owned UTF-8 PostgreSQL.",
+      "status": "NOT EXERCISED",
+      "files": [
+        {
+          "path": "logs/WV-B56-R6-gmail-final-linked.sh",
+          "sha256": "b1ee9c9ed22b1b527057b8d7e0f75fbb918065abd4118d2bef1ee427ccb5f484"
+        }
+      ],
+      "reason": "The freshly linked exact-final Rust fixture had not completed at the correction review freeze."
+    },
+    {
+      "criteria": [
+        "WV-FINAL-BROWSER-FIXTURES"
+      ],
+      "command": "Unchanged 16 native-markup protocol test files with pinned Playwright Chromium",
+      "fixture": "The original full run generated the native fixtures using the final R5 production binary. Exact script presence is verified. Parallelism is reduced to two. The R6 delta changes only the separate Gmail browser fixture and its exact activation selectors.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-FINAL-R1-native-browser-fixture-identity.txt",
+          "sha256": "1570cec19e9ebf5e6c31add79fcbf069aa1f8b55409eb49f77e7872bcc78c309"
+        },
+        {
+          "path": "logs/WV-FINAL-R1-native-browser-gate.txt",
+          "sha256": "2be8c2fd94513787e4fe1f1d1c8b560a8615cb9f2c6d8525bdd772331af45a24"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL-STATIC"
+      ],
+      "command": "Formatting, JS syntax, transport guard, integration checks, whitespace and Trail",
+      "fixture": "Final R6 change against R5 is limited to the ignored Gmail Rust browser fixture and its browser test. The complete production source retains all R5 coverage.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/WV-B56-R6-format.txt",
+          "sha256": "bd5e168b6aea27bed6b5480e68238fd567c69a702526f107f6a505c5ffa58009"
+        },
+        {
+          "path": "logs/WV-B56-R6-js-syntax.txt",
+          "sha256": "8154968ce471d995a3abca826c8b987b5dcfc108a4744e4307744a746256fac4"
+        },
+        {
+          "path": "logs/WV-B56-R6-transport.txt",
+          "sha256": "9afcf6f25eff7fb56fff35d6a22c2a7a582bb19b141be1616f839cda1f8ecdd5"
+        },
+        {
+          "path": "logs/WV-B56-R6-integration-boundary.txt",
+          "sha256": "5fbc15fe18e04d2b128dbfab10cda50a7d8479565d4db3f0d3e1a772484e01f0"
+        },
+        {
+          "path": "logs/WV-B56-R6-whitespace.txt",
+          "sha256": "1bbcffe891d3f3b5e865bf10ec9c9a378d562f2dc5b45d1a8a7fece54ca6cc3b"
+        },
+        {
+          "path": "logs/WV-B56-R6-trail.txt",
+          "sha256": "f9d7fad62e5d387c650438f8e03965b2a62e0ea3382e0c8a18621e20bf5a9bf7"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "WV-FINAL"
+      ],
+      "command": "Uninterrupted complete ./scripts/check.sh",
+      "fixture": "The original full runner produced 13 native markup fixtures and recorded the Gmail fixture failure before continuing to the stack budget. The main database and browser failure details will be included in the independent final acceptance evidence.",
+      "status": "NOT EXERCISED",
+      "files": [],
+      "reason": "The complete runner and final acceptance remain active. Their logs are kept separate from this frozen correction."
+    }
+  ]
+}

@@ -318,7 +318,7 @@ fn unrestricted_step_body(view: &StepBodyView<'_>) -> String {
                 let id = child.run.as_uuid();
                 format!(
                     r#"<li class="text-sm">{link} {state}{round}{call}</li>"#,
-                    link = run_link(company_id, id),
+                    link = super::detail::related_child_link(company_id, id, view.calls),
                     state = run_state_badge(&child.state, child.waiting_reason.as_deref()),
                     round = child
                         .round
@@ -362,7 +362,7 @@ fn unrestricted_step_body(view: &StepBodyView<'_>) -> String {
             })
             .collect();
         parts.push(format!(
-            r#"<details><summary class="cursor-pointer text-xs font-semibold">Diagnostics: worker attempts</summary><div class="overflow-x-auto"><table class="table table-xs"><thead class="text-base-content"><tr><th>Attempt</th><th>Status</th><th>Stop</th><th>Failure</th><th>Retry safety</th><th>Started</th><th>Finished</th></tr></thead><tbody>{rows}</tbody></table></div></details>"#
+            r#"<details data-run-disclosure="attempts"><summary class="cursor-pointer text-xs font-semibold">Diagnostics: worker attempts</summary><div class="overflow-x-auto"><table class="table table-xs"><thead class="text-base-content"><tr><th>Attempt</th><th>Status</th><th>Stop</th><th>Failure</th><th>Retry safety</th><th>Started</th><th>Finished</th></tr></thead><tbody>{rows}</tbody></table></div></details>"#
         ));
         if let Some(guidance) = mcp_failure_guidance(&step.attempts) {
             parts.push(guidance);
@@ -442,8 +442,9 @@ fn tool_call_row(call: &ToolCallEntry) -> String {
     } else {
         "Arguments"
     };
+    let key = format!("tool:{}:{}", call.turn, call.ordinal);
     let args_disclosure = format!(
-        r#"<details><summary class="cursor-pointer text-xs opacity-80">{args_label}</summary>{}</details>"#,
+        r#"<details data-run-disclosure="{key}:arguments"><summary class="cursor-pointer text-xs opacity-80">{args_label}</summary>{}</details>"#,
         json_text_preview(&call.arguments, call.arguments_truncated),
     );
     let result_part = match call.result.as_deref() {
@@ -454,7 +455,7 @@ fn tool_call_row(call: &ToolCallEntry) -> String {
                 "Result"
             };
             format!(
-                r#"<details><summary class="cursor-pointer text-xs opacity-80">{result_label}</summary>{}</details>"#,
+                r#"<details data-run-disclosure="{key}:result"><summary class="cursor-pointer text-xs opacity-80">{result_label}</summary>{}</details>"#,
                 json_text_preview(result, call.result_truncated),
             )
         }

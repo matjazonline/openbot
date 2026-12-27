@@ -1,0 +1,16 @@
+Command: CARGO_INCREMENTAL=0 cargo test --locked --offline --lib workflows::ui::runs::tests::map_tests
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 0.44s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-c5619a10125f30c1)
+
+running 2 tests
+test adapters::http::routes::workflows::ui::runs::tests::map_tests::a_missing_pinned_bundle_explains_the_absent_map_and_keeps_run_history ... ok
+test adapters::http::routes::workflows::ui::runs::tests::map_tests::an_edited_draft_changes_preview_while_the_run_map_stays_pinned ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 6509 filtered out; finished in 3.60s
+
+Exit status: 0

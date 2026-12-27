@@ -50,6 +50,7 @@ struct FactsRow {
     input: Value,
     params: Value,
     calendar_selected: bool,
+    terminal_execution: Option<Uuid>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -63,6 +64,9 @@ struct LineageRow {
 #[derive(sqlx::FromRow)]
 struct ChildRow {
     id: Uuid,
+    channel_id: Option<Uuid>,
+    principal_id: Option<Uuid>,
+    thread_id: Option<Uuid>,
     workflow_id: Uuid,
     version_id: Uuid,
     state: String,
@@ -74,10 +78,18 @@ struct ChildRow {
     created_at: DateTime<Utc>,
 }
 
-impl From<ChildRow> for ChildRun {
-    fn from(row: ChildRow) -> Self {
-        Self {
+impl TryFrom<ChildRow> for ChildRun {
+    type Error = AppError;
+
+    fn try_from(row: ChildRow) -> AppResult<Self> {
+        Ok(Self {
             run: RunId::new(row.id),
+            association: association::association_from_columns(association::AssociationColumns {
+                channel_id: row.channel_id,
+                principal_id: row.principal_id,
+                thread_id: row.thread_id,
+            })?,
+            payload_visible: false,
             dependency: Some(crate::application::agent::WorkflowVersionSelection {
                 workflow_id: WorkflowId::new(row.workflow_id),
                 version_id: VersionId::new(row.version_id),
@@ -89,7 +101,7 @@ impl From<ChildRow> for ChildRun {
             round: row.child_ordinal,
             tool_call: row.child_tool_call_id,
             created_at: row.created_at,
-        }
+        })
     }
 }
 
@@ -256,6 +268,7 @@ impl From<AttemptRow> for Attempt {
 /// Children of `run` (all, or those `execution` started), newest first, with the parent
 /// wait's round and tool call.
 const CHILDREN_SQL: &str = "SELECT child.id, child.workflow_id, child.version_id, child.state, child.waiting_reason, \
+        child.channel_id, child.principal_id, child.thread_id, \
         link.parent_execution_id, execution.step_id, wait.child_ordinal, wait.child_tool_call_id, \
         child.created_at \
    FROM workflow_run_parents AS link \
@@ -328,7 +341,34 @@ impl PostgresPersistence {
             .bind(limit + 1)
             .fetch_all(self.pool())
             .await?;
-        Ok(rows.into_iter().map(ChildRun::from).collect())
+        rows.into_iter().map(ChildRun::try_from).collect()
+    }
+
+    async fn run_and_child_visibility(
+        &self,
+        scope: RunReadScope,
+        children: &mut [ChildRun],
+    ) -> AppResult<Option<crate::application::knowledge::PayloadVisibility>> {
+        let run = scope.run.as_uuid();
+        let ids: Vec<_> = std::iter::once(run)
+            .chain(children.iter().map(|child| child.run.as_uuid()))
+            .collect();
+        let mut levels = crate::adapters::persistence::view_visibility::run_levels_on(
+            self.pool(),
+            scope.company,
+            scope.viewer,
+            &ids,
+        )
+        .await?;
+        for child in children {
+            child.payload_visible = levels
+                .get(&child.run.as_uuid())
+                .is_some_and(|level| level.is_visible());
+            if !child.payload_visible {
+                child.dependency = None;
+            }
+        }
+        Ok(levels.remove(&run))
     }
 
     /// Up to [`MAX_LISTED`] + 1 rows of one of the run's lists.
@@ -367,7 +407,8 @@ impl PostgresPersistence {
     async fn run_facts(&self, company: CompanyId, run: RunId) -> AppResult<FactsRow> {
         Ok(sqlx::query_as(&format!(
             "SELECT definition.title, version.draft_revision, channel.name AS channel_name,
-                    run.input, run.params, ({HAS_CALENDAR_SELECTION}$3)) AS calendar_selected
+                    run.input, run.params, ({HAS_CALENDAR_SELECTION}$3)) AS calendar_selected,
+                    run.terminal_execution_id AS terminal_execution
                FROM workflow_runs AS run
                JOIN workflow_versions AS version ON version.company_id = run.company_id
                 AND version.id = run.version_id
@@ -491,6 +532,7 @@ impl RunViews for PostgresPersistence {
             dependencies: Some(dependencies),
             calls,
             detail,
+            terminal_execution: facts.terminal_execution,
             workflow_title: facts.title,
             draft_revision: revision_of(facts.draft_revision)?,
             channel_name: facts.channel_name,
@@ -517,14 +559,10 @@ impl RunViews for PostgresPersistence {
                 .await?,
             called_by: self.channel_call_origin(company, viewer, run).await?,
         };
-        let levels = crate::adapters::persistence::view_visibility::run_levels_on(
-            self.pool(),
-            company,
-            viewer,
-            &[run.as_uuid()],
-        )
-        .await?;
-        let Some(visibility) = levels.get(&run.as_uuid()).copied() else {
+        let Some(visibility) = self
+            .run_and_child_visibility(scope, &mut view.children)
+            .await?
+        else {
             return Ok(None);
         };
         view.project(visibility);
@@ -671,14 +709,10 @@ impl RunViews for PostgresPersistence {
                 .await?,
             truncated: calls_cut || receipts_cut || attempts_cut || children_cut || tool_calls_cut,
         };
-        let levels = crate::adapters::persistence::view_visibility::run_levels_on(
-            self.pool(),
-            company,
-            viewer,
-            &[run.as_uuid()],
-        )
-        .await?;
-        let Some(visibility) = levels.get(&run.as_uuid()).copied() else {
+        let Some(visibility) = self
+            .run_and_child_visibility(scope, &mut view.children)
+            .await?
+        else {
             return Ok(None);
         };
         view.project(visibility);
@@ -722,13 +756,14 @@ impl RunViews for PostgresPersistence {
         company: CompanyId,
         run: RunId,
     ) -> AppResult<Option<Arc<PublishedBundle>>> {
-        let bytes: Option<Vec<u8>> = sqlx::query_scalar(
+        let bytes = sqlx::query_scalar::<_, Option<Vec<u8>>>(
             "SELECT stored.bundle AS bundle FROM workflow_runs AS run LEFT JOIN workflow_bundles AS stored ON stored.company_id=run.company_id AND stored.digest=run.bundle_digest WHERE run.company_id = $1 AND id = $2",
         )
         .bind(company.as_uuid())
         .bind(run.as_uuid())
         .fetch_optional(self.pool())
-        .await?;
+        .await?
+        .flatten();
         bytes
             .map(|bytes| {
                 restore_bundle(

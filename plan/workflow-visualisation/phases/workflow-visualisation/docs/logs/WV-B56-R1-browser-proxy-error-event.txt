@@ -1,0 +1,38 @@
+Command: WORKFLOW_TEST_URL=http://127.0.0.1:53617 node scripts/tests/workflow-runs-browser.cjs (owned fresh B56 fixture)
+PASS setup: one company for the fresh owner — 200 1
+PASS setup: Hold for review published, bound and active — 200 200 {"content_hash":"ee6e5db97cf7054ea684aa0b0327175c85e203ccc7046b4d60ca548e0aeebe6a","version_id":"4bca1c81-0eb3-8746-937a-c52d2e9e72bc"} 200 {"active":false,"association":{"kind":"company"},"binding_id":"e531df44-
+PASS setup: Quick map published, bound and active — 200 200 {"content_hash":"bd1b20d49d22b0797d95d18529f9964c0713d946a0b375ec23652fb5da74e900","version_id":"949ee62f-3094-8874-84bc-5cb97eee089f"} 200 {"active":false,"association":{"kind":"company"},"binding_id":"2a3699f0-
+PASS setup: five runs started — 201 {"replayed":false,"run_id":"5b011ae9-6d50-4669-9376-beab87d34654"} | 201 {"replayed":false,"run_id":"22c2fc2f-2c0a-4900-9691-fbc0cb991101"} | 201 {"replayed":false,"run_id":"0feb67ee-d5df-4a2c-8c72-39568292e1f8"} | 2
+PASS workspace lists the five runs — 5
+PASS a new run appears through the stream, without a navigation — 6
+PASS overlapping wake-ups settle on the current list (12 runs), one list, one pane, one stream owner — 12 1,1,1
+PASS no run listed twice — 12
+PASS opening a run pushes its URL — http://127.0.0.1:52644/ui/workflow-runs?company_id=c4abf22f-02c2-4ce4-b611-b5071cc78723&run_id=afbfcce7-a12e-497e-b354-d145d1daada1
+PASS the waiting run shows its state, controls and steps — Hold for review waiting (timer) Run afbfcce7 · revision 13 · started Dec 26, 2026, 09:26 PM GMT+1 · deadline Dec 27, 2026, 09:26 PM GMT+1 Workflow Hold for review, version 4bca1c81 (draft revision 1), frozen when the run
+PASS the run graph is drawn
+PASS hostile input is shown as text, never as markup — true,false 
+PASS Enter on a step opens it and loads what it froze and produced — Steps and routes as a list Start System ▶ entry ✓ done start success → hold ✓ Taken Wait for a timer System Ⅱ waiting hold success → $end start · activation 1 · finished → success Created Dec 26, 2026, 09:26 PM GMT+1 · s
+PASS a change elsewhere reloads the body; the open finished step stays open and loaded — 200 true Steps and routes as a list Start System ▶ entry ✓ done start success → hold ✓ Taken Wait for a timer System ■ stopped
+PASS cancel asks first, naming what stays — Cancel this run? Steps not yet started will not run. No effect of this run has been accepted yet.
+PASS cancel answers on the pane and the run is cancelled — Cancelled (revision 15). Steps not yet started will not run; effects already accepted stay. Hold for review cancelled Run afbfcce7 · revision 15 · started Dec 26, 2026, 09:26 PM GMT+1 · deadline Dec 27, 2026, 09:26 PM GM
+PASS the answer outlasts the run's own wake-up — Cancelled (revision 15). Steps not yet started will not run; effects already accepted stay. Hold for review cancelled Run afbfcce7 · revision 15 · started Dec 26, 2026, 09:26 PM GMT+1 · deadline Dec 
+PASS the parked step of the cancelled run reads as stopped, in the list and on the graph — [true,1]
+PASS rerun moves the pane and the URL to the new run — Started run 9cd158aa as a rerun of afbfcce7. Hold for review queued Run 9cd158aa · revision 3 · started Dec 26, 2026, 09:26 PM GMT+1 · deadline Dec 27, 2026, 09:26 PM GMT+1 Workflow Hold for review, http://127.0.0.1:5264
+PASS the list labels the rerun after its wake-up
+PASS Back returns to the cancelled run — http://127.0.0.1:52644/ui/workflow-runs?company_id=c4abf22f-02c2-4ce4-b611-b5071cc78723&run_id=afbfcce7-a12e-497e-b354-d145d1daada1
+PASS a deep link opens that run
+PASS the state filter keeps only succeeded runs — 10
+PASS a full first page offers Load more — 50
+PASS Load more appends the rest without repeats — 58
+PASS a wake-up after Load more keeps the rows read and the scroll position — 58 -> 58, scroll 3758 -> 3629
+PASS the list highlights the run open in the pane, and only it — ["/ui/workflow-runs/9da3ecce-a0dd-439b-8a13-50e2b2718c66?company_id=c4abf22f-02c2-4ce4-b611-b5071cc78723"]
+PASS setup: three finished runs to rerun — {"items":[{"actor":"086e2f8c-5108-45ec-bfb8-ea46108d61ae","association":{"kind":"company"},"binding_id":"2a3699f0-a5ce-40c4-996a-dabe6ff7a491","created_at":"2026-12-26T20:27:13.653523Z","deadline":"20
+PASS a reconnect redraws the body (resync) with the same command key — true ui-rerun-4ade0cdbab5db264cd008f95147f77a1 ui-rerun-4ade0cdbab5db264cd008f95147f77a1
+SCRIPT ERROR expect(received).toBe(expected) // Object.is equality
+
+Expected: 1
+Received: 0
+
+Call Log:
+- Timeout 5000ms exceeded while waiting on the predicate
+Exit status: 1

@@ -1,0 +1,14 @@
+Delta from the reviewed R2 snapshot
+ assets/workflow-runs-exploration.js |  82 ++++++++++++++++++++++----
+ scripts/tests/workflow-runs.mjs     | 111 ++++++++++++++++++++++++++++++++++++
+ 2 files changed, 181 insertions(+), 12 deletions(-)
+
+Final source write times and source SHA-256
+assets/workflow-runs-exploration.js 2026-12-26T22:49:38+0100
+scripts/tests/workflow-runs.mjs 2026-12-26T22:47:11+0100
+d9102db90dd1fecd18d9d5654a9e6e6d519cca0e9a3544872ff80ba425fbf9bf  assets/workflow-runs-exploration.js
+d3c59a09bba39bb93a8a24b40213915c2674f6c4ecbe0f551bf4317d4ad3d05e  scripts/tests/workflow-runs.mjs
+
+Uninterrupted full runner currently at
+==> Offline compilation
+R2 frontend protocol results preceded the R3 files. R3 reran the affected Node/Chrome and static checks. The production replay and focused Rust queues are still active.

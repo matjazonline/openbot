@@ -1,0 +1,8 @@
+Command: B5 checkpoint libtest runner channel_call_views_foreign_scope
+
+running 1 test
+test adapters::persistence::workflow::tests::message_tests::channel_call_views_db_tests::channel_call_views_foreign_scope ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6512 filtered out; finished in 3.73s
+
+Exit status: 0

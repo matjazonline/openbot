@@ -1,0 +1,17 @@
+Independent memory and attribution service prerequisite and scope checks
+
+Installed Python used by the original runner
+Python 3.9.6
+
+Owned PostgreSQL 18 extension availability
+0
+Zero means pgvector is absent. No system or remote dependency install was attempted.
+
+Original SQLx Mach-O loader failures from the isolated service caches
+error: /Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/services/memory/target/debug/deps/libsqlx_macros-4aa5aea844b2af36.dylib: dlopen(/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/services/memory/target/debug/deps/libsqlx_macros-4aa5aea844b2af36.dylib, 0x0005): tried: '/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/services/memory/target/debug/deps/libsqlx_macros-4aa5aea844b2af36.dylib' (mis-aligned LINKEDIT string pool, fileOffset=0x008AF984), '/System/Volumes/Preboot/Cryptexes/OS/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/services/memory/target/debug/deps/libsqlx_macros-4aa5aea844b2af36.dylib' (no such file), '/Volumes/ssd1tb/
+error: /Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/services/memory/target/debug/deps/libsqlx_macros-4aa5aea844b2af36.dylib: dlopen(/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/services/memory/target/debug/deps/libsqlx_macros-4aa5aea844b2af36.dylib, 0x0005): tried: '/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/services/memory/target/debug/deps/libsqlx_macros-4aa5aea844b2af36.dylib' (mis-aligned LINKEDIT string pool, fileOffset=0x008AF984), '/System/Volumes/Preboot/Cryptexes/OS/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/services/memory/target/debug/deps/libsqlx_macros-4aa5aea844b2af36.dylib' (no such file), '/Volumes/ssd1tb/
+error: /Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/services/attribution/target/debug/deps/libsqlx_macros-d30a544888a5f733.dylib: dlopen(/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/services/attribution/target/debug/deps/libsqlx_macros-d30a544888a5f733.dylib, 0x0005): tried: '/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/services/attribution/target/debug/deps/libsqlx_macros-d30a544888a5f733.dylib' (mis-aligned LINKEDIT string pool, fileOffset=0x008BCBC4), '/System/Volumes/Preboot/Cryptexes/OS/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/services/attribution/target/debug/deps/libsqlx_macros-d30a544888a5f733.dylib' (no such file
+error: /Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/services/attribution/target/debug/deps/libsqlx_macros-d30a544888a5f733.dylib: dlopen(/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/services/attribution/target/debug/deps/libsqlx_macros-d30a544888a5f733.dylib, 0x0005): tried: '/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/services/attribution/target/debug/deps/libsqlx_macros-d30a544888a5f733.dylib' (mis-aligned LINKEDIT string pool, fileOffset=0x008BCBC4), '/System/Volumes/Preboot/Cryptexes/OS/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/services/attribution/target/debug/deps/libsqlx_macros-d30a544888a5f733.dylib' (no such file
+
+Original standalone Python import failure
+ModuleNotFoundError: No module named 'tomllib'

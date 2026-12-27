@@ -1,0 +1,42 @@
+Command: node --test --test-name-pattern=history transitions scripts/tests/workflow-runs.mjs (installed Chrome)
+✖ closing the history or activation during its first list read still allows reopening (10654.932708ms)
+✔ reopening retries a failed initial history list and accepts a successful empty history (1346.542ms)
+✔ a restricted 200 clears both explicit and restored selections through later clearance changes (4420.946875ms)
+✔ empty fresh history forgets the previous exchange selection (4365.138459ms)
+✔ a newer explicit exchange wins over an automatic reread in both arrival orders (3624.998834ms)
+✔ pending explicit history selection survives repeated refreshes with the current authority (3117.413583ms)
+✔ closing history, leaving a run or choosing the history list discards a pending inspection (5743.597875ms)
+✔ fresh scoped tool and history reads restore only matching open disclosures (3105.018584ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 7
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 36688.654708
+
+✖ failing tests:
+
+test at scripts/tests/workflow-runs.mjs:794:1
+✖ closing the history or activation during its first list read still allows reopening (10654.932708ms)
+  Error: expect(locator).toHaveCount(expected) failed
+  
+  Locator:  getByRole('button', { name: 'Inspect exchange 1' })
+  Expected: 1
+  Received: 0
+  Timeout:  5000ms
+  
+  Call log:
+  [2m  - Expect "to.have.count" with timeout 5000ms[22m
+  [2m  - waiting for getByRole('button', { name: 'Inspect exchange 1' })[22m
+  [2m    9 × locator resolved to 0 elements[22m
+  [2m      - unexpected value "0"[22m
+  
+      at Proxy.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/node_modules/playwright/lib/matchers/expect.js:221:24)
+      at TestContext.<anonymous> (file:///Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/scripts/tests/workflow-runs.mjs:812:53)
+      at async Test.run (node:internal/test_runner/test:1454:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    matcherResult: { actual: 0, expected: 1, message: `expect(locator).toHaveCount(expected) failed\n\nLocator:  getByRole('button', { name: 'Inspect exchange 1' })\nExpected: 1\nReceived: 0\nTimeout:  5000ms\n\nCall log:\n\x1B[2m  - Expect "to.have.count" with timeout 5000ms\x1B[22m\n\x1B[2m  - waiting for getByRole('button', { name: 'Inspect exchange 1' })\x1B[22m\n\x1B[2m    9 × locator resolved to 0 elements\x1B[22m\n\x1B[2m      - unexpected value "0"\x1B[22m\n`, name: 'toHaveCount', pass: false, log: [ '  - Expect "to.have.count" with timeout 5000ms', "  - waiting for getByRole('button', { name: 'Inspect exchange 1' })", '    9 × locator resolved to 0 elements', '      - unexpected value "0"' ], timeout: 5000 }
+  }
+Exit status: 1

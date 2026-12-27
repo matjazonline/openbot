@@ -30,6 +30,101 @@ pub use step::*;
 /// guard the late response can steal disclosures from the new pane. Listen on the requesting
 /// element itself because a detached element's events no longer bubble to document.
 pub const WORKFLOW_RUNS_SCRIPT: &str = r#"
+// Both map modes use one DOM, so native disclosures and the scroll offset stay in place.
+function openWorkflowDetails(step) {
+    for (var details = step; details; details = details.parentElement.closest('details')) {
+        details.open = true;
+    }
+}
+function revealWorkflowStep(step, block) {
+    openWorkflowDetails(step);
+    var summary = step.querySelector('summary');
+    summary.focus({ preventScroll: true });
+    summary.scrollIntoView({ block: block || 'nearest' });
+}
+function selectRunMapActivation(run, id, returnTop) {
+    run.dataset.runMapActivation = id;
+    run.dataset.runMapReturnTop = returnTop;
+    run.querySelectorAll('[data-run-map-back]').forEach(function (button) {
+        button.hidden = button.closest('[data-run-execution]').dataset.runExecution !== id;
+    });
+}
+function returnToRunMap(button) {
+    var run = button.closest('#run-body');
+    var link = run.querySelector('[data-workflow-activation="' + CSS.escape(run.dataset.runMapActivation || '') + '"]');
+    if (!link) return;
+    openWorkflowDetails(link.closest('[data-workflow-step]'));
+    var scroller = run.querySelector('[data-run-scroll]');
+    link.focus({ preventScroll: true });
+    if (scroller) scroller.scrollTop = Number(run.dataset.runMapReturnTop);
+}
+document.addEventListener('click', function (event) {
+    var control = event.target.closest('[data-workflow-mode], [data-workflow-reveal], [data-workflow-activation], [data-run-step-retry], [data-run-map-back]');
+    if (!control) return;
+    if (control.matches('[data-run-map-back]')) {
+        returnToRunMap(control);
+        return;
+    }
+    if (control.matches('[data-run-step-retry]')) {
+        htmx.trigger(control.closest('[data-run-step-body]'), 'load-run-step');
+        return;
+    }
+    var map = control.closest('[data-workflow-map]');
+    if (!map) return;
+    if (control.dataset.workflowMode) {
+        map.dataset.workflowView = control.dataset.workflowMode;
+        map.querySelectorAll('[data-workflow-mode]').forEach(function (button) {
+            button.setAttribute('aria-pressed', String(button === control));
+        });
+        return;
+    }
+    if (control.dataset.workflowReveal) {
+        var step = map.querySelector('[data-workflow-step="' + CSS.escape(control.dataset.workflowReveal) + '"]');
+        if (step) revealWorkflowStep(step);
+        return;
+    }
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    var run = map.closest('#run-body');
+    var activation = run && run.querySelector('[data-run-execution="' + CSS.escape(control.dataset.workflowActivation) + '"]');
+    if (!activation) return;
+    event.preventDefault();
+    var scroller = run.querySelector('[data-run-scroll]');
+    selectRunMapActivation(run, control.dataset.workflowActivation, scroller ? scroller.scrollTop : 0);
+    revealWorkflowStep(activation, 'start');
+});
+document.addEventListener('toggle', function (event) {
+    var row = event.target;
+    if (!row.open || !row.matches('[data-run-execution]')) return;
+    var body = row.querySelector('[data-run-step-body]');
+    if (body && !body.dataset.stepLoad) htmx.trigger(body, 'load-run-step');
+}, true);
+document.addEventListener('htmx:beforeRequest', function (event) {
+    var body = event.detail.elt;
+    if (!body.matches('[data-run-step-body]')) return;
+    body.dataset.stepLoad = 'loading';
+    body.setAttribute('aria-busy', 'true');
+    var status = body.querySelector('[data-run-step-status]');
+    var retry = body.querySelector('[data-run-step-retry]');
+    var moveFocus = document.activeElement === retry;
+    if (moveFocus) body.closest('details').querySelector('summary').focus({ preventScroll: true });
+    status.textContent = 'Loading step details…';
+    retry.hidden = true;
+    body.addEventListener('htmx:afterRequest', function (done) {
+        body.removeAttribute('aria-busy');
+        body.dataset.stepLoad = done.detail.successful ? 'ready' : 'failed';
+        if (done.detail.successful) {
+            var row = body.closest('[data-run-execution]');
+            var run = body.closest('#run-body');
+            var summary = row && row.querySelector('summary');
+            if (summary === document.activeElement && run.dataset.runMapActivation === row.dataset.runExecution) {
+                summary.scrollIntoView({ block: 'start' });
+            }
+            return;
+        }
+        status.textContent = 'Step details are unavailable.';
+        retry.hidden = false;
+    }, { once: true });
+});
 // A comment may return after another reviewer closed the decision. Keep the latest local
 // draft in a read-only recovery panel; a comment never submitted these values.
 document.addEventListener('htmx:beforeSwap', function (event) {

@@ -1,0 +1,33 @@
+Command: real_tools
+
+running 1 test
+PASS the real tool run uses the final shipped exploration script byte-for-byte
+PASS the production run is complete and the selected activation shows the saved worker result
+PASS the first real history list arrived while its display was held
+PASS the real first history list remains usable after closing history and after closing the activation
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::autonomous_graph::descendants::history_continuation::agent_history_continuation_two_real_approval_rounds_and_competing_reviewers_preserve_one_exchange has been running for over 60 seconds
+PASS production Agent step kept the worker-attempt focus and correct per-call and history disclosures through two real SSE replacements
+locator.getAttribute: Error: strict mode violation: locator('#run-body[data-run-id="8cc8793c-4f6c-4fc9-8b79-35a465a050cc"]').locator('[data-run-execution="8f4bc283-c2d5-4b3f-b3c4-fd820c5e990e"] [data-run-step-body]').locator('details[data-run-disclosure=agent-history]').getByRole('button', { name: 'Inspect exchange 1', exact: true }) resolved to 2 elements:
+    1) <button type="button" hx-swap="outerHTML" hx-disabled-elt="this" class="btn btn-ghost btn-sm" hx-sync="#agent-history-8f4bc283-c2d5-4b3f-b3c4-fd820c5e990e:replace" hx-target="#agent-history-8f4bc283-c2d5-4b3f-b3c4-fd820c5e990e-detail" hx-get="/ui/workflow-runs/8cc8793c-4f6c-4fc9-8b79-35a465a050cc/steps/8f4bc283-c2d5-4b3f-b3c4-fd820c5e990e/history?company_id=59a8deb9-484b-48c9-b12a-930e8b0b2660&exchange=a7b43e45-975e-4692-b2c5-06593e10d56e">Inspect exchange 1</button> aka getByLabel('Agent history', { exact: true }).locator('ol').getByRole('button', { name: 'Inspect exchange 1' })
+    2) <button type="button" hx-swap="outerHTML" hx-disabled-elt="this" class="btn btn-ghost btn-sm" hx-sync="#agent-history-8f4bc283-c2d5-4b3f-b3c4-fd820c5e990e:replace" hx-target="#agent-history-8f4bc283-c2d5-4b3f-b3c4-fd820c5e990e-detail" hx-get="/ui/workflow-runs/8cc8793c-4f6c-4fc9-8b79-35a465a050cc/steps/8f4bc283-c2d5-4b3f-b3c4-fd820c5e990e/history?company_id=59a8deb9-484b-48c9-b12a-930e8b0b2660&exchange=a7b43e45-975e-4692-b2c5-06593e10d56e">Inspect exchange 1</button> aka getByLabel('Selected source availability').getByRole('button', { name: 'Inspect exchange' })
+
+Call log:
+[2m  - waiting for locator('#run-body[data-run-id="8cc8793c-4f6c-4fc9-8b79-35a465a050cc"]').locator('[data-run-execution="8f4bc283-c2d5-4b3f-b3c4-fd820c5e990e"] [data-run-step-body]').locator('details[data-run-disclosure=agent-history]').getByRole('button', { name: 'Inspect exchange 1', exact: true })[22m
+
+    at replayHistorySelection (/private/tmp/wviz-01a2b1b4/b56-r5/tool-browser.cjs:150:41)
+    at inspectToolRun (/private/tmp/wviz-01a2b1b4/b56-r5/tool-browser.cjs:141:11)
+    at async /private/tmp/wviz-01a2b1b4/b56-r5/tool-browser.cjs:331:13
+
+thread 'adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::autonomous_graph::descendants::history_continuation::agent_history_continuation_two_real_approval_rounds_and_competing_reviewers_preserve_one_exchange' (15231032) panicked at src/adapters/persistence/workflow/jev_end_to_end_tests.rs:288:5:
+workflow browser probe failed: completed-tools
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::autonomous_graph::descendants::history_continuation::agent_history_continuation_two_real_approval_rounds_and_competing_reviewers_preserve_one_exchange ... FAILED
+
+failures:
+
+failures:
+    adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::autonomous_graph::descendants::history_continuation::agent_history_continuation_two_real_approval_rounds_and_competing_reviewers_preserve_one_exchange
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6512 filtered out; finished in 63.24s
+
+Exit status: 101

@@ -1,0 +1,26 @@
+Command: cargo test --locked --offline --lib workflow_authoring
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 1.48s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-88e963ee157f2b28)
+
+running 12 tests
+test adapters::http::pages::workflow_authoring::graph::tests::channel_call_authoring_response_step_labels ... ok
+test adapters::http::pages::workflow_authoring::sample::tests::channel_reply_authoring_sample_preview_escapes_content_and_explains_human_waits ... ok
+test adapters::http::pages::workflow_authoring::graph::tests::hostile_identifiers_are_escaped_and_long_branch_labels_are_bounded ... ok
+test adapters::http::pages::workflow_authoring::channel_response::tests::channel_call_authoring_desk_card ... ok
+test adapters::http::pages::workflow_authoring::graph::tests::compiled_comparison_keeps_similar_operand_names_distinct ... ok
+test adapters::http::pages::workflow_authoring::graph::tests::parallel_choices_final_error_grouping_and_default_remain_distinct ... ok
+test adapters::http::pages::workflow_authoring::graph::tests::gmail_preparation_is_labelled_as_system_work ... ok
+test adapters::http::pages::workflow_authoring::graph::tests::long_stage_discloses_fifty_original_steps_and_keeps_marks_by_id ... ok
+test adapters::http::pages::workflow_authoring::graph::tests::triage_shows_responsibility_and_inclusive_checks_with_the_original_units ... ok
+test adapters::http::pages::workflow_authoring::graph::tests::wide_and_oversized_forks_keep_labelled_routes_and_the_shared_review_visible ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::jev_tests::workflow_authoring_jev_company_forms_permissions_rotation_and_readiness ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::jev_tests::workflow_authoring_jev_catalogue_binding_and_sample ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 6499 filtered out; finished in 3.42s
+
+Exit status: 0

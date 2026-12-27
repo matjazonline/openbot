@@ -1,0 +1,45 @@
+Supplemental Chrome sizing check on equivalent SVG and bundled CSS, entry node x 16..232, SVG x 0..248
+[
+  {
+    text: '▶ WWWWWWWWWWWWWWWWWWWWWWWWWW',
+    style: '600 13px / 19.5px ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"',
+    width: 348.375,
+    left: -50.1875,
+    right: 298.1875
+  },
+  {
+    text: '▶ WIEDERVORLAGE WERTMELDUNG',
+    style: '600 13px / 19.5px ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"',
+    width: 233.140625,
+    left: 7.4296875,
+    right: 240.5703125
+  },
+  {
+    text: '▶ MONTANT MENSUEL MAXIMUM T…',
+    style: '600 13px / 19.5px ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"',
+    width: 238.71875,
+    left: 4.640625,
+    right: 243.359375
+  },
+  {
+    text: '▶ ZUSAMMENFASSUNG ERSTELLEN',
+    style: '600 13px / 19.5px ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"',
+    width: 231,
+    left: 8.5,
+    right: 239.5
+  },
+  {
+    text: '▶ MONITOR WORKFLOW WARNINGS',
+    style: '600 13px / 19.5px ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"',
+    width: 232.328125,
+    left: 7.8359375,
+    right: 240.1640625
+  },
+  {
+    text: '▶ VERSANDANWEISUNG PRUEFEN',
+    style: '600 13px / 19.5px ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"',
+    width: 221.171875,
+    left: 13.4140625,
+    right: 234.5859375
+  }
+]

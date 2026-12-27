@@ -55,7 +55,7 @@ pub(super) fn dependencies(run: &RunView, company_id: Uuid, access: &super::Call
         r#"<section class="space-y-2"><h3 class="font-semibold">Captured dependencies</h3>
         {scope}
         <p class="text-xs opacity-70">Published definitions describe available capabilities; model-only steps use no tools or agent skills (only inline step skills apply).</p>
-        <details><summary class="cursor-pointer">Agent revisions and workflow versions</summary>{agents}<ul>{workflows}</ul>{cut}</details></section>{calls}"#,
+        <details data-run-disclosure="dependencies"><summary class="cursor-pointer">Agent revisions and workflow versions</summary>{agents}<ul>{workflows}</ul>{cut}</details></section>{calls}"#,
         cut = truncation(
             selected.agents_truncated || selected.workflows_truncated,
             "Dependency lists show at most 50 agents and 50 workflow versions; additional selections are omitted."

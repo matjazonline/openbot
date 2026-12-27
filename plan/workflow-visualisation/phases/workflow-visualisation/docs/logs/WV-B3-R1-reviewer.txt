@@ -1,0 +1,32 @@
+B2-R2 index delta whitespace checked
+RUST_MIN_STACK=16777216 target/debug/deps/open_bots-88e963ee157f2b28 workflow::authoring workflow_authoring::graph::tests workflow_sample_jev_mixed_thresholds_automatic_and_human_paths
+
+running 22 tests
+test adapters::http::pages::workflow_authoring::graph::tests::channel_call_authoring_response_step_labels ... ok
+test application::workflow::authoring::tests::a_diff_past_the_cell_bound_shows_the_middle_as_two_blocks ... ok
+test application::workflow::authoring::tests::a_schema_without_properties_takes_the_params_as_one_json_object ... ok
+test adapters::http::pages::workflow_authoring::graph::tests::hostile_identifiers_are_escaped_and_long_branch_labels_are_bounded ... ok
+test application::workflow::authoring::tests::parameter_fields_follow_the_schema_and_build_the_params_object ... ok
+test application::workflow::authoring::tests::needs_name_each_literal_mcp_slot_tool_and_called_tool_once ... ok
+test application::workflow::authoring::tests::a_branching_graph_places_siblings_side_by_side ... ok
+test application::workflow::authoring::tests::stages_stop_at_distinct_error_join_and_effect_boundaries ... ok
+test application::workflow::authoring::tests::stored_params_open_as_fields_only_when_saving_them_unchanged_stores_the_same_object ... ok
+test application::workflow::authoring::tests::the_graph_for_a_single_step_contains_both_entry_and_end ... ok
+test application::workflow::authoring::tests::the_diff_aligns_changed_lines_between_shared_ones ... ok
+test application::workflow::authoring::tests::the_graph_keeps_a_join_and_each_named_or_final_error_route ... ok
+test application::workflow::authoring::tests::the_graph_layers_every_route_downward_and_ends_below_every_step ... ok
+test application::workflow::authoring::tests::stages_keep_short_chains_expanded_and_fold_long_chains_in_route_order ... ok
+test adapters::http::pages::workflow_authoring::graph::tests::gmail_preparation_is_labelled_as_system_work ... ok
+test adapters::http::pages::workflow_authoring::graph::tests::compiled_comparison_keeps_similar_operand_names_distinct ... ok
+test adapters::http::pages::workflow_authoring::graph::tests::parallel_choices_final_error_grouping_and_default_remain_distinct ... ok
+test adapters::http::pages::workflow_authoring::graph::tests::long_stage_discloses_fifty_original_steps_and_keeps_marks_by_id ... ok
+test adapters::http::pages::workflow_authoring::graph::tests::triage_shows_responsibility_and_inclusive_checks_with_the_original_units ... ok
+test application::workflow::sample::tests::jev_tests::workflow_sample_jev_mixed_thresholds_automatic_and_human_paths ... ok
+test adapters::http::pages::workflow_authoring::graph::tests::wide_and_oversized_forks_keep_labelled_routes_and_the_shared_review_visible ... ok
+test application::workflow::authoring::tests::the_catalogue_covers_every_runnable_type_with_a_compiling_example ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 6489 filtered out; finished in 0.55s
+
+Before 6507 after 6511 removed 0 added ['adapters::http::pages::workflow_authoring::graph::tests::long_stage_discloses_fifty_original_steps_and_keeps_marks_by_id: test', 'adapters::http::pages::workflow_authoring::graph::tests::wide_and_oversized_forks_keep_labelled_routes_and_the_shared_review_visible: test', 'application::workflow::authoring::tests::stages_keep_short_chains_expanded_and_fold_long_chains_in_route_order: test', 'application::workflow::authoring::tests::stages_stop_at_distinct_error_join_and_effect_boundaries: test']
+Raw nodes 62 grouped nodes 60 draws true all 61 steps present exactly once
+Raw nodes 63 grouped nodes 61 draws false all 62 steps present exactly once

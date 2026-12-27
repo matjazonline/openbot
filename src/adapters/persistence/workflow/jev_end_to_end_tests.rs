@@ -102,7 +102,13 @@ async fn assert_history(f: &Fixture, run: RunId, step_name: &str, output: &Value
 
 #[tokio::test]
 async fn jev_end_to_end_mixed_thresholds_automatic_and_uncertain_human() {
-    for human in [false, true] {
+    for (sample, choice, change_urgency) in [
+        ("sample", None, false),
+        ("uncertain_sample", Some("accept"), false),
+        ("sample", Some("accept"), true),
+        ("sample", Some("reject"), true),
+    ] {
+        let human = choice.is_some();
         let f = fixture().await;
         let c = create(&f).await;
         let fixture: Value =
@@ -115,8 +121,10 @@ async fn jev_end_to_end_mixed_thresholds_automatic_and_uncertain_human() {
         else {
             panic!()
         };
-        let sample = if human { "uncertain_sample" } else { "sample" };
-        let output = fixture[sample]["scripts"][0]["responses"][0]["output"].clone();
+        let mut output = fixture[sample]["scripts"][0]["responses"][0]["output"].clone();
+        if change_urgency {
+            output["answers"]["urgent"]["noul"] = json!(0.90);
+        }
         let (http, server) = server(
             200,
             "",
@@ -135,30 +143,92 @@ async fn jev_end_to_end_mixed_thresholds_automatic_and_uncertain_human() {
             .await
             .unwrap()
             .unwrap();
-        if human {
+        let before = triage_pane(&f, run).await;
+        assert!(before.contains(r#"data-workflow-view="run""#));
+        assert_run_route(
+            &before,
+            if human { "uncertain" } else { "automatic" },
+            "traversed",
+        );
+        assert_run_route(
+            &before,
+            if human { "automatic" } else { "uncertain" },
+            "bypassed",
+        );
+        if let Some(choice) = choice {
             assert_eq!(detail.summary.state, "waiting");
+            assert!(before.contains("decision needed"));
+            assert_run_route(&before, "accept", "pending");
+            assert_run_route(&before, "reject", "pending");
             let decision = DecisionId(detail.waits.iter().find_map(|wait| wait.decision).unwrap());
+            if change_urgency {
+                observe_workflow_browser(
+                    &f,
+                    run,
+                    "WORKFLOW_TRIAGE_BROWSER_PROBE",
+                    &format!("{choice}-waiting"),
+                )
+                .await;
+            }
             let view = f
                 .persistence
                 .read_decision(target.company, target.actor, decision)
                 .await
                 .unwrap();
+            let feedback = if choice == "reject" {
+                "Reopen billing investigation"
+            } else {
+                ""
+            };
             f.persistence
                 .submit_decision(SubmitDecision {
                     company: target.company,
                     actor: target.actor,
                     decision,
-                    command_key: DecisionCommandKey::parse("accept").unwrap(),
+                    command_key: DecisionCommandKey::parse(choice).unwrap(),
                     expected_revision: view.revision,
                     expected_artifact: view.artifact_digest,
-                    choice: "accept".into(),
-                    feedback: String::new(),
+                    choice: choice.into(),
+                    feedback: feedback.into(),
                     data: json!({"path":"human"}),
                     teach: None,
                 })
                 .await
                 .unwrap();
             drive(&f, &engine, run).await;
+            let resolved = triage_pane(&f, run).await;
+            assert_run_route(&resolved, choice, "traversed");
+            assert_run_route(
+                &resolved,
+                if choice == "accept" {
+                    "reject"
+                } else {
+                    "accept"
+                },
+                "bypassed",
+            );
+            let body = crate::adapters::http::routes::workflows::run_page_for_tests(
+                &f.persistence,
+                target.actor.user_id(),
+                target.company.as_uuid(),
+                run.as_uuid(),
+                Some(
+                    detail
+                        .waits
+                        .iter()
+                        .find(|wait| wait.decision.is_some())
+                        .unwrap()
+                        .execution,
+                ),
+            )
+            .await
+            .unwrap();
+            if choice == "reject" {
+                assert!(body.contains(feedback), "{body}");
+            }
+            if change_urgency {
+                observe_workflow_browser(&f, run, "WORKFLOW_TRIAGE_BROWSER_PROBE", choice).await;
+            }
         } else {
             assert!(
                 detail
@@ -167,6 +237,7 @@ async fn jev_end_to_end_mixed_thresholds_automatic_and_uncertain_human() {
                     .any(|step| step.step == "automatic")
             );
             assert!(!detail.executions.iter().any(|step| step.step == "review"));
+            observe_workflow_browser(&f, run, "WORKFLOW_TRIAGE_BROWSER_PROBE", "automatic").await;
         }
         assert_eq!(
             f.persistence
@@ -179,6 +250,63 @@ async fn jev_end_to_end_mixed_thresholds_automatic_and_uncertain_human() {
             "succeeded"
         );
     }
+}
+
+/// An opt-in probe can open this fixture in a production browser before its owned database
+/// is dropped. It receives the database name, company, run and scenario as separate arguments.
+pub(super) async fn observe_workflow_browser(
+    f: &Fixture,
+    run: RunId,
+    probe_env: &str,
+    scenario: &str,
+) {
+    use crate::application::use_cases::user::{UserCredentialsHasher, UserPersistence};
+    let Some(probe) = std::env::var_os(probe_env) else {
+        return;
+    };
+    let password = "Triage-browser-fixture-287!";
+    let hash = crate::infra::argon2_password_hasher()
+        .hash_password(password)
+        .unwrap();
+    f.persistence
+        .update_password_hash(f.target.actor.user_id(), &hash)
+        .await
+        .unwrap();
+    let options = f.persistence.pool().connect_options();
+    let database = options.get_database().unwrap();
+    assert!(database.starts_with("open_bots_own_"));
+    let status = tokio::process::Command::new(probe)
+        .arg(database)
+        .arg(f.target.company.as_uuid().to_string())
+        .arg(run.as_uuid().to_string())
+        .arg(scenario)
+        .env("WORKFLOW_TRIAGE_BROWSER_PASSWORD", password)
+        .kill_on_drop(true)
+        .status()
+        .await
+        .unwrap();
+    assert!(
+        status.success(),
+        "workflow browser probe failed: {scenario}"
+    );
+}
+
+async fn triage_pane(f: &Fixture, run: RunId) -> String {
+    crate::adapters::http::routes::workflows::run_page_for_tests(
+        &f.persistence,
+        f.target.actor.user_id(),
+        f.target.company.as_uuid(),
+        run.as_uuid(),
+        None,
+    )
+    .await
+    .unwrap()
+}
+
+fn assert_run_route(html: &str, choice: &str, mark: &str) {
+    let edge =
+        format!(r#"<li data-workflow-route="{mark}"><span class="font-mono">{choice}</span>"#);
+    assert!(html.contains(&edge), "{edge} in {html}");
 }
 
 #[tokio::test]

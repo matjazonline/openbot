@@ -1,0 +1,2 @@
+Command: CARGO_INCREMENTAL=0 cargo check --locked --offline --all-targets
+    Blocking waiting for file lock on build directory

@@ -15,7 +15,10 @@ pub use diff::{
     DeclaredSpreadsheet, DiffLine, LineDiff, MAX_DIFF_CELLS, SheetTargetChange,
     declared_spreadsheets, line_diff, sheet_target_changes,
 };
-pub use graph::{END_NODE, GraphEdge, GraphEdgeKind, GraphNode, WorkflowGraph, workflow_graph};
+pub use graph::{
+    END_NODE, GraphEdge, GraphEdgeKind, GraphNode, WorkflowGraph, WorkflowStages, workflow_graph,
+    workflow_stages,
+};
 pub use needs::{McpNeed, PublicationNeeds, ToolNeed, publication_needs};
 pub use params::{
     MAX_PARAMETER_FIELDS, ParameterField, ParameterInput, field_value, fields_for,

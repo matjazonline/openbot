@@ -1,0 +1,87 @@
+Command: node --test --test-concurrency=2 scripts/tests/team-autocomplete-browser.mjs scripts/tests/html-injection-browser.mjs scripts/tests/knowledge-browser.mjs scripts/tests/memory-settings-browser.mjs scripts/tests/agent-authoring-browser.mjs scripts/tests/local-agents-browser.mjs scripts/tests/skill-bundle-browser.mjs scripts/tests/workflow-agent-picker-browser.mjs scripts/tests/session-revocation-browser.mjs scripts/tests/vault-authoring-browser.mjs scripts/tests/workflow-decisions.mjs scripts/tests/agent-history-browser.mjs scripts/tests/workflow-run-calls.mjs scripts/tests/room-composer-browser.mjs scripts/tests/departments-browser.mjs scripts/tests/learning-browser.mjs
+✔ agent selectors preserve unsaved input, publication retries and navigation after an accepted write (5879.689333ms)
+✔ actual history HTML: dark keyboard pagination reaches last exchange, detail is escaped, reads replace and failures recover (4809.460125ms)
+✔ actual history HTML: light keyboard pagination reaches last exchange, detail is escaped, reads replace and failures recover (1487.371209ms)
+✔ department_workspace_map_selection_connectors_zoom_branches_and_menu (1599.907084ms)
+✔ department_workspace_directory_search_sort_paging_and_history (1388.390875ms)
+✔ department_workspace_directory_search_ordering (612.485125ms)
+✔ department_workspace_competing_selections_apply_only_the_newest (795.651416ms)
+✔ department_workspace_competing_selections_apply_only_the_newest_without_abort (735.680792ms)
+✔ department_workspace_late_poll_after_company_change_and_cleanup (510.566375ms)
+✔ department_workspace_member_sees_the_restricted_state_without_menus (385.564166ms)
+✔ department_workspace_failed_refresh_keeps_data_and_retries_then_revocation_closes (717.371667ms)
+✔ department_workspace_response_for_another_company_is_refused_in_place (516.269375ms)
+✔ department_workspace_poll_inside_the_search_debounce_keeps_the_search (595.490833ms)
+✔ department_workspace_detail_walk_from_map_and_directory_through_every_tab_and_back (1809.958834ms)
+✔ department_workspace_detail_stacks_on_narrow_screens_keeps_focus_and_closes_on_revocation (574.440458ms)
+✔ department_workspace_layouts_themes_and_focus_at_each_size (5614.377541ms)
+✔ department_workspace_live_work_agrees_and_is_captured_at_desktop_sizes (4834.337583ms)
+✔ department_workspace_reduced_motion_turns_off_transitions (454.24325ms)
+✔ building_view_csp_models_navigation_lift_selection_and_refresh (71508.607042ms)
+✔ building_view_unreadable_desk_and_webgl_fallback (1267.7865ms)
+✔ building_view_webgl_reduced_motion_unreadable_3d_pick_and_storey_open_work (5002.105125ms)
+✔ building_view_live_sse_desk_and_floor_events_cap_and_recovery (29988.892167ms)
+(node:61141) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/assets/building/building-view.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ building_view_reduced_motion_freezes_figure_positions_and_flashes_errand (2592.764791ms)
+✔ building_structure_key_matches_the_server_byte_for_byte (49.434125ms)
+✔ building_view_live_stream_keeps_its_work_against_an_older_page (9047.246166ms)
+✔ building_view_adopts_a_page_before_the_first_frame_then_the_frame_wins (9532.236208ms)
+✔ building_view_adopts_the_page_after_a_stream_error (9826.362666ms)
+✔ building_view_adopts_another_floor_while_live_and_moves_the_stream (6593.288042ms)
+✔ building_view_has_no_poll_and_the_map_still_polls (2078.714458ms)
+✔ building_view_structure_change_rebuilds_and_refreshes_the_region_once (2120.67475ms)
+✔ building_view_structure_refresh_waits_for_a_navigation (5826.157167ms)
+✔ building_view_reconnects_a_closed_stream_with_backoff (24380.23525ms)
+✔ building_view_work_only_floor_event_applies_in_place (17400.365333ms)
+✔ building_view_disagreeing_page_and_stream_settle_once_when_the_stream_is_newer (3015.158375ms)
+✔ building_view_disagreeing_page_and_stream_settle_once_when_the_page_is_newer (2799.96675ms)
+✔ building_view_closed_stream_refreshes_once_and_shows_lost_access (12690.585167ms)
+✔ form feedback and another member’s team autocomplete stay text under production CSP (2697.245166ms)
+ℹ desk-classic-create: native controls, Public preservation/off/reset, owner, spam interlock and both-theme computed styles passed
+ℹ desk-classic-edit: native controls, Public preservation/off/reset, owner, spam interlock and both-theme computed styles passed
+ℹ desk-modern-create: native controls, Public preservation/off/reset, owner, spam interlock and both-theme computed styles passed
+ℹ desk-modern-edit: native controls, Public preservation/off/reset, owner, spam interlock and both-theme computed styles passed
+✔ library native forms validate before showing progress, prevent duplicate writes, and keep both themes readable (1521.960333ms)
+✔ department Learning section: mode needs a reason, rules are added and retired, status is shown (1565.993583ms)
+✔ department Learning tab shows clearance and cap refusals inline (640.46825ms)
+✔ department Learning tab refreshes a pristine focused mode with its revision (438.35625ms)
+✔ department Learning tab posts a dirty mode against its original revision (479.863709ms)
+✔ a late poll keeps a completed Learning write on screen (544.354083ms)
+✔ leaving the Learning tab lets an accepted write finish (621.066916ms)
+✔ desk Learning page: a members-only desk may choose auto, a public desk may not (896.134708ms)
+✔ workflow fold changes the eligible operands with the selected step (595.830375ms)
+✔ publish view: learnings of a removed step can be moved to the replacement step (499.924875ms)
+✔ local profile and session forms escape native output and acknowledge accepted writes (1388.522917ms)
+✔ an Auto agent on an Auto-only provider saves the unchanged unsupported fallback and clearing the agent restores validation (616.602208ms)
+✔ capture forms are labelled, refuse a blank reason, post the policy and swap in the saved section (1082.908209ms)
+✔ the room composer picks members, keeps spans honest, sends what the server accepts and loses access cleanly (10727.789084ms)
+✔ failed password change preserves the browser; a committed change clears its cookie and navigates to login (610.998208ms)
+✔ skill ZIP uploads retain multipart bytes and show progress, success and failure in both themes (1083.578458ms)
+✔ skill revision history compares two revisions and restores an older one through htmx (564.686125ms)
+✔ served team autocomplete renders account strings as text and keeps selection working (618.287083ms)
+✔ vault dark: native picker progress, escaped private metadata and recoverable consent (682.610833ms)
+✔ vault light: native picker progress, escaped private metadata and recoverable consent (673.743083ms)
+✔ vault dark: owner secrets start blank and reconnect failures remain recoverable (1083.818167ms)
+✔ vault light: owner secrets start blank and reconnect failures remain recoverable (966.338959ms)
+✔ Google MCP gmail_mcp-read_only dark: disabled install, setup navigation and exact review (2398.516ms)
+✔ Google MCP gmail_mcp-read_only light: disabled install, setup navigation and exact review (2264.721375ms)
+✔ Google MCP calendar_mcp-read_only dark: disabled install, setup navigation and exact review (2439.917917ms)
+✔ Google MCP calendar_mcp-read_only light: disabled install, setup navigation and exact review (2407.359292ms)
+✔ Google MCP calendar_mcp-create_event dark: disabled install, setup navigation and exact review (2332.9035ms)
+✔ Google MCP calendar_mcp-create_event light: disabled install, setup navigation and exact review (2489.640042ms)
+✔ workflow agent choices preserve source and ignore transformations after editing or navigation (1235.35575ms)
+✔ reviewer roles and people update unsaved source with visible progress and stale-response protection (1453.766625ms)
+✔ comment preserves the unfinished exact decision; queued submission settles without stale replacement (2212.785458ms)
+✔ a call lists its phase, review link and deadline, and a restricted viewer gets labels only (558.912375ms)
+ℹ tests 69
+ℹ suites 0
+ℹ pass 69
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 244100.130458
+Exit status: 0

@@ -351,9 +351,18 @@ async fn run_step_tool_calls_renders_ordered_trail_and_inline_errors() {
         .find("blueprint.invalid: unit.units[0].desks[0].bindings[0].template:")
         .expect("inline error summary");
     let second_args_at = html[err_at..]
-        .find("<details><summary")
+        .find(r#"<details data-run-disclosure="tool:0:1:arguments"><summary"#)
         .expect("disclosure after inline error");
     assert!(second_args_at > 0);
+    for position in ["0:0", "0:1", "1:0"] {
+        for field in ["arguments", "result"] {
+            assert_eq!(
+                html.matches(&format!(r#"data-run-disclosure="tool:{position}:{field}""#))
+                    .count(),
+                1
+            );
+        }
+    }
     assert!(!html.contains(hostile), "hostile script must be escaped");
 }
 

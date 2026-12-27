@@ -1,0 +1,7 @@
+Close during first load and reopen {
+  aborted: true,
+  retries: 0,
+  pane: 'Agent history\nInspect exchange 1\nInspect exchange 2\nLatest exchanges'
+}
+inspection requests after freshly denied 200 []
+inspection requests after clearance restored []

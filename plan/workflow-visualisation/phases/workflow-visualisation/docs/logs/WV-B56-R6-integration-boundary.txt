@@ -1,0 +1,4 @@
+Command: python3 -I scripts/integration-boundary.py && python3 -I scripts/check-integration-docs.py
+integration boundary: production custody, DTO dependencies, nonserializable private results PASS
+integration docs: 3 link sets, 317 startup reset notices, configuration and CI inventory PASS
+Exit status: 0

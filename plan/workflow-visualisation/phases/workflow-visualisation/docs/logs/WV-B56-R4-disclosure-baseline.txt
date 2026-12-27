@@ -1,0 +1,7 @@
+Close during first load and reopen {
+  aborted: true,
+  retries: 0,
+  pane: 'Agent history\nLoading agent history…'
+}
+inspection requests after freshly denied 200 [ '/history?exchange=first' ]
+inspection requests after clearance restored [ '/history?exchange=first' ]

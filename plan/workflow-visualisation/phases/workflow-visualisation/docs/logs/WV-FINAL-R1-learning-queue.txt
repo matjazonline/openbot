@@ -1,0 +1,10 @@
+Command: scripts/test-network-isolation.sh target/debug/open_bots-lib.wv-b56-r5 --exact adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_only_registered_pass_can_claim_the_department_queue --nocapture
+ 1:35  up 12 days,  3:31, 11 users, load averages: 9.83 7.57 8.25
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+running 1 test
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_only_registered_pass_can_claim_the_department_queue ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6512 filtered out; finished in 22.75s
+
+Exit status: 0

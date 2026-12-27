@@ -1,0 +1,18 @@
+v24.21.0
+11.19.0
+Command: npm --prefix integrations/cloudroom-plugin ci
+npm warn deprecated prebuild-install@7.1.3: No longer maintained. Please contact the author of the relevant native addon; alternatives are available.
+
+added 55 packages, and audited 56 packages in 11s
+
+11 packages are looking for funding
+  run `npm fund` for details
+
+2 vulnerabilities (1 low, 1 high)
+
+To address all issues, run:
+  npm audit fix --force
+
+Run `npm audit` for details.
+Exit status: 0
+zsh:26: read-only variable: status

@@ -1,0 +1,207 @@
+{
+  "ok": true,
+  "company": "26b87b64-d2f1-4369-8fa6-5fb1b7df76cf",
+  "workflow": "80e9b505-25fa-8456-9dea-2abc00b34a30",
+  "colors": [
+    {
+      "theme": "dark",
+      "color": "oklch(0.97807 0.029 256.847)",
+      "radius": "8px",
+      "outline": "-1px"
+    },
+    {
+      "theme": "light",
+      "color": "oklch(0.21 0.006 285.885)",
+      "radius": "8px",
+      "outline": "-1px"
+    }
+  ],
+  "layouts": [
+    {
+      "width": 1400,
+      "theme": "dark",
+      "focus": {
+        "outline": "solid",
+        "width": "2px",
+        "color": "oklch(0.5 0.19 264.05)"
+      },
+      "bounds": {
+        "documentWidth": 1400,
+        "viewportWidth": 1400,
+        "mapWidth": 998,
+        "mapScrollWidth": 998,
+        "mapRight": 1359,
+        "labelLines": 1,
+        "contentColor": "oklch(0.97807 0.029 256.847)"
+      },
+      "drawing": true,
+      "drawingChecks": {
+        "captions": [
+          "On error → success_recovery",
+          "Branches in outline",
+          "auto → $end",
+          "manual → end",
+          "ouvrir → relire-1",
+          "terminer → automatique"
+        ],
+        "bypasses": 3,
+        "cards": [
+          {
+            "title": "ZUSAMMENFASSUNG_ERSTELLEN (data.map)",
+            "action": "▶ ZUSAMMENFASSUNG ERSTELLEN",
+            "actionLines": 2,
+            "inset": 5
+          },
+          {
+            "title": "WWWWWWWWWWWWWWWWWWWWWWWWWW (data.map)",
+            "action": "WWWWWWWWWWWWWWWWWWWWWWWWWW",
+            "actionLines": 2,
+            "inset": 5
+          },
+          {
+            "title": "orienter (decision.rule)",
+            "action": "Check conditions",
+            "actionLines": 1,
+            "inset": 7
+          },
+          {
+            "title": "end (decision.human)",
+            "action": "Ask for review",
+            "actionLines": 1,
+            "inset": 7
+          },
+          {
+            "title": "Map data (3 steps)",
+            "action": "Map data",
+            "actionLines": 1,
+            "inset": 7
+          },
+          {
+            "title": "automatique (data.map)",
+            "action": "Automatique",
+            "actionLines": 1,
+            "inset": 7
+          },
+          {
+            "title": "success_recovery (data.map)",
+            "action": "Success recovery",
+            "actionLines": 1,
+            "inset": 6.6416015625
+          }
+        ]
+      }
+    },
+    {
+      "width": 1400,
+      "theme": "light",
+      "focus": {
+        "outline": "solid",
+        "width": "2px",
+        "color": "oklch(0.45 0.24 277.023)"
+      },
+      "bounds": {
+        "documentWidth": 1400,
+        "viewportWidth": 1400,
+        "mapWidth": 998,
+        "mapScrollWidth": 998,
+        "mapRight": 1359,
+        "labelLines": 1,
+        "contentColor": "oklch(0.21 0.006 285.885)"
+      },
+      "drawing": true,
+      "drawingChecks": {
+        "captions": [
+          "On error → success_recovery",
+          "Branches in outline",
+          "auto → $end",
+          "manual → end",
+          "ouvrir → relire-1",
+          "terminer → automatique"
+        ],
+        "bypasses": 3,
+        "cards": [
+          {
+            "title": "ZUSAMMENFASSUNG_ERSTELLEN (data.map)",
+            "action": "▶ ZUSAMMENFASSUNG ERSTELLEN",
+            "actionLines": 2,
+            "inset": 5
+          },
+          {
+            "title": "WWWWWWWWWWWWWWWWWWWWWWWWWW (data.map)",
+            "action": "WWWWWWWWWWWWWWWWWWWWWWWWWW",
+            "actionLines": 2,
+            "inset": 5
+          },
+          {
+            "title": "orienter (decision.rule)",
+            "action": "Check conditions",
+            "actionLines": 1,
+            "inset": 7
+          },
+          {
+            "title": "end (decision.human)",
+            "action": "Ask for review",
+            "actionLines": 1,
+            "inset": 7
+          },
+          {
+            "title": "Map data (3 steps)",
+            "action": "Map data",
+            "actionLines": 1,
+            "inset": 7
+          },
+          {
+            "title": "automatique (data.map)",
+            "action": "Automatique",
+            "actionLines": 1,
+            "inset": 7
+          },
+          {
+            "title": "success_recovery (data.map)",
+            "action": "Success recovery",
+            "actionLines": 1,
+            "inset": 6.6416015625
+          }
+        ]
+      }
+    },
+    {
+      "width": 320,
+      "theme": "dark",
+      "focus": {
+        "outline": "solid",
+        "width": "2px",
+        "color": "oklch(0.5 0.19 264.05)"
+      },
+      "bounds": {
+        "documentWidth": 320,
+        "viewportWidth": 320,
+        "mapWidth": 254,
+        "mapScrollWidth": 254,
+        "mapRight": 287,
+        "labelLines": 4,
+        "contentColor": "oklch(0.97807 0.029 256.847)"
+      },
+      "drawing": false
+    },
+    {
+      "width": 320,
+      "theme": "light",
+      "focus": {
+        "outline": "solid",
+        "width": "2px",
+        "color": "oklch(0.45 0.24 277.023)"
+      },
+      "bounds": {
+        "documentWidth": 320,
+        "viewportWidth": 320,
+        "mapWidth": 254,
+        "mapScrollWidth": 254,
+        "mapRight": 287,
+        "labelLines": 4,
+        "contentColor": "oklch(0.21 0.006 285.885)"
+      },
+      "drawing": false
+    }
+  ]
+}

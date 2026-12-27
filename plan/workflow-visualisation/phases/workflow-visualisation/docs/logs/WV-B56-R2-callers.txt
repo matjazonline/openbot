@@ -1,0 +1,197 @@
+Commands: Trail exact callers and exhaustive uses for R2 disclosure producers and consumers
+
+agent_history_loader · function · src/adapters/http/pages/workflow_runs/history.rs:L259-L268
+  calls ← step (src/adapters/http/routes/workflows/ui/runs/mod.rs:L974-L1056) [depth 1]
+      1049: body.push_str(&pages::agent_history_loader(pages::HistoryAnchor {
+  calls ← write (src/adapters/persistence/workflow/agent_history_browser_fixture.rs:L3-L32) [depth 1]
+      18: crate::adapters::http::pages::agent_history_loader(anchor),
+  calls ← fixture_browser_routes (src/adapters/http/routes/workflows/ui/runs/mod.rs:L1147-L1329) [depth 2]
+  calls ← page_for_tests (src/adapters/http/routes/workflows/ui/runs/mod.rs:L1061-L1084) [depth 2]
+  calls ← write_fragment (src/adapters/persistence/workflow/agent_history_browser_fixture.rs:L34-L41) [depth 2]
+  calls ← new (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L178-L203) [depth 3]
+  calls ← assert_frozen_copy (src/adapters/persistence/workflow/agent_history_views_tests.rs:L126-L169) [depth 3]
+  calls ← assert_pagination (src/adapters/persistence/workflow/agent_history_views_tests.rs:L68-L125) [depth 3]
+  calls ← agent_with_prompt (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L116-L169) [depth 4]
+  calls ← approve_gmail_tools (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L58-L94) [depth 4]
+  calls ← assert_initial_search_retired (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L1118-L1126) [depth 4]
+  calls ← assert_invalid_search_retired (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L1128-L1194) [depth 4]
+  calls ← assert_restricted_draft_view (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L712-L752) [depth 4]
+  calls ← check_decider (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L3523-L3664) [depth 4]
+  calls ← check_model_metadata (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L2844-L2901) [depth 4]
+  calls ← check_rejected_gemini (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L3372-L3441) [depth 4]
+  calls ← draft_binding (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L2384-L2401) [depth 4]
+  calls ← form_search_journey (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L850-L877) [depth 4]
+  calls ← gmail_mcp_reply_g07_screen_authored_preamble_before_model (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L3938-L3969) [depth 4]
+  calls ← gmail_mcp_reply_g07_screen_blocked_draft_response_preserves_uncertainty (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L2611-L2654) [depth 4]
+  calls ← gmail_mcp_reply_g07_screen_blocks_search_before_provider_entry (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L2719-L2748) [depth 4]
+  calls ← gmail_mcp_reply_g07_screen_rechecks_cached_model_output_on_resume (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L2751-L2835) [depth 4]
+  calls ← gmail_mcp_reply_gemini_reopens_the_saved_checkpoint_before_review (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L3151-L3205) [depth 4]
+  calls ← gmail_mcp_reply_rejection_prevents_draft_entry (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L3972-L3997) [depth 4]
+  calls ← gmail_mcp_reply_selection_mismatch_and_absent_structured_message_stop_before_model (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L3890-L3935) [depth 4]
+  calls ← gmail_mcp_search_contract_catalogue_api (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L914-L955) [depth 4]
+  calls ← gmail_mcp_search_contract_opaque_cursor_and_exact_query (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L988-L997) [depth 4]
+  calls ← gmail_mcp_search_contract_refuses_modified_predecessor_input (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L1197-L1234) [depth 4]
+  calls ← gmail_mcp_search_contract_refuses_noncanonical_and_blocked_arguments (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L1039-L1090) [depth 4]
+  calls ← gmail_mcp_search_contract_rejects_live_schema_drift (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L1267-L1316) [depth 4]
+  calls ← gmail_mcp_search_contract_unusable_provider_page (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L1237-L1264) [depth 4]
+  calls ← gmail_mcp_selection_mailbox_archived_target (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L2095-L2177) [depth 4]
+  calls ← gmail_mcp_selection_mailbox_no_eligible_sender (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L1747-L1825) [depth 4]
+  calls ← gmail_mcp_selection_mailbox_pagination_and_rebind (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L1587-L1665) [depth 4]
+  calls ← gmail_mcp_selection_mailbox_read_only_app_cannot_offer_a_draft (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L1668-L1744) [depth 4]
+  calls ← gmail_mcp_selection_mailbox_replay_changed_thread_input (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L1870-L1908) [depth 4]
+  calls ← gmail_mcp_selection_page_after_empty_first_result (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L2180-L2279) [depth 4]
+  calls ← invalid_search_arguments (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L999-L1036) [depth 4]
+  calls ← mailbox_revocation (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L1917-L2016) [depth 4]
+  calls ← mailbox_wrong_target (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L1454-L1573) [depth 4]
+  calls ← rerun_after_lost_response (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L2437-L2592) [depth 4]
+  calls ← screened_reply_binding (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L3488-L3500) [depth 4]
+  calls ← vault_google_e2e_mcp_g07_screen_gmail_mcp_reply_g07_screen_blocked_mail_or_model (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L2657-L2716) [depth 4]
+  calls ← vault_google_e2e_mcp_gmail_mcp_reply_middle_message_through_worker (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L448-L680) [depth 4]
+  calls ← vault_google_e2e_mcp_gmail_mcp_selection_g01_rebind_and_saved_replay (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L3667-L3860) [depth 4]
+  calls ← agent_history_views_maximum_page_reaches_last_source_outside_page_and_keeps_exact_frozen_copy_after_expiry (src/adapters/persistence/workflow/agent_history_views_tests.rs:L203-L252) [depth 4]
+  calls ← fix_gmail_journey (src/adapters/http/routes/ui_integrations_fix_gmail_journey_tests.rs:L98-L207) [depth 5]
+  calls ← agent (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L112-L114) [depth 5]
+  calls ← reopen_after_regrant (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L2018-L2070) [depth 5]
+  calls ← review_gmail_tools (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L45-L56) [depth 5]
+  calls ← second_mailbox (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L1318-L1339) [depth 5]
+  calls ← gmail_mcp_search_contract_retires_matching_overlong_query (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L1101-L1107) [depth 5]
+  calls ← gmail_mcp_search_contract_retires_mismatched_query (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L1093-L1098) [depth 5]
+  calls ← gmail_mcp_search_contract_retires_unexpected_first_page_cursor (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L1110-L1116) [depth 5]
+  calls ← gmail_mcp_reply_g05_decider_account_retirement_race (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L3509-L3513) [depth 5]
+  calls ← gmail_mcp_reply_g05_decider_demoted_after_submission (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L3503-L3506) [depth 5]
+  calls ← gmail_mcp_reply_g07_screen_checks_retained_model_metadata_before_capture (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L2838-L2842) [depth 5]
+  calls ← gmail_mcp_reply_gemini_rejects_bad_normalized_responses (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L3285-L3341) [depth 5]
+  calls ← calendar_mcp_combined_gmail_thread_choices (src/adapters/http/routes/ui_integrations_calendar_combined_tests.rs:L617-L667) [depth 5]
+  calls ← fix_gmail_forms (src/adapters/http/routes/ui_integrations_fix_gmail_journey_tests.rs:L34-L84) [depth 5]
+  calls ← gmail_mcp_reply_binding_activation_rechecks_active_agent_skills (src/adapters/http/routes/ui_integrations_gmail_lifecycle_repair_tests.rs:L566-L634) [depth 5]
+  calls ← gmail_mcp_reply_g02_rerun_refuses_corrupt_original_with_plain_head (src/adapters/http/routes/ui_integrations_gmail_lifecycle_repair_tests.rs:L4-L92) [depth 5]
+  calls ← browser_gmail_batch3_reply_and_history_after_clearance_loss (src/adapters/http/routes/ui_integrations_gmail_repair_tests.rs:L819-L987) [depth 5]
+  calls ← gmail_mcp_selection_g01_denies_stale_forms_after_manager_clearance_loss (src/adapters/http/routes/ui_integrations_gmail_repair_tests.rs:L542-L637) [depth 5]
+  calls ← workflow_rerun_classification_historical_write_with_read_and_plain_heads (src/adapters/http/routes/ui_integrations_gmail_rerun_classification_tests.rs:L927-L993) [depth 5]
+  calls ← gmail_mcp_search_contract_catalogue_form (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L899-L911) [depth 5]
+  calls ← gmail_mcp_search_contract_sample_catalogue_wire (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L958-L973) [depth 5]
+  calls ← gmail_mcp_selection_mailbox_revocation_before_worker_or_write (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L1911-L1915) [depth 5]
+  calls ← gmail_mcp_selection_mailbox_runtime_role (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L1427-L1452) [depth 5]
+  calls ← gmail_mcp_selection_mailbox_same_address_separate_grants (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L1420-L1423) [depth 5]
+  calls ← gmail_mcp_selection_mailbox_wrong_target (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L1414-L1417) [depth 5]
+  calls ← gmail_mcp_reply_g02_rerun_disabled_for_optional_approval (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L2433-L2435) [depth 5]
+  calls ← vault_google_e2e_mcp_gmail_mcp_reply_g02_rerun_after_applied_write_and_lost_response (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L2428-L2430) [depth 5]
+  calls ← start_screened_reply (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L3476-L3486) [depth 5]
+  calls ← vault_google_e2e_mcp_fix_gmail_signed_draft_and_fresh_read_rerun (src/adapters/http/routes/ui_integrations_fix_gmail_journey_tests.rs:L4-L7) [depth 6]
+  calls ← vault_google_e2e_mcp_fix_gmail_uncertain_draft_and_reconciliation (src/adapters/http/routes/ui_integrations_fix_gmail_journey_tests.rs:L10-L13) [depth 6]
+  calls ← vault_google_e2e_mcp_fix_gmail_uncertain_draft_expired_lease_recovery (src/adapters/http/routes/ui_integrations_fix_gmail_journey_tests.rs:L16-L19) [depth 6]
+  calls ← connect_with_approval (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L39-L43) [depth 6]
+  calls ← reference_search_connection (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L791-L795) [depth 6]
+  calls ← check_gemini_review (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L2983-L2991) [depth 6]
+  calls ← gmail_mcp_reply_gemini_rig_conversion_error_keeps_provider_failure_class (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L3344-L3370) [depth 6]
+  calls ← prepare_screened_reply (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L3463-L3474) [depth 6]
+  calls ← connect (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L35-L37) [depth 7]
+  calls ← gmail_mcp_reply_gemini_signed_parks_for_review (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L2979-L2981) [depth 7]
+  calls ← gmail_mcp_reply_gemini_unsigned_parks_for_review (src/adapters/http/routes/ui_integrations_gmail_reply_tests.rs:L2974-L2976) [depth 7]
+  calls ← deny_invalid_review_evidence (src/adapters/http/routes/ui_integrations_gmail_repair_tests.rs:L36-L72) [depth 7]
+  calls ← gmail_mcp_reply_g02_expired_worker_after_applied_draft_never_writes_again (src/adapters/http/routes/ui_integrations_gmail_repair_tests.rs:L668-L730) [depth 7]
+  calls ← gmail_mcp_reply_malformed_success_stays_uncertain_after_application (src/adapters/http/routes/ui_integrations_gmail_repair_tests.rs:L783-L815) [depth 7]
+  calls ← gmail_mcp_reply_normalizes_subject_and_rejects_structured_directives (src/adapters/http/routes/ui_integrations_gmail_repair_tests.rs:L352-L386) [depth 7]
+  calls ← gmail_mcp_reply_g07_missing_review_evidence_does_not_open_history_or_model (src/adapters/http/routes/ui_integrations_gmail_repair_tests.rs:L30-L34) [depth 8]
+
+agent_history_section · function · src/adapters/http/pages/workflow_runs/history.rs:L23-L59
+  calls ← history (src/adapters/http/routes/workflows/ui/runs/history.rs:L12-L66) [depth 1]
+      37: Some(page) => pages::agent_history_section(anchor, &page),
+  calls ← write (src/adapters/persistence/workflow/agent_history_browser_fixture.rs:L3-L32) [depth 1]
+      20: ("newest.html", agent_history_section(anchor, newest)),
+  calls ← write_fragment (src/adapters/persistence/workflow/agent_history_browser_fixture.rs:L34-L41) [depth 2]
+  calls ← assert_frozen_copy (src/adapters/persistence/workflow/agent_history_views_tests.rs:L126-L169) [depth 3]
+  calls ← assert_pagination (src/adapters/persistence/workflow/agent_history_views_tests.rs:L68-L125) [depth 3]
+  calls ← agent_history_views_maximum_page_reaches_last_source_outside_page_and_keeps_exact_frozen_copy_after_expiry (src/adapters/persistence/workflow/agent_history_views_tests.rs:L203-L252) [depth 4]
+
+agent_history_detail · function · src/adapters/http/pages/workflow_runs/history.rs:L103-L163
+  calls ← history (src/adapters/http/routes/workflows/ui/runs/history.rs:L12-L66) [depth 1]
+      62: pages::agent_history_detail(anchor, &detail)
+  calls ← write (src/adapters/persistence/workflow/agent_history_browser_fixture.rs:L3-L32) [depth 1]
+      22: ("current.html", agent_history_detail(anchor, current)),
+  calls ← write_fragment (src/adapters/persistence/workflow/agent_history_browser_fixture.rs:L34-L41) [depth 1]
+      40: std::fs::write(directory.join(name), agent_history_detail(anchor, detail)).unwrap();
+  calls ← restricted_inspection (src/adapters/persistence/workflow/agent_history_knowledge_e2e_tests.rs:L71-L99) [depth 1]
+      89: let html = crate::adapters::http::pages::agent_history_detail(
+  calls ← assert_restricted_view (src/adapters/persistence/workflow/agent_history_views_authority_tests.rs:L3-L33) [depth 1]
+      28: let html = agent_history_detail(anchor(f, claim), &restricted);
+  calls ← assert_frozen_copy (src/adapters/persistence/workflow/agent_history_views_tests.rs:L126-L169) [depth 1]
+      145: let before_html = agent_history_detail(anchor(f, own), &before);
+  calls ← assert_pagination (src/adapters/persistence/workflow/agent_history_views_tests.rs:L68-L125) [depth 2]
+  calls ← agent_history_e2e_real_knowledge_cc_removal_restores_private_seed_and_restricts_inspection (src/adapters/persistence/workflow/agent_history_knowledge_e2e_tests.rs:L153-L224) [depth 2]
+  calls ← agent_history_views_private_admin_positive_restricted_member_customer_foreign_scope_cursor_and_sample_denials (src/adapters/persistence/workflow/agent_history_views_authority_tests.rs:L205-L243) [depth 2]
+  calls ← agent_history_views_maximum_page_reaches_last_source_outside_page_and_keeps_exact_frozen_copy_after_expiry (src/adapters/persistence/workflow/agent_history_views_tests.rs:L203-L252) [depth 2]
+
+tool_call_row · function · src/adapters/http/pages/workflow_runs/step.rs:L423-L471
+  no indexed callers — the graph has no incoming call/reference edges for this symbol as written. Check the name (try the bare symbol, or "Type.method"), or find its uses with trail grep "tool_call_row". Fall back to raw grep -rn only for unindexed files
+
+"data-run-control|data-run-history-(page|loader|inspection|exchange)|data-run-disclosure="(dependencies|tool:|history:)|restoreHistory|observe_workflow_browser" — 35 hits in 17 symbols across 8 files (searched 3000 indexed files)
+
+agent_history_detail · function · src/adapters/http/pages/workflow_runs/history.rs:L103-L163 · 6 in-edges
+  L160: r#"<article id="{}-detail" class="space-y-3" aria-live="polite" tabindex="-1" data-run-history-exchange="{exchange}">{body}</article>"#,
+
+agent_history_section · function · src/adapters/http/pages/workflow_runs/history.rs:L23-L59 · 2 in-edges
+  L49: r##"<section id="{region}" class="mt-4 space-y-3" aria-label="Agent history" data-run-history-page="{endpoint}">
+  L54: <div id="{region}-detail" aria-live="polite" data-run-history-inspection></div></section>"##,
+
+agent_history_loader · function · src/adapters/http/pages/workflow_runs/history.rs:L259-L268 · 2 in-edges
+  L263: <section id="{region}" aria-label="Agent history" data-run-history-loader hx-get="{}" hx-trigger="revealed once"
+
+finish_approval_rounds · function · src/adapters/persistence/workflow/agent_history_continuation_tests.rs:L221-L274 · 2 in-edges
+  L267: crate::adapters::persistence::workflow::tests::jev_end_to_end_tests::observe_workflow_browser(
+
+observe_workflow_browser · function · src/adapters/persistence/workflow/jev_end_to_end_tests.rs:L257-L292 · 2 in-edges
+  L257: pub(super) async fn observe_workflow_browser(
+
+captureStep · function · assets/workflow-runs-exploration.js:L49-L62 · 1 in-edges
+  L57: exchange: history?.querySelector('[data-run-history-exchange]')?.dataset.runHistoryExchange || waiting?.exchange,
+
+restoreHistory · function · assets/workflow-runs-exploration.js:L176-L195 · 1 in-edges
+  L176: function restoreHistory(element) {
+  L180: if (element.matches('[data-run-history-page]')) {
+  L181: const target = element.querySelector('[data-run-history-inspection]');
+  L188: } else if (element.matches('[data-run-history-exchange]')) {
+
+explorationBody · function · scripts/tests/workflow-runs.mjs:L641-L666 · 1 in-edges
+  L645: ${state === 'cancelled' ? '' : '<form hx-post="/cancel" hx-target="#run-pane" hx-swap="outerHTML"><button data-run-control="cancel">Cancel run</button></form>'}
+  L646: <details data-run-disclosure="dependencies"><summary>Agent revisions and workflow versions</summary><p>Current dependencies</p></details>
+
+toolAndHistory · function · scripts/tests/workflow-runs.mjs:L736-L745 · 1 in-edges
+  L737: return `<details data-run-disclosure="tool:0:0:arguments"><summary>Arguments</summary><p>${text} first arguments</p></details>
+  L738: <details data-run-disclosure="tool:0:0:result"><summary>Result</summary><p>${text} first result</p></details>
+  L739: <details data-run-disclosure="tool:0:1:arguments"><summary>Arguments</summary><p>${text} second arguments</p></details>
+  L740: ${includeSecondResult ? `<details data-run-disclosure="tool:0:1:result"><summary>Result</summary><p>${text} second result</p></details>` : ''}
+  L742: <section id="agent-history-saved" data-run-history-loader hx-get="/history" hx-trigger="revealed once"
+
+historyInspection · function · scripts/tests/workflow-runs.mjs:L752-L755 · 1 in-edges
+  L753: return `<article id="agent-history-saved-detail" data-run-history-exchange="${exchange}">
+  L754: <details data-run-disclosure="history:${exchange}:input"><summary>Original input</summary><p>${text}</p></details></article>`;
+
+payload_body · function · src/adapters/http/pages/workflow_runs/history.rs:L203-L257 · 1 in-edges
+  L210: r#"<details data-run-disclosure="history:{exchange}:input"><summary>Original input</summary>{}</details><details data-run-disclosure="history:{exchange}:output"
+  L216: r#"<details data-run-disclosure="history:{exchange}:frozen"><summary>Exact frozen context and model request</summary>{}</details>"#,
+
+assets/workflow-runs-exploration.js (module level) · 0 in-edges
+  L6: const focusAttributes = ['data-workflow-mode', 'data-workflow-reveal', 'data-workflow-activation', 'data-run-control'];
+  L232: body.querySelectorAll('[data-run-step-body][data-step-load="loading"], [data-run-history-loader], [data-run-history-page]').forEach(loader => {
+  L250: restoreHistory(event.detail.elt);
+  L260: const loader = history?.querySelector('[data-run-history-loader]');
+
+scripts/tests/workflow-runs.mjs (module level) · 0 in-edges
+  L747: const historyPage = `<section id="agent-history-saved" data-run-history-page="/history">
+  L750: <div id="agent-history-saved-detail" data-run-history-inspection></div></section>`;
+
+controls · function · src/adapters/http/pages/workflow_runs/detail.rs:L357-L498 · 0 in-edges
+  L379: <button type="submit" class="btn btn-sm {class}" data-run-control="{action}">{label}</button></form>"##,
+
+dependencies · function · src/adapters/http/pages/workflow_runs/provenance.rs:L6-L65 · 0 in-edges
+  L58: <details data-run-disclosure="dependencies"><summary class="cursor-pointer">Agent revisions and workflow versions</summary>{agents}<ul>{workflows}</ul>{cut}</de
+
+jev_end_to_end_mixed_thresholds_automatic_and_uncertain_human · function · src/adapters/persistence/workflow/jev_end_to_end_tests.rs:L104-L253 · 0 in-edges
+  L165: observe_workflow_browser(
+  L230: observe_workflow_browser(&f, run, "WORKFLOW_TRIAGE_BROWSER_PROBE", choice).await;
+  L240: observe_workflow_browser(&f, run, "WORKFLOW_TRIAGE_BROWSER_PROBE", "automatic").await;
+
+run_step_tool_calls_renders_ordered_trail_and_inline_errors · function · src/adapters/persistence/workflow/run_step_tool_calls_tests.rs:L268-L367 · 0 in-edges
+  L354: .find(r#"<details data-run-disclosure="tool:0:1:arguments"><summary"#)
+  L360: html.matches(&format!(r#"data-run-disclosure="tool:{position}:{field}""#))
