@@ -1,9 +1,0 @@
-Owned browser database: workflow_viz_browser_b4_review, PostgreSQL 18.7
-Waiting for the owned server on http://127.0.0.1:53615
-GET /login returned 200
-COMMAND     PID  USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME
-open_bots 41950 mac03   29u  IPv4 0x2c90a31110ba049d      0t0  TCP 127.0.0.1:53615 (LISTEN)
-Command: WORKFLOW_TEST_URL=http://127.0.0.1:53615 node scripts/tests/workflow-authoring-browser.cjs
-PASS copy/edit/validate/sample/publish/activate; keyboard, both themes, progress, escaping, stale response
-PASS responsive map, exact branches and long choice, native disclosures and focus return, publish from the narrow preview
-Exit status: 0

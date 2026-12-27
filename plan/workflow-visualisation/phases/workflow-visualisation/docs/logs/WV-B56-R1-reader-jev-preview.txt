@@ -1,1 +1,0 @@
-{"draft":"http://127.0.0.1:53616/ui/workflows?company_id=8d9277b5-99fa-45c8-b3b0-95323bd54201&workflow_id=035adc8e-4f33-43f2-9605-ce7480a64b8d","action":"Save and validate","annotations":["urgent probability","department confidence","severity score"]}

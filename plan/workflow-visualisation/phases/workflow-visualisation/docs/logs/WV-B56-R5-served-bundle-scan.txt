@@ -1,2 +1,0 @@
-PASS the final HTTP-served application asset contains the exact R5 source and the shared declaration scan finds zero duplicates.
-Exit status: 0

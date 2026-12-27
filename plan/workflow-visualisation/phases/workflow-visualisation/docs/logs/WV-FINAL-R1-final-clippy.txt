@@ -1,5 +1,0 @@
-Command: cargo clippy --locked --offline --all-targets -- -D warnings
-    Blocking waiting for file lock on build directory
-    Checking open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz)
-    Finished `dev` profile [unoptimized] target(s) in 14m 13s
-Exit status: 0

@@ -1,2 +1,0 @@
-after viewer request /history?exchange=second and one body refresh, automatic request /history?exchange=second
-after both arrive second

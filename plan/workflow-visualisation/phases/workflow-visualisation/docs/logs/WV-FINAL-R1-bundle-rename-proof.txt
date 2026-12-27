@@ -1,3 +1,0 @@
-The bundled asset contains two settled declarations under the repository test scanner.
-Renaming the history listener and its removal reference resolves the only duplicate in the served bundle.
-The test was performed on an in-memory copy. Worktree source is unchanged.

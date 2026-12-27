@@ -1,2 +1,0 @@
-Command: git diff HEAD --check
-Exit status: 0

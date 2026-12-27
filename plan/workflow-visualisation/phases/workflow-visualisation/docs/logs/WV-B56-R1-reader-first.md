@@ -1,9 +1,0 @@
-# Ticket triage | First reading
-
-I used the three supplied starting pages in Chrome at 1380 × 910. I used the visible screens, mouse, Tab, Shift+Tab and Enter. I made no edits or submissions.
-
-**Purpose.** The system evaluates a ticket. It takes the automatic path if department confidence is at least 0.8, urgent “noul” is at most 0.75 and severity is at most 1.5. Otherwise it asks a person to review the proposal. I could compare the numbers but could not tell what “noul” means.
-
-**What I found.** Run d2464024 chose automatic and succeeded. Nobody needs to act. Run 1c0fc981 chose uncertain and is waiting at Ask for review. Its proposal showed 0.9 for urgent “noul”, above the limit. The diagram said Person. I followed Waits → decision → Business decision to find the named reviewer, mapbrowserpreflightd1a1836a. They can accept or reject. Reject requires feedback. Both lead to the end. Neither human outcome had been recorded. Screens 09, 13, 20, 23, 25, 27, 28 and 30 show the evidence.
-
-**Finding my way.** The preview link opened Editor with a blank Description. I scrolled to the bottom, tried Sample and Versions and usage, then returned to Editor. I did not find a diagram there without saving or running something (01–07). On the run page I compared Graph → Workflow with This run. I used Tab to reach Check conditions in Steps and routes as a list, Enter to expand it, then Tab and Enter on Activation 2 · latest. The route attempt showed frozen inputs and the automatic choice in its output. Its heading landed at the bottom edge so I scrolled to see the details. I saw no direct way back. Five Shift+Tab presses took me back to the same link with the rule still expanded (10–18). In the waiting run, clicking the Ask for review box appeared to do nothing. Expanding the matching list item and following Activation 3 showed the pending attempt and no committed output (20–25).

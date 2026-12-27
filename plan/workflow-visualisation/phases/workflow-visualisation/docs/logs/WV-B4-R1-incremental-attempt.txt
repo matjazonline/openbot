@@ -1,3 +1,0 @@
-Command: cargo test --locked --offline --lib workflows::ui::authoring
-   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz)
-Stopped the author-owned test compile in codegen after 34 minutes of heavy swapping. The rustc footprint reached 22.2 GB on a 16 GB Mac, swap used about 20.6 GB, and the compile added 21 seconds of CPU time over the previous 3.5 minutes without emitting a new object file. No test completed on this attempt. Running the same focused filters with CARGO_INCREMENTAL=0 reduces cached query memory.

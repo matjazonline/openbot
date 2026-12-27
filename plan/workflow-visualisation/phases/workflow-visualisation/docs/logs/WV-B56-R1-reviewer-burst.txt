@@ -1,2 +1,0 @@
-before [ 'waiting', true, 'SUMMARY', 'Worker attempts' ]
-after [ 'refresh 2', false, 'BODY', false ]

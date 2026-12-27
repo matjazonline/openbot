@@ -1,4 +1,0 @@
-Compare the B5 checkpoint SVG serializer with the final SVG serializer around the late binding reported by Clippy.
-PASS SVG edge serializer retains both path and bypass values byte-for-byte, all coordinates, the same route predicates and the full markup template.
-Only the binding of the two values changed in the Clippy correction.
-Exit status: 0

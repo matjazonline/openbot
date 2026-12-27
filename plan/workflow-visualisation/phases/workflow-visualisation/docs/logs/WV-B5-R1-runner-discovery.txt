@@ -1,7 +1,0 @@
-B4-R2 test discovery: 6511
-B5 checkpoint test discovery: 6513
-Added names:
-adapters::http::routes::workflows::ui::runs::tests::map_tests::a_failed_step_inside_a_collapsed_stage_can_be_revealed_from_the_run_map: test
-adapters::http::routes::workflows::ui::runs::tests::pages_tests::the_map_keeps_earlier_activations_but_marks_the_latest_one: test
-Removed names:
-None

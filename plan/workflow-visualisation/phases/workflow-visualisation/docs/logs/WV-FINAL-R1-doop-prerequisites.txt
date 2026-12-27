@@ -1,5 +1,0 @@
-Managed Doop prerequisites on the local Darwin host
-Google Chrome 159.0.8154.113 
-The installed system Chrome can satisfy the gate’s executable path preflight via DOOP_TEST_UI_CHROME. The current gate also requires Docker to pull its pinned PostgreSQL and Garage images and run the acceptance service.
-No Docker CLI on PATH. The managed Doop image and private integration gate cannot complete in this environment.
-Original invocation result remains retained. No partial unrelated service setup was launched.

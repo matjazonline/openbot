@@ -1,3 +1,0 @@
-Command: CARGO_INCREMENTAL=0 cargo test --locked --offline --lib workflows::ui::runs
-    Blocking waiting for file lock on build directory
-   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/workflow-viz)

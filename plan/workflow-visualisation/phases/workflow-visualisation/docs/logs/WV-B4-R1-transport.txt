@@ -1,3 +1,0 @@
-Command: scripts/transport-boundary-check.sh
-transport boundary check passed
-Exit status: 0

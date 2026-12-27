@@ -1,2 +1,0 @@
-Command: node --check scripts/tests/workflow-runs.mjs
-Exit status: 0

@@ -1,7 +1,0 @@
-Both selectors restricted to activation summaries. All other browser script bytes match R5.
-"/assets/htmx-2.0.4.min.js" in production router
-"/assets/htmx-ext-sse-2.2.3.js" in production router
-"/assets/app.css" in production router
-"/assets/app.js" in production router
-"/assets/theme-init.js" in production router
-Only import and router registration changed in Rust fixture.

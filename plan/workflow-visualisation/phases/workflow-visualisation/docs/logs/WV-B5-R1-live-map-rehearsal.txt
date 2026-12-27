@@ -1,1 +1,0 @@
-{"scenario":"automatic","path":"automatic","pendingDecision":false,"activationRequests":["/ui/workflow-runs/17f86fc7-698a-4af1-9cb9-1ef7b0c57831/steps/42f2c5f6-f6c0-4ba7-b25b-2c647f7b1c82","/ui/workflow-runs/17f86fc7-698a-4af1-9cb9-1ef7b0c57831/steps/42f2c5f6-f6c0-4ba7-b25b-2c647f7b1c82"],"modeScrollRetained":true,"narrowLayout":{"visible":320,"layout":320}}

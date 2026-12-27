@@ -1,8 +1,0 @@
-Command: python3 scripts/tests/check-runner.py
-..........
-----------------------------------------------------------------------
-Ran 10 tests in 0.258s
-
-OK
-memory image passed: non-root, offline/read-only model, RSS budget, database refusal
-Exit status: 0

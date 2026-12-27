@@ -1,3 +1,0 @@
-after viewer request, old automatic response still alive? true
-superseded exchange still shown while newer pending? first
-after newer arrives first

@@ -1,2 +1,0 @@
-Command: node --check scripts/tests/gmail-batch3-browser.mjs
-Exit status: 0

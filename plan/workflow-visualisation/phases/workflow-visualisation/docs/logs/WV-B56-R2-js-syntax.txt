@@ -1,2 +1,0 @@
-Command: bash -c node --check assets/workflow-runs-exploration.js && node --check scripts/tests/workflow-runs.mjs && node --check scripts/tests/workflow-runs-browser.cjs
-Exit status: 0

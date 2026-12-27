@@ -1,9 +1,0 @@
-Visual inspection of actual Chrome captures from the integrated production application on the disposable local PostgreSQL fixtures.
-
-The 1400 px exact JEV run map shows the taken automatic branch and the bypassed uncertain branch. Check conditions lists department confidence, urgent probability and severity score in their supplied units. Back to map restores the focus ring on Activation 2 · latest in the expanded step, with its neighbourhood visible. See WV-B56-R1-triage-automatic-back-to-map.png.
-
-The real JEV rejection capture shows activation 3, choice:reject, its frozen inputs and the saved Reopen billing investigation output, with Back to map at the top. The injected 503 capture puts Retry in the selected step and leaves the shared error toast hidden. See WV-B56-R1-triage-reject-activation.png and WV-B56-R1-triage-automatic-retry-local.png.
-
-The actual 320 px map fits the viewport in light and dark themes. The real browser report measures both layouts at 320 by 320 and verifies the keyboard-operable stage and focus after swaps. The retained stage captures show the inline outline in place of the desktop drawing. See WV-B56-R1-live-map-320-light.png, WV-B56-R1-live-map-320-dark.png and WV-B56-R1-browser.txt. Desktop light and dark captures show the live drawing and controls in their run context.
-
-The independent reader's first and repeated journeys and captures have separate provenance in the reader reports. The first typed rehearsal exposed the literal supplied field `noul`. The repeated real JEV preview and the real JEV run use urgent probability as the field label.

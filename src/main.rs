@@ -230,7 +230,7 @@ const NO_BACKWARD_COMPATIBILITY_NOTES: &[&str] = &[
     "plan/fix-chat-reply-reconciliation.md",
     "plan/fix-slack-modal-trigger-window.md",
     "plan/.archive/company-workflow-templates/README.md",
-    "plan/workflow-visualisation/README.md",
+    "plan/.archive/workflow-visualisation/README.md",
     "plan/todo.md",
     "plan/fix-full-suite/README.md",
     "plan/.archive/fix-gmail/README.md",

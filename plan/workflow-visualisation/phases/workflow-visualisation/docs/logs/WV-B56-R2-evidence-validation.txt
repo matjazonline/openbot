@@ -1,2 +1,0 @@
-plan/workflow-visualisation/phases/workflow-visualisation/docs/logs/WV-B56-R2.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 3, "PASS": 4}
-1 evidence manifest(s) validated; declared results are not acceptance
