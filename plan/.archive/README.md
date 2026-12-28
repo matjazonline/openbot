@@ -1,5 +1,11 @@
 # Archived plans
 
+## 27 December 2026
+
+| Plan | Implementation | Verification |
+| --- | --- | --- |
+| [Workflow visualisation](workflow-visualisation/README.md) | `37908903` | All six batches accepted. The [final workflow review](workflow-visualisation/phases/workflow-visualisation/docs/REVIEW.md#wv-final-r1) passed. Repository-wide verification remains incomplete. Detailed logs are retained in Git history. |
+
 ## 26 December 2026
 
 | Plan | Implementation | Verification |

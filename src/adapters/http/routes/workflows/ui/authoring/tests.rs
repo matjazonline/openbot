@@ -388,6 +388,70 @@ async fn a_blank_draft_is_created_once_per_key_and_validates_as_a_one_step_graph
 }
 
 #[tokio::test]
+async fn preview_draws_sixty_graph_nodes_and_lists_all_routes_above_the_limit() {
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    for (steps, draws) in [(59, true), (60, false)] {
+        let workflow = Uuid::new_v4();
+        // Waits stay visible in the overview, so this still exercises 60 and 61 drawn nodes.
+        let mut source = example("wait.timer", workflow);
+        let step = source["steps"]["start"].clone();
+        source["steps"] = serde_json::json!({});
+        source["entry"] = serde_json::json!("step-1");
+        for index in 1..=steps {
+            let id = format!("step-{index}");
+            let target = if index == steps {
+                "$end".to_owned()
+            } else {
+                format!("step-{}", index + 1)
+            };
+            source["steps"][&id] = step.clone();
+            source["steps"][&id]["routes"]["success"] = serde_json::json!(target);
+        }
+        let source = source.to_string();
+        f.draft(workflow, "Long workflow", &source).await;
+        let html = f
+            .save(
+                workflow,
+                &[
+                    ("expected_revision", "1"),
+                    ("title", "Long workflow"),
+                    ("description", ""),
+                    ("source", &source),
+                    ("intent", "validate"),
+                ],
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            html.contains("<svg role=\"img\" aria-label=\"Workflow graph:"),
+            draws
+        );
+        let (_, list) = html.split_once("Steps and routes as a list").unwrap();
+        let (list, _) = list.split_once("</ol>").unwrap();
+        assert_eq!(list.matches("<li class=\"py-1\">").count(), steps);
+        for index in 1..=steps {
+            let target = if index == steps {
+                "$end".to_owned()
+            } else {
+                format!("step-{}", index + 1)
+            };
+            let (_, entry) = list
+                .split_once(&format!("<code>step-{index}</code>"))
+                .unwrap();
+            let (entry, _) = entry.split_once("</ul></li>").unwrap();
+            assert!(
+                entry.contains(&format!(
+                    "success</span> → <span class=\"font-mono\">{target}</span>"
+                )),
+                "{entry}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_template_copy_is_keyed_and_a_stale_catalogue_revision_is_refused() {
     let Some(f) = Fixture::new().await else {
         return;

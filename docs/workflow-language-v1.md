@@ -390,6 +390,21 @@ every call; the MCP handler rechecks credential and approval immediately before 
 
 ## Authoring lifecycle commands (library)
 
+After **Save and validate** succeeds, the editor preview leads with the workflow map. A wide
+preview shows a drawing with labelled branches where the labels fit. The route outline always
+shows each choice and its destination using the source identifiers. `$end` identifies workflow
+completion, and a step named `end` keeps its own name. On narrow screens and for graphs above
+the drawing limit, use the vertical outline to follow paths from the entry through outcomes and
+handoffs.
+
+Open a stage to see its steps in order, and open a step to inspect it. The routes stay beside the
+step while its details are open. **Technical details** shows the step's exact identifier and type.
+Use Enter or Space on a disclosure heading to toggle it, or Escape to close the open disclosure
+and return focus to its heading.
+
+The preview keeps publishing and its dependency checks visible. The duplicate step table,
+schemas, and content fingerprint are under **Technical tables and schemas**.
+
 `DefinitionService` saves bounded draft source (including invalid YAML), validates with
 source-located compiler diagnostics, publishes an immutable source/bundle record, and archives.
 Saves and archive require the expected draft revision; creation is insert-only. Publishing

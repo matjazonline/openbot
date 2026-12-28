@@ -4,6 +4,10 @@
 > when needed. Do not add data backfills, dual reads/writes, legacy decoders, compatibility shims,
 > or staged rollouts for existing data.
 
+All six batches were implemented in `37908903` and passed the
+[final workflow review](phases/workflow-visualisation/docs/REVIEW.md#wv-final-r1). The review records the
+remaining repository-wide verification gaps.
+
 ## What a person should see
 
 Open a workflow and understand its purpose, possible outcomes and points of human involvement.
@@ -17,7 +21,7 @@ Keep the same map in both views. Reveal detail where the person is looking.
 | Execution | What happened this time? | Recorded path, current wait or failure, individual attempts and their results |
 | Technical detail | How can I investigate? | Step ID, type, authorised inputs, outputs, errors, receipts and child runs |
 
-Use [ticket triage](../../samples/jev-triage.json) as the first acceptance case. The names
+Use [ticket triage](../../../samples/jev-triage.json) as the first acceptance case. The names
 below illustrate the intended reading order.
 
 ```text
@@ -46,12 +50,12 @@ with the implementation. Confirm each test filter actually selects the intended 
 
 ### 1. Establish one map for preview and runs
 
-1. Start with [workflow_graph](../../src/application/workflow/authoring/graph.rs). It already
+1. Start with [workflow_graph](../../../src/application/workflow/authoring/graph.rs). It already
    derives steps, positions and labelled routes from a validated definition. Keep this as the
    only source of topology. Preserve entry, success, choices, final errors and `$end`.
-2. Trace the two callers of [workflow_graph_view](../../src/adapters/http/pages/workflow_authoring/graph.rs).
-   [Preview](../../src/adapters/http/pages/workflow_authoring/preview.rs) uses the compiled
-   draft. [Run inspection](../../src/adapters/http/routes/workflows/ui/runs/mod.rs) uses the
+2. Trace the two callers of [workflow_graph_view](../../../src/adapters/http/pages/workflow_authoring/graph/mod.rs).
+   [Preview](../../../src/adapters/http/pages/workflow_authoring/preview.rs) uses the compiled
+   draft. [Run inspection](../../../src/adapters/http/routes/workflows/ui/runs/mod.rs) uses the
    bundle pinned to the authorised run. Keep both paths and their existing access checks.
    If a run has no bundle, keep its history available and explain why the map is unavailable.
 3. Add tests for the two triage paths, a join, two choices with the same target, a final
@@ -109,7 +113,7 @@ expansion. Verify a shared destination appears once and a human handoff is never
    technical tables behind disclosure while keeping publication checks and actions visible.
 3. Use the existing page theme tokens, visible focus, text with status icons and keyboard
    navigation. Check both themes, long translated labels, 320 px width and desktop.
-   Update [the authoring guide](../../docs/workflow-language-v1.md) with the shipped behaviour.
+   Update [the authoring guide](../../../docs/workflow-language-v1.md) with the shipped behaviour.
 
 **Focused checks** — run `cargo test --locked --offline workflows::ui::authoring`,
 `npm run build:css` for changed utilities and `npm run check:css`. Extend and run
@@ -118,7 +122,7 @@ a dedicated local server. Exercise expand, collapse, keyboard focus and the publ
 
 ### 5. Show what happened on the same map
 
-1. In [run detail](../../src/adapters/http/pages/workflow_runs/detail.rs), default to **This run**.
+1. In [run detail](../../../src/adapters/http/pages/workflow_runs/detail.rs), default to **This run**.
    Offer **Workflow** to see all possible routes on that same version. Switching views keeps
    the open stage, selected step and scroll position. Preview only needs **Workflow**.
 2. Extend the existing `marks` logic. Use the latest activation for a step's current state,
@@ -149,8 +153,8 @@ does not issue one request per step.
    resolve a wait, switch runs during a pending detail read and reconnect after missed events.
    Prove the latest status wins while unrelated focus and open details survive. Include
    out-of-order reads and an event between render and subscription.
-3. Update [operations](../../docs/workflow-operations.md) and
-   [verification](../../docs/workflow-verification.md). Ask a reader unfamiliar with the
+3. Update [operations](../../../docs/workflow-operations.md) and
+   [verification](../../../docs/workflow-verification.md). Ask a reader unfamiliar with the
    workflow to identify its purpose, both outcomes and who needs to act, then find the
    recorded choice and inspect an attempt without losing their place. Record where they
    hesitate and correct unclear labels before sign-off.
@@ -163,7 +167,7 @@ the dedicated server. Verify desktop and mobile layouts, keyboard use and both t
 
 Run `cargo test --locked --offline --test source_modules` whenever adding or moving Rust files.
 Run `python3 scripts/workflow-sample-boundary.py` for sample changes and the other applicable
-path gates in [scripts/check.sh](../../scripts/check.sh). Once all batches are integrated, run
+path gates in [scripts/check.sh](../../../scripts/check.sh). Once all batches are integrated, run
 `./scripts/check.sh` in full, including formatting, locked offline compilation, fresh migrations,
 database-backed tests and browser checks. Run `trail check` before review. Record failures,
 skips, fixes and reruns. Claim full verification only when all required checks have passed.

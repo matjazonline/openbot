@@ -2,10 +2,10 @@
 //! the resource slots, the schemas, the agents' frozen capabilities and tools — and the form
 //! that publishes exactly this revision with exactly these selections.
 use super::*;
-use crate::application::workflow::authoring::workflow_graph;
+use crate::application::workflow::authoring::{END_NODE, workflow_graph};
 use crate::application::workflow::publication::{PublishedBundle, ToolKind};
 use crate::application::workflow::registry::ModelStep;
-use crate::domain::workflow::{Binding, Routes, TransitionTarget};
+use crate::domain::workflow::{Binding, Routes, TransitionTarget, WorkflowDefinition};
 use std::collections::BTreeMap;
 
 pub struct PreviewView<'a> {
@@ -23,16 +23,19 @@ pub struct PreviewView<'a> {
     pub disappearing: &'a crate::application::workflow::authoring::DisappearingPracticesSummary,
 }
 
+fn target_text(target: &TransitionTarget) -> &str {
+    match target {
+        TransitionTarget::Step(step) => step.as_str(),
+        TransitionTarget::End => END_NODE,
+    }
+}
+
 fn routes_text(routes: &Routes) -> String {
-    let target = |target: &TransitionTarget| match target {
-        TransitionTarget::Step(step) => step.as_str().to_owned(),
-        TransitionTarget::End => "end".to_owned(),
-    };
     match routes {
-        Routes::Success(next) => format!("success → {}", target(next)),
+        Routes::Success(next) => format!("success → {}", target_text(next)),
         Routes::Choices(choices) => choices
             .iter()
-            .map(|(choice, next)| format!("{} → {}", choice.as_str(), target(next)))
+            .map(|(choice, next)| format!("{} → {}", choice.as_str(), target_text(next)))
             .collect::<Vec<_>>()
             .join(", "),
     }
@@ -41,10 +44,10 @@ fn routes_text(routes: &Routes) -> String {
 fn schema_section(label: &str, schema: Option<&serde_json::Value>) -> String {
     match schema {
         None => format!(
-            r#"<details class="text-sm"><summary class="cursor-pointer">{label}: not declared</summary></details>"#
+            r#"<details class="text-sm" data-workflow-disclosure><summary>{label}: not declared</summary></details>"#
         ),
         Some(schema) => format!(
-            r#"<details class="text-sm"><summary class="cursor-pointer">{label}</summary>{}</details>"#,
+            r#"<details class="text-sm" data-workflow-disclosure><summary>{label}</summary>{}</details>"#,
             json_block(schema)
         ),
     }
@@ -288,11 +291,8 @@ fn frozen_tools(bundle: &PublishedBundle) -> String {
     )
 }
 
-pub fn workflow_preview(view: &PreviewView<'_>) -> String {
-    let compiled = view.bundle.compiled();
-    let definition = compiled.graph().definition();
-    let graph = workflow_graph(definition);
-    let steps: String = definition
+fn preview_steps(definition: &WorkflowDefinition) -> String {
+    definition
         .steps
         .iter()
         .map(|(id, step)| {
@@ -304,12 +304,15 @@ pub fn workflow_preview(view: &PreviewView<'_>) -> String {
                 error = step
                     .final_error
                     .as_ref()
-                    .map(|target| escape_html_text(&routes_text(&Routes::Success(target.clone())).replace("success", "error")))
+                    .map(|target| format!("error → {}", escape_html_text(target_text(target))))
                     .unwrap_or_default(),
             )
         })
-        .collect();
-    let resources = if definition.resources.is_empty() {
+        .collect()
+}
+
+fn preview_resources(definition: &WorkflowDefinition) -> String {
+    if definition.resources.is_empty() {
         r#"<p class="text-sm opacity-70">No resource slots: bindings need no resources.</p>"#
             .to_owned()
     } else {
@@ -327,10 +330,13 @@ pub fn workflow_preview(view: &PreviewView<'_>) -> String {
             })
             .collect();
         format!(
-            r#"<table class="table table-xs"><thead class="text-base-content"><tr><th>Slot</th><th>Kind</th><th>Contract</th><th>Requirement</th></tr></thead><tbody>{rows}</tbody></table><p class="text-xs opacity-70">Choose a company resource for each required slot before activating the binding.</p>"#
+            r#"<div class="overflow-x-auto"><table class="table table-xs"><thead class="text-base-content"><tr><th>Slot</th><th>Kind</th><th>Contract</th><th>Requirement</th></tr></thead><tbody>{rows}</tbody></table></div><p class="text-xs opacity-70">Choose a company resource for each required slot before activating the binding.</p>"#
         )
-    };
-    let disappearing_html = if view.disappearing.groups.is_empty() {
+    }
+}
+
+fn practice_selections(view: &PreviewView<'_>) -> String {
+    if view.disappearing.groups.is_empty() {
         String::new()
     } else {
         let mut rows = String::new();
@@ -380,39 +386,46 @@ pub fn workflow_preview(view: &PreviewView<'_>) -> String {
                 {rows}
             </div>"#
         )
-    };
+    }
+}
+
+pub fn workflow_preview(view: &PreviewView<'_>) -> String {
+    let compiled = view.bundle.compiled();
+    let definition = compiled.graph().definition();
+    let graph = workflow_graph(definition);
     format!(
         r##"<section id="workflow-preview" class="mt-6 space-y-5 rounded-box border border-base-300 p-4" aria-labelledby="workflow-preview-title">
+            <h3 id="workflow-preview-title" class="text-lg font-semibold"><span aria-hidden="true" class="text-success">✓</span> Revision {revision} is valid</h3>
+            <div class="space-y-2"><h4 class="font-semibold">Workflow map</h4>{graph}</div>
             <form hx-post="/ui/workflows/{workflow}/publish?company_id={company_id}"
                 hx-target="#workflow-pane" hx-swap="outerHTML"
                 hx-disabled-elt="find button[type='submit']" class="space-y-3">
-                <div class="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                        <h3 id="workflow-preview-title" class="text-lg font-semibold">Revision {revision} is valid</h3>
-                        <p class="font-mono text-xs opacity-60">content {hash}</p>
-                    </div>
                     <input type="hidden" name="expected_revision" value="{revision}">
                     <input type="hidden" name="command_key" value="{key}">
                     <input type="hidden" name="previewed_dependencies" value="{dependencies}">
                     {selections}
+                    {disappearing_html}
                     <button type="submit" class="btn btn-primary">
                         <span class="loading loading-spinner loading-sm hidden [.htmx-request_&]:inline-block"></span>
                         <span class="[.htmx-request_&]:hidden">Publish revision {revision}</span>
                         <span class="hidden [.htmx-request_&]:inline">Publishing…</span>
                     </button>
-                </div>
-                {disappearing_html}
             </form>
             <p class="text-xs opacity-70">Publishing creates an immutable version. It does not activate it or move any binding: bindings keep their versions until you reconfigure them.</p>
-            <div class="space-y-2"><h4 class="font-semibold">Graph</h4>{graph}</div>
-            <div class="space-y-2"><h4 class="font-semibold">Steps</h4>
-                <div class="overflow-x-auto"><table class="table table-xs"><thead class="text-base-content"><tr><th>Step</th><th>Type</th><th>Routes</th><th>After retries</th></tr></thead><tbody>{steps}</tbody></table></div></div>
             <div class="space-y-2"><h4 class="font-semibold">Resource slots</h4>{resources}</div>
             {sheets}
-            <div class="space-y-1"><h4 class="font-semibold">Schemas</h4>{input}{params}{output}</div>
             {capabilities}
             {connections}
             {tools}
+            <details data-workflow-disclosure>
+                <summary>Technical tables and schemas</summary>
+                <div class="space-y-2">
+                    <p class="break-all font-mono text-xs opacity-70">content {hash}</p>
+                    <h4 class="font-semibold">Steps</h4>
+                    <div class="overflow-x-auto"><table class="table table-xs"><thead class="text-base-content"><tr><th>Step</th><th>Type</th><th>Routes</th><th>After retries</th></tr></thead><tbody>{steps}</tbody></table></div>
+                    <h4 class="font-semibold">Schemas</h4>{input}{params}{output}
+                </div>
+            </details>
         </section>"##,
         company_id = view.company_id,
         workflow = view.workflow,
@@ -421,7 +434,10 @@ pub fn workflow_preview(view: &PreviewView<'_>) -> String {
         key = Uuid::new_v4(),
         dependencies = dependency_digest(view.bundle),
         selections = view.selections.hidden_fields(),
-        graph = workflow_graph_view(&graph, &BTreeMap::new()),
+        graph = workflow_graph_view(&graph, &BTreeMap::new(), Some(compiled)),
+        steps = preview_steps(definition),
+        resources = preview_resources(definition),
+        disappearing_html = practice_selections(view),
         input = schema_section("Input", definition.input_schema.as_ref()),
         params = schema_section("Binding parameters", definition.parameter_schema.as_ref()),
         output = schema_section("Output", definition.output_schema.as_ref()),

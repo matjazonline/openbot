@@ -844,16 +844,22 @@ pub(crate) const REQUEST_ERROR_SCRIPT: &str = r##"
             return status ? status + ' — ' + body : body;
         }
 
+        function showUnhandledRequestError(event, message) {
+            var source = event.detail && event.detail.elt;
+            if (source && source.matches && source.matches('[data-request-error="local"]')) return;
+            showRequestError(message);
+        }
+
         document.body.addEventListener('htmx:responseError', function (event) {
-            showRequestError(requestErrorMessage(event.detail && event.detail.xhr));
+            showUnhandledRequestError(event, requestErrorMessage(event.detail && event.detail.xhr));
         });
 
-        document.body.addEventListener('htmx:sendError', function () {
-            showRequestError('Network error — the server could not be reached.');
+        document.body.addEventListener('htmx:sendError', function (event) {
+            showUnhandledRequestError(event, 'Network error — the server could not be reached.');
         });
 
-        document.body.addEventListener('htmx:timeout', function () {
-            showRequestError('The request timed out. Try again.');
+        document.body.addEventListener('htmx:timeout', function (event) {
+            showUnhandledRequestError(event, 'The request timed out. Try again.');
         });
 
         document.body.addEventListener('htmx:swapError', function () {
@@ -991,7 +997,7 @@ fn model_presets_json() -> String {
 
 pub(crate) fn application_javascript() -> String {
     format!(
-        "var CHIP_SELECTED_MARK = {selected:?};\nvar CHIP_ADD_MARK = {add:?};\nvar AGENT_REPLIED_MARK = {replied:?};\nvar MODEL_PRESETS = {model_presets};\n{app}\n{legacy}\n{mailbox}\n{local}\n{skeletons}\n{schedules}\n{agents}\n{agent_authoring}\n{local_agent_profile}\n{channels}\n{library}\n{delegation}\n{request_errors}\n{button_busy}\n{run_counts}\n{workflow_editor}\n{workflow_agent_picker}\n{workflow_runs}\n{thread_history}\n{room_composer}\n{departments}",
+        "var CHIP_SELECTED_MARK = {selected:?};\nvar CHIP_ADD_MARK = {add:?};\nvar AGENT_REPLIED_MARK = {replied:?};\nvar MODEL_PRESETS = {model_presets};\n{app}\n{legacy}\n{mailbox}\n{local}\n{skeletons}\n{schedules}\n{agents}\n{agent_authoring}\n{local_agent_profile}\n{channels}\n{library}\n{delegation}\n{request_errors}\n{button_busy}\n{run_counts}\n{workflow_editor}\n{workflow_agent_picker}\n{workflow_runs}\n{workflow_exploration}\n{thread_history}\n{room_composer}\n{departments}",
         selected = icon(Icon::Check, BUTTON_ICON),
         add = icon(Icon::Plus, BUTTON_ICON),
         replied = icon(Icon::Check, BUTTON_ICON),
@@ -1014,6 +1020,7 @@ pub(crate) fn application_javascript() -> String {
         workflow_editor = super::workflow_authoring::WORKFLOW_EDITOR_SCRIPT,
         workflow_agent_picker = super::workflow_authoring::WORKFLOW_AGENT_PICKER_SCRIPT,
         workflow_runs = super::workflow_runs::WORKFLOW_RUNS_SCRIPT,
+        workflow_exploration = include_str!("../../../../assets/workflow-runs-exploration.js"),
         thread_history = super::thread_activity::THREAD_HISTORY_SCRIPT,
         room_composer = super::room_composer::ROOM_COMPOSER_SCRIPT,
         departments = super::department_workspace::DEPARTMENT_WORKSPACE_SCRIPT,

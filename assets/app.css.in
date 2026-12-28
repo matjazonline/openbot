@@ -2,6 +2,48 @@
 @plugin "daisyui";
 @source "../src/**/*.rs";
 
+.workflow-map {container-type:inline-size;min-width:0;overflow-wrap:anywhere}
+.workflow-map-drawing svg {display:block;margin-inline:auto;max-width:none}
+.workflow-map-action-box {display:grid;align-content:center;height:100%}
+.workflow-map-action {
+    display:-webkit-box;
+    -webkit-box-orient:vertical;
+    -webkit-line-clamp:2;
+    overflow:hidden;
+    overflow-wrap:anywhere;
+    color:var(--color-base-content);
+    text-align:center;
+    font-size:13px;
+    line-height:15px;
+    font-weight:600;
+}
+.workflow-stage-start {display:inline-block;max-inline-size:100%}
+@container (max-width:38rem) {
+    .workflow-map-drawing {display:none}
+}
+[data-workflow-disclosure] > summary {
+    cursor:pointer;
+    padding:.3rem .25rem;
+    border-radius:var(--radius-field);
+}
+[data-workflow-disclosure] > summary:focus-visible {
+    outline:2px solid var(--color-primary);
+    outline-offset:2px;
+}
+
+[data-workflow-mode][aria-pressed="true"] {background:var(--color-primary);color:var(--color-primary-content)}
+[data-workflow-view="run"] path[data-workflow-route="traversed"] {
+    stroke:var(--color-primary)!important;opacity:1!important;stroke-width:3;
+}
+[data-workflow-view="run"] :is(path,[data-workflow-branch-label])[data-workflow-route="bypassed"] {opacity:.25!important}
+[data-workflow-view="run"] [data-workflow-branch-label][data-workflow-route="traversed"] rect {
+    stroke:var(--color-primary)!important;stroke-opacity:1!important;stroke-width:2;
+}
+[data-workflow-view="run"] li[data-workflow-route="traversed"] {font-weight:600}
+.workflow-route-badge {font-weight:500;margin-inline-start:.25rem}
+[data-workflow-view="workflow"] .workflow-route-badge {visibility:hidden}
+
+
 /* Department workspaces use the shared theme and field tokens in both shells. */
 .dw-workspace {flex:1;min-width:0;overflow:auto;padding:1.5rem 1.75rem 2rem;background:var(--color-base-200);color:var(--color-base-content)}
 .dw-heading,.dw-controls,.dw-controls form,.dw-card-top,.dw-inspector-heading,.dw-person,.dw-directory-name,.dw-map-controls {display:flex;align-items:center;gap:.75rem}

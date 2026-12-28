@@ -23,7 +23,8 @@ try {
     }, { timeout: 12000 }).toContain(state);
   }
   async function openStep(name) {
-    await runBody.locator('summary').filter({ has: page.getByText(name, { exact: true }) }).click();
+    await runBody.locator('details[data-run-execution] > summary')
+      .filter({ has: page.getByText(name, { exact: true }) }).click();
   }
   async function start(label = 'Start', confirm = false) {
     const previous = page.url();
@@ -132,7 +133,8 @@ try {
     await baseline.route('**/*', route => route.request().url().startsWith(origin) ? route.continue() : route.abort());
     await baseline.goto(replyUrl);
     const oldBody = baseline.locator('#run-body');
-    await oldBody.locator('summary').filter({ has: baseline.getByText('save', { exact: true }) }).click();
+    await oldBody.locator('details[data-run-execution] > summary')
+      .filter({ has: baseline.getByText('save', { exact: true }) }).click();
     await expect(oldBody).toContainText('Canary reply body for Thursday');
     await baseline.evaluate(() => {
       for (const element of document.querySelectorAll('[hx-history="false"]')) {

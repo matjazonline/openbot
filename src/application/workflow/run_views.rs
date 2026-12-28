@@ -35,6 +35,8 @@ pub struct Lineage {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChildRun {
     pub run: RunId,
+    pub association: super::RelatedAssociation,
+    pub payload_visible: bool,
     pub dependency: Option<WorkflowVersionSelection>,
     pub state: String,
     pub waiting_reason: Option<String>,
@@ -85,6 +87,8 @@ pub struct RunView {
     pub dependencies: Option<RunDependencies>,
     pub calls: CallProvenancePage,
     pub detail: RunDetail,
+    /// The saved execution attributed to the run’s terminal outcome, when known.
+    pub terminal_execution: Option<Uuid>,
     pub workflow_title: String,
     pub draft_revision: u64,
     pub channel_name: Option<String>,

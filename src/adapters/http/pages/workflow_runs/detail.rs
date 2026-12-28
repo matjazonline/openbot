@@ -153,9 +153,9 @@ pub fn run_pane(view: &RunPaneView<'_>) -> String {
 
 /// The run itself, reloaded in place on the stream's `run-<id>` and `resync` wake-ups and, while
 /// a step is running, on its periodic `tick` (step progress inside a run does not notify; a
-/// waiting run moves only through a change that does). Finished steps keep their place, and an
-/// open one stays open, across those reloads; so do an unfinished step and a reconciliation form
-/// (typed note included) while the run's revision is the one they were drawn at.
+/// waiting run moves only through a change that does). The client restores open step identities
+/// against each new body. Reconciliation forms carry their notes across reloads while their
+/// revision is current.
 ///
 /// The reload is issued by an empty leaf syncing on `#run-body`, never by the body itself: htmx
 /// inherits `hx-sync`, so on the body it would put the controls' writes in the reloads' replace
@@ -166,14 +166,14 @@ pub fn run_body(view: &RunPaneView<'_>) -> String {
     let summary = &run.detail.summary;
     let (company_id, id) = (view.company_id, summary.run.as_uuid());
     format!(
-        r##"<div id="run-body" hx-history="false" class="flex min-h-0 flex-1 flex-col">
+        r##"<div id="run-body" hx-history="false" data-run-id="{id}" data-run-company="{company_id}" data-run-visibility="{visibility}" class="flex min-h-0 flex-1 flex-col">
             <span hidden hx-get="/ui/workflow-runs/{id}?company_id={company_id}&amp;part=body" hx-trigger="sse:run-{id}, sse:resync{tick}{child_wakes}"
                 hx-target="#run-body" hx-swap="outerHTML" hx-sync="#run-body:replace" hx-include="#run-epoch"></span>
             <div class="border-b border-base-300 px-4 py-4 sm:px-6">
                 <div class="flex flex-wrap items-center gap-2"><h2 class="min-w-0 truncate text-xl font-bold">{title}</h2>{state}</div>
                 <p class="mt-1 text-xs opacity-70">Run <span class="font-mono">{short}</span> · revision {revision} · started {created} · deadline {deadline}</p>
             </div>
-            <div class="flex-1 space-y-6 overflow-y-auto px-4 py-4 sm:px-6">
+            <div data-run-scroll class="flex-1 space-y-6 overflow-y-auto px-4 py-4 sm:px-6">
                 {called_by}
                 {facts}
                 {response}
@@ -186,10 +186,15 @@ pub fn run_body(view: &RunPaneView<'_>) -> String {
                 {actions}
                 {children}
                 {channel_calls}
-                <section class="space-y-2"><details><summary class="cursor-pointer font-semibold">Input and parameters</summary>
+                <section class="space-y-2"><details data-run-disclosure="inputs"><summary class="cursor-pointer font-semibold">Input and parameters</summary>
                     <p class="mt-2 text-xs opacity-70">Input</p>{input}<p class="text-xs opacity-70">Parameters</p>{params}</details></section>
             </div>
         </div>"##,
+        visibility = if run.payload_restricted {
+            "restricted"
+        } else {
+            "visible"
+        },
         tick = if summary.state == "running" {
             ", sse:tick"
         } else {
@@ -371,7 +376,7 @@ fn controls(view: &RunPaneView<'_>) -> String {
                 hx-disabled-elt="find button"{confirm}>
                 <input type="hidden" name="expected_revision" value="{revision}">
                 <input type="hidden" name="command_key" value="{key}">
-                <button type="submit" class="btn btn-sm {class}">{label}</button></form>"##,
+                <button type="submit" class="btn btn-sm {class}" data-run-control="{action}">{label}</button></form>"##,
             confirm = confirm
                 .map(|text| format!(r#" hx-confirm="{}""#, escape_html_attr(&text)))
                 .unwrap_or_default(),
@@ -612,23 +617,15 @@ fn steps(view: &RunPaneView<'_>) -> String {
                 (Some(_), None) => "running or waiting".to_owned(),
                 (None, None) => "queued".to_owned(),
             };
-            // A finished step no longer changes, so a reload keeps the one already shown; an
-            // unfinished one is kept while the run has not moved since it was drawn.
-            let preserved = if view.run.payload_restricted {
-                String::new()
-            } else if execution.completed_at.is_some() {
-                format!(r#" id="run-step-{}" hx-preserve="true""#, execution.execution)
-            } else {
-                format!(
-                    r#" id="run-step-{}-r{}" hx-preserve="true""#,
-                    execution.execution, summary.revision
-                )
-            };
             format!(
-                r##"<li><details{preserved} class="rounded-box border border-base-300 p-2">
+                r##"<li><details data-run-execution="{execution}" class="rounded-box border border-base-300 p-2">
                     <summary class="cursor-pointer text-sm"><span class="font-mono font-semibold">{step}</span> · activation {activation} · {state}{route}</summary>
-                    <div class="mt-2" hx-get="/ui/workflow-runs/{id}/steps/{execution}?company_id={company_id}"
-                        hx-trigger="toggle from:closest details once" hx-swap="innerHTML"><p class="text-xs opacity-70">Loading…</p></div>
+                    <button class="link mt-1 text-xs" type="button" data-run-map-back hidden>Back to map</button>
+                    <div class="mt-2" data-run-step-body data-request-error="local" hx-get="/ui/workflow-runs/{id}/steps/{execution}?company_id={company_id}"
+                        hx-trigger="load-run-step" hx-sync="this:drop" hx-request='{{"timeout":15000}}' hx-swap="innerHTML">
+                        <p class="text-xs opacity-70" data-run-step-status role="status">Loading step details…</p>
+                        <button class="btn btn-sm" type="button" data-run-step-retry hidden>Retry</button>
+                    </div>
                 </details></li>"##,
                 step = escape_html_text(&execution.step),
                 activation = execution.activation,
@@ -644,6 +641,14 @@ fn steps(view: &RunPaneView<'_>) -> String {
     format!(
         r#"<section class="space-y-2"><h3 class="font-semibold">Steps</h3><p class="text-xs opacity-70">Newest first. Open a step for what it froze, what it produced, its model calls, receipts and children.</p><ul class="space-y-2">{rows}</ul></section>"#
     )
+}
+
+pub(super) fn related_child_link(company: Uuid, child: Uuid, access: &super::CallAccess) -> String {
+    if access.runs.contains(&child) {
+        run_link(company, child)
+    } else {
+        format!(r#"<span class="font-mono">{}</span>"#, short_id(child))
+    }
 }
 
 fn waits(view: &RunPaneView<'_>) -> String {
@@ -662,7 +667,7 @@ fn waits(view: &RunPaneView<'_>) -> String {
                     r#" · <a class="link" href="/ui/workflow-decisions/{decision}">decision {}</a>"#,
                     short_id(decision)
                 ),
-                (None, Some(child)) => format!(" · child run {}", run_link(company_id, child.as_uuid())),
+                (None, Some(child)) => format!(" · child run {}", related_child_link(company_id, child.as_uuid(), view.calls)),
                 (None, None) => String::new(),
             };
             format!(
@@ -819,11 +824,11 @@ fn children(view: &RunPaneView<'_>) -> String {
         .map(|child| {
             format!(
                 r#"<li class="py-1 text-sm">{link} {state} · step <span class="font-mono">{step}</span>{round}{call}{dependency}</li>"#,
-                dependency = child.dependency.as_ref().map(|selected| format!(
+                dependency = child.dependency.as_ref().filter(|_| view.calls.runs.contains(&child.run.as_uuid())).map(|selected| format!(
                     "<p class=\"break-all text-xs\">Workflow {} · version {}</p>",
                     selected.workflow_id.as_uuid(), selected.version_id.as_uuid()
                 )).unwrap_or_default(),
-                link = run_link(company_id, child.run.as_uuid()),
+                link = related_child_link(company_id, child.run.as_uuid(), view.calls),
                 state = run_state_badge(&child.state, child.waiting_reason.as_deref()),
                 step = escape_html_text(child.step.as_deref().unwrap_or("?")),
                 round = child

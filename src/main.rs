@@ -261,6 +261,7 @@ async fn run_credential_rotation() -> anyhow::Result<()> {
 
 /// Every file carrying the "No backward compatibility" note, logged at startup.
 const NO_BACKWARD_COMPATIBILITY_NOTES: &[&str] = &[
+    "plan/improve-3d/README.md",
     "plan/external-knowledge-mem/README.md",
     "plan/external-knowledge-mem/01-authority-and-policy.md",
     "plan/external-knowledge-mem/02-oauth-and-connected-apps.md",
@@ -281,7 +282,7 @@ const NO_BACKWARD_COMPATIBILITY_NOTES: &[&str] = &[
     "plan/fix-chat-reply-reconciliation.md",
     "plan/fix-slack-modal-trigger-window.md",
     "plan/.archive/company-workflow-templates/README.md",
-    "plan/workflow-visualisation/README.md",
+    "plan/.archive/workflow-visualisation/README.md",
     "plan/todo.md",
     "plan/fix-full-suite/README.md",
     "plan/.archive/fix-gmail/README.md",

@@ -70,6 +70,10 @@ async fn controls_act_at_the_revision_seen_and_say_what_they_did() {
     assert_eq!(state, "failed");
     let pane = f.pane(f.owner, failing).await.unwrap();
     assert!(pane.contains("Retry failed step") && pane.contains("not a new revision"));
+    assert!(
+        pane.contains(r#"<span aria-hidden="true">×</span>failed"#),
+        "{pane}"
+    );
     let retried = retry(
         f.ui(f.owner),
         Path(failing),
@@ -125,12 +129,16 @@ async fn an_uncertain_action_is_annotated_from_the_pane_and_its_step_shows_the_a
         .unwrap();
     assert!(shown.contains("waiting on reconciliation"), "{shown}");
     assert!(
+        shown.contains(r#"<span aria-hidden="true">!</span>blocked"#),
+        "{shown}"
+    );
+    assert!(
         shown.contains("Reconciliation needed for a remote action ("),
         "the timeline lists the run's reconciliation record: {shown}"
     );
     // A waiting run moves only through a change that notifies, so its body takes no tick; the
     // form, typed note included, and the unfinished step are kept across a reload in the same
-    // epoch while the revision holds (F022).
+    // epoch while the revision holds (F022). The open execution has its own stable identity.
     assert!(shown.contains(&format!(
         r#"hx-trigger="sse:run-{}, sse:resync""#,
         action.run
@@ -144,10 +152,7 @@ async fn an_uncertain_action_is_annotated_from_the_pane_and_its_step_shows_the_a
         shown.contains(&format!(r#"<details id="{form_id}" hx-preserve="true""#)),
         "{shown}"
     );
-    assert!(shown.contains(&format!(
-        r#"id="run-step-{}-r{revision}" hx-preserve="true""#,
-        action.execution
-    )));
+    assert!(shown.contains(&format!(r#"data-run-execution="{}""#, action.execution)));
     let redrawn = text(
         pane(
             ui(),

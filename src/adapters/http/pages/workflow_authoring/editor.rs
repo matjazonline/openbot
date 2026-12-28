@@ -191,6 +191,7 @@ pub fn workflow_editor(view: &EditorView<'_>) -> String {
             </label>
             <label class="fieldset">
                 <span class="fieldset-legend">Source (YAML)</span>
+                <span class="text-xs opacity-70">Choose Save and validate to see the workflow map.</span>
                 <textarea id="workflow-source" class="textarea w-full font-mono text-xs" name="source" rows="28"
                     spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"
                     aria-describedby="workflow-source-help"{disabled}>
@@ -572,6 +573,16 @@ document.addEventListener('click', function (event) {
     field.setSelectionRange(start, start + lines[wanted - 1].length);
     var lineHeight = parseFloat(getComputedStyle(field).lineHeight) || 16;
     field.scrollTop = Math.max(0, (wanted - 3) * lineHeight);
+});
+document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    var disclosure = event.target.closest('details[data-workflow-disclosure][open]');
+    if (!disclosure) return;
+    var opener = disclosure.querySelector(':scope > summary');
+    if (!opener) return;
+    event.preventDefault();
+    disclosure.open = false;
+    opener.focus();
 });
 function workflowEditorDirty() {
     return document.querySelector('form[data-workflow-editor][data-dirty]');

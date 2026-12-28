@@ -52,6 +52,28 @@ and its spend against its total cap, and, once chosen, its status by department 
 goal (`goal_id`, offered only for goals the viewer may see); the JSON run listing has no goal
 filter.
 
+### Read a workflow map
+
+In the workflow editor, choose **Save and validate** to see the map below the editor
+controls. Open an action or a decision to see its authored routes and, for an
+authorised reader, the rule's checks.
+The list under the drawing is available at every width, including on phones. A stage
+can group several consecutive actions. Open it to see their individual steps.
+
+Open a run to see its saved workflow version. **This run** shows the recorded routes
+and current step states. **Workflow** shows the possible routes on that same version.
+A pending decision is still waiting for a choice. A bypassed route is an alternative to
+the recorded route. A stopped step did not finish. An alert below a closed stage opens
+the step that needs attention.
+
+Open a map step and choose an activation to load its saved details, including any
+available worker attempts. **Back to map** returns to the activation link. Open stages,
+steps, attempts and tool disclosures stay open as the same run refreshes. The pane reads
+step details and an open agent history again for the current viewer. It clears an
+inspected exchange if the viewer loses access. Keyboard focus returns to the same
+control or disclosure if it is still available and the reader has not moved focus.
+The timeline, decision links and authorised controls are in the same run pane.
+
 Use the company Workflows/Runs page to filter failures/waits and open the exact run, execution,
 action and decision. The authenticated read API is
 `GET /api/companies/{company_id}/workflow-runs/{run_id}`; list runs under the same prefix at

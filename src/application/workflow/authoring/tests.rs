@@ -1,7 +1,7 @@
 use super::*;
 use crate::adapters::workflow_source::{WorkflowSourceDecoder, decode};
 use crate::application::workflow::compiler::parse_workflow;
-use crate::application::workflow::registry::TYPES;
+use crate::application::workflow::registry::{self, TYPES};
 use crate::domain::workflow::{VersionId, validate};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -73,6 +73,203 @@ fn a_branching_graph_places_siblings_side_by_side() {
 }
 
 #[test]
+fn the_graph_keeps_a_join_and_each_named_or_final_error_route() {
+    let catalogue =
+        |kind| serde_json::from_str::<Value>(&registry::example(kind).unwrap().source).unwrap();
+    let mut source = catalogue("decision.rule");
+    let mut work = catalogue("data.map")["steps"]["start"].clone();
+    work["routes"] = json!({"success": "join"});
+    source["steps"]["start"]["routes"] = json!({
+        "choices": {"continue": "work", "revise": "work"},
+        "error": "join"
+    });
+    source["steps"]["work"] = work;
+    source["steps"]["join"] = catalogue("data.map")["steps"]["start"].clone();
+
+    let graph = workflow_graph(&definition(&source.to_string()));
+    let order = ["start", "work", "join", END_NODE];
+    assert_eq!(
+        graph
+            .nodes
+            .iter()
+            .map(|node| node.id.as_str())
+            .collect::<Vec<_>>(),
+        order
+    );
+    assert!(graph.node("start").unwrap().entry);
+    assert_eq!(order.map(|id| graph.node(id).unwrap().layer), [0, 1, 2, 3]);
+    use GraphEdgeKind::{Choice, Error, Success};
+    assert_eq!(
+        graph.edges,
+        [
+            GraphEdge {
+                from: "join".into(),
+                to: END_NODE.into(),
+                label: "success".into(),
+                kind: Success,
+            },
+            GraphEdge {
+                from: "start".into(),
+                to: "work".into(),
+                label: "continue".into(),
+                kind: Choice,
+            },
+            GraphEdge {
+                from: "start".into(),
+                to: "work".into(),
+                label: "revise".into(),
+                kind: Choice,
+            },
+            GraphEdge {
+                from: "start".into(),
+                to: "join".into(),
+                label: "error".into(),
+                kind: Error,
+            },
+            GraphEdge {
+                from: "work".into(),
+                to: "join".into(),
+                label: "success".into(),
+                kind: Success,
+            },
+        ]
+    );
+}
+
+#[test]
+fn the_graph_for_a_single_step_contains_both_entry_and_end() {
+    let source = registry::example("data.map").unwrap().source;
+    let graph = workflow_graph(&definition(&source));
+    assert_eq!(graph.nodes.len(), 2);
+    assert!(graph.node("start").unwrap().entry);
+    assert_eq!(graph.node(END_NODE).unwrap().layer, 1);
+    assert_eq!(
+        graph.edges,
+        [GraphEdge {
+            from: "start".into(),
+            to: END_NODE.into(),
+            label: "success".into(),
+            kind: GraphEdgeKind::Success,
+        }]
+    );
+}
+
+fn chain_source(steps: usize) -> Value {
+    let mut source: Value =
+        serde_json::from_str(&registry::example("data.map").unwrap().source).unwrap();
+    let template = source["steps"]["start"].clone();
+    source["entry"] = json!("step-0");
+    source["steps"] = json!({});
+    for index in 0..steps {
+        let id = format!("step-{index}");
+        let target = if index + 1 == steps {
+            END_NODE.to_owned()
+        } else {
+            format!("step-{}", index + 1)
+        };
+        source["steps"][&id] = template.clone();
+        source["steps"][&id]["routes"]["success"] = json!(target);
+    }
+    source
+}
+
+#[test]
+fn stages_keep_short_chains_expanded_and_fold_long_chains_in_route_order() {
+    let short = workflow_graph(&definition(&chain_source(6).to_string()));
+    let projection = workflow_stages(&short);
+    assert!(projection.groups.is_empty());
+    assert_eq!(projection.overview.as_ref(), &short);
+
+    let long = workflow_graph(&definition(&chain_source(50).to_string()));
+    let projection = workflow_stages(&long);
+    assert_eq!(projection.overview.nodes.len(), 2);
+    assert_eq!(projection.overview.layers, 2);
+    assert!(projection.overview.node("step-0").unwrap().entry);
+    assert_eq!(projection.groups.len(), 1);
+    assert_eq!(
+        projection.groups["step-0"],
+        long.nodes.iter().take(50).collect::<Vec<_>>(),
+    );
+    assert_eq!(long.edges.len(), 50);
+    assert_eq!(
+        projection.overview.edges,
+        [GraphEdge {
+            from: "step-0".into(),
+            to: END_NODE.into(),
+            label: "success".into(),
+            kind: GraphEdgeKind::Success,
+        }],
+    );
+}
+
+#[test]
+fn stages_stop_at_distinct_error_join_and_effect_boundaries() {
+    let mut source = chain_source(13);
+    for (id, kind) in [
+        ("step-5", "wait.event"),
+        ("step-6", "memory.save"),
+        ("step-7", "workflow.call"),
+    ] {
+        let example: Value =
+            serde_json::from_str(&registry::example(kind).unwrap().source).unwrap();
+        let next = source["steps"][id]["routes"]["success"].clone();
+        source["steps"][id] = example["steps"]["start"].clone();
+        source["steps"][id]["routes"]["success"] = next;
+    }
+    source["steps"]["step-8"]["type"] = json!("unrecognized.effect");
+    source["steps"]["step-4"]["routes"]["error"] = json!("recover");
+    let template = source["steps"]["step-0"].clone();
+    for index in 0..4 {
+        let id = if index == 0 {
+            "recover".to_owned()
+        } else {
+            format!("recover-{index}")
+        };
+        let next = if index == 3 {
+            "step-12".to_owned()
+        } else {
+            format!("recover-{}", index + 1)
+        };
+        source["steps"][&id] = template.clone();
+        source["steps"][&id]["routes"]["success"] = json!(next);
+    }
+
+    let graph = workflow_graph(&definition(&source.to_string()));
+    let projection = workflow_stages(&graph);
+    for id in [
+        "step-4", "step-5", "step-6", "step-7", "step-8", "recover", "step-12",
+    ] {
+        assert!(projection.overview.node(id).is_some(), "{id}");
+        assert!(!projection.groups.contains_key(id), "{id}");
+    }
+    assert_eq!(
+        projection.groups.keys().copied().collect::<Vec<_>>(),
+        ["recover-1", "step-0", "step-9"]
+    );
+    assert_eq!(projection.groups["step-0"].len(), 4);
+    assert_eq!(projection.groups["recover-1"].len(), 3);
+    assert_eq!(projection.groups["step-9"].len(), 3);
+    assert_eq!(
+        projection
+            .overview
+            .edges
+            .iter()
+            .filter(|edge| edge.to == "step-12")
+            .count(),
+        2
+    );
+    assert!(projection.overview.edges.iter().any(|edge| {
+        edge.from == "step-4" && edge.to == "recover" && edge.kind == GraphEdgeKind::Error
+    }));
+    for edge in &projection.overview.edges {
+        assert!(
+            projection.overview.node(&edge.from).unwrap().layer
+                < projection.overview.node(&edge.to).unwrap().layer
+        );
+    }
+}
+
+#[test]
 fn the_diff_aligns_changed_lines_between_shared_ones() {
     let diff = line_diff("a\nb\nc\nd\n", "a\nc\nx\nd\n");
     assert!(diff.exact && diff.changed());
@@ -136,8 +333,6 @@ fn needs_name_each_literal_mcp_slot_tool_and_called_tool_once() {
     );
     assert!(publication_needs(&decode("format_version: 1").unwrap()).is_err());
 }
-
-use crate::application::workflow::registry;
 
 #[test]
 fn the_catalogue_covers_every_runnable_type_with_a_compiling_example() {

@@ -1,6 +1,7 @@
 // p09 B2a browser pass: the runs workspace on localhost:3001 (phase database workflow09 only).
 // A fresh local test owner and company; the throwaway password stays in this scratch dir.
 const { chromium } = require('playwright-core');
+const { expect } = require('@playwright/test');
 const fs = require('fs');
 const crypto = require('crypto');
 const http = require('node:http');
@@ -10,7 +11,18 @@ const upstream = new URL(process.env.WORKFLOW_TEST_URL || 'http://localhost:3001
 const OUT = process.env.OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-runs-browser-'));
 let BASE;
 const streams = new Set();
+let subscriptionGate;
 const proxy = http.createServer((request, response) => {
+  if (subscriptionGate && new URL(request.url, upstream).pathname === '/ui/workflow-runs/events') {
+    const gate = subscriptionGate;
+    subscriptionGate = undefined;
+    gate.arrived();
+    gate.released.then(() => { if (!response.destroyed) forward(request, response); });
+  } else {
+    forward(request, response);
+  }
+});
+function forward(request, response) {
   const target = http.request(new URL(request.url, upstream), { method: request.method, headers: request.headers }, incoming => {
     response.writeHead(incoming.statusCode, incoming.headers);
     if ((incoming.headers['content-type'] || '').startsWith('text/event-stream')) {
@@ -22,7 +34,18 @@ const proxy = http.createServer((request, response) => {
   });
   target.on('error', () => response.destroy());
   request.pipe(target);
-});
+}
+function defer() {
+  let resolve, reject;
+  const promise = new Promise((settle, fail) => { resolve = settle; reject = fail; });
+  return { promise, resolve, reject };
+}
+function holdSubscription() {
+  const waiting = defer();
+  const release = defer();
+  subscriptionGate = { arrived: waiting.resolve, released: release.promise };
+  return { arrived: waiting.promise, release: release.resolve };
+}
 const SHOTS = OUT + '/shots';
 fs.mkdirSync(SHOTS, { recursive: true });
 const results = [];
@@ -38,9 +61,15 @@ const check = (name, ok, detail = '') => {
   const context = await browser.newContext({ viewport: { width: 1400, height: 950 } });
   // Every request htmx aborts, across navigations.
   const aborts = [];
+  const missedReplies = [];
   await context.exposeBinding('recordAbort', (_, entry) => aborts.push(entry));
+  await context.exposeBinding('recordMissedReply', (_, entry) => missedReplies.push(entry));
   await context.addInitScript(() => {
     document.addEventListener('htmx:sendAbort', (e) => window.recordAbort(`${e.detail.requestConfig?.verb} ${e.detail.requestConfig?.path}`));
+    document.addEventListener('htmx:sendError', (e) => window.recordMissedReply(e.detail.requestConfig?.path));
+    document.addEventListener('htmx:load', event => {
+      if (event.detail.elt === document.body) document.body.dataset.browserHtmxReady = '';
+    });
   });
   const page = await context.newPage();
   const errors = [];
@@ -84,17 +113,29 @@ const check = (name, ok, detail = '') => {
   const user = 'b2a' + crypto.randomBytes(3).toString('hex');
   const password = crypto.randomBytes(18).toString('base64url');
   fs.writeFileSync(OUT + '/password.' + user, password, { mode: 0o600 });
+  async function submitAuth(action) {
+    await expect(page.locator('body')).toHaveAttribute('data-browser-htmx-ready', '');
+    const pending = page.waitForResponse(response =>
+      response.request().method() === 'POST' && new URL(response.url()).pathname === action);
+    await page.locator(`form[hx-post="${action}"] [type=submit]`).click();
+    const response = await pending;
+    await response.finished();
+    const redirect = await response.headerValue('hx-redirect');
+    if (redirect) {
+      await page.waitForURL(url => !['/register', '/login'].includes(url.pathname));
+    }
+  }
   await page.goto(BASE + '/register');
   await page.fill('[name=username]', user);
   await page.fill('[name=email]', user + '@example.test');
   await page.fill('[name=password]', password);
   if (await page.locator('[name=confirm_password]').count()) await page.fill('[name=confirm_password]', password);
-  await Promise.all([page.waitForLoadState('networkidle'), page.locator('form [type=submit]').first().click()]);
+  await submitAuth('/api/user/register');
   if (page.url().includes('/login') || page.url().endsWith('/register')) {
     await page.goto(BASE + '/login');
     await page.fill('[name=email_or_username]', user);
     await page.fill('[name=password]', password);
-    await Promise.all([page.waitForLoadState('networkidle'), page.locator('form [type=submit]').first().click()]);
+    await submitAuth('/api/user/login');
   }
   await page.goto(BASE + '/ui/companies');
   const created = await page.evaluate(async (slug) => {
@@ -180,7 +221,7 @@ const check = (name, ok, detail = '') => {
   check('the run graph is drawn', await page.evaluate(() => !!document.querySelector('#run-pane svg')));
   const hostile = await page.evaluate(() => [document.getElementById('run-pane')?.textContent.includes('<img src=x onerror=alert(1)>'), !!document.querySelector('#run-pane img[src="x"]')]);
   check('hostile input is shown as text, never as markup', hostile[0] && !hostile[1] && dialogs.length === 0, `${hostile} ${dialogs.join()}`);
-  const summary = page.locator('#run-pane details > summary').filter({ hasText: 'start' }).first();
+  const summary = page.locator('#run-pane details[data-run-execution] > summary').filter({ hasText: 'start' }).first();
   await summary.focus();
   await page.keyboard.press('Enter');
   await settle();
@@ -192,11 +233,12 @@ const check = (name, ok, detail = '') => {
   const other = startedRuns[4].json?.run_id;
   await page.click(`#run-list a[hx-get^="/ui/workflow-runs/${other}"]`);
   await settle();
-  await page.locator('#run-pane details > summary').filter({ hasText: 'start' }).first().click();
+  await page.locator('#run-pane details[data-run-execution] > summary').filter({ hasText: 'start' }).first().click();
   await settle();
   const otherRevision = (await api('GET', `${P}/workflow-runs/${other}`)).json?.revision;
   const elsewhere = await api('POST', `${P}/workflow-runs/${other}/cancel`, { expected_revision: otherRevision, command_key: crypto.randomUUID() });
   const reloaded = await page.waitForFunction(() => /cancelled/.test(document.querySelector('#run-body h2')?.parentElement?.innerText || ''), null, { timeout: 15000 }).then(() => true).catch(() => false);
+  await expect(page.locator('#run-pane details[data-run-execution][open] [data-run-step-body]')).toHaveAttribute('data-step-load', 'ready');
   const kept = await page.evaluate(() => [...document.querySelectorAll('#run-pane details[open]')].map((d) => d.innerText).join(' '));
   check('a change elsewhere reloads the body; the open finished step stays open and loaded',
     elsewhere.status === 200 && reloaded && kept.includes('Inputs (frozen when the step started)') && page.url().includes(`run_id=${other}`), `${elsewhere.status} ${reloaded} ${kept.slice(0, 120)}`);
@@ -285,6 +327,26 @@ const check = (name, ok, detail = '') => {
     for (const stream of [...streams]) { stream.incoming.destroy(); stream.response.destroy(); }
     return page.waitForFunction(() => { const body = document.getElementById('run-body'); return body && !body.dataset.before; }, null, { timeout: 30000 }).then(() => true).catch(() => false);
   };
+  async function loseRerunAnswer(run) {
+    const prior = missedReplies.length;
+    const dropped = defer();
+    await page.route(`**/ui/workflow-runs/${run}/rerun?**`, async route => {
+      try {
+        const response = await route.fetch();
+        await route.abort('connectionreset');
+        dropped.resolve(response.status());
+      } catch (error) {
+        dropped.reject(error);
+      }
+    }, { times: 1 });
+    await page.click('#run-pane button:has-text("Rerun")');
+    const status = await Promise.race([
+      dropped.promise,
+      page.waitForTimeout(25000).then(() => { throw Error('Rerun answer did not reach the browser'); }),
+    ]);
+    if (!(status >= 200 && status < 300)) throw Error(`The lost rerun did not commit (${status})`);
+    await expect.poll(() => missedReplies.length, { timeout: 10000 }).toBe(prior + 1);
+  }
   const keyOf = () => page.evaluate(() => document.querySelector('#run-body form[hx-post*="/rerun?"] input[name=command_key]')?.value);
   const rerunCount = async (run) => ((await api('GET', `${P}/workflow-runs?limit=200`)).json?.runs || (await api('GET', `${P}/workflow-runs?limit=200`)).json?.items || []).filter((r) => r.rerun_of === run || r.rerun_of_run_id === run).length;
   check('setup: three finished runs to rerun', finishedRuns.length >= 3, JSON.stringify(finished).slice(0, 200));
@@ -299,10 +361,7 @@ const check = (name, ok, detail = '') => {
   // An answer lost after the server committed: the same form again replays it.
   await page.goto(`${BASE}/ui/workflow-runs?company_id=${C}&run_id=${lost}`);
   await settle();
-  await page.route('**/rerun?**', async (route) => { await route.fetch(); await route.abort('connectionreset'); });
-  await page.click('#run-pane button:has-text("Rerun")');
-  await page.waitForTimeout(1500);
-  await page.unroute('**/rerun?**');
+  await loseRerunAnswer(lost);
   check('a lost answer leaves the page as it was', page.url().includes(`run_id=${lost}`) && (await page.evaluate(() => document.getElementById('run-pane').innerText)).includes('Rerun'));
   await page.click('#run-pane button:has-text("Rerun")');
   await settle();
@@ -311,10 +370,7 @@ const check = (name, ok, detail = '') => {
   // An answer lost, then the connection drops and comes back: the redrawn page shows the rerun.
   await page.goto(`${BASE}/ui/workflow-runs?company_id=${C}&run_id=${lostThenReconnect}`);
   await settle();
-  await page.route('**/rerun?**', async (route) => { await route.fetch(); await route.abort('connectionreset'); });
-  await page.click('#run-pane button:has-text("Rerun")');
-  await page.waitForTimeout(1500);
-  await page.unroute('**/rerun?**');
+  await loseRerunAnswer(lostThenReconnect);
   const redrawn = await reconnect();
   const shownAfter = await page.evaluate(() => document.getElementById('run-pane').innerText);
   check('after a lost answer and reconnect the page shows the committed rerun and an explicit separate-intent link', redrawn && shownAfter.includes('Rerun as') && shownAfter.includes('Prepare another rerun') && (await rerunCount(lostThenReconnect)) === 1, `${redrawn} ${shownAfter.slice(0, 200)}`);
@@ -327,10 +383,7 @@ const check = (name, ok, detail = '') => {
   await page.click('#run-pane a:has-text("Prepare another rerun")');
   await settle();
   const secondKey = await keyOf();
-  await page.route('**/rerun?**', async route => { await route.fetch(); await route.abort('connectionreset'); });
-  await page.click('#run-pane button:has-text("Rerun")');
-  await page.waitForTimeout(1500);
-  await page.unroute('**/rerun?**');
+  await loseRerunAnswer(lostThenReconnect);
   const secondReconnect = await reconnect();
   check('a lost second rerun and reconnect retain its key', secondReconnect && secondKey === await keyOf());
   await page.click('#run-pane button:has-text("Rerun")');
@@ -343,9 +396,10 @@ const check = (name, ok, detail = '') => {
   await page.goto(`${BASE}/ui/workflow-runs?company_id=${C}&run_id=${waitingNow}`);
   await settle();
   check('a waiting run takes no tick', !(await page.content()).includes('sse:tick'));
-  await page.locator('#run-pane details > summary').filter({ hasText: 'hold' }).first().click();
+  await page.locator('#run-pane details[data-run-execution] > summary').filter({ hasText: 'hold' }).first().click();
   await settle();
   const resynced = await reconnect();
+  await expect(page.locator('#run-pane details[data-run-execution][open] [data-run-step-body]')).toHaveAttribute('data-step-load', 'ready');
   const stillOpen = await page.evaluate(() => [...document.querySelectorAll('#run-pane details[open]')].some((d) => d.innerText.includes('hold') && d.innerText.includes('Inputs (frozen')));
   check('an open unfinished step stays open across a resync while the run has not moved', resynced && stillOpen, `${resynced} ${stillOpen}`);
 
@@ -397,7 +451,7 @@ const check = (name, ok, detail = '') => {
     await page.goto(`${BASE}/ui/workflow-runs?company_id=${C}&run_id=${waitingRun}`);
     await settle();
     const applied = await theme(mode);
-    await page.locator('#run-pane details > summary').filter({ hasText: 'start' }).first().click();
+    await page.locator('#run-pane details[data-run-execution] > summary').filter({ hasText: 'start' }).first().click();
     await settle();
     await page.waitForTimeout(300);
     await shot(`theme-${mode}-run`);
@@ -408,12 +462,184 @@ const check = (name, ok, detail = '') => {
   // The bindings tab's "runs" link filters the workspace by binding.
   await page.goto(`${BASE}/ui/workflow-runs?company_id=${C}&binding_id=${hold}`);
   await settle();
-  const filtered = await page.evaluate(() => [document.getElementById('run-list')?.innerText || '', document.querySelectorAll('#run-list ul.menu > li > a').length]);
-  check('a binding filter shows only that binding and a way back', filtered[0].includes('only') && filtered[0].includes('all runs') && filtered[1] === (await api('GET', `${P}/workflow-runs?binding_id=${hold}&limit=200`)).json.items.length, `${filtered[1]}`);
+  const filtered = await page.locator('#run-list ul.menu > li > a').evaluateAll(anchors =>
+    anchors.map(anchor => new URL(anchor.getAttribute('hx-get'), location.origin).pathname.split('/').at(-1)).sort());
+  const expectedBindingRuns = (await api('GET', `${P}/workflow-runs?binding_id=${hold}&limit=200`)).json.items
+    .map(run => run.run_id).sort();
+  const clearBinding = await page.getByRole('link', { name: 'any binding', exact: true }).getAttribute('href');
+  check('a binding filter shows only that binding and a way back',
+    JSON.stringify(filtered) === JSON.stringify(expectedBindingRuns) &&
+    !new URL(clearBinding, BASE).searchParams.has('binding_id'), `${filtered.length} of ${expectedBindingRuns.length}`);
+
+  const openRun = run => page.goto(`${BASE}/ui/workflow-runs?company_id=${C}&run_id=${run}`);
+  const runState = run => api('GET', `${P}/workflow-runs/${run}`).then(result => result.json?.state);
+  const pollState = (run, state, timeout = 25000) => expect.poll(() => runState(run), { timeout }).toBe(state);
+  const map = page.locator('#run-body [data-workflow-map]');
+  const activeRun = run => page.locator(`#run-body[data-run-id="${run}"]`);
+  async function openStartActivation() {
+    const step = map.locator('[data-workflow-step=start]');
+    await step.locator(':scope > summary').focus();
+    await page.keyboard.press('Enter');
+    const link = step.getByRole('link', { name: /Activation .+latest/ });
+    const execution = await link.getAttribute('data-workflow-activation');
+    await link.focus();
+    await page.keyboard.press('Enter');
+    return page.locator(`details[data-run-execution="${execution}"] [data-run-step-body]`);
+  }
+  async function waitForSubscription(gate) {
+    await Promise.race([
+      gate.arrived,
+      page.waitForTimeout(10000).then(() => { throw Error('Run stream did not reach subscription'); }),
+    ]);
+  }
+  const timedSteps = {};
+  const sequence = ['start', ...Array.from({ length: 6 }, (_, index) => `prepare-${index + 1}`)];
+  sequence.forEach((id, index) => {
+    timedSteps[id] = { ...step('data.map', { value: 'ready for timer', output_schema: schema }),
+      routes: { success: sequence[index + 1] || 'hold' } };
+  });
+  const ends = new Date(Date.now() + 45000).toISOString().replace(/\.\d+Z$/, 'Z');
+  timedSteps.hold = { ...step('wait.timer', { deadline: ends }), routes: { success: '$end' } };
+  const timed = await publish('Live map timer', base(timedSteps));
+  const timer = (await start(timed)).json?.run_id;
+  await pollState(timer, 'waiting');
+
+  // Hold the real SSE request before forwarding it upstream. The timer changes after SSR
+  // renders, so only the first subscription's fresh reconciliation can reveal its result.
+  const firstStream = holdSubscription();
+  await openRun(timer);
+  await waitForSubscription(firstStream);
+  await expect(activeRun(timer).locator('[data-workflow-step=hold] > summary')).toContainText('waiting');
+  const stage = map.locator('[data-workflow-stage=start]');
+  await stage.locator(':scope > summary').focus();
+  await page.keyboard.press('Enter');
+  await map.getByRole('button', { name: 'Workflow', exact: true }).click();
+  const opened = await openStartActivation();
+  await expect(opened).toHaveAttribute('data-step-load', 'ready');
+  const inputSummary = activeRun(timer).locator('[data-run-disclosure=inputs] > summary');
+  await inputSummary.focus();
+  await page.keyboard.press('Enter');
+  await pollState(timer, 'succeeded', 70000);
+  await expect(activeRun(timer).locator('[data-workflow-step=hold] > summary')).toContainText('waiting');
+  firstStream.release();
+  await expect(activeRun(timer).locator('[data-workflow-step=hold] > summary')).toContainText('done');
+  await expect(stage).toHaveAttribute('open', '');
+  await expect(map.locator('[data-workflow-step=start]')).toHaveAttribute('open', '');
+  await expect(map.getByRole('button', { name: 'Workflow', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(opened).toHaveAttribute('data-step-load', 'ready');
+  await expect(opened).toContainText('ready for timer');
+  await expect(inputSummary).toBeFocused();
+  await expect(activeRun(timer).locator('[data-run-disclosure=inputs]')).toHaveAttribute('open', '');
+  await shot('live-stage-after-first-subscription');
+  const back = opened.locator('..').getByRole('button', { name: 'Back to map', exact: true });
+  await back.focus();
+  await page.keyboard.press('Enter');
+  await expect(map.locator('[data-workflow-step=start]').getByRole('link', { name: /Activation .+latest/ })).toBeFocused();
+  await shot('live-stage-back-to-map');
+  check('a timer resolved between render and subscription; the open stage, loaded activation and unrelated focus survived, and Back to map returned to the activation link', true);
+
+  const reconnectRun = (await start(hold)).json?.run_id;
+  await pollState(reconnectRun, 'waiting');
+  await openRun(reconnectRun);
+  await settle();
+  const originalActivation = await openStartActivation();
+  await expect(originalActivation).toHaveAttribute('data-step-load', 'ready');
+  const dependencies = activeRun(reconnectRun).locator('[data-run-disclosure=dependencies]');
+  await dependencies.locator('summary').click();
+  const cancel = activeRun(reconnectRun).getByRole('button', { name: 'Cancel run', exact: true });
+  const cancelPosts = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === `/ui/workflow-runs/${reconnectRun}/cancel`) {
+      cancelPosts.push(request);
+    }
+  });
+  await cancel.focus();
+  const originalCancel = await cancel.elementHandle();
+  const sameRunResync = holdSubscription();
+  for (const stream of [...streams]) { stream.incoming.destroy(); stream.response.destroy(); }
+  await waitForSubscription(sameRunResync);
+  sameRunResync.release();
+  await page.waitForFunction(button => !button.isConnected, originalCancel);
+  await expect(cancel).toBeFocused();
+  await expect(dependencies).toHaveAttribute('open', '');
+  check('a real same-run SSE resync preserves Cancel run focus and the open dependency list without submitting the action', cancelPosts.length === 0);
+  const reconnectGate = holdSubscription();
+  for (const stream of [...streams]) { stream.incoming.destroy(); stream.response.destroy(); }
+  await waitForSubscription(reconnectGate);
+  const revision = (await api('GET', `${P}/workflow-runs/${reconnectRun}`)).json.revision;
+  await api('POST', `${P}/workflow-runs/${reconnectRun}/cancel`, {
+    expected_revision: revision, command_key: crypto.randomUUID(),
+  });
+  await pollState(reconnectRun, 'cancelled');
+  await expect(activeRun(reconnectRun).locator('[data-workflow-step=hold] > summary')).toContainText('waiting');
+  reconnectGate.release();
+  await expect(activeRun(reconnectRun).locator('[data-workflow-step=hold] > summary')).toContainText('stopped');
+  await expect(originalActivation).toHaveAttribute('data-step-load', 'ready');
+  await expect(cancel).toHaveCount(0);
+  await expect(page.locator('body')).toBeFocused();
+  await expect(dependencies).toHaveAttribute('open', '');
+  check('the cancelled run removes Cancel run and does not focus a different control', cancelPosts.length === 0);
+  check('the real stream reconnects after a missed cancellation and reloads the completed activation', true);
+
+  const raced = (await start(hold)).json?.run_id;
+  await pollState(raced, 'waiting');
+  await openRun(raced);
+  await settle();
+  const olderArrived = defer();
+  const releaseOlder = defer();
+  await page.route(`**/ui/workflow-runs/${raced}?*part=body*`, async route => {
+    const original = await route.fetch();
+    olderArrived.resolve(original.status());
+    await releaseOlder.promise;
+    await route.fulfill({ response: original }).catch(() => {});
+  }, { times: 1 });
+  await page.evaluate(() => htmx.trigger(document.querySelector('#run-body > span[hx-get]'), 'sse:resync'));
+  await olderArrived.promise;
+  const racedRevision = (await api('GET', `${P}/workflow-runs/${raced}`)).json.revision;
+  await api('POST', `${P}/workflow-runs/${raced}/cancel`, {
+    expected_revision: racedRevision, command_key: crypto.randomUUID(),
+  });
+  await expect(activeRun(raced).locator('[data-workflow-step=hold] > summary')).toContainText('stopped');
+  releaseOlder.resolve();
+  await settle();
+  await expect(activeRun(raced).locator('[data-workflow-step=hold] > summary')).toContainText('stopped');
+  check('a held older real body response cannot overwrite a newer cancellation', true);
+
+  const detailArrived = defer();
+  const releaseDetail = defer();
+  await page.route(`**/ui/workflow-runs/${raced}/steps/**`, async route => {
+    const original = await route.fetch();
+    detailArrived.resolve(original.status());
+    await releaseDetail.promise;
+    await route.fulfill({ response: original }).catch(() => {});
+  }, { times: 1 });
+  await openStartActivation();
+  await detailArrived.promise;
+  await page.locator(`#run-list a[hx-get^="/ui/workflow-runs/${reconnectRun}?"]`).click();
+  await expect(activeRun(reconnectRun)).toBeVisible();
+  releaseDetail.resolve();
+  await settle();
+  await expect(activeRun(reconnectRun).locator('[data-run-execution][open]')).toHaveCount(0);
+  await expect(map.getByRole('button', { name: 'This run', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  check('changing runs while a real activation read is held discards the old inspection', true);
+
+  for (const mode of ['light', 'dark']) {
+    await page.setViewportSize({ width: 320, height: 900 });
+    await openRun(timer);
+    await theme(mode);
+    await expect(map.locator('.workflow-map-drawing')).toBeHidden();
+    await map.locator('[data-workflow-stage=start] > summary').focus();
+    await page.keyboard.press('Enter');
+    await expect(stage).toHaveAttribute('open', '');
+    await expect(page.locator('[data-workflow-step=hold] > summary')).toContainText('done');
+    const width = await page.evaluate(() => [document.documentElement.clientWidth, document.documentElement.scrollWidth]);
+    await shot(`live-map-320-${mode}`);
+    check(`the 320 px ${mode} map retains a keyboard-operable stage and fits its viewport`, width[0] === width[1], width);
+  }
 
   check(`every request htmx aborted (${aborts.length}) was a superseded read (GET), never a write`, aborts.every((a) => a.startsWith('GET ') || a.startsWith('get ')), aborts.join(' | '));
-  check('the four severed SSE sockets report native EventSource errors', disconnectErrors.length === 4);
-  check('all three intentionally lost answers report sendError', errors.filter(e => e === 'htmx:sendError').length === 3);
+  check('the six severed SSE sockets report native EventSource errors', disconnectErrors.length === 6);
+  check('all three intentionally lost answers report sendError', missedReplies.length === 3 && missedReplies.every(entry => entry.includes('/rerun?')));
   const unexpected = errors.filter((e) => !/^htmx:(sendAbort|afterRequest|sendError|sseError)$/.test(e));
   check('no unexpected page errors', unexpected.length === 0, unexpected.join(' | '));
   fs.writeFileSync(OUT + '/results.json', JSON.stringify(results, null, 2));

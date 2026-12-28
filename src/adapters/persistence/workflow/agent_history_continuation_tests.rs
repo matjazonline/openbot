@@ -238,13 +238,11 @@ async fn finish_approval_rounds(
     approve_open(&reviewers.setup, "history-second-round").await;
     let third = reclaim(&reviewers.setup).await;
     assert_eq!(third.fence.scope.execution, second.fence.scope.execution);
-    assert_eq!(
-        Box::pin(agent_runtime(&reviewers.setup).execute(&kind, &third))
-            .await
-            .completed_result()
-            .unwrap(),
-        json!("both accepted")
-    );
+    let output = Box::pin(agent_runtime(&reviewers.setup).execute(&kind, &third))
+        .await
+        .completed_result()
+        .unwrap();
+    assert_eq!(output, json!("both accepted"));
     assert_eq!(frozen(&reviewers.setup).await, before);
     let sent = server.await.unwrap();
     assert_eq!(sent.len(), 2);
@@ -255,6 +253,24 @@ async fn finish_approval_rounds(
     assert_eq!(requests[3].to_string().matches("prior accepted").count(), 1);
     assert_eq!(requests[3].to_string().matches("current task").count(), 1);
     assert_eq!(llm.finish().await.unwrap(), 4);
+    let fixture = &reviewers.setup.fixture;
+    Box::pin(fixture.persistence.complete_io(
+        crate::application::workflow::lease::FencedWorkflowResult {
+            fence: third.fence,
+            output,
+            policy: lease(),
+        },
+    ))
+    .await
+    .unwrap()
+    .expect("the final agent step completes");
+    crate::adapters::persistence::workflow::tests::jev_end_to_end_tests::observe_workflow_browser(
+        fixture,
+        third.fence.scope.run,
+        "WORKFLOW_TOOL_BROWSER_PROBE",
+        "completed-tools",
+    )
+    .await;
 }
 
 #[tokio::test]

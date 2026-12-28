@@ -33,6 +33,8 @@ mod board_view_tests;
 mod controls_tests;
 #[path = "events_tests.rs"]
 mod events_tests;
+#[path = "map_tests.rs"]
+mod map_tests;
 #[path = "pages_tests.rs"]
 mod pages_tests;
 
@@ -447,7 +449,8 @@ async fn a_run_with_a_child_shows_its_lineage_steps_and_controls_through_the_par
         r##"hx-target="#run-body" hx-swap="outerHTML" hx-sync="#run-body:replace" hx-include="#run-epoch"></span>"##
     ));
     assert!(!parent_pane.contains("this:replace"), "{parent_pane}");
-    assert!(parent_pane.contains(r#"hx-preserve="true""#));
+    assert!(parent_pane.contains("data-run-execution="));
+    assert!(!parent_pane.contains(r#"hx-preserve="true""#));
     let reloaded = f.body(f.owner, run).await;
     assert!(
         reloaded.starts_with(r#"<div id="run-body""#) && !reloaded.contains(r#"id="run-pane""#),

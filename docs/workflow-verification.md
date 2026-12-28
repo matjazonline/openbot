@@ -51,6 +51,42 @@ graft connector were unavailable. Phase10 used the scoped source/owner inventory
 run `graft build` in an environment with the repository's graph tool before relying on graph spans.
 
 
+## Workflow map verification
+
+Use a dedicated running application with a fresh disposable database for the real
+browser journey. The script creates workflows, starts runs and issues controls.
+
+```sh
+cargo test --locked --offline --lib workflows::ui::runs
+node --test scripts/tests/workflow-runs.mjs scripts/tests/workflow-samples.mjs
+WORKFLOW_TEST_URL="$DISPOSABLE_URL" node scripts/tests/workflow-runs-browser.cjs
+./scripts/check.sh
+```
+
+Replay the [ticket triage sample](../samples/jev-triage.json) from the Sample tab. The
+shipped responses take the automatic route. Change only the scripted urgency answer
+from 0.70 to 0.90 and add a human response to exercise review. Check acceptance and
+rejection with feedback. The matching live-workflow worker fixture uses scripted model
+responses and records the real routes. The two human choices both end the run, so
+verify the recorded choice by name.
+
+In the run pane, inspect a completed activation and keep a stage and another disclosure
+open. Resolve a timer between the initial render and subscription, miss a change while
+disconnected, release an older read after a newer one and switch runs with an activation
+request pending. Verify that only the current run's authorised inspection is restored.
+Refresh again while the first activation reread is pending. On a completed agent step,
+check that the open result belongs to the same tool call and that the inspected exchange
+comes from a fresh history request. Focus **Cancel run** during a same-run refresh and
+check that it keeps focus until the control is removed, with no action submitted by
+restoration.
+Confirm that an overview issues no step-detail requests. Repeat the keyboard journey
+on desktop and at 320 pixels in both themes.
+
+Ask a reader unfamiliar with the example to find the workflow's purpose, the two routes
+and the person expected to act. Ask them to find the recorded choice and inspect an
+attempt while a refresh occurs. Record where they hesitate and revise unclear labels
+before sign-off.
+
 ## Desk response verification
 
 Use disposable PostgreSQL18 databases and the loopback network guard. The focused response groups
