@@ -1,0 +1,4 @@
+cargo test --locked --offline --lib --no-run
+candidate=$(sed -n 's/^ *Executable unittests src\/lib.rs (\(.*\))$/\1/p' plan/08-meeting-bots/phases/p03/docs/logs/MB-P03-B1-R3-build.txt)
+TEST_DATABASE_URL=postgresql://mh@127.0.0.1:32768/mb08_p03_r3_tests RUST_MIN_STACK=16777216 \
+    "$candidate" meeting_in_person_transcription_ meeting_transcript_store_ --test-threads=3

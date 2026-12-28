@@ -42,6 +42,16 @@ enum ProcessCommand {
     },
     CredentialRotate,
     KnowledgeModelCheck,
+    MeetingErasureRedrive {
+        company: open_bots::domain::workflow::CompanyId,
+        operation: uuid::Uuid,
+        job: uuid::Uuid,
+    },
+    MeetingCleanupRedrive {
+        company: open_bots::domain::workflow::CompanyId,
+        meeting: open_bots::entities::meeting::MeetingSessionId,
+        job: uuid::Uuid,
+    },
     MemorySubject {
         operation: memory_subject::SubjectOperation,
         company: open_bots::domain::workflow::CompanyId,
@@ -71,6 +81,30 @@ fn main() -> anyhow::Result<()> {
         ProcessCommand::CredentialRotate => {
             operational_runtime()?.block_on(run_credential_rotation())
         }
+        ProcessCommand::MeetingErasureRedrive {
+            company,
+            operation,
+            job,
+        } => operational_runtime()?.block_on(async {
+            let persistence = postgres_persistence().await?;
+            let count = persistence
+                .redrive_meeting_erasure(company, operation, job)
+                .await?;
+            println!("{count} failed meeting cleanup jobs scheduled");
+            Ok(())
+        }),
+        ProcessCommand::MeetingCleanupRedrive {
+            company,
+            meeting,
+            job,
+        } => operational_runtime()?.block_on(async {
+            let persistence = postgres_persistence().await?;
+            persistence
+                .redrive_meeting_cleanup(company, meeting, job)
+                .await?;
+            println!("1 failed meeting cleanup job scheduled");
+            Ok(())
+        }),
         ProcessCommand::MemorySubject {
             operation,
             company,
@@ -154,6 +188,24 @@ fn parse_process_command(args: impl IntoIterator<Item = String>) -> anyhow::Resu
                 ),
             })
         }
+        [meetings, redrive, company, operation, job]
+            if meetings == "meetings" && redrive == "redrive" =>
+        {
+            Ok(ProcessCommand::MeetingErasureRedrive {
+                company: open_bots::domain::workflow::CompanyId::new(company.parse()?),
+                operation: operation.parse()?,
+                job: job.parse()?,
+            })
+        }
+        [meetings, command, company, meeting, job]
+            if meetings == "meetings" && command == "redrive-cleanup" =>
+        {
+            Ok(ProcessCommand::MeetingCleanupRedrive {
+                company: open_bots::domain::workflow::CompanyId::new(company.parse()?),
+                meeting: open_bots::entities::meeting::MeetingSessionId::new(meeting.parse()?),
+                job: job.parse()?,
+            })
+        }
         [credentials, rotate] if credentials == "credentials" && rotate == "rotate" => {
             Ok(ProcessCommand::CredentialRotate)
         }
@@ -172,7 +224,7 @@ fn parse_required_version(value: &str) -> anyhow::Result<u32> {
 }
 
 fn command_usage() -> &'static str {
-    "Usage:\n  open_bots\n  open_bots credentials status [--require-version <N>]\n  open_bots credentials rotate\n  open_bots knowledge model-check\n  open_bots memory subject list --company <UUID> --subject <UUID>\n  open_bots memory subject purge --company <UUID> --subject <UUID>"
+    "Usage:\n  open_bots\n  open_bots credentials status [--require-version <N>]\n  open_bots credentials rotate\n  open_bots knowledge model-check\n  open_bots memory subject list --company <UUID> --subject <UUID>\n  open_bots memory subject purge --company <UUID> --subject <UUID>\n  open_bots meetings redrive <COMPANY_UUID> <ERASURE_UUID> <JOB_UUID>\n  open_bots meetings redrive-cleanup <COMPANY_UUID> <MEETING_UUID> <JOB_UUID>"
 }
 
 async fn run_credential_status(required_version: Option<u32>) -> anyhow::Result<()> {
@@ -577,6 +629,12 @@ async fn serve() -> anyhow::Result<()> {
         shutdown_tx.subscribe(),
     );
     let mut workflow_handles = workflow.spawn(&workflow_shutdown);
+    workflow_handles.extend(open_bots::infra::setup::spawn_meeting_workers(
+        workers.meetings,
+        workers.meeting_runtime,
+        workers.meeting_operations,
+        &workflow_shutdown,
+    ));
     if let Some(attribution) = workers.attribution {
         let stop = workflow_shutdown.clone();
         workflow_handles.push((

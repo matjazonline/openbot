@@ -1,0 +1,9 @@
+
+running 3 tests
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::attachments::meeting_workflow_handoff_room_is_quiet_and_roster_removal_revokes_header ... ok
+test adapters::persistence::meetings::tests::phase_two::operations::meeting_setup_operations_reports_independent_exhaustion_and_exact_redrive ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_journey_captures_to_approval_and_rejected_revoked_or_expired_review has been running for over 60 seconds
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_journey_captures_to_approval_and_rejected_revoked_or_expired_review ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 6630 filtered out; finished in 149.68s
+

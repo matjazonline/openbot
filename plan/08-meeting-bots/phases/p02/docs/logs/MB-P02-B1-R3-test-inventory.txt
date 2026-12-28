@@ -1,0 +1,9 @@
+Compare passing Cargo runner names from exact MB-P02-B1-R2 and MB-P02-B1-R3 logs.
+All 59 R2 selected tests passed again.
+Six newly selected tests passed.
+adapters::persistence::meetings::tests::calendar_sync::meeting_calendar_sync_exhaustion_parks_due_dispatches_until_fresh_confirmation
+adapters::persistence::meetings::tests::phase_two::meeting_in_person_capture_count_edges_and_server_deadline_gate_the_body
+adapters::persistence::meetings::tests::phase_two::meeting_in_person_capture_cumulative_bytes_enforce_limit_minus_one_limit_and_limit_plus_one
+adapters::persistence::meetings::tests::phase_two::meeting_in_person_capture_unconfigured_stt_and_unproven_file_inspection_refuse_before_audio
+adapters::persistence::meetings::tests::phase_two::meeting_manual_dispatch_source_epoch_fences_signed_and_polled_ready_before_drain
+adapters::storage::gcs::tests::meeting_in_person_capture_gcs_sends_conditional_metadata_then_exact_private_media

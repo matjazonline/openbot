@@ -1,0 +1,265 @@
+Fresh disposable database mb08_p02_r3_prepare
+Applied 20260817000000/migrate init schema (1.772724699s)
+                                                          version                                                           
+----------------------------------------------------------------------------------------------------------------------------
+ PostgreSQL 18.6 (Debian 18.6-1.pgdg12+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit
+(1 row)
+
+    version     | description | success 
+----------------+-------------+---------
+ 20260817000000 | init schema | t
+(1 row)
+
+Current init SHA-384 matches the freshly applied migration and R2.
+10886bcd3693f6a4fef9a0995021c2a6d590b7f76ac867889a0c52a61a868915df58d0e507366681a66a50e7a56aacd5
+SQLx cache has no tracked or untracked changes.
+1 admission:111
+PREPARE
+2 admission:132
+PREPARE
+3 admission:185
+PREPARE
+4 admission:208
+PREPARE
+5 admission:212
+PREPARE
+6 admission:241
+PREPARE
+7 admission:281
+PREPARE
+8 admission:345
+PREPARE
+9 admission:410
+PREPARE
+10 admission:418
+PREPARE
+11 admission:436
+PREPARE
+12 admission:500
+PREPARE
+13 admission:513
+PREPARE
+14 admission:547
+PREPARE
+15 admission:555
+PREPARE
+16 admission:676
+PREPARE
+17 admission:725
+PREPARE
+18 admission:741
+PREPARE
+19 admission:773
+PREPARE
+20 admission:781
+PREPARE
+21 admission:841
+PREPARE
+22 admission:848
+PREPARE
+23 calendar:144
+PREPARE
+24 calendar:162
+PREPARE
+25 calendar:266
+PREPARE
+26 calendar:282
+PREPARE
+27 calendar:294
+PREPARE
+28 calendar:305
+PREPARE
+29 calendar:353
+PREPARE
+30 calendar:486
+PREPARE
+31 calendar:496
+PREPARE
+32 calendar:503
+PREPARE
+33 calendar:548
+PREPARE
+34 calendar:561
+PREPARE
+35 calendar:591
+PREPARE
+36 calendar:713
+PREPARE
+37 calendar:825
+PREPARE
+38 calendar:849
+PREPARE
+39 calendar:886
+PREPARE
+40 calendar:912
+PREPARE
+41 calendar:915
+PREPARE
+42 calendar:934
+PREPARE
+43 calendar:966
+PREPARE
+44 calendar:969
+PREPARE
+45 calendar:974
+PREPARE
+46 calendar:998
+PREPARE
+47 calendar:1004
+PREPARE
+48 calendar:1016
+PREPARE
+49 calendar:1067
+PREPARE
+50 calendar:1077
+PREPARE
+51 calendar:1093
+PREPARE
+52 chat:38
+PREPARE
+53 chat:55
+PREPARE
+54 chat:79
+PREPARE
+55 chat:130
+PREPARE
+56 dispatch:59
+PREPARE
+57 dispatch:132
+PREPARE
+58 dispatch:147
+PREPARE
+59 dispatch:163
+PREPARE
+60 dispatch:173
+PREPARE
+61 dispatch:241
+PREPARE
+62 dispatch:246
+PREPARE
+63 dispatch:275
+PREPARE
+64 dispatch:348
+PREPARE
+65 dispatch:355
+PREPARE
+66 dispatch:364
+PREPARE
+67 dispatch:423
+PREPARE
+68 dispatch:434
+PREPARE
+69 recording:81
+PREPARE
+70 recording:94
+PREPARE
+71 recording:126
+PREPARE
+72 recording:187
+PREPARE
+73 recording:198
+PREPARE
+74 recording:233
+PREPARE
+75 recording:241
+PREPARE
+76 recording:322
+PREPARE
+77 recording:344
+PREPARE
+78 recording:349
+PREPARE
+79 recording:382
+PREPARE
+80 recording:397
+PREPARE
+81 recording:413
+PREPARE
+82 recording:436
+PREPARE
+83 recording:470
+PREPARE
+84 recording:478
+PREPARE
+85 recording:598
+PREPARE
+86 recording:636
+PREPARE
+87 recording:650
+PREPARE
+88 recording:670
+PREPARE
+89 recording:684
+PREPARE
+90 recording:698
+PREPARE
+91 recording:737
+PREPARE
+92 recording:753
+PREPARE
+93 recording:768
+PREPARE
+94 recording:812
+PREPARE
+95 recording:831
+PREPARE
+96 recording:873
+PREPARE
+97 recording:908
+PREPARE
+98 recording:929
+PREPARE
+99 recording:946
+PREPARE
+100 recording:976
+PREPARE
+101 recording:991
+PREPARE
+102 recording:1079
+PREPARE
+103 credentials:72
+PREPARE
+104 credentials:112
+PREPARE
+105 credentials:135
+PREPARE
+106 credentials:167
+PREPARE
+107 credentials:248
+PREPARE
+108 credentials:273
+PREPARE
+109 transitions:48
+PREPARE
+110 transitions:89
+PREPARE
+111 transitions:129
+PREPARE
+112 transitions:162
+PREPARE
+113 transitions:219
+PREPARE
+114 transitions:297
+PREPARE
+115 transitions:322
+PREPARE
+116 transitions:357
+PREPARE
+117 transitions:389
+PREPARE
+118 transitions:405
+PREPARE
+119 transitions:446
+PREPARE
+120 transitions:513
+PREPARE
+121 transitions:555
+PREPARE
+122 transitions:574
+PREPARE
+123 transitions:594
+PREPARE
+124 transitions:614
+PREPARE
+124 prepared statements
+PREPARE

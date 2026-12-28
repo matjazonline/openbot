@@ -105,6 +105,31 @@ impl WebhookSecretSlot {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MeetingCredentialSlot {
+    ApiKey,
+    WebhookSecret,
+    JoinUrl,
+    ConfirmationUrl,
+    CaptureUploadSession,
+    MeetingExportUploadSession,
+    CalendarReplayKey,
+}
+
+impl MeetingCredentialSlot {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ApiKey => "api_key",
+            Self::WebhookSecret => "webhook_secret",
+            Self::JoinUrl => "join_url",
+            Self::ConfirmationUrl => "confirmation_url",
+            Self::CaptureUploadSession => "capture_upload_session",
+            Self::MeetingExportUploadSession => "meeting_export_upload_session",
+            Self::CalendarReplayKey => "calendar_replay_key",
+        }
+    }
+}
+
 /// The record identity an envelope is authenticated against.
 ///
 /// Contains identifiers only — everything in here is already stored in the clear beside the
@@ -118,6 +143,17 @@ pub struct CredentialContext {
 }
 
 impl CredentialContext {
+    pub fn meeting_credential(company_id: Uuid, row_id: Uuid, slot: MeetingCredentialSlot) -> Self {
+        Self {
+            scope: "meeting_credential",
+            fields: vec![
+                company_id.as_bytes().to_vec(),
+                row_id.as_bytes().to_vec(),
+                slot.as_str().as_bytes().to_vec(),
+            ],
+        }
+    }
+
     pub fn typesafe_credential(company_id: Uuid, connection_id: Uuid) -> Self {
         Self {
             scope: "typesafe_credential",

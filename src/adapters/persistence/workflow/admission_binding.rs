@@ -32,6 +32,16 @@ impl SourceKey {
             } => {
                 json!(["change_watch", watcher_id.as_uuid(), poll_id.as_uuid()])
             }
+            TriggerSource::MeetingCompleted {
+                meeting_id,
+                generation,
+                message_id,
+            } => json!([
+                "meeting.completed",
+                meeting_id.as_uuid(),
+                generation,
+                message_id.as_uuid()
+            ]),
             // A step child is `[.., null, ordinal]` (07-D1 §D1.2); a workflow tool call's child
             // is `[.., call, null]` (07-D2 §D2.3). Neither is admissible.
             TriggerSource::Child { parent } => {
@@ -62,6 +72,13 @@ impl SourceKey {
         let source: Value = serde_json::from_str(stored.strip_prefix("v1:")?).ok()?;
         match source.as_array().map(Vec::as_slice) {
             Some([kind, message]) if kind == "message" => Uuid::parse_str(message.as_str()?).ok(),
+            Some([kind, meeting, generation, message])
+                if kind == "meeting.completed"
+                    && Uuid::parse_str(meeting.as_str()?).is_ok()
+                    && generation.as_i64().is_some_and(|generation| generation > 0) =>
+            {
+                Uuid::parse_str(message.as_str()?).ok()
+            }
             _ => None,
         }
     }

@@ -1,0 +1,6 @@
+manifest hashes pass
+runner and saved inventory agree, all 164 R2 names included, plus adapters::persistence::meetings::tests::phase_two::media_completion::retained_cleanup::meeting_setup_retained_provider_redrive_hands_off_to_native_delete_in_both_orders
+three exact independently passed tests match author list and include new case
+frozen R3 a6b7366c96edcf70d2cea1ec0a5bdd2fdf2bef66b1b5b1114f4a506c5a82f380
+in-memory comparison reverting only the two test edits gives fdd5f2488f989b8322fa03174aab8c245b3df871130b3f1a38f570b2f298cbb6
+R2 and R3 match outside those test edits

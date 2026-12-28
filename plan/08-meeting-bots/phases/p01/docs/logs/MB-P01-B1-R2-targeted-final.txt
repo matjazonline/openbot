@@ -1,0 +1,41 @@
+   Compiling open_bots v0.1.0 (/home/mh/dev/openbot)
+    Finished `test` profile [unoptimized] target(s) in 20m 55s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f19da6bbfe8ce47d)
+
+running 33 tests
+test adapters::meetings::tests::meeting_stt_driver_loads_hosted_profile_from_process_environment ... ok
+test adapters::meetings::tests::meeting_provider_webhook_recall_ambiguous_dispatch_is_not_reported_as_retryable_create ... ok
+test adapters::meetings::tests::meeting_stt_driver_success_maps_observed_absent_and_text_only_evidence ... ok
+test adapters::meetings::tests::meeting_provider_webhook_self_hosted_driver_preserves_operation_and_auth ... ok
+test adapters::meetings::tests::meeting_stt_driver_enforces_wire_caps_and_redacts_refused_payloads ... ok
+test adapters::meetings::tests::meeting_provider_webhook_recall_driver_conforms_to_published_api ... ok
+test adapters::persistence::credential_rotation::tests::rotation_covers_both_resend_api_columns_of_one_row ... ok
+test adapters::http::routes::ui::stream_tests::knowledge_views::knowledge_view_attachment_rechecks_demotion_after_storage_before_returning_bytes ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_ambiguous_recall_cleanup_keeps_quota_and_purge_outstanding ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_duration_cap_leaves_then_waits_for_confirmed_transcript ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_poison_batch_preserves_obligations_and_does_not_skip_cleanup ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_policy_is_rechecked_before_network_and_does_not_block_known_purge ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_prequeued_dispatch_is_fenced_and_reconciles_lost_ack_once ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_status_poll_recovers_a_missing_readiness_event ... ok
+test adapters::meetings::tests::meeting_stt_driver_retries_a_response_that_stalls_after_headers ... ok
+test adapters::persistence::meetings::tests::leases::meeting_provider_webhook_supervised_shutdown_drops_inflight_work_and_reclaims_the_lease ... ok
+test adapters::persistence::meetings::tests::receipts::meeting_provider_webhook_host_denial_and_empty_call_registry_close_capture ... ok
+test adapters::persistence::meetings::tests::receipts::meeting_provider_webhook_signed_early_replay_conflict_and_competing_fences ... ok
+test adapters::persistence::meetings::tests::receipts::meeting_provider_webhook_signed_foreign_account_and_late_success_cannot_schedule_retrieval ... ok
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_audit_refuses_direct_dml_and_rolls_back_with_transition ... ok
+test adapters::persistence::meetings::tests::leases::meeting_provider_webhook_delayed_poll_cannot_overwrite_signed_readiness_and_stale_terminal_keeps_polling ... ok
+test adapters::storage::gcs::meeting_deletion_tests::meeting_domain_and_schema_gcs_private_delete_distinguishes_confirmed_absence_and_failure ... ok
+test domain::entities::meeting::state_matrix_tests::meeting_domain_and_schema_state_graph_is_monotone_and_source_specific ... ok
+test domain::entities::meeting::tests::meeting_domain_and_schema_url_targets_and_redacted_round_trip ... ok
+test infra::config::meeting_stt_config_tests::meeting_stt_driver_config_disables_absence_and_refuses_partial_or_unsafe_profiles ... ok
+test infra::memory_config::tests::memory_integration_config_url_rules ... ok
+test adapters::persistence::meetings::tests::leases::meeting_provider_webhook_same_owner_takeover_drops_blocked_io_and_precall_policy ... ok
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_drained_meeting_releases_parent_teardown_with_historical_audit ... ok
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_meeting_custody_rotates_scoped_secrets_and_guards_parent_deletion ... ok
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_rejects_nonwinning_manifest_and_unverified_optional_audio ... ok
+test adapters::persistence::meetings::tests::receipts::meeting_provider_webhook_slow_bodies_are_isolated_by_account_and_release_on_timeout ... ok
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_rejects_null_combinations_cross_scope_and_invalid_edges ... ok
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_sibling_thread_and_unverified_object_cannot_be_committed ... ok
+
+test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 6493 filtered out; finished in 28.21s
+

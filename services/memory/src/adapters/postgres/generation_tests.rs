@@ -1808,3 +1808,208 @@ async fn memory_generation_write_up_grants_cannot_probe_unreadable_revisions() {
         ErrorCode::Conflict
     );
 }
+
+#[tokio::test]
+async fn meeting_source_erasure_cancels_late_generation_and_removes_all_mixed_outputs() {
+    let f = fixture(CountedProvider::steps(vec![
+        Step::Answer(answer(USEFUL)),
+        Step::Hang,
+    ]))
+    .await;
+    let tenant = Uuid::new_v4();
+    let meeting = Uuid::new_v4();
+    let (_, client) = f.tenant(&tenant.to_string(), 1_000_000).await;
+    let mut inputs = window();
+    inputs[0]["source_ref"] = json!(format!("openbots.meeting:{meeting}"));
+    let request_mixed = |key| request(key, "meeting-mixed", inputs.clone());
+    assert_eq!(
+        f.run(&client, "generations.request", request_mixed("untrusted"))
+            .await
+            .unwrap_err(),
+        ErrorCode::NotFound,
+    );
+    super::meeting_source_tests::trust_source_producer(f.db.pool(), &client, "ns", meeting).await;
+    let finished = op_id(
+        &f.run(&client, "generations.request", request_mixed("completed"))
+            .await
+            .unwrap(),
+    );
+    assert_eq!(f.pass().await, Pass::Settled(GenerationState::Completed));
+    let index = Indexer::new(
+        f.app.store().clone(),
+        f.app.embeddings().clone(),
+        IndexerSettings::default(),
+    );
+    assert_eq!(index.run_once().await.unwrap().indexed, 2);
+    assert_eq!(
+        f.scalar("SELECT count(*) FROM meeting_observation_sources")
+            .await,
+        2
+    );
+    assert_eq!(
+        f.status(&client, &finished, 9).await.unwrap()["observations"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let late = op_id(
+        &f.run(&client, "generations.request", request_mixed("late"))
+            .await
+            .unwrap(),
+    );
+    let worker = f.worker();
+    let active = tokio::spawn(async move {
+        worker
+            .pass(&tokio_util::sync::CancellationToken::new())
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while f.provider.calls() < 2 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let erase = || {
+        f.run(
+            &f.operator,
+            "admin.sources.meeting.erase",
+            json!({"tenant":tenant,"meeting":meeting}),
+        )
+    };
+    let first = erase().await.unwrap();
+    assert_eq!(
+        first,
+        json!({"tenant":tenant,"meeting":meeting,"complete":false})
+    );
+    assert_eq!(
+        f.status(&client, &finished, 9).await.unwrap()["observations"],
+        json!([])
+    );
+    tokio::time::timeout(Duration::from_secs(4), active)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let final_receipt = erase().await.unwrap();
+    assert_eq!(
+        final_receipt,
+        json!({"tenant":tenant,"meeting":meeting,"complete":true})
+    );
+    assert_eq!(erase().await.unwrap(), final_receipt);
+    assert_eq!(f.state(&late).await.1.as_deref(), Some("meeting_erased"));
+    assert_eq!(f.provider.calls(), 2);
+    assert_eq!(f.provider.dropped(), 1);
+    assert_eq!(f.scalar("SELECT count(*) FROM observations").await, 0);
+    assert_eq!(f.scalar("SELECT count(*) FROM observation_parts").await, 0);
+    assert_eq!(
+        f.scalar("SELECT count(*) FROM generation_operations WHERE request IS NOT NULL")
+            .await,
+        0
+    );
+    assert_eq!(
+        f.scalar(
+            "SELECT count(*) FROM sources WHERE external_ref='chat:e2' AND octet_length(content)>0"
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        f.scalar("SELECT count(*) FROM sources WHERE external_ref LIKE 'openbots.meeting:%'")
+            .await,
+        0
+    );
+}
+
+#[tokio::test]
+async fn meeting_source_erasure_refuses_claim_and_dispatch_beyond_first_cancellation_page() {
+    use crate::application::ports::Dispatch;
+
+    let f = fixture(CountedProvider::steps(vec![Step::Answer(answer(USEFUL))])).await;
+    let tenant = Uuid::new_v4();
+    let meeting = Uuid::new_v4();
+    let (_, client) = f.tenant(&tenant.to_string(), 1_000_000).await;
+    super::meeting_source_tests::trust_source_producer(f.db.pool(), &client, "ns", meeting).await;
+    let mut inputs = window();
+    inputs[0]["source_ref"] = json!(format!("openbots.meeting:{meeting}"));
+    let mut protected = Vec::new();
+    for index in 0..36 {
+        let created = f
+            .run(
+                &client,
+                "generations.request",
+                request(
+                    &format!("protected-{index}"),
+                    "source-paging",
+                    inputs.clone(),
+                ),
+            )
+            .await
+            .unwrap();
+        protected.push(Uuid::parse_str(&op_id(&created)).unwrap());
+    }
+    let last = *protected.last().unwrap();
+    sqlx::query("UPDATE generation_operations SET next_attempt_at=clock_timestamp()+interval '1 hour' WHERE id=ANY($1) AND id<>$2")
+        .bind(&protected).bind(last).execute(f.db.pool()).await.unwrap();
+    let store = f.app.store();
+    let held = store
+        .claim_generation(Uuid::new_v4(), Duration::from_secs(30))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(held.operation_id, last);
+    let response = f
+        .run(
+            &f.operator,
+            "admin.sources.meeting.erase",
+            json!({"tenant":tenant,"meeting":meeting}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response["complete"], false);
+    assert_eq!(
+        f.scalar("SELECT count(*) FROM generation_operations WHERE state='accepted'")
+            .await,
+        5
+    );
+    assert!(matches!(
+        store
+            .dispatch_generation(&held, Duration::from_secs(30))
+            .await
+            .unwrap(),
+        Dispatch::Stopped("meeting_erased"),
+    ));
+    sqlx::query(
+        "UPDATE generation_operations SET next_attempt_at=clock_timestamp() WHERE state='accepted'",
+    )
+    .execute(f.db.pool())
+    .await
+    .unwrap();
+    for _ in 0..5 {
+        assert_eq!(f.pass().await, Pass::Idle);
+    }
+    assert_eq!(f.provider.calls(), 0);
+    assert_eq!(
+        f.scalar(
+            "SELECT count(*) FROM generation_operations WHERE state='cancelled' AND attempts=0"
+        )
+        .await,
+        36
+    );
+    assert_eq!(
+        f.scalar("SELECT coalesce(sum(reserved),0)::bigint FROM tenant_spend_days")
+            .await,
+        0
+    );
+
+    f.run(
+        &client,
+        "generations.request",
+        request("ordinary", "source-paging", window()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(f.pass().await, Pass::Settled(GenerationState::Completed));
+    assert_eq!(f.provider.calls(), 1);
+}

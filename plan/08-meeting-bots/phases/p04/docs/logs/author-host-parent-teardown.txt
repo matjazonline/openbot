@@ -1,0 +1,6 @@
+
+running 1 test
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_meeting_custody_rotates_scoped_secrets_and_guards_parent_deletion ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6607 filtered out; finished in 1.61s
+

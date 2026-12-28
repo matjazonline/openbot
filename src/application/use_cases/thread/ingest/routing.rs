@@ -123,7 +123,9 @@ impl<'a> ThreadSender<'a> {
         identity: QualifiedIdentity,
         role: ThreadPrincipalRole,
     ) -> Option<crate::transport::ThreadPrincipalIntent> {
-        if self.origin.is_internal() && identity == *self.handle {
+        if (self.origin.is_internal() || matches!(self.origin, IngressOrigin::Meeting(_)))
+            && identity == *self.handle
+        {
             self.context.principal_id.map(|principal| {
                 crate::transport::ThreadPrincipalIntent::principal(principal, role)
             })
@@ -142,6 +144,31 @@ impl<'a> ThreadSender<'a> {
 }
 
 impl ThreadUseCases {
+    async fn routed_sender(
+        &self,
+        company: Uuid,
+        author: &QualifiedIdentity,
+        origin: IngressOrigin,
+        directory: &mut DirectoryCache<'_>,
+    ) -> AppResult<PrincipalAccessContext> {
+        if let IngressOrigin::Meeting(publication) = origin {
+            let hidden = || AppError::NotFound("Meeting publication was not found".into());
+            if company != publication.claim.meeting.company.as_uuid() {
+                return Err(hidden());
+            }
+            return self
+                .participant_persistence
+                .access_context_for_user(company, publication.actor)
+                .await?
+                .filter(|context| context.membership.is_team() && context.principal_id.is_some())
+                .ok_or_else(hidden);
+        }
+        match origin.internal_context() {
+            Some(context) => Ok(context),
+            None => directory.access_context(company, author).await,
+        }
+    }
+
     /// Phases 2 and 3: walk every `To` then `Cc` target, expanding channel pipelines into
     /// authorized matches.
     ///
@@ -187,10 +214,9 @@ impl ThreadUseCases {
                 matched_company = Some(company.clone());
 
                 let slug = selector.channel().clone();
-                let context = match origin.internal_context() {
-                    Some(context) => context,
-                    None => directory.access_context(company.id, &draft.author).await?,
-                };
+                let context = self
+                    .routed_sender(company.id, &draft.author, origin, directory)
+                    .await?;
                 let Some(inbox) = self
                     .addressed_inbox(
                         company.id,
@@ -742,14 +768,9 @@ impl ThreadUseCases {
         origin: IngressOrigin,
         directory: &mut DirectoryCache<'_>,
     ) -> AppResult<Result<PreparedChannels, IngestRejection>> {
-        let sender_context = match origin.internal_context() {
-            Some(context) => context,
-            None => {
-                directory
-                    .access_context(resolved.company.id, &draft.author)
-                    .await?
-            }
-        };
+        let sender_context = self
+            .routed_sender(resolved.company.id, &draft.author, origin, directory)
+            .await?;
         let sender = ThreadSender {
             origin,
             ..ThreadSender::new(&draft.author, sender_context)

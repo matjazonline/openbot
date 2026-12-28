@@ -20,6 +20,7 @@ pub(super) fn engine(
     let engine = WorkflowEngine::new(
         persistence.clone(),
         WorkflowEngineSetup {
+            meeting_storage: None,
             integrations: Arc::new(
                 crate::application::integrations::unavailable::UnavailableIntegrations,
             ),

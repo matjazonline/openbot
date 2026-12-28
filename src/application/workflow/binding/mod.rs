@@ -182,7 +182,12 @@ impl ConfiguredBinding {
     ) -> AppResult<()> {
         let jev_models = super::jev::required_models(&self.bundle)?;
         for requirement in &self.bundle.compiled().graph().definition().resources {
-            let id = self.configuration.resources[&requirement.slot];
+            let Some(&id) = self.configuration.resources.get(&requirement.slot) else {
+                if requirement.optional {
+                    continue;
+                }
+                return Err(AppError::NotFound("Required workflow resource".into()));
+            };
             let status = directory
                 .inspect(self.company_id(), actor, id)
                 .await?
@@ -205,29 +210,46 @@ impl ConfiguredBinding {
     }
 }
 
+pub(crate) enum SlotMismatch<'a> {
+    Undeclared(&'a ResourceName),
+    Missing(&'a ResourceName),
+}
+
+/// The selected names determine binding shape, independently of connection authority.
+pub(crate) fn slot_mismatches<'a>(
+    declared: &'a [crate::domain::workflow::ResourceRequirement],
+    selected: impl Iterator<Item = &'a ResourceName> + Clone,
+) -> impl Iterator<Item = SlotMismatch<'a>> {
+    let supplied = selected.clone();
+    selected
+        .filter_map(move |slot| {
+            (!declared.iter().any(|resource| &resource.slot == slot))
+                .then_some(SlotMismatch::Undeclared(slot))
+        })
+        .chain(declared.iter().filter_map(move |resource| {
+            (!resource.optional && !supplied.clone().any(|slot| slot == &resource.slot))
+                .then_some(SlotMismatch::Missing(&resource.slot))
+        }))
+}
+
 fn validate_slots(
     configuration: &BindingConfiguration,
     bundle: &PublishedBundle,
 ) -> Result<(), compiler::Diagnostic> {
     let declared = &bundle.compiled().graph().definition().resources;
-    // Reject excess cardinality before traversing caller-controlled selections.
-    if configuration.resources.len() > declared.len() {
+    if let Some(mismatch) = slot_mismatches(declared, configuration.resources.keys()).next() {
+        let message = match mismatch {
+            SlotMismatch::Undeclared(slot) => {
+                format!("Workflow does not declare resource slot {slot}")
+            }
+            SlotMismatch::Missing(slot) => format!("Binding must select resource slot {slot}"),
+        };
         return Err(configuration_error(
             bundle,
             "binding.resources",
             "/resources",
-            "Binding supplies more resources than the workflow declares",
+            &message,
         ));
-    }
-    for (index, requirement) in declared.iter().enumerate() {
-        if !configuration.resources.contains_key(&requirement.slot) {
-            return Err(configuration_error(
-                bundle,
-                "binding.resources",
-                &format!("/resources/{index}/slot"),
-                &format!("Binding must select resource slot {}", requirement.slot),
-            ));
-        }
     }
     Ok(())
 }

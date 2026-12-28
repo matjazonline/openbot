@@ -17,6 +17,29 @@ use secrecy::SecretString;
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
+/// Stable, non-content contribution to the host's calendar replay key.
+pub(in crate::adapters::persistence) async fn calendar_replay_identity_on(
+    db: &mut PgConnection,
+    owner: Uuid,
+    account: Uuid,
+    provider: &str,
+) -> IntegrationResult<Vec<u8>> {
+    sqlx::query_scalar(
+        "SELECT sha256(convert_to(jsonb_build_array(external_identity::jsonb->>'kind',
+                    external_identity::jsonb->>'subject')::text,'UTF8'))
+         FROM integration_accounts WHERE id=$1 AND provider_id=$2 AND owner_namespace=$3
+           AND owner_subject=$4 AND external_identity IS NOT NULL AND status='ready'",
+    )
+    .bind(account)
+    .bind(provider)
+    .bind(crate::adapters::integrations::owner::client_namespace().as_str())
+    .bind(owner.to_string())
+    .fetch_optional(db)
+    .await
+    .map_err(storage_error)?
+    .ok_or(IntegrationError::Denied)
+}
+
 pub(super) async fn lock_owner(
     tx: &mut Transaction<'_, Postgres>,
     owner: &AccountOwner,

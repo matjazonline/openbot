@@ -154,7 +154,8 @@ pub(super) async fn admission_levels_on(
             ),
             human_input_exactness(HumanInputClass::AuthoredConfiguration, ExactnessTarget::Run),
         ),
-        TriggerSource::Message { message_id } => {
+        TriggerSource::Message { message_id }
+        | TriggerSource::MeetingCompleted { message_id, .. } => {
             let stamp = sqlx::query_as::<_, TriggerStamp>(
                 "SELECT message.access_level::smallint AS access_level, message.role, \
                    message.content_exact, relay.sender_principal_id AS relay_sender, \

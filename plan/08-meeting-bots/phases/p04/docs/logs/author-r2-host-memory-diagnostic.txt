@@ -1,0 +1,6 @@
+
+running 1 test
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_real_memory_receipt_survives_loss_and_rejects_replaced_provisioner ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6614 filtered out; finished in 2.71s
+

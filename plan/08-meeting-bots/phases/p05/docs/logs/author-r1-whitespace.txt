@@ -1,0 +1,2 @@
+Whitespace and shell syntax checks passed
+Final native Room replay fixture passed git diff HEAD --check.

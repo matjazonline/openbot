@@ -9,9 +9,10 @@ pub mod gcs;
 pub mod test_support;
 
 use async_trait::async_trait;
+use secrecy::SecretString;
 
 use crate::{
-    app_error::AppResult,
+    app_error::{AppError, AppResult},
     entities::{
         upload::ImageUpload,
         value_objects::{ObjectKey, ObjectUrl},
@@ -40,6 +41,35 @@ pub struct StoredObject {
 /// Somewhere uploaded files are kept.
 #[async_trait]
 pub trait FileStorage: Send + Sync {
+    fn supports_private_resumable_upload(&self) -> bool {
+        false
+    }
+
+    async fn begin_private_resumable_upload(
+        &self,
+        _key: &ObjectKey,
+        _mime: &str,
+    ) -> AppResult<SecretString> {
+        Err(resumable_upload_unavailable())
+    }
+
+    async fn put_private_resumable_upload(
+        &self,
+        _key: &ObjectKey,
+        _session: &SecretString,
+        _bytes: Vec<u8>,
+    ) -> AppResult<()> {
+        Err(resumable_upload_unavailable())
+    }
+
+    async fn fence_private_resumable_upload(
+        &self,
+        _key: &ObjectKey,
+        _session: &SecretString,
+    ) -> AppResult<()> {
+        Err(resumable_upload_unavailable())
+    }
+
     /// Store `image` in the public bucket, answering the URL it is served from.
     async fn upload_image(&self, key: &ObjectKey, image: &ImageUpload) -> AppResult<ObjectUrl>;
 
@@ -60,6 +90,13 @@ pub trait FileStorage: Send + Sync {
         max_bytes: usize,
     ) -> AppResult<StoredObject>;
 
+    /// Remove an object. A confirmed missing object is already removed.
+    async fn delete_object(&self, bucket: BucketKind, key: &ObjectKey) -> AppResult<()>;
+
     /// Read back what [`FileStorage::store_object`] wrote.
     async fn read_object(&self, bucket: BucketKind, key: &ObjectKey) -> AppResult<StoredObject>;
+}
+
+fn resumable_upload_unavailable() -> AppError {
+    AppError::ServiceUnavailable("Private resumable upload could not be confirmed".into())
 }

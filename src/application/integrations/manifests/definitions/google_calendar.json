@@ -1,0 +1,131 @@
+{
+  "id": "google_calendar",
+  "display_name": "Google Calendar Auto-Join",
+  "description": "Read selected Google Calendar occurrences for meeting attendance.",
+  "category": "calendar",
+  "auth_kind": {
+    "kind": "o_auth2_pkce"
+  },
+  "oauth": {
+    "provider_id": "google-calendar",
+    "config_id": "google-calendar",
+    "env_prefix": "GOOGLE_CALENDAR",
+    "credential_schema": "google-v1",
+    "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",
+    "token_url": "https://oauth2.googleapis.com/token",
+    "revoke_url": "https://oauth2.googleapis.com/revoke",
+    "default_scopes": [
+      "openid",
+      "email"
+    ],
+    "capability_scopes": {
+      "calendar.meeting.read": [
+        "https://www.googleapis.com/auth/calendar.events.readonly",
+        "https://www.googleapis.com/auth/calendar.calendars.readonly"
+      ]
+    },
+    "pkce_required": true,
+    "extra_auth_params": {
+      "access_type": "offline",
+      "prompt": "consent"
+    },
+    "refresh_policy": "reusable",
+    "require_refresh_token": true,
+    "token_auth_method": "body_params",
+    "identity_endpoint": "https://openidconnect.googleapis.com/v1/userinfo",
+    "identity_extractor": {
+      "mode": "oidc_email_verified"
+    }
+  },
+  "allowed_origins": [
+    "https://www.googleapis.com"
+  ],
+  "path_policies": [
+    {
+      "methods": [
+        "GET"
+      ],
+      "path_prefix": "/calendar/v3/calendars/",
+      "required_capabilities": [
+        "calendar.meeting.read"
+      ]
+    }
+  ],
+  "capabilities": [
+    "calendar.meeting.read"
+  ],
+  "capability_bundles": {
+    "read_only": [
+      "calendar.meeting.read"
+    ]
+  },
+  "presets": [
+    {
+      "name": "meeting.calendar.primary_id",
+      "description": "Bind an authorized calendar selector to the authenticated primary calendar identity.",
+      "method": "GET",
+      "path_template": "/calendar/v3/calendars/primary",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "required_capabilities": ["calendar.meeting.read"],
+      "read_only_operation": true,
+      "requires_approval_default": false
+    },
+    {
+      "name": "meeting.calendar.list",
+      "description": "Read one page of selected Google Calendar occurrences.",
+      "method": "GET",
+      "path_template": "/calendar/v3/calendars/{calendar_id}/events",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "calendar_id": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        },
+        "required": [
+          "calendar_id"
+        ],
+        "additionalProperties": false
+      },
+      "required_capabilities": [
+        "calendar.meeting.read"
+      ],
+      "read_only_operation": true,
+      "requires_approval_default": false
+    },
+    {
+      "name": "meeting.calendar.get",
+      "description": "Revalidate one Google Calendar occurrence.",
+      "method": "GET",
+      "path_template": "/calendar/v3/calendars/{calendar_id}/events/{event_id}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "calendar_id": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "event_id": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        },
+        "required": [
+          "calendar_id",
+          "event_id"
+        ],
+        "additionalProperties": false
+      },
+      "required_capabilities": [
+        "calendar.meeting.read"
+      ],
+      "read_only_operation": true,
+      "requires_approval_default": false
+    }
+  ]
+}

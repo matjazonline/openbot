@@ -21,6 +21,7 @@ use tracing::{info, warn};
 
 use crate::{
     app_error::AppError,
+    application::meetings::dispatch::{MeetingChatCommander, MeetingChatDisposition},
     application::workflow::work_limits::{WorkLimitReader, WorkLimits},
     domain::monitoring::MonitoringService,
     entities::transport::{
@@ -82,6 +83,7 @@ pub struct InboundEventWorker {
     queue: Arc<dyn InboundEventQueue>,
     committer: Arc<dyn InboundMessageCommitter>,
     decoders: Arc<InboundEventDecoderRegistry>,
+    meeting_commands: Option<Arc<dyn MeetingChatCommander>>,
     interactive_callbacks: Option<Arc<InteractiveCallbackRouter>>,
     interactive_hint_responder: Option<Arc<dyn InteractiveHintResponder>>,
     monitoring: Option<Arc<dyn MonitoringService>>,
@@ -105,6 +107,7 @@ impl InboundEventWorker {
             queue,
             committer,
             decoders,
+            meeting_commands: None,
             interactive_callbacks: None,
             interactive_hint_responder: None,
             monitoring: None,
@@ -119,6 +122,11 @@ impl InboundEventWorker {
     /// Apply each company's own limit instead of the defaults.
     pub fn with_limits(mut self, limits: Arc<dyn WorkLimitReader>) -> Self {
         self.limits = limits;
+        self
+    }
+
+    pub fn with_meeting_commands(mut self, commands: Arc<dyn MeetingChatCommander>) -> Self {
+        self.meeting_commands = Some(commands);
         self
     }
 
@@ -418,6 +426,35 @@ impl InboundEventWorker {
                     }
                 }
             }
+            InboundEventDecodeOutcome::MeetingCommand(command) => {
+                let Some(handler) = &self.meeting_commands else {
+                    return WorkResult::Ignore(InboundEventIgnoreReason::MeetingCommandRefused);
+                };
+                if command.binding.company_id != event.company_id
+                    || command.binding.installation_id != event.installation_id
+                    || command.binding.transport != event.transport
+                    || command.author.transport() != event.transport
+                {
+                    return WorkResult::Ignore(InboundEventIgnoreReason::MeetingCommandRefused);
+                }
+                match handler.process(event, fence, *command).await {
+                    Ok(MeetingChatDisposition::Replied) => {
+                        if let Some(wakeups) = &self.delivery_wakeups {
+                            wakeups.notify_one();
+                        }
+                        WorkResult::Committed
+                    }
+                    Ok(MeetingChatDisposition::Refused) => WorkResult::CommandRefused,
+                    Ok(MeetingChatDisposition::LeaseLost) => WorkResult::LeaseLost,
+                    Err(error) => {
+                        let (class, _) = classify_commit_error(&error);
+                        WorkResult::Retry(
+                            class,
+                            "Meeting command settlement could not complete.".into(),
+                        )
+                    }
+                }
+            }
             InboundEventDecodeOutcome::Message(request) => {
                 let mut request = *request;
                 if let Err(detail) = validate_commit_request(event, &request) {
@@ -453,6 +490,10 @@ impl InboundEventWorker {
             // completion here would create the crash window this inbox exists to remove.
             WorkResult::Committed => {
                 self.record_transition(claimed, InboundEventStatus::Completed, None);
+                return;
+            }
+            WorkResult::CommandRefused => {
+                self.record_transition(claimed, InboundEventStatus::Ignored, None);
                 return;
             }
             WorkResult::LeaseLost => {
@@ -653,6 +694,7 @@ impl InboundEventWorker {
 #[derive(Debug)]
 enum WorkResult {
     Committed,
+    CommandRefused,
     LeaseLost,
     Ignore(InboundEventIgnoreReason),
     Retry(InboundEventErrorClass, String),

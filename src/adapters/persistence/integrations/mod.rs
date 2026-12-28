@@ -1,5 +1,6 @@
 //! All connected-account and credential SQL belongs to this adapter.
 mod accounts;
+pub(in crate::adapters::persistence) use accounts::calendar_replay_identity_on;
 pub(crate) mod connect;
 pub(crate) mod grants;
 pub(crate) mod inventory;

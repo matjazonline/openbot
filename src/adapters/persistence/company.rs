@@ -126,8 +126,24 @@ async fn delete_company_with_cleanup(
     .fetch_optional(&mut *transaction)
     .await
     .map_err(AppError::from)?;
-    if locked.is_none() {
+    let Some(_) = locked else {
         return Ok(false);
+    };
+    let owner = sqlx::query_scalar("SELECT user_id FROM companies WHERE id=$1")
+        .bind(id)
+        .fetch_one(&mut *transaction)
+        .await?;
+    if super::meetings::deletion::stage_company_teardown_on(
+        &mut transaction,
+        crate::domain::workflow::CompanyId::new(id),
+        owner,
+    )
+    .await?
+    {
+        transaction.commit().await?;
+        return Err(AppError::Conflict(
+            "Meeting cleanup is pending for this company.".into(),
+        ));
     }
     super::integrations::lifecycle::revoke_company_on(
         &mut transaction,
@@ -141,7 +157,7 @@ async fn delete_company_with_cleanup(
         .bind(id)
         .execute(&mut *transaction)
         .await
-        .map_err(AppError::from)?;
+        .map_err(super::meetings::teardown_error)?;
     transaction.commit().await.map_err(AppError::from)?;
     Ok(true)
 }

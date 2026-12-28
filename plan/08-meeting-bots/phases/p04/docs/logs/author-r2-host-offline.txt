@@ -1,0 +1,2 @@
+    Checking open_bots v0.1.0 (/home/mh/dev/openbot)
+    Finished `dev` profile [unoptimized] target(s) in 10m 42s

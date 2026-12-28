@@ -523,7 +523,7 @@ async fn restore_model_only_on(
     let saved: Option<serde_json::Value> = sqlx::query_scalar(
         "SELECT workflow_prepared FROM task_harness_runs \
           WHERE company_id = $1 AND workflow_run_id = $2 \
-            AND workflow_execution_id = $3 AND task_id = $4",
+            AND workflow_execution_id = $3 AND task_id = $4 AND meeting_erased_at IS NULL",
     )
     .bind(fence.scope.company.as_uuid())
     .bind(fence.scope.run.as_uuid())

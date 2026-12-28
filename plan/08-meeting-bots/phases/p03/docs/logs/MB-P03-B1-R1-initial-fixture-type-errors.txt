@@ -1,0 +1,39 @@
+    Checking open_bots v0.1.0 (/home/mh/dev/openbot)
+error[E0283]: type annotations needed
+   --> src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:464:84
+    |
+464 |         assert_eq!(wire[0].recipients_to, vec![format!("{recipient}@example.test").into()]);
+    |                                                                                    ^^^^ cannot infer type for type parameter `T` declared on the trait `Into`
+    |
+    = note: the type must implement `std::convert::From<std::string::String>`
+    = note: required for `std::string::String` to implement `Into<_>`
+
+error[E0283]: type annotations needed
+   --> src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:464:9
+    |
+464 |         assert_eq!(wire[0].recipients_to, vec![format!("{recipient}@example.test").into()]);
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ cannot infer type
+    |
+note: multiple `impl`s satisfying `value_objects::EmailAddress: PartialEq<_>` found
+   --> src/domain/entities/value_objects.rs:101:36
+    |
+101 |             Debug, Default, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+    |                                    ^^^^^^^^^
+...
+111 |         impl PartialEq<str> for $name {
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+116 |         impl PartialEq<&str> for $name {
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+121 |         impl PartialEq<String> for $name {
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+268 | string_newtype!(EmailAddress);
+    | ----------------------------- in this macro invocation
+    = note: required for `Vec<value_objects::EmailAddress>` to implement `PartialEq<Vec<_>>`
+    = note: this error originates in the macro `assert_eq` which comes from the expansion of the macro `string_newtype` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: could not compile `open_bots` (lib test) due to 2 previous errors
+
+Caused by:

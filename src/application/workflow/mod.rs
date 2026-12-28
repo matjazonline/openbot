@@ -51,6 +51,7 @@ pub mod lease;
 pub mod lifecycle;
 pub mod manual;
 pub mod mcp;
+pub mod meeting_context;
 pub mod memory;
 pub mod memory_recall;
 pub mod memory_tools;

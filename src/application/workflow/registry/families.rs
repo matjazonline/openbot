@@ -35,6 +35,34 @@ impl Registration<'_> {
                 &["run_id"],
                 object(json!({"run_id":uuid()}), &["run_id"]),
             )),
+            "context.meeting" => Ok(contract(
+                json!({}),
+                &[],
+                object(
+                    json!({
+                        "meeting_session_id":uuid(),
+                        "source":{"enum":["remote_bot","in_person"]},
+                        "title":text(2048),
+                        "platform":{"enum":["zoom","google_meet","microsoft_teams",null]},
+                        "duration_seconds":{"type":["integer","null"],"minimum":0},
+                        "speakers":array(text(256),1,256),
+                        "transcript_attachment_ref":transcript_attachment_ref(),
+                        "transcript_excerpt":text(crate::application::meetings::transcript::MAX_EXCERPT_BYTES),
+                        "transcript_truncated":{"type":"boolean"}
+                    }),
+                    &[
+                        "meeting_session_id",
+                        "source",
+                        "title",
+                        "platform",
+                        "duration_seconds",
+                        "speakers",
+                        "transcript_attachment_ref",
+                        "transcript_excerpt",
+                        "transcript_truncated",
+                    ],
+                ),
+            )),
             "context.history" => Ok(contract(
                 json!({"max_tokens":integer(MAX_CONTEXT_TOKENS)}),
                 &["max_tokens"],
@@ -152,6 +180,17 @@ impl Registration<'_> {
         };
         if self.name() == "agent.run" {
             self.approval(&mut result)?;
+            let inputs = &self.parsed.definition.steps[self.id].inputs;
+            if inputs.contains_key("require_tool_free")
+                && !self.literal("require_tool_free")?.is_boolean()
+            {
+                return Err(self.error(
+                    "registry.tool_free",
+                    "Choose a literal Boolean for require_tool_free",
+                    "require_tool_free",
+                ));
+            }
+            result.input["properties"]["require_tool_free"] = json!({"type":"boolean"});
             result.input["properties"]["mcp_error_policy"] =
                 json!({"enum":["observe","fail_step"]});
             if self.parsed.definition.steps[self.id]

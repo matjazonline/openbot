@@ -13,6 +13,11 @@ use tokio_util::sync::CancellationToken;
 /// as revision conflict are durably recorded by snapshot without attaching evidence.
 pub enum ReconciliationPreparation {
     Snapshot(Box<ReconciliationSnapshot>),
+    Erased(Box<ErasedEffectSnapshot>),
+    ErasedRecorded {
+        operation: ErasedOperation,
+        result: ReconciliationResult,
+    },
     Recorded {
         action: Box<super::super::FrozenAction>,
         result: ReconciliationResult,
@@ -43,6 +48,14 @@ pub trait ActionReconciliation: Send + Sync {
         snapshot: &ReconciliationSnapshot,
         evidence: VerifiedEvidence,
     ) -> AppResult<ReconciliationResult>;
+    async fn settle_erased(
+        &self,
+        _: &ReconcileActionCommand,
+        _: &ErasedEffectSnapshot,
+        _: VerifiedEvidence,
+    ) -> AppResult<ReconciliationResult> {
+        Err(invalid())
+    }
 }
 
 pub struct ActionReconciliationService<P, A, R> {
@@ -120,6 +133,28 @@ impl<P: ActionReconciliation, A: WorkflowAuthorization, R: ResourceDirectory>
                 (&snapshot.action, Some(snapshot.as_ref()))
             }
             ReconciliationPreparation::Recorded { action, .. } => (action.as_ref(), None),
+            ReconciliationPreparation::Erased(erased) => {
+                self.require_erased_resource(command, &erased.operation)
+                    .await?;
+                if !erased.owns(command) || erased.revision != command.expected_revision {
+                    return Err(invalid());
+                }
+                let evidence = super::erased::verify_erased_effect(
+                    self.verifier.as_deref(),
+                    command,
+                    erased,
+                    cancellation,
+                )
+                .await?;
+                return self
+                    .persistence
+                    .settle_erased(command, erased, evidence)
+                    .await;
+            }
+            ReconciliationPreparation::ErasedRecorded { operation, result } => {
+                self.require_erased_resource(command, operation).await?;
+                return Ok(result.clone());
+            }
         };
         let clock_anchor = Instant::now();
         if action.scope() != command.scope
@@ -181,5 +216,21 @@ impl<P: ActionReconciliation, A: WorkflowAuthorization, R: ResourceDirectory>
             }
         };
         self.persistence.settle(command, snapshot, evidence).await
+    }
+    async fn require_erased_resource(
+        &self,
+        command: &ReconcileActionCommand,
+        operation: &ErasedOperation,
+    ) -> AppResult<()> {
+        let current = self
+            .resources
+            .inspect(
+                command.scope.company,
+                command.actor,
+                RuntimeResourceId::new(operation.resource()),
+            )
+            .await?
+            .ok_or_else(|| AppError::NotFound("workflow".into()))?;
+        operation.require_current(&current)
     }
 }

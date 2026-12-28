@@ -113,3 +113,84 @@ fn blueprint_procedure_permitted_follows_the_definitions_management_set() {
         &inputs
     ));
 }
+
+#[test]
+fn blueprint_procedure_optional_http_plan_preserves_or_removes_exact_named_resources() {
+    use crate::application::ports::blueprint::LiveBindingResource;
+    use crate::domain::workflow::{ResourceName, ResourceRequirement};
+    use crate::entities::value_objects::HttpConnectionSlug;
+
+    let codes = |source: &str, inputs: &PlanInputs| -> Vec<RefusalCode> {
+        refusals(source, inputs)
+            .into_iter()
+            .map(|(code, _)| code)
+            .collect()
+    };
+    let procedure = Uuid::new_v4();
+    let mut inputs = binding_world(|_, _, _, _| Vec::new());
+    let owning = inputs
+        .units
+        .iter()
+        .find(|unit| unit.department.slug.as_str() == "team")
+        .unwrap();
+    let desk = owning.own_desk.unwrap();
+    let team = owning.department.id;
+    let mut existing = live(procedure, team);
+    let version = existing.published.as_ref().unwrap().version;
+    let name = |slot: &str| ResourceName::parse(slot).unwrap();
+    let optional = ResourceRequirement {
+        slot: name("crm"),
+        kind: TypeName::parse("http").unwrap(),
+        optional: true,
+        contract: None,
+        spreadsheets: Default::default(),
+    };
+    existing
+        .published
+        .as_mut()
+        .unwrap()
+        .resource_requirements
+        .push(optional.clone());
+    inputs.procedures.push(existing);
+    let stated = own_desk_bindings(&format!("      - procedure: {{id: {procedure}}}\n"));
+    let create = operations(&stated, &inputs);
+    assert!(
+        create
+            .iter()
+            .any(|op| matches!(op,Operation::CreateBinding {resources,..} if resources.is_empty()))
+    );
+    let mut pinned = crate::application::blueprint::export_tests::live_binding(
+        desk,
+        LiveBindingForm::Procedure,
+        inputs.actor.unwrap(),
+    );
+    pinned.definition = procedure;
+    pinned.version = version;
+    inputs.bindings.push(pinned);
+    assert_eq!(operations(&stated, &inputs), vec![]);
+
+    let crm = LiveBindingResource::Http {
+        id: Uuid::new_v4(),
+        slug: HttpConnectionSlug::from("crm"),
+    };
+    inputs.bindings[0]
+        .resources
+        .insert(name("crm"), crm.clone());
+    assert_eq!(operations(&stated, &inputs), vec![]);
+    let remove = format!("{stated}        resources: {{}}\n");
+    assert!(operations(&remove,&inputs).iter().any(|op| matches!(op,Operation::UpdateBinding {changes,..}
+        if changes.resources.as_ref().is_some_and(|change| change.from.len()==1 && change.to.is_empty()))));
+    inputs.bindings[0].resources.clear();
+    inputs.bindings[0].resources.insert(name("unrelated"), crm);
+    assert_eq!(codes(&stated, &inputs), [RefusalCode::BindingResources]);
+    let wrong = format!("{stated}        resources: {{unrelated: {{http: crm}}}}\n");
+    assert_eq!(codes(&wrong, &inputs), [RefusalCode::Invalid]);
+    inputs.bindings[0].resources.clear();
+    inputs.procedures[0]
+        .published
+        .as_mut()
+        .unwrap()
+        .resource_requirements[0]
+        .optional = false;
+    assert_eq!(codes(&remove, &inputs), [RefusalCode::BindingResources]);
+}

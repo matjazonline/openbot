@@ -1,0 +1,253 @@
+{
+  "version": 1,
+  "round": "MB-P02-B1-R2",
+  "artifact": "26e85eeeefd7ae93c6c60acf1ee0d4594878168152cd8f3825934a86a6d9d6ae",
+  "checks": [
+    {
+      "criteria": [
+        "MB-P02-B1-F06",
+        "02C cancelled audio cleanup across the legal page budget"
+      ],
+      "command": "cargo test --locked --offline --lib -- meeting_manual_dispatch_ meeting_calendar_sync_ meeting_in_person_capture_ meeting_domain_and_schema_ meeting_provider_webhook_ meeting_stt_driver_ knowledge_scope_upload_http_requires_first_unit_and_rejects_before_collecting_file_body knowledge_view_attachment_denial_precedes_storage_and_filename_access integration_contract_unknown_registry_and_method_schema_mismatch_fail_closed bounded_sends_stay_on_the_pinned_origin_and_type_an_oversized_body workplace_messaging_multi_transport_mirroring_without_echo_loops --test-threads=2",
+      "fixture": "Authenticated recording admission, 129 production-route chunk writes, actual cancellation plus multi-page cleanup with scripted intermittent storage failures. Verified empty object and chunk inventory and terminal job.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R2-targeted-exact.txt",
+          "sha256": "93447f36d6447ec9cbf0a6694f6c0a64bf10906f2e0764409e44accff090e8e8"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "MB-P02-B1-F07",
+        "D1 r3",
+        "MB-C001 r1"
+      ],
+      "command": "cargo test --locked --offline --lib -- meeting_manual_dispatch_ meeting_calendar_sync_ meeting_in_person_capture_ meeting_domain_and_schema_ meeting_provider_webhook_ meeting_stt_driver_ knowledge_scope_upload_http_requires_first_unit_and_rejects_before_collecting_file_body knowledge_view_attachment_denial_precedes_storage_and_filename_access integration_contract_unknown_registry_and_method_schema_mismatch_fail_closed bounded_sends_stay_on_the_pinned_origin_and_type_an_oversized_body workplace_messaging_multi_transport_mirroring_without_echo_loops --test-threads=2",
+      "fixture": "Authenticated API and worker with private storage peer. Tests stop after immutable reservation, lose actual write acknowledgement, rotate the encrypted capability, repair identical bytes, keep the winning key while closing its retired writer and cancel a blocked later write. Scripted HTTP separately checks GCS terminal replies, exact returned capability scope, and refusal to count a redirected deletion as erasure.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R2-targeted-exact.txt",
+          "sha256": "93447f36d6447ec9cbf0a6694f6c0a64bf10906f2e0764409e44accff090e8e8"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "MB-P02-B1-F08",
+        "02C immutable seal and original finish receipt"
+      ],
+      "command": "cargo test --locked --offline --lib -- meeting_manual_dispatch_ meeting_calendar_sync_ meeting_in_person_capture_ meeting_domain_and_schema_ meeting_provider_webhook_ meeting_stt_driver_ knowledge_scope_upload_http_requires_first_unit_and_rejects_before_collecting_file_body knowledge_view_attachment_denial_precedes_storage_and_filename_access integration_contract_unknown_registry_and_method_schema_mismatch_fail_closed bounded_sends_stay_on_the_pinned_origin_and_type_an_oversized_body workplace_messaging_multi_transport_mirroring_without_echo_loops --test-threads=2",
+      "fixture": "File inspection through authenticated scripted HTTP. Match exact duration boundary, deny invalid persisted edits, replay accepted response after transcribing and later failure. Independently replay the PostgreSQL ledger mutation guards.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R2-targeted-exact.txt",
+          "sha256": "93447f36d6447ec9cbf0a6694f6c0a64bf10906f2e0764409e44accff090e8e8"
+        },
+        {
+          "path": "logs/MB-P02-B1-R2-sql-probes.txt",
+          "sha256": "4e92a5a7e6ae05632fa0e154d20c248367757fbfa6cde5e0ac738546371f6f00"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "MB-P02-B1-F09",
+        "MB-P02-B1-F10",
+        "F02 authenticated and live provider cleanup ownership"
+      ],
+      "command": "cargo test --locked --offline --lib -- meeting_manual_dispatch_ meeting_calendar_sync_ meeting_in_person_capture_ meeting_domain_and_schema_ meeting_provider_webhook_ meeting_stt_driver_ knowledge_scope_upload_http_requires_first_unit_and_rejects_before_collecting_file_body knowledge_view_attachment_denial_precedes_storage_and_filename_access integration_contract_unknown_registry_and_method_schema_mismatch_fail_closed bounded_sends_stay_on_the_pinned_origin_and_type_an_oversized_body workplace_messaging_multi_transport_mirroring_without_echo_loops --test-threads=2",
+      "fixture": "Two authenticated settings writes without intervening worker work, with queued, unknown armed, in-call and recording sessions. Refuse external same-kind token replacement through the actual endpoint, accept same-material rewrap, verify original signature and cleanup authorization. Preserve quota until proven exit.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R2-targeted-exact.txt",
+          "sha256": "93447f36d6447ec9cbf0a6694f6c0a64bf10906f2e0764409e44accff090e8e8"
+        },
+        {
+          "path": "logs/MB-P02-B1-R2-sql-probes.txt",
+          "sha256": "4e92a5a7e6ae05632fa0e154d20c248367757fbfa6cde5e0ac738546371f6f00"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "MB-P02-B1-F11",
+        "MB-P02-B1-F12",
+        "MB-P02-B1-F13",
+        "MB-P02-B1-F18",
+        "02B native calendar and OAuth grant boundary"
+      ],
+      "command": "cargo test --locked --offline --lib -- meeting_manual_dispatch_ meeting_calendar_sync_ meeting_in_person_capture_ meeting_domain_and_schema_ meeting_provider_webhook_ meeting_stt_driver_ knowledge_scope_upload_http_requires_first_unit_and_rejects_before_collecting_file_body knowledge_view_attachment_denial_precedes_storage_and_filename_access integration_contract_unknown_registry_and_method_schema_mismatch_fail_closed bounded_sends_stay_on_the_pinned_origin_and_type_an_oversized_body workplace_messaging_multi_transport_mirroring_without_echo_loops --test-threads=2",
+      "fixture": "Google Calendar and Outlook through native transport preparation, real registry, vault, grant and scheduler. Scripted feed covers success and incomplete pages, stale prejoin or grant facts, mismatched scopes and policy, selection edit and exclusion, exact occurrence identity through rescheduling and different workers.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R2-targeted-exact.txt",
+          "sha256": "93447f36d6447ec9cbf0a6694f6c0a64bf10906f2e0764409e44accff090e8e8"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "MB-P02-B1-F14",
+        "MB-P02-B1-F19 protected forms and linked ingress",
+        "F04",
+        "F05",
+        "02A browser and chat scope"
+      ],
+      "command": "cargo test --locked --offline --lib -- meeting_manual_dispatch_ meeting_calendar_sync_ meeting_in_person_capture_ meeting_domain_and_schema_ meeting_provider_webhook_ meeting_stt_driver_ knowledge_scope_upload_http_requires_first_unit_and_rejects_before_collecting_file_body knowledge_view_attachment_denial_precedes_storage_and_filename_access integration_contract_unknown_registry_and_method_schema_mismatch_fail_closed bounded_sends_stay_on_the_pinned_origin_and_type_an_oversized_body workplace_messaging_multi_transport_mirroring_without_echo_loops --test-threads=2",
+      "fixture": "Protected browser API, Mailbox compose/reply, Room, signed Slack and Teams and WhatsApp ingress. Checks command confidentiality, form actor/origin/company, consent consumption and replay, direct stale classification and delayed dispatch, changed idempotency input, settings authorization, receipt rotation race and exact quota release on authorized provider leave.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R2-targeted-exact.txt",
+          "sha256": "93447f36d6447ec9cbf0a6694f6c0a64bf10906f2e0764409e44accff090e8e8"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "MB-P02-B1-F15",
+        "MB-P02-B1-F16",
+        "MB-P02-B1-F17",
+        "F01 recording entry and inspection budget"
+      ],
+      "command": "cargo test --locked --offline --lib -- meeting_manual_dispatch_ meeting_calendar_sync_ meeting_in_person_capture_ meeting_domain_and_schema_ meeting_provider_webhook_ meeting_stt_driver_ knowledge_scope_upload_http_requires_first_unit_and_rejects_before_collecting_file_body knowledge_view_attachment_denial_precedes_storage_and_filename_access integration_contract_unknown_registry_and_method_schema_mismatch_fail_closed bounded_sends_stay_on_the_pinned_origin_and_type_an_oversized_body workplace_messaging_multi_transport_mirroring_without_echo_loops --test-threads=2",
+      "fixture": "Authenticated capture routes, 1 MiB streamed and declared edges, concurrent mixed admission and competing writes, exact digest and finish/cancel, inactive capture sweep, expired inspection claims and policy denial before private reads or egress. SQL proof independently shows exhausted calendar claim retired while a different tenant is claimed.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R2-targeted-exact.txt",
+          "sha256": "93447f36d6447ec9cbf0a6694f6c0a64bf10906f2e0764409e44accff090e8e8"
+        },
+        {
+          "path": "logs/MB-P02-B1-R2-sql-probes.txt",
+          "sha256": "4e92a5a7e6ae05632fa0e154d20c248367757fbfa6cde5e0ac738546371f6f00"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Accepted P01 and P02 regression inventory",
+        "Final exact focused replay"
+      ],
+      "command": "cargo test --locked --offline --lib -- meeting_manual_dispatch_ meeting_calendar_sync_ meeting_in_person_capture_ meeting_domain_and_schema_ meeting_provider_webhook_ meeting_stt_driver_ knowledge_scope_upload_http_requires_first_unit_and_rejects_before_collecting_file_body knowledge_view_attachment_denial_precedes_storage_and_filename_access integration_contract_unknown_registry_and_method_schema_mismatch_fail_closed bounded_sends_stay_on_the_pinned_origin_and_type_an_oversized_body workplace_messaging_multi_transport_mirroring_without_echo_loops --test-threads=2",
+      "fixture": "59 tests against independently migrated PostgreSQL fixtures. The meeting family and named regression list match the actual successful run.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R2-targeted-exact.txt",
+          "sha256": "93447f36d6447ec9cbf0a6694f6c0a64bf10906f2e0764409e44accff090e8e8"
+        },
+        {
+          "path": "logs/MB-P02-B1-R2-test-inventory.txt",
+          "sha256": "193079e09e269521e2ed1322c6453db47b3b80b87b526bfdffeffddba4b5edfc"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Fresh init, dynamic SQL, SQLx cache, offline compilation"
+      ],
+      "command": "cargo sqlx migrate run; psql -X -v ON_ERROR_STOP=1 against dynamic query inventory and fixture probes; cargo sqlx prepare -- --all-targets; cargo check --locked --offline --all-targets --jobs 1",
+      "fixture": "New PostgreSQL 18.6 database, cached Rust dependencies.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R2-migration.txt",
+          "sha256": "b445f66db3062f55b7a807f14be2c5e8febd1a5bf36f6b031c6f7e8841159773"
+        },
+        {
+          "path": "logs/MB-P02-B1-R2-prepared-queries.txt",
+          "sha256": "b237be21524d6e0936c291e067b77e104f6093aef77e92e701b4eab38027427d"
+        },
+        {
+          "path": "logs/MB-P02-B1-R2-sqlx.txt",
+          "sha256": "19e1ae9038012e590ef9b61c1d73fd8177b7290af629fdd84e2171b078587661"
+        },
+        {
+          "path": "logs/MB-P02-B1-R2-all-targets.txt",
+          "sha256": "0332919744f2c9f2c5294b7d5f1643d4ca043fece2fcba090d9a454c8bce4e73"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Changed transport and integration gates, formatting, source connectivity, and graft refresh"
+      ],
+      "command": "scripts/transport-boundary-check.sh; scripts/tests/transport-boundary.sh; python3 scripts/integration-boundary.py; python3 scripts/check-integration-docs.py; cargo fmt --all -- --check; git diff HEAD --check; cargo test --locked --offline --test source_modules; graft build",
+      "fixture": "Checked-in focused gates, exact worktree revision.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R2-path-gates.txt",
+          "sha256": "1cf5ca644e138ee6b1b9b1e8fa963aa9af0aaf1adf1961894d35ce3ac67dbe17"
+        },
+        {
+          "path": "logs/MB-P02-B1-R2-source-modules.txt",
+          "sha256": "eaa87e816c82608da4fc8feb06ace88317da6ea0c10f95f5686332dfef7e6ee3"
+        },
+        {
+          "path": "logs/MB-P02-B1-R2-graft.txt",
+          "sha256": "ee422828f089081a0bb356e5e0d039baad2423290050d366e07d0d91440bf7ff"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Draft R2 fixture assertions for 02A and 02C"
+      ],
+      "command": "cargo test --locked --offline --lib -- meeting_manual_dispatch_ meeting_calendar_sync_ meeting_in_person_capture_ meeting_domain_and_schema_ meeting_provider_webhook_ meeting_stt_driver_ knowledge_scope_upload_http_requires_first_unit_and_rejects_before_collecting_file_body knowledge_view_attachment_denial_precedes_storage_and_filename_access integration_contract_unknown_registry_and_method_schema_mismatch_fail_closed bounded_sends_stay_on_the_pinned_origin_and_type_an_oversized_body workplace_messaging_multi_transport_mirroring_without_echo_loops --test-threads=2",
+      "fixture": "Draft implementation and PostgreSQL test databases with synthetic media and signed chat ingress.",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R2-targeted-draft.txt",
+          "sha256": "b976b77abbba1422705bfed619026d412658e00d09a67fa5525a1bc152216095"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Shared PostgreSQL fixture migration during expanded R2 replay"
+      ],
+      "command": "cargo test --locked --offline --lib -- meeting_manual_dispatch_ meeting_calendar_sync_ meeting_in_person_capture_ meeting_domain_and_schema_ meeting_provider_webhook_ meeting_stt_driver_ knowledge_scope_upload_http_requires_first_unit_and_rejects_before_collecting_file_body knowledge_view_attachment_denial_precedes_storage_and_filename_access integration_contract_unknown_registry_and_method_schema_mismatch_fail_closed bounded_sends_stay_on_the_pinned_origin_and_type_an_oversized_body workplace_messaging_multi_transport_mirroring_without_echo_loops --test-threads=2",
+      "fixture": "Reused shared fixture database from the previous init revision. Own-database meeting fixtures migrated independently.",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R2-targeted-expanded-draft.txt",
+          "sha256": "3058f74e81b9349cfa373a6287cdd29aa937a262a49b40a17df1566ed2f36646"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Knowledge authority fixture recovery after the init edit"
+      ],
+      "command": "Exact targeted binary replay of both knowledge-route tests against the fresh fixture database",
+      "fixture": "Disposable PostgreSQL 18.6 database mb08_p02_r2_tests_epoch with the amended init schema.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R2-fresh-knowledge.txt",
+          "sha256": "582f9c91ed96a77c80c6101b9e4cbd131a1f7c6f0c9ba4f5f3135df4eeef8524"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Live provider attendance, media and cloud lifecycle",
+        "P03C subsequent STT destination change gate"
+      ],
+      "command": "Provisioned provider integration and P03C activated local consumer",
+      "fixture": "Commercial test provider accounts and configured media destinations",
+      "status": "NOT EXERCISED",
+      "reason": "Remote services and private storage are scripted fixtures. The future transcript consumer owns the later send-time check. No real external credentials were used."
+    }
+  ]
+}

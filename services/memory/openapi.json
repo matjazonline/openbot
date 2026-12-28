@@ -623,6 +623,46 @@
         ],
         "type": "object"
       },
+      "EraseMeetingReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "complete": {
+            "type": "boolean"
+          },
+          "meeting": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "tenant": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant",
+          "meeting",
+          "complete"
+        ],
+        "type": "object"
+      },
+      "EraseMeetingRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "meeting": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "tenant": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant",
+          "meeting"
+        ],
+        "type": "object"
+      },
       "ErrorBody": {
         "description": "Wire shape: `{\"error\":{\"code\",\"message\",\"retryable\",\"details\"},\"request_id\"}`.",
         "properties": {
@@ -3087,6 +3127,83 @@
           }
         ],
         "summary": "List exact subject observation IDs in an owned namespace",
+        "tags": [
+          "admin"
+        ],
+        "x-memory-implemented": true
+      }
+    },
+    "/admin/v1/sources/meeting/erase": {
+      "post": {
+        "operationId": "admin.sources.meeting.erase",
+        "parameters": [
+          {
+            "description": "Opaque, non-secret correlation id recorded in logs and audit; a malformed value is 400 invalid_request. Never authority.",
+            "in": "header",
+            "name": "x-correlation-id",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EraseMeetingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EraseMeetingReceipt"
+                }
+              }
+            },
+            "description": "Success",
+            "headers": {
+              "x-request-id": {
+                "description": "The service-minted request id (also in error bodies and audit)",
+                "schema": {
+                  "format": "uuid",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error",
+            "headers": {
+              "x-request-id": {
+                "description": "The service-minted request id (also in error bodies and audit)",
+                "schema": {
+                  "format": "uuid",
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Erase one platform meeting source and its attributed copies",
         "tags": [
           "admin"
         ],

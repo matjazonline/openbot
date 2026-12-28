@@ -102,6 +102,14 @@ connection for published agents (enforced identically at publication, runtime au
 and `native_mcp_tool_source_live`). Samples use scripted responses without contacting external
 providers. Operation registration remains authoritative.
 
+## Meeting calendar reads
+
+Google Calendar and Outlook register `meeting.calendar.list` and `meeting.calendar.get` as
+read-only operations. The meeting scheduler binds an owner-confirmed grant to the selected
+provider, account, calendar, and rule revision. The native reader builds the bounded scan window,
+validates continuation scope and rechecks the grant for each request. Scheduling and bot creation
+require dispatch policy approval. Workflow calls cannot spend a meeting calendar grant.
+
 ## Configuration and OAuth setup
 
 Configure secrets through your deployment's secret store, not checked-in files.
@@ -110,6 +118,7 @@ Configure secrets through your deployment's secret store, not checked-in files.
 | --- | --- |
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Optional Google sign-in pair. Both nonempty or both absent. A partial pair fails configuration. |
 | `INTEGRATION_GOOGLE_MCP_CLIENT_ID`, `INTEGRATION_GOOGLE_MCP_CLIENT_SECRET` | Optional dedicated Google agent pair for the Gmail, Calendar, and Sheets MCP apps. Both nonempty or both absent. A partial pair or reused sign-in client ID fails configuration. |
+| `INTEGRATION_GOOGLE_CALENDAR_CLIENT_ID`, `INTEGRATION_GOOGLE_CALENDAR_CLIENT_SECRET` | Optional Google Calendar REST client pair for the meeting calendar reader. Enable the Google Calendar API. The reader requests event access and read-only calendar metadata to verify the primary calendar ID. |
 | `INTEGRATION_GOOGLE_PICKER_APP_ID`, `INTEGRATION_GOOGLE_PICKER_API_KEY` | Optional Google Cloud project number and origin-restricted browser API key for owner-side Google Picker spreadsheet selection. Both nonempty or both absent; a partial pair, missing Google MCP pair, or project-number mismatch with `INTEGRATION_GOOGLE_MCP_CLIENT_ID` fails startup. |
 | `INTEGRATION_MICROSOFT_CLIENT_ID`, `INTEGRATION_MICROSOFT_CLIENT_SECRET` | Optional pair for `microsoft_outlook`. Both nonempty or both absent; a partial pair stops startup with an error. |
 | `INTEGRATION_HUBSPOT_CLIENT_ID`, `INTEGRATION_HUBSPOT_CLIENT_SECRET` | Optional pair for `hubspot`. Both nonempty or both absent; a partial pair stops startup with an error. |
@@ -127,7 +136,7 @@ Configure secrets through your deployment's secret store, not checked-in files.
 
 For a deployment with `APP_DOMAIN_NAME=https://openbot.example`, register the exact redirect
 `https://openbot.example/auth/integrations/<provider>/callback` on each configured OAuth client
-(for example `/auth/integrations/google/callback`, `/auth/integrations/microsoft/callback`,
+(for example `/auth/integrations/google/callback`, `/auth/integrations/google-calendar/callback`, `/auth/integrations/microsoft/callback`,
 `/auth/integrations/hubspot/callback`, `/auth/integrations/github/callback`,
 `/auth/integrations/linear/callback`, `/auth/integrations/notion/callback`). This is distinct
 from the login redirect `/auth/google/callback`; register both if using both Google flows.

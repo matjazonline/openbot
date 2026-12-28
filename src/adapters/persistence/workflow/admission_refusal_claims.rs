@@ -53,6 +53,18 @@ pub(in crate::adapters::persistence::workflow) async fn settle_on(
                 .execute(&mut **tx)
                 .await?;
         }
+        Some(AdmissionClaim::Meeting(selection)) => {
+            sqlx::query(
+                "UPDATE meeting_publication_bindings SET state='refused',reason=$4
+                WHERE (company_id,meeting_session_id,binding_id)=($1,$2,$3) AND state='pending'",
+            )
+            .bind(selection.claim.meeting.company.as_uuid())
+            .bind(selection.claim.meeting.session.as_uuid())
+            .bind(selection.binding.as_uuid())
+            .bind(refusal.kind.code())
+            .execute(&mut **tx)
+            .await?;
+        }
         Some(AdmissionClaim::ExternalTrigger(claim)) => {
             if let Some(fence) = claim.watcher_lease.as_deref() {
                 return change_watchers::settle_role_refusal_on(
@@ -76,7 +88,9 @@ pub(in crate::adapters::persistence::workflow) async fn settle_on(
                          updated_at = clock_timestamp() \
                      WHERE company_id = $1 AND id = $2"
                 }
-                WorkflowTriggerKind::Message | WorkflowTriggerKind::Schedule => {
+                WorkflowTriggerKind::Message
+                | WorkflowTriggerKind::Schedule
+                | WorkflowTriggerKind::MeetingCompleted => {
                     return Ok(false);
                 }
             };

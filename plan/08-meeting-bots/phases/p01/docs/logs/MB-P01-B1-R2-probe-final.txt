@@ -1,0 +1,32 @@
+Applied 20260817000000/migrate init schema (1.743671246s)
+PREPARE
+BEGIN
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+              set_config              | set_config 
+--------------------------------------+------------
+ 00000000-0000-4000-8000-000000000005 | worker
+(1 row)
+
+UPDATE 1
+                  id                  
+--------------------------------------
+ 1d1dfe16-f630-4fac-8e1a-97383e1355ba
+(1 row)
+
+INSERT 0 1
+DO
+COMMIT
+BEGIN
+INSERT 0 1
+INSERT 0 1
+INSERT 0 2
+psql:plan/08-meeting-bots/phases/p01/docs/logs/MB-P01-B1-R1-B-probe.sql:9: ERROR:  invalid meeting session transition
+CONTEXT:  PL/pgSQL function guard_meeting_transition() line 92 at RAISE
+Replay refused the two-chunk transition on the final migrated schema.

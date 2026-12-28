@@ -1,0 +1,12 @@
+
+running 7 tests
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_prequeued_dispatch_is_fenced_and_reconciles_lost_ack_once ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_duration_cap_leaves_then_waits_for_confirmed_transcript ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_policy_is_rechecked_before_network_and_does_not_block_known_purge ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_poison_batch_preserves_obligations_and_does_not_skip_cleanup ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_ambiguous_recall_cleanup_keeps_quota_and_purge_outstanding ... ok
+test adapters::persistence::meetings::tests::leases::meeting_provider_webhook_delayed_poll_cannot_overwrite_signed_readiness_and_stale_terminal_keeps_polling ... ok
+test adapters::persistence::meetings::tests::leases::meeting_provider_webhook_same_owner_takeover_drops_blocked_io_and_precall_policy ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 6519 filtered out; finished in 12.74s
+

@@ -1,0 +1,23 @@
+BEGIN
+psql:/tmp/mb08.dZn2DnIO/p02-r2-capture-probe.sql:58: NOTICE:  sealed capture stays immutable across all seven attempted mutations
+psql:/tmp/mb08.dZn2DnIO/p02-r2-capture-probe.sql:58: NOTICE:  source disable epoch survives immediate reactivation
+DO
+ROLLBACK
+BEGIN
+INSERT 0 1
+INSERT 0 2
+INSERT 0 2
+INSERT 0 2
+                  id                  |              company_id              |             lease_owner              |           lease_execution            |       lease_expires_at        | rule_revision |           starts_at           
+--------------------------------------+--------------------------------------+--------------------------------------+--------------------------------------+-------------------------------+---------------+-------------------------------
+ 92d98898-01c8-49d5-b8df-b49f66ce911b | 197e918f-f550-4d26-97ff-7205ea405ac9 | 452561e7-060c-400e-8684-f49d5c58668d | 847024da-184a-4a3c-a10c-55ab4af6b51c | 2026-12-27 02:35:52.606651+00 |             1 | 2026-12-27 02:34:52.606769+00
+(1 row)
+
+UPDATE 1
+ poisoned | enabled | attempts | configuration_revision | claimed 
+----------+---------+----------+------------------------+---------
+ t        | f       |        8 |                        | f
+ f        | t       |        1 |                      1 | t
+(2 rows)
+
+ROLLBACK

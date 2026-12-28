@@ -75,6 +75,7 @@ async fn direct_thread_ui_exact_message_diagnostics_and_attachment_scope_refuse_
             viewer,
             Path((thread.id, message.id)),
             Query(AttachmentQuery {
+                view: false,
                 company_id,
                 inbox: selected,
             }),
@@ -89,6 +90,7 @@ async fn direct_thread_ui_exact_message_diagnostics_and_attachment_scope_refuse_
             viewer,
             Path((thread.id, sha.clone())),
             Query(AttachmentQuery {
+                view: false,
                 company_id,
                 inbox: selected,
             }),

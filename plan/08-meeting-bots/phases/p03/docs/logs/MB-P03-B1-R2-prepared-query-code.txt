@@ -1,0 +1,1861 @@
+\echo 1 src/adapters/persistence/meetings/admission.rs:113
+PREPARE p03_1 AS SELECT revision,enabled,remote_enabled,in_person_enabled,provider_account_id,provider_kind,
+             remote_capture_epoch,in_person_capture_epoch,
+             max_concurrent_meetings,max_meeting_duration_minutes,transcript_retention_days,allow_audio_retention,default_bot_display_name
+         FROM company_meeting_settings WHERE company_id=$1 FOR UPDATE;
+\echo 2 src/adapters/persistence/meetings/admission.rs:134
+PREPARE p03_2 AS SELECT count(*) FROM meeting_sessions WHERE company_id=$1 AND capture_reserved_at IS NOT NULL;
+\echo 3 src/adapters/persistence/meetings/admission.rs:187
+PREPARE p03_3 AS SELECT COALESCE(max(message.access_level::smallint),0)::smallint
+         FROM thread_messages AS entry
+         JOIN messages AS message ON (message.company_id,message.id)=(entry.company_id,entry.message_id)
+         WHERE (entry.company_id,entry.channel_id,entry.thread_id)=($1,$2,$3)
+           AND entry.entry_kind='conversation';
+\echo 4 src/adapters/persistence/meetings/admission.rs:210
+PREPARE p03_4 AS SELECT kind,access_mode FROM channels
+         WHERE (company_id,id)=($1,$2) AND enabled AND NOT department_is_archived($1,department_id) FOR SHARE;
+\echo 5 src/adapters/persistence/meetings/admission.rs:214
+PREPARE p03_5 AS SELECT permission.capability FROM channel_principal_grants AS permission
+          JOIN principals AS principal ON (principal.company_id,principal.id)=(permission.company_id,permission.principal_id)
+          JOIN users AS account ON account.id=principal.user_id
+         WHERE (permission.company_id,permission.channel_id,principal.user_id)=($1,$2,$3)
+           AND (permission.provenance IN ('department_membership','room_membership') OR account.email_verified_at IS NOT NULL)
+           AND ($4<>'room' OR permission.provenance='room_membership')
+         FOR SHARE OF permission;
+\echo 6 src/adapters/persistence/meetings/admission.rs:243
+PREPARE p03_6 AS SELECT id FROM threads WHERE (company_id,channel_id,id)=($1,$2,$3) FOR SHARE;
+\echo 7 src/adapters/persistence/meetings/admission.rs:283
+PREPARE p03_7 AS SELECT requested_by_user_id,channel_id,thread_id,access_level FROM meeting_sessions
+          WHERE (company_id,id)=($1,$2) AND deletion_requested_at IS NULL AND status<>'deleted';
+\echo 8 src/adapters/persistence/meetings/admission.rs:347
+PREPARE p03_8 AS SELECT receipt.meeting_session_id,receipt.request_sha256,session.status,session.deletion_requested_at IS NULL
+           FROM meeting_admission_receipts AS receipt
+           JOIN meeting_sessions AS session ON (session.company_id,session.id)=(receipt.company_id,receipt.meeting_session_id)
+          WHERE (receipt.company_id,receipt.requester,receipt.operation_key)=($1,$2,$3);
+\echo 9 src/adapters/persistence/meetings/admission.rs:412
+PREPARE p03_9 AS INSERT INTO meeting_sessions(id,company_id,requested_by_user_id,source,status,meeting_title,
+            consent_confirmed_at,consent_confirmed_by_user_id,visibility,access_level,channel_id,thread_id,
+            platform,encrypted_join_url,capture_reserved_at,capture_deadline_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$3,$8,$9,$10,$11,$12,$13,$7,$14);
+\echo 10 src/adapters/persistence/meetings/admission.rs:420
+PREPARE p03_10 AS INSERT INTO meeting_admission_receipts VALUES ($1,$2,$3,$4,$5);
+\echo 11 src/adapters/persistence/meetings/admission.rs:438
+PREPARE p03_11 AS INSERT INTO meeting_recordings(company_id,meeting_session_id,mode,expected_file_bytes,started_at)
+                VALUES ($1,$2,$3,$4,$5);
+\echo 12 src/adapters/persistence/meetings/admission.rs:515
+PREPARE p03_12 AS WITH expired AS (
+        SELECT id FROM meeting_join_confirmations
+        WHERE expires_at<=clock_timestamp() AND encrypted_join_url IS NOT NULL
+        ORDER BY expires_at,id LIMIT 32 FOR UPDATE SKIP LOCKED
+    ) UPDATE meeting_join_confirmations AS confirmation SET encrypted_join_url=NULL
+      FROM expired WHERE confirmation.id=expired.id;
+\echo 13 src/adapters/persistence/meetings/admission.rs:549
+PREPARE p03_13 AS INSERT INTO meeting_join_confirmations
+        (id,company_id,actor_id,operation_key,channel_id,thread_id,access_level,request_sha256,encrypted_join_url,expires_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,clock_timestamp()+interval '10 minutes')
+        ON CONFLICT(company_id,actor_id,operation_key) DO NOTHING;
+\echo 14 src/adapters/persistence/meetings/admission.rs:678
+PREPARE p03_14 AS UPDATE meeting_join_confirmations SET encrypted_join_url=NULL,consumed_at=clock_timestamp()
+            WHERE (company_id,actor_id,id)=($1,$2,$3) AND consumed_at IS NULL;
+\echo 15 src/adapters/persistence/meetings/admission.rs:732
+PREPARE p03_15 AS UPDATE meeting_sessions SET visibility='channel_shared',channel_id=$3,thread_id=$4,
+                access_level=$5,updated_at=clock_timestamp() WHERE (company_id,id)=($1,$2);
+\echo 16 src/adapters/persistence/meetings/admission.rs:775
+PREPARE p03_16 AS INSERT INTO company_meeting_settings(company_id) VALUES ($1) ON CONFLICT DO NOTHING;
+\echo 17 src/adapters/persistence/meetings/admission.rs:791
+PREPARE p03_17 AS SELECT requested_by_user_id FROM meeting_sessions WHERE (company_id,id)=($1,$2);
+\echo 18 src/adapters/persistence/meetings/admission.rs:823
+PREPARE p03_18 AS UPDATE meeting_sessions SET status='cancelled', terminal_at=clock_timestamp(),
+        updated_at=clock_timestamp(), capture_reserved_at=CASE WHEN provider_request_id IS NULL THEN NULL ELSE capture_reserved_at END
+        WHERE (company_id,id,generation)=($1,$2,$3) AND ($4::uuid IS NULL OR requested_by_user_id=$4);
+\echo 19 src/adapters/persistence/meetings/admission.rs:831
+PREPARE p03_19 AS UPDATE meeting_jobs SET state='cancelled',lease_owner=NULL,lease_execution=NULL,lease_expires_at=NULL
+            WHERE (company_id,meeting_session_id,generation)=($1,$2,$3) AND action IN ('dispatch','inspect_audio','fence_capture_uploads')
+                AND state IN ('pending','leased');
+\echo 20 src/adapters/persistence/meetings/admission.rs:891
+PREPARE p03_20 AS UPDATE company_meeting_settings SET enabled=$2,remote_enabled=$3,in_person_enabled=$4,
+        max_concurrent_meetings=$5,max_meeting_duration_minutes=$6,default_bot_display_name=$7,revision=revision+1
+        WHERE company_id=$1;
+\echo 21 src/adapters/persistence/meetings/admission.rs:898
+PREPARE p03_21 AS UPDATE meeting_calendar_rules SET enabled=false,rule_revision=rule_revision+1,
+            configuration_revision=NULL,lease_owner=NULL,lease_execution=NULL,lease_expires_at=NULL WHERE company_id=$1
+                AND (enabled OR configuration_revision IS NOT NULL);
+\echo 22 src/adapters/persistence/meetings/media.rs:151
+PREPARE p03_22 AS SELECT settings.company_id FROM company_meeting_settings AS settings
+             WHERE NOT (settings.company_id=ANY($2))
+             AND NOT EXISTS (SELECT 1 FROM meeting_jobs AS job WHERE job.company_id=settings.company_id
+                 AND job.action IN ('retrieve_transcript','transcribe_audio') AND job.state='leased'
+                 AND job.lease_expires_at>clock_timestamp())
+             AND EXISTS (SELECT 1 FROM meeting_jobs AS job JOIN meeting_sessions AS session
+                 ON (session.company_id,session.id,session.generation)=(job.company_id,job.meeting_session_id,job.generation)
+                 WHERE job.company_id=settings.company_id AND job.action IN ('retrieve_transcript','transcribe_audio')
+                   AND session.status='transcribing' AND session.deletion_requested_at IS NULL
+                   AND job.attempts<$1 AND job.created_at+interval '10 minutes'>clock_timestamp()
+                   AND ((job.state='pending' AND job.available_at<=clock_timestamp())
+                        OR (job.state='leased' AND job.lease_expires_at<=clock_timestamp())))
+             ORDER BY settings.last_media_claim_at NULLS FIRST,settings.company_id
+             LIMIT 1 FOR UPDATE OF settings SKIP LOCKED;
+\echo 23 src/adapters/persistence/meetings/media.rs:171
+PREPARE p03_23 AS WITH candidate AS (
+                SELECT job.id FROM meeting_jobs AS job JOIN meeting_sessions AS session
+                    ON (session.company_id,session.id,session.generation)=(job.company_id,job.meeting_session_id,job.generation)
+                WHERE job.company_id=$1 AND job.action IN ('retrieve_transcript','transcribe_audio')
+                  AND session.status='transcribing' AND session.deletion_requested_at IS NULL
+                  AND job.attempts<$3 AND job.created_at+interval '10 minutes'>clock_timestamp()
+                  AND NOT EXISTS (SELECT 1 FROM meeting_jobs AS held WHERE held.company_id=$1
+                    AND held.action IN ('retrieve_transcript','transcribe_audio') AND held.state='leased'
+                    AND held.lease_expires_at>clock_timestamp())
+                  AND ((job.state='pending' AND job.available_at<=clock_timestamp())
+                       OR (job.state='leased' AND job.lease_expires_at<=clock_timestamp()))
+                ORDER BY CASE WHEN job.state='leased' THEN job.lease_expires_at ELSE job.available_at END,job.id
+                LIMIT 1 FOR UPDATE OF job SKIP LOCKED
+             ) UPDATE meeting_jobs AS job SET state='leased',attempts=job.attempts+1,lease_owner=$2,
+                 lease_execution=gen_random_uuid(),lease_expires_at=clock_timestamp()+interval '30 seconds'
+               FROM candidate WHERE job.id=candidate.id
+               RETURNING job.id,job.company_id,job.lease_owner,job.lease_execution,job.lease_expires_at,
+                         job.meeting_session_id,job.generation,job.action;
+\echo 24 src/adapters/persistence/meetings/media.rs:191
+PREPARE p03_24 AS UPDATE company_meeting_settings SET last_media_claim_at=clock_timestamp() WHERE company_id=$1;
+\echo 25 src/adapters/persistence/meetings/media.rs:205
+PREPARE p03_25 AS UPDATE meeting_jobs AS job SET lease_expires_at=clock_timestamp()+interval '30 seconds'
+             FROM meeting_sessions AS session,company_meeting_settings AS settings
+             WHERE (job.company_id,job.meeting_session_id,job.id,job.generation,job.lease_owner,job.lease_execution)=($1,$2,$3,$4,$5,$6)
+               AND job.state='leased' AND job.lease_expires_at>clock_timestamp()
+               AND (session.company_id,session.id,session.generation)=(job.company_id,job.meeting_session_id,job.generation)
+               AND settings.company_id=session.company_id AND session.status='transcribing' AND session.deletion_requested_at IS NULL
+               AND settings.enabled AND ((session.source='remote_bot' AND settings.remote_enabled
+                   AND session.capture_source_epoch=settings.remote_capture_epoch)
+                 OR (session.source='in_person' AND settings.in_person_enabled
+                   AND session.capture_source_epoch=settings.in_person_capture_epoch));
+\echo 26 src/adapters/persistence/meetings/media.rs:280
+PREPARE p03_26 AS INSERT INTO meeting_stt_attempts(company_id,meeting_session_id,generation,execution)
+                    VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING;
+\echo 27 src/adapters/persistence/meetings/media.rs:296
+PREPARE p03_27 AS UPDATE meeting_stt_attempts SET outcome='observed'
+            WHERE (company_id,meeting_session_id,generation,execution)=($1,$2,$3,$4);
+\echo 28 src/adapters/persistence/meetings/media.rs:352
+PREPARE p03_28 AS UPDATE meeting_manifests SET export_execution=$4
+            WHERE (company_id,meeting_session_id,generation)=($1,$2,$3) AND export_state='candidate' RETURNING id;
+\echo 29 src/adapters/persistence/meetings/media.rs:378
+PREPARE p03_29 AS INSERT INTO meeting_manifests(id,company_id,meeting_session_id,generation,summary,export_execution,export_state)
+            VALUES($1,$2,$3,$4,$5,$6,'candidate');
+\echo 30 src/adapters/persistence/meetings/media.rs:390
+PREPARE p03_30 AS INSERT INTO meeting_objects(id,company_id,meeting_session_id,generation,object_key,kind,
+                byte_len,sha256,write_attempt,write_deadline_at,export_manifest_id,content_type)
+                VALUES($1,$2,$3,$4,$5,$6,$7,$8,$1,clock_timestamp()+interval '180 seconds',$9,$10);
+\echo 31 src/adapters/persistence/meetings/media.rs:416
+PREPARE p03_31 AS UPDATE meeting_objects AS object SET encrypted_upload_session=$6
+            FROM meeting_manifests AS manifest WHERE (object.company_id,object.meeting_session_id,object.id,object.generation)=($1,$2,$3,$4)
+              AND (manifest.company_id,manifest.meeting_session_id,manifest.id)=(object.company_id,object.meeting_session_id,object.export_manifest_id)
+              AND manifest.export_state='candidate' AND manifest.export_execution=$5 AND object.state='reserved'
+              AND object.encrypted_upload_session IS NULL AND object.write_settled_at IS NULL AND object.write_deadline_at>clock_timestamp();
+\echo 32 src/adapters/persistence/meetings/media.rs:432
+PREPARE p03_32 AS UPDATE meeting_objects AS object SET write_settled_at=coalesce(write_settled_at,clock_timestamp()),
+            encrypted_upload_session=NULL,state='verified' FROM meeting_manifests AS manifest
+            WHERE (object.company_id,object.meeting_session_id,object.id,object.generation)=($1,$2,$3,$4)
+              AND (manifest.company_id,manifest.meeting_session_id,manifest.id)=(object.company_id,object.meeting_session_id,object.export_manifest_id)
+              AND manifest.export_state='candidate' AND manifest.export_execution=$5
+              AND (object.state='verified' OR (object.state='reserved' AND object.encrypted_upload_session IS NOT NULL));
+\echo 33 src/adapters/persistence/meetings/media.rs:454
+PREPARE p03_33 AS INSERT INTO meeting_manifest_entries(company_id,meeting_session_id,manifest_id,object_attempt_id,kind)
+            SELECT object.company_id,object.meeting_session_id,manifest.id,object.id,object.kind
+            FROM meeting_manifests AS manifest JOIN meeting_objects AS object
+              ON (object.company_id,object.meeting_session_id,object.export_manifest_id)=(manifest.company_id,manifest.meeting_session_id,manifest.id)
+            WHERE (manifest.company_id,manifest.meeting_session_id,manifest.id,manifest.generation)=($1,$2,$3,$4)
+              AND manifest.export_state='candidate' AND manifest.export_execution=$5 AND object.state='verified'
+              AND object.write_settled_at IS NOT NULL AND object.encrypted_upload_session IS NULL
+              AND (object.kind<>'retained_audio' OR $6);
+\echo 34 src/adapters/persistence/meetings/media.rs:467
+PREPARE p03_34 AS UPDATE meeting_manifests SET export_state='committed' WHERE id=$1;
+\echo 35 src/adapters/persistence/meetings/media.rs:471
+PREPARE p03_35 AS UPDATE meeting_sessions SET status='completed',manifest_id=$4,terminal_at=clock_timestamp(),updated_at=clock_timestamp(),
+               duration_seconds=(SELECT (summary->>'duration_seconds')::integer FROM meeting_manifests WHERE id=$4)
+            WHERE (company_id,id,generation)=($1,$2,$3) AND status='transcribing' AND deletion_requested_at IS NULL;
+\echo 36 src/adapters/persistence/meetings/media.rs:482
+PREPARE p03_36 AS INSERT INTO meeting_jobs(company_id,meeting_session_id,generation,action)
+            SELECT $1,$2,$3,'publish' FROM meeting_sessions WHERE (company_id,id,generation)=($1,$2,$3) AND visibility='channel_shared'
+            ON CONFLICT(company_id,meeting_session_id,action,generation) DO NOTHING;
+\echo 37 src/adapters/persistence/meetings/media.rs:499
+PREPARE p03_37 AS SELECT attempts,created_at+interval '10 minutes'>clock_timestamp() AS within_budget
+        FROM meeting_jobs WHERE (company_id,meeting_session_id,id,generation,lease_owner,lease_execution,action)=($1,$2,$3,$4,$5,$6,$7)
+          AND state='leased' AND lease_expires_at>clock_timestamp() FOR UPDATE;
+\echo 38 src/adapters/persistence/meetings/media.rs:511
+PREPARE p03_38 AS SELECT source,platform,meeting_title,capture_source_epoch,provider_account_id,provider_session_id,
+            provider_capture_ended_at,consent_confirmed_by_user_id,requested_by_user_id
+        FROM meeting_sessions WHERE (company_id,id,generation)=($1,$2,$3)
+          AND status='transcribing' AND deletion_requested_at IS NULL FOR UPDATE;
+\echo 39 src/adapters/persistence/meetings/media.rs:527
+PREPARE p03_39 AS SELECT requested_by_user_id FROM meeting_sessions
+        WHERE (company_id,id,generation)=($1,$2,$3) AND status='transcribing' AND deletion_requested_at IS NULL;
+\echo 40 src/adapters/persistence/meetings/media.rs:558
+PREPARE p03_40 AS UPDATE meeting_jobs SET state=$7,failure_code=$8,
+        available_at=clock_timestamp()+($9::bigint*interval '1 second'),lease_owner=NULL,lease_execution=NULL,lease_expires_at=NULL
+        WHERE (company_id,meeting_session_id,id,generation,lease_owner,lease_execution)=($1,$2,$3,$4,$5,$6)
+          AND state='leased' AND lease_expires_at>clock_timestamp();
+\echo 41 src/adapters/persistence/meetings/media.rs:577
+PREPARE p03_41 AS UPDATE meeting_sessions SET status=$4,failure_reason=$5,
+        terminal_at=clock_timestamp(),updated_at=clock_timestamp(),capture_reserved_at=NULL
+        WHERE (company_id,id,generation)=($1,$2,$3) AND status='transcribing' AND deletion_requested_at IS NULL RETURNING source;
+\echo 42 src/adapters/persistence/meetings/media.rs:597
+PREPARE p03_42 AS WITH retired AS (
+        SELECT job.id FROM meeting_jobs AS job JOIN meeting_sessions AS session
+          ON (session.company_id,session.id,session.generation)=(job.company_id,job.meeting_session_id,job.generation)
+        WHERE job.action IN ('retrieve_transcript','transcribe_audio') AND session.status='transcribing'
+           AND session.deletion_requested_at IS NULL AND (job.state='pending' OR (job.state='leased' AND job.lease_expires_at<=clock_timestamp()))
+           AND (job.attempts>=$1 OR job.created_at+interval '10 minutes'<=clock_timestamp())
+        ORDER BY job.created_at,job.id LIMIT 1 FOR UPDATE OF session,job SKIP LOCKED
+      ) UPDATE meeting_jobs AS job SET state='failed',failure_code='media_retry_exhausted',
+          lease_owner=NULL,lease_execution=NULL,lease_expires_at=NULL FROM retired WHERE job.id=retired.id
+      RETURNING job.company_id,job.meeting_session_id,job.generation;
+\echo 43 src/adapters/persistence/meetings/media.rs:642
+PREPARE p03_43 AS SELECT recording.mode,recording.mime,recording.verified_bytes,recording.next_seq,recording.capture_sha256,
+             recording.inspected_duration_ms,recording.stt_destination_sha256 FROM meeting_recordings AS recording
+        JOIN meeting_sessions AS session ON (session.company_id,session.id)=(recording.company_id,recording.meeting_session_id)
+        WHERE (session.company_id,session.id,session.generation)=($1,$2,$3) AND recording.sealed_at IS NOT NULL
+          AND recording.capture_sha256=meeting_capture_digest($1,$2)
+          AND NOT EXISTS(SELECT 1 FROM meeting_capture_retirement WHERE (company_id,meeting_session_id)=($1,$2));
+\echo 44 src/adapters/persistence/meetings/media.rs:678
+PREPARE p03_44 AS INSERT INTO meeting_transcription_pins(company_id,meeting_session_id,generation,execution,capture_sha256,destination_sha256)
+        VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(company_id,meeting_session_id,generation) DO NOTHING;
+\echo 45 src/adapters/persistence/meetings/media.rs:682
+PREPARE p03_45 AS SELECT EXISTS(SELECT 1 FROM meeting_transcription_pins
+        WHERE (company_id,meeting_session_id,generation,capture_sha256,destination_sha256)=($1,$2,$3,$4,$5));
+\echo 46 src/adapters/persistence/meetings/media.rs:711
+PREPARE p03_46 AS SELECT chunk.seq,object.object_key,chunk.byte_len,chunk.sha256
+        FROM meeting_audio_chunks AS chunk JOIN meeting_objects AS object ON (object.company_id,object.meeting_session_id,object.id)=
+            (chunk.company_id,chunk.meeting_session_id,chunk.object_attempt_id)
+        WHERE (chunk.company_id,chunk.meeting_session_id)=($1,$2) AND chunk.write_state='verified'
+          AND object.generation=$3 AND object.kind='audio_chunk' AND object.state='verified'
+          AND object.write_settled_at IS NOT NULL AND object.encrypted_upload_session IS NULL
+          AND object.byte_len=chunk.byte_len AND object.sha256=chunk.sha256 ORDER BY chunk.seq LIMIT 4097;
+\echo 47 src/adapters/persistence/meetings/media.rs:771
+PREPARE p03_47 AS SELECT id,object_key,kind,content_type,byte_len,sha256,write_settled_at IS NOT NULL AS settled,
+          encrypted_upload_session FROM meeting_objects WHERE (company_id,meeting_session_id,export_manifest_id)=($1,$2,$3)
+          AND state IN ('reserved','verified') ORDER BY kind LIMIT 4;
+\echo 48 src/adapters/persistence/meetings/media.rs:828
+PREPARE p03_48 AS UPDATE meeting_manifests SET export_state='superseded'
+        WHERE (company_id,meeting_session_id,generation)=($1,$2,$3) AND export_state='candidate';
+\echo 49 src/adapters/persistence/meetings/media.rs:848
+PREPARE p03_49 AS INSERT INTO meeting_jobs AS job(company_id,meeting_session_id,generation,action)
+        VALUES($1,$2,$3,'retire_exports') ON CONFLICT(company_id,meeting_session_id,generation,action) DO UPDATE
+        SET state='pending',available_at=clock_timestamp(),failure_code=NULL,attempts=0 WHERE job.state IN ('done','failed');
+\echo 50 src/adapters/persistence/meetings/media.rs:865
+PREPARE p03_50 AS SELECT job.id,job.company_id,job.meeting_session_id,job.generation
+             FROM meeting_jobs AS job JOIN meeting_sessions AS session
+                ON (session.company_id,session.id,session.generation)=(job.company_id,job.meeting_session_id,job.generation)
+             WHERE job.action='retire_exports' AND job.attempts >= $1 AND session.deletion_requested_at IS NULL
+                AND job.state='leased' AND job.lease_expires_at<=clock_timestamp()
+             ORDER BY job.lease_expires_at,job.id LIMIT 32 FOR UPDATE OF job SKIP LOCKED;
+\echo 51 src/adapters/persistence/meetings/media.rs:883
+PREPARE p03_51 AS UPDATE meeting_jobs SET state=$2,failure_code=$3,
+                lease_owner=NULL,lease_execution=NULL,lease_expires_at=NULL WHERE id=$1;
+\echo 52 src/adapters/persistence/meetings/media.rs:892
+PREPARE p03_52 AS WITH next AS (
+            SELECT job.id FROM meeting_jobs AS job JOIN meeting_sessions AS session
+              ON (session.company_id,session.id,session.generation)=(job.company_id,job.meeting_session_id,job.generation)
+            WHERE action='retire_exports' AND session.deletion_requested_at IS NULL AND job.attempts<$2
+              AND ((job.state='pending' AND job.available_at<=clock_timestamp()) OR (job.state='leased' AND job.lease_expires_at<=clock_timestamp()))
+            ORDER BY job.available_at,job.id LIMIT 1 FOR UPDATE OF job SKIP LOCKED)
+          UPDATE meeting_jobs AS job SET state='leased',attempts=attempts+1,lease_owner=$1,
+            lease_execution=gen_random_uuid(),lease_expires_at=clock_timestamp()+interval '60 seconds'
+          FROM next WHERE job.id=next.id RETURNING job.id,job.company_id,job.lease_owner,job.lease_execution,job.lease_expires_at,
+            job.meeting_session_id,job.generation,job.action;
+\echo 53 src/adapters/persistence/meetings/media.rs:918
+PREPARE p03_53 AS SELECT object.id,object.object_key,object.kind,object.content_type,object.byte_len,
+               object.sha256,object.write_settled_at IS NOT NULL AS settled,object.encrypted_upload_session
+            FROM meeting_objects AS object JOIN meeting_manifests AS manifest
+              ON (manifest.company_id,manifest.meeting_session_id,manifest.id)=(object.company_id,object.meeting_session_id,object.export_manifest_id)
+            WHERE (object.company_id,object.meeting_session_id,object.generation)=($1,$2,$3) AND object.state<>'purged'
+              AND manifest.export_state IN ('superseded','committed')
+              AND NOT EXISTS(SELECT 1 FROM meeting_manifest_entries WHERE object_attempt_id=object.id)
+            ORDER BY object.created_at,object.id LIMIT 3;
+\echo 54 src/adapters/persistence/meetings/media.rs:941
+PREPARE p03_54 AS UPDATE meeting_objects AS object SET state='purge_due',write_settled_at=coalesce(write_settled_at,clock_timestamp()),
+               encrypted_upload_session=NULL FROM meeting_manifests AS manifest
+            WHERE (object.company_id,object.meeting_session_id,object.generation,object.id,object.object_key)=($1,$2,$3,$4,$5)
+              AND (manifest.company_id,manifest.meeting_session_id,manifest.id)=(object.company_id,object.meeting_session_id,object.export_manifest_id)
+              AND manifest.export_state IN ('superseded','committed') AND object.state<>'purged'
+              AND (object.encrypted_upload_session IS NULL OR $6)
+              AND NOT EXISTS(SELECT 1 FROM meeting_manifest_entries WHERE object_attempt_id=object.id);
+\echo 55 src/adapters/persistence/meetings/media.rs:962
+PREPARE p03_55 AS UPDATE meeting_objects SET state='purged'
+            WHERE (company_id,meeting_session_id,generation,id,object_key)=($1,$2,$3,$4,$5)
+              AND export_manifest_id IS NOT NULL AND state='purge_due' AND write_settled_at IS NOT NULL
+              AND NOT EXISTS(SELECT 1 FROM meeting_manifest_entries WHERE object_attempt_id=$4);
+\echo 56 src/adapters/persistence/meetings/media.rs:998
+PREPARE p03_56 AS UPDATE meeting_jobs SET state=$2,failure_code=$3,available_at=clock_timestamp()+($4::bigint*interval '1 second'),
+            attempts=CASE WHEN $5 THEN 0 ELSE attempts END,lease_owner=NULL,lease_execution=NULL,lease_expires_at=NULL
+            WHERE id=$1 AND lease_expires_at>clock_timestamp();
+\echo 57 src/adapters/persistence/meetings/media.rs:1013
+PREPARE p03_57 AS SELECT EXISTS(SELECT 1 FROM meeting_objects AS object JOIN meeting_manifests AS manifest
+             ON (manifest.company_id,manifest.meeting_session_id,manifest.id)=(object.company_id,object.meeting_session_id,object.export_manifest_id)
+            WHERE (object.company_id,object.meeting_session_id,object.generation)=($1,$2,$3) AND object.state<>'purged'
+              AND manifest.export_state IN ('superseded','committed') AND NOT EXISTS(SELECT 1 FROM meeting_manifest_entries WHERE object_attempt_id=object.id));
+\echo 58 src/adapters/persistence/meetings/media.rs:1030
+PREPARE p03_58 AS SELECT 1 FROM meeting_sessions WHERE (company_id,id,generation)=($1,$2,$3)
+        AND deletion_requested_at IS NULL FOR UPDATE;
+\echo 59 src/adapters/persistence/meetings/media.rs:1041
+PREPARE p03_59 AS SELECT attempts FROM meeting_jobs
+        WHERE (company_id,meeting_session_id,generation,id,lease_owner,lease_execution)=($1,$2,$3,$4,$5,$6)
+          AND action='retire_exports' AND state='leased' AND lease_expires_at>clock_timestamp() FOR UPDATE;
+\echo 60 src/adapters/persistence/meetings/media.rs:1082
+PREPARE p03_60 AS SELECT generation FROM meeting_sessions AS session
+        WHERE (company_id,id)=($1,$2) AND source='in_person' AND status='failed' AND deletion_requested_at IS NULL
+           AND failure_reason IS DISTINCT FROM 'capture_integrity_failed'
+           AND terminal_at+($3::integer*interval '1 day')>clock_timestamp()
+           AND NOT EXISTS(SELECT 1 FROM meeting_capture_retirement WHERE (company_id,meeting_session_id)=($1,$2)) FOR SHARE OF session;
+\echo 61 src/adapters/persistence/meetings/publication.rs:85
+PREPARE p03_61 AS SELECT session.requested_by_user_id,requester.id AS requester_principal_id,
+        account.email::text,session.channel_id,session.thread_id,
+        manifest.id AS manifest_id,object.id AS attachment_id,object.object_key,object.sha256,object.byte_len,
+        EXISTS(SELECT 1 FROM meeting_publications AS publication WHERE
+            (publication.company_id,publication.meeting_session_id,publication.generation)=(session.company_id,session.id,session.generation)) AS message_exists
+        FROM meeting_sessions AS session JOIN users AS account ON account.id=session.requested_by_user_id
+        JOIN principals AS requester ON (requester.company_id,requester.user_id)=(session.company_id,account.id)
+        JOIN meeting_manifests AS manifest ON (manifest.company_id,manifest.meeting_session_id,manifest.id)=(session.company_id,session.id,session.manifest_id)
+        JOIN meeting_manifest_entries AS entry ON (entry.company_id,entry.meeting_session_id,entry.manifest_id)=(session.company_id,session.id,manifest.id)
+        JOIN meeting_objects AS object ON (object.company_id,object.meeting_session_id,object.id)=(entry.company_id,entry.meeting_session_id,entry.object_attempt_id)
+        WHERE (session.company_id,session.id,session.generation)=($1,$2,$3) AND session.status='completed'
+          AND session.visibility='channel_shared' AND session.deletion_requested_at IS NULL
+          AND entry.kind='transcript_markdown' AND object.kind=entry.kind AND object.state='verified';
+\echo 62 src/adapters/persistence/meetings/publication.rs:103
+PREPARE p03_62 AS SELECT attempts FROM meeting_jobs WHERE
+        (company_id,meeting_session_id,generation,id,lease_owner,lease_execution)=($1,$2,$3,$4,$5,$6)
+        AND action='publish' AND state='leased' AND lease_expires_at>clock_timestamp() FOR UPDATE;
+\echo 63 src/adapters/persistence/meetings/publication.rs:121
+PREPARE p03_63 AS SELECT 1 FROM meeting_sessions WHERE (company_id,id,generation)=($1,$2,$3)
+        AND status='completed' AND deletion_requested_at IS NULL FOR UPDATE;
+\echo 64 src/adapters/persistence/meetings/publication.rs:151
+PREPARE p03_64 AS SELECT id FROM threads
+            WHERE (company_id,channel_id,id)=($1,$2,$3) FOR UPDATE;
+\echo 65 src/adapters/persistence/meetings/publication.rs:252
+PREPARE p03_65 AS INSERT INTO meeting_publications(company_id,meeting_session_id,generation,manifest_id,channel_id,target_thread_id,
+         thread_id,message_id,attachment_attempt_id,access_level,intent_sha256)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(company_id,meeting_session_id,generation) DO NOTHING;
+\echo 66 src/adapters/persistence/meetings/publication.rs:260
+PREPARE p03_66 AS SELECT EXISTS(SELECT 1 FROM meeting_publications WHERE
+            (company_id,meeting_session_id,generation,message_id,intent_sha256)=($1,$2,$3,$4,$5));
+\echo 67 src/adapters/persistence/meetings/publication.rs:277
+PREPARE p03_67 AS INSERT INTO meeting_publication_bindings(company_id,meeting_session_id,generation,binding_id,binding_revision,
+         binding_state_revision,trigger_revision,run_as_user_id,state,reason)
+        SELECT binding.company_id,$2,$3,binding.id,binding.configuration_revision,binding.state_revision,trigger.revision,revision.run_as_user_id,
+            CASE WHEN $6 THEN 'refused' ELSE 'pending' END,CASE WHEN $6 THEN 'meeting_policy_denied' END
+        FROM workflow_bindings AS binding JOIN workflow_binding_revisions AS revision
+          ON (revision.company_id,revision.binding_id,revision.revision)=(binding.company_id,binding.id,binding.configuration_revision)
+        JOIN workflow_meeting_triggers AS trigger ON (trigger.company_id,trigger.binding_id)=(binding.company_id,binding.id)
+        WHERE (binding.company_id,binding.channel_id)=($1,$4) AND binding.active AND trigger.enabled
+          AND (binding.thread_id IS NULL OR binding.thread_id=$5)
+        ORDER BY binding.id LIMIT 9 FOR SHARE OF binding,trigger;
+\echo 68 src/adapters/persistence/meetings/publication.rs:302
+PREPARE p03_68 AS SELECT job.id,job.company_id,job.meeting_session_id,job.generation FROM meeting_jobs AS job
+             JOIN meeting_sessions AS session ON (session.company_id,session.id,session.generation)=
+                (job.company_id,job.meeting_session_id,job.generation)
+             WHERE job.action='publish' AND job.state='leased' AND job.attempts >= $1
+               AND job.lease_expires_at<=clock_timestamp()
+               AND session.status='completed' AND session.deletion_requested_at IS NULL
+             ORDER BY job.lease_expires_at,job.id LIMIT 32 FOR UPDATE OF job SKIP LOCKED;
+\echo 69 src/adapters/persistence/meetings/publication.rs:313
+PREPARE p03_69 AS WITH next AS (
+            SELECT job.id FROM meeting_jobs AS job JOIN meeting_sessions AS session
+              ON (session.company_id,session.id,session.generation)=(job.company_id,job.meeting_session_id,job.generation)
+            WHERE action='publish' AND session.status='completed' AND session.visibility='channel_shared'
+              AND session.deletion_requested_at IS NULL AND job.attempts<$2
+              AND ((job.state='pending' AND job.available_at<=clock_timestamp()) OR (job.state='leased' AND job.lease_expires_at<=clock_timestamp()))
+            ORDER BY job.available_at,job.id LIMIT 1 FOR UPDATE OF job SKIP LOCKED)
+          UPDATE meeting_jobs AS job SET state='leased',attempts=job.attempts+1,lease_owner=$1,
+            lease_execution=gen_random_uuid(),lease_expires_at=clock_timestamp()+interval '60 seconds'
+          FROM next WHERE job.id=next.id RETURNING job.id,job.company_id,job.lease_owner,job.lease_execution,job.lease_expires_at,
+            job.meeting_session_id,job.generation;
+\echo 70 src/adapters/persistence/meetings/publication.rs:366
+PREPARE p03_70 AS SELECT binding.binding_id,binding.binding_revision,binding.run_as_user_id,
+            publication.channel_id,publication.thread_id,publication.manifest_id,publication.message_id
+          FROM meeting_publication_bindings AS binding JOIN meeting_publications AS publication USING(company_id,meeting_session_id,generation)
+          JOIN meeting_sessions AS session ON (session.company_id,session.id,session.generation)=(binding.company_id,binding.meeting_session_id,binding.generation)
+          WHERE (binding.company_id,binding.meeting_session_id,binding.generation)=($1,$2,$3) AND binding.state='pending'
+            AND session.status='completed' AND session.deletion_requested_at IS NULL ORDER BY binding.binding_id LIMIT 8;
+\echo 71 src/adapters/persistence/meetings/publication.rs:408
+PREPARE p03_71 AS UPDATE meeting_publication_bindings SET state=$5,reason=$6,run_id=$7
+            WHERE (company_id,meeting_session_id,generation,binding_id)=($1,$2,$3,$4) AND state='pending';
+\echo 72 src/adapters/persistence/meetings/publication.rs:426
+PREPARE p03_72 AS SELECT EXISTS(SELECT 1 FROM meeting_publication_bindings
+            WHERE (company_id,meeting_session_id,generation)=($1,$2,$3) AND state='pending');
+\echo 73 src/adapters/persistence/meetings/publication.rs:442
+PREPARE p03_73 AS UPDATE meeting_jobs SET state=$2,failure_code=$3,lease_owner=NULL,lease_execution=NULL,lease_expires_at=NULL,
+             available_at=clock_timestamp()+($4::bigint*interval '1 second') WHERE id=$1 AND lease_expires_at>clock_timestamp();
+\echo 74 src/adapters/persistence/meetings/publication.rs:471
+PREPARE p03_74 AS SELECT EXISTS(SELECT 1 FROM meeting_publications
+                WHERE (company_id,meeting_session_id,generation)=($1,$2,$3))
+              AND NOT EXISTS(SELECT 1 FROM meeting_publication_bindings
+                WHERE (company_id,meeting_session_id,generation)=($1,$2,$3) AND state='pending');
+\echo 75 src/adapters/persistence/meetings/publication.rs:496
+PREPARE p03_75 AS UPDATE meeting_jobs SET state=$2,failure_code=$3,lease_owner=NULL,lease_execution=NULL,
+            lease_expires_at=NULL WHERE id=$1;
+\echo 76 src/adapters/persistence/meetings/publication.rs:511
+PREPARE p03_76 AS UPDATE meeting_publication_bindings SET state='refused',reason=$4
+        WHERE (company_id,meeting_session_id,generation)=($1,$2,$3) AND state='pending';
+\echo 77 src/adapters/persistence/meetings/recording.rs:81
+PREPARE p03_77 AS SELECT recording.mode,recording.expected_file_bytes,recording.next_seq,recording.verified_bytes,
+            recording.mime,recording.finish_requested_at,recording.started_at,session.capture_deadline_at AS deadline,
+            session.capture_source_epoch,session.generation,session.status,session.deletion_requested_at IS NOT NULL AS fenced
+         FROM meeting_sessions AS session JOIN meeting_recordings AS recording
+           ON (recording.company_id,recording.meeting_session_id)=(session.company_id,session.id)
+         WHERE (session.company_id,session.id)=($1,$2) FOR UPDATE OF session,recording;
+\echo 78 src/adapters/persistence/meetings/recording.rs:94
+PREPARE p03_78 AS SELECT capture_source_epoch FROM meeting_sessions WHERE (company_id,id)=($1,$2);
+\echo 79 src/adapters/persistence/meetings/recording.rs:126
+PREPARE p03_79 AS SELECT chunk.object_attempt_id,chunk.sha256,chunk.byte_len,chunk.write_state,object.write_deadline_at
+          FROM meeting_audio_chunks AS chunk LEFT JOIN meeting_objects AS object
+            ON (object.company_id,object.meeting_session_id,object.id)=
+               (chunk.company_id,chunk.meeting_session_id,chunk.object_attempt_id)
+         WHERE (chunk.company_id,chunk.meeting_session_id,chunk.seq)=($1,$2,$3);
+\echo 80 src/adapters/persistence/meetings/recording.rs:187
+PREPARE p03_80 AS SELECT EXISTS(SELECT 1 FROM meeting_audio_chunks WHERE
+        (company_id,meeting_session_id)=($1,$2) AND write_state<>'verified');
+\echo 81 src/adapters/persistence/meetings/recording.rs:198
+PREPARE p03_81 AS UPDATE meeting_recordings SET finish_requested_at=clock_timestamp(),partial=$3,
+            capture_sha256=public.meeting_capture_digest($1,$2)
+        WHERE (company_id,meeting_session_id)=($1,$2);
+\echo 82 src/adapters/persistence/meetings/recording.rs:233
+PREPARE p03_82 AS UPDATE meeting_recordings SET sealed_at=clock_timestamp(),inspected_duration_ms=$3
+        WHERE (company_id,meeting_session_id)=($1,$2);
+\echo 83 src/adapters/persistence/meetings/recording.rs:241
+PREPARE p03_83 AS UPDATE meeting_sessions SET status='transcribing',capture_reserved_at=NULL,
+        updated_at=clock_timestamp(),duration_seconds=COALESCE($4,
+         ceil(extract(epoch FROM least(clock_timestamp(),capture_deadline_at)-created_at))::integer)
+        WHERE (company_id,id,generation)=($1,$2,$3) AND status='recording' AND deletion_requested_at IS NULL;
+\echo 84 src/adapters/persistence/meetings/recording.rs:322
+PREPARE p03_84 AS UPDATE meeting_objects SET write_settled_at=clock_timestamp()
+                WHERE (company_id,meeting_session_id,id)=($1,$2,$3) AND encrypted_upload_session IS NULL
+                    AND write_settled_at IS NULL;
+\echo 85 src/adapters/persistence/meetings/recording.rs:344
+PREPARE p03_85 AS INSERT INTO meeting_audio_chunks(meeting_session_id,seq,company_id,sha256,byte_len,write_state,object_attempt_id)
+             VALUES ($1,$2,$3,$4,$5,'reserved',$6) ON CONFLICT(meeting_session_id,seq)
+             DO UPDATE SET object_attempt_id=excluded.object_attempt_id;
+\echo 86 src/adapters/persistence/meetings/recording.rs:349
+PREPARE p03_86 AS UPDATE meeting_recordings SET mime=COALESCE(mime,$3) WHERE (company_id,meeting_session_id)=($1,$2);
+\echo 87 src/adapters/persistence/meetings/recording.rs:382
+PREPARE p03_87 AS UPDATE meeting_objects AS object SET encrypted_upload_session=$6
+            FROM meeting_audio_chunks AS chunk
+            WHERE (object.company_id,object.meeting_session_id,object.id,object.generation,object.write_attempt)=($1,$2,$3,$4,$5)
+                AND object.state='reserved' AND object.encrypted_upload_session IS NULL AND object.write_settled_at IS NULL
+                AND (chunk.company_id,chunk.meeting_session_id,chunk.object_attempt_id)=($1,$2,$3)
+                AND object.write_deadline_at>clock_timestamp();
+\echo 88 src/adapters/persistence/meetings/recording.rs:397
+PREPARE p03_88 AS UPDATE meeting_objects SET write_settled_at=clock_timestamp()
+            WHERE (company_id,meeting_session_id,id,generation,write_attempt)=($1,$2,$3,$4,$5)
+                AND write_settled_at IS NULL AND encrypted_upload_session IS NULL;
+\echo 89 src/adapters/persistence/meetings/recording.rs:413
+PREPARE p03_89 AS UPDATE meeting_objects SET write_settled_at=clock_timestamp(),encrypted_upload_session=NULL
+            WHERE (company_id,meeting_session_id,id,generation,write_attempt)=($1,$2,$3,$4,$5)
+                AND encrypted_upload_session IS NOT NULL;
+\echo 90 src/adapters/persistence/meetings/recording.rs:436
+PREPARE p03_90 AS SELECT EXISTS(SELECT 1 FROM meeting_sessions AS session
+            JOIN meeting_audio_chunks AS chunk ON (chunk.company_id,chunk.meeting_session_id)=(session.company_id,session.id)
+            JOIN meeting_objects AS object ON (object.company_id,object.meeting_session_id,object.id)
+             =(chunk.company_id,chunk.meeting_session_id,chunk.object_attempt_id)
+            WHERE (session.company_id,session.id,session.generation,session.requested_by_user_id)=($1,$2,$3,$4)
+              AND (object.id,object.write_attempt)=($5,$6) AND object.write_deadline_at>clock_timestamp()
+              AND session.status='recording' AND session.deletion_requested_at IS NULL AND session.capture_deadline_at>clock_timestamp());
+\echo 91 src/adapters/persistence/meetings/recording.rs:470
+PREPARE p03_91 AS UPDATE meeting_audio_chunks SET write_state='verified'
+            WHERE (company_id,meeting_session_id,seq,object_attempt_id)=($1,$2,$3,$4) AND write_state='reserved';
+\echo 92 src/adapters/persistence/meetings/recording.rs:478
+PREPARE p03_92 AS UPDATE meeting_recordings SET next_seq=next_seq+1,verified_bytes=verified_bytes+$3,
+            last_verified_at=clock_timestamp() WHERE (company_id,meeting_session_id)=($1,$2);
+\echo 93 src/adapters/persistence/meetings/recording.rs:610
+PREPARE p03_93 AS SELECT id,write_attempt,object_key,encrypted_upload_session FROM meeting_objects AS object
+             WHERE (object.company_id,object.meeting_session_id)=($1,$2) AND object.kind='audio_chunk' AND object.encrypted_upload_session IS NOT NULL
+                AND ($3 OR NOT EXISTS (SELECT 1 FROM meeting_audio_chunks AS chunk
+                    WHERE (chunk.company_id,chunk.meeting_session_id,chunk.object_attempt_id)=
+                          (object.company_id,object.meeting_session_id,object.id)))
+             ORDER BY object.created_at,object.id LIMIT 3;
+\echo 94 src/adapters/persistence/meetings/recording.rs:648
+PREPARE p03_94 AS UPDATE meeting_objects SET write_settled_at=clock_timestamp(),encrypted_upload_session=NULL
+            WHERE (company_id,meeting_session_id,id,write_attempt,object_key)=($1,$2,$3,$4,$5)
+                AND kind='audio_chunk' AND encrypted_upload_session IS NOT NULL;
+\echo 95 src/adapters/persistence/meetings/recording.rs:662
+PREPARE p03_95 AS SELECT object_key FROM meeting_objects
+             WHERE (company_id,meeting_session_id)=($1,$2) AND kind='audio_chunk' AND state<>'purged'
+               AND EXISTS(SELECT 1 FROM meeting_capture_retirement WHERE (company_id,meeting_session_id)=($1,$2))
+             GROUP BY object_key HAVING bool_and(write_settled_at IS NOT NULL)
+             ORDER BY object_key LIMIT 8;
+\echo 96 src/adapters/persistence/meetings/recording.rs:681
+PREPARE p03_96 AS UPDATE meeting_objects SET state='purged' WHERE (company_id,meeting_session_id,object_key)=($1,$2,$3)
+            AND kind='audio_chunk' AND write_settled_at IS NOT NULL
+            AND EXISTS(SELECT 1 FROM meeting_capture_retirement WHERE (company_id,meeting_session_id)=($1,$2));
+\echo 97 src/adapters/persistence/meetings/recording.rs:686
+PREPARE p03_97 AS DELETE FROM meeting_audio_chunks AS chunk USING meeting_objects AS object
+            WHERE (chunk.company_id,chunk.meeting_session_id)=($1,$2)
+              AND (object.company_id,object.meeting_session_id,object.id)=(chunk.company_id,chunk.meeting_session_id,chunk.object_attempt_id)
+              AND object.kind='audio_chunk' AND object.object_key=$3 AND object.state='purged'
+              AND object.write_settled_at IS NOT NULL;
+\echo 98 src/adapters/persistence/meetings/recording.rs:702
+PREPARE p03_98 AS SELECT EXISTS(SELECT 1 FROM meeting_objects AS object
+            WHERE (object.company_id,object.meeting_session_id)=($1,$2) AND object.kind='audio_chunk' AND object.state<>'purged'
+                AND ($3 OR (object.encrypted_upload_session IS NOT NULL AND NOT EXISTS (
+                    SELECT 1 FROM meeting_audio_chunks AS chunk WHERE
+                    (chunk.company_id,chunk.meeting_session_id,chunk.object_attempt_id)=
+                    (object.company_id,object.meeting_session_id,object.id)))));
+\echo 99 src/adapters/persistence/meetings/recording.rs:740
+PREPARE p03_99 AS INSERT INTO meeting_capture_retirement(company_id,meeting_session_id,generation)
+        SELECT $1,$2,$3 FROM meeting_sessions WHERE (company_id,id,generation)=($1,$2,$3)
+        AND (status IN ('cancelled','completed') OR (status='failed'
+            AND terminal_at+($4::integer*interval '1 day')<=clock_timestamp()))
+        ON CONFLICT(company_id,meeting_session_id) DO NOTHING;
+\echo 100 src/adapters/persistence/meetings/recording.rs:754
+PREPARE p03_100 AS SELECT EXISTS(SELECT 1 FROM meeting_capture_retirement
+            WHERE (company_id,meeting_session_id,generation)=($1,$2,$3));
+\echo 101 src/adapters/persistence/meetings/recording.rs:780
+PREPARE p03_101 AS UPDATE meeting_objects AS object SET write_settled_at=clock_timestamp()
+        WHERE (object.company_id,object.meeting_session_id)=($1,$2) AND object.kind='audio_chunk' AND object.state='reserved'
+            AND object.encrypted_upload_session IS NULL AND object.write_settled_at IS NULL
+            AND ($3 OR NOT EXISTS (SELECT 1 FROM meeting_audio_chunks AS chunk
+                WHERE (chunk.company_id,chunk.meeting_session_id,chunk.object_attempt_id)=
+                      (object.company_id,object.meeting_session_id,object.id)));
+\echo 102 src/adapters/persistence/meetings/recording.rs:796
+PREPARE p03_102 AS INSERT INTO meeting_jobs AS job(company_id,meeting_session_id,generation,action)
+        SELECT $1,$2,$3,'fence_capture_uploads' WHERE EXISTS (SELECT 1 FROM meeting_objects AS object
+            WHERE (object.company_id,object.meeting_session_id)=($1,$2) AND object.kind='audio_chunk' AND object.encrypted_upload_session IS NOT NULL
+                AND NOT EXISTS(SELECT 1 FROM meeting_audio_chunks AS chunk
+                    WHERE (chunk.company_id,chunk.meeting_session_id,chunk.object_attempt_id)=
+                          (object.company_id,object.meeting_session_id,object.id)))
+        ON CONFLICT(company_id,meeting_session_id,action,generation) DO UPDATE
+            SET state='pending',available_at=clock_timestamp(),attempts=0,failure_code=NULL
+            WHERE job.state IN ('done','failed');
+\echo 103 src/adapters/persistence/meetings/recording.rs:811
+PREPARE p03_103 AS SELECT session.company_id,session.id,recording.mode FROM meeting_sessions AS session
+            JOIN meeting_recordings AS recording ON (recording.company_id,recording.meeting_session_id)=(session.company_id,session.id)
+         WHERE session.status='recording' AND session.deletion_requested_at IS NULL AND recording.finish_requested_at IS NULL
+            AND (session.capture_deadline_at<=clock_timestamp()
+              OR COALESCE(recording.last_verified_at,recording.started_at)<=clock_timestamp()-interval '5 minutes')
+            AND NOT EXISTS (SELECT 1 FROM meeting_objects AS object
+                WHERE (object.company_id,object.meeting_session_id)=(session.company_id,session.id)
+                  AND object.state='reserved' AND object.write_deadline_at>clock_timestamp())
+         ORDER BY COALESCE(recording.last_verified_at,recording.started_at),session.id LIMIT 1;
+\echo 104 src/adapters/persistence/meetings/recording.rs:855
+PREPARE p03_104 AS SELECT session.capture_deadline_at<=clock_timestamp()
+        OR COALESCE(recording.last_verified_at,recording.started_at)<=clock_timestamp()-interval '5 minutes'
+        FROM meeting_sessions AS session JOIN meeting_recordings AS recording
+        ON (recording.company_id,recording.meeting_session_id)=(session.company_id,session.id)
+        WHERE (session.company_id,session.id)=($1,$2);
+\echo 105 src/adapters/persistence/meetings/recording.rs:874
+PREPARE p03_105 AS DELETE FROM meeting_audio_chunks AS chunk USING meeting_objects AS object
+          WHERE (chunk.company_id,chunk.meeting_session_id)=($1,$2)
+            AND (object.company_id,object.meeting_session_id,object.id)=
+              (chunk.company_id,chunk.meeting_session_id,chunk.object_attempt_id)
+            AND chunk.write_state='reserved' AND object.write_deadline_at<=clock_timestamp();
+\echo 106 src/adapters/persistence/meetings/recording.rs:916
+PREPARE p03_106 AS WITH candidate AS (
+            SELECT job.id FROM meeting_jobs AS job
+            JOIN meeting_sessions AS session ON (session.company_id,session.id,session.generation)=
+                (job.company_id,job.meeting_session_id,job.generation)
+            WHERE job.action IN ('inspect_audio','purge_objects','fence_capture_uploads') AND session.source='in_person'
+              AND ((job.action='inspect_audio' AND session.status='recording' AND session.deletion_requested_at IS NULL)
+                 OR (job.action='purge_objects' AND session.deletion_requested_at IS NULL
+                    AND (session.status IN ('completed','cancelled') OR (session.status='failed' AND (
+                        EXISTS(SELECT 1 FROM meeting_capture_retirement AS retirement
+                          WHERE (retirement.company_id,retirement.meeting_session_id)=(session.company_id,session.id))
+                        OR EXISTS(SELECT 1 FROM company_meeting_settings AS settings WHERE settings.company_id=session.company_id
+                          AND session.terminal_at+(settings.transcript_retention_days*interval '1 day')<=clock_timestamp())))))
+                 OR (job.action='fence_capture_uploads' AND session.status IN ('recording','transcribing','completed','failed')
+                        AND session.deletion_requested_at IS NULL))
+              AND ((job.state='pending' AND job.available_at<=clock_timestamp())
+                OR (job.state='leased' AND job.lease_expires_at<=clock_timestamp()))
+            ORDER BY CASE job.state WHEN 'leased' THEN job.lease_expires_at ELSE job.available_at END, job.id
+            LIMIT 1 FOR UPDATE OF job SKIP LOCKED
+        ) UPDATE meeting_jobs AS job SET state='leased', attempts=job.attempts+1,lease_owner=$1,
+              lease_execution=gen_random_uuid(),lease_expires_at=clock_timestamp()+interval '60 seconds'
+          FROM candidate WHERE job.id=candidate.id
+          RETURNING job.id,job.company_id,job.lease_owner,job.lease_execution,job.lease_expires_at,
+            job.meeting_session_id,job.generation,job.action;
+\echo 107 src/adapters/persistence/meetings/recording.rs:956
+PREPARE p03_107 AS SELECT EXISTS(SELECT 1 FROM meeting_jobs AS job
+        JOIN meeting_sessions AS session ON (session.company_id,session.id,session.generation)=
+          (job.company_id,job.meeting_session_id,job.generation)
+        WHERE (job.company_id,job.meeting_session_id,job.id,job.generation)=($1,$2,$3,$4)
+            AND (job.lease_owner,job.lease_execution)=($5,$6) AND job.state='leased'
+            AND job.lease_expires_at>clock_timestamp()
+            AND ((job.action='inspect_audio' AND session.status='recording' AND session.deletion_requested_at IS NULL)
+                OR (job.action='purge_objects' AND session.deletion_requested_at IS NULL
+                    AND (session.status IN ('completed','cancelled') OR (session.status='failed' AND (
+                        EXISTS(SELECT 1 FROM meeting_capture_retirement AS retirement
+                          WHERE (retirement.company_id,retirement.meeting_session_id)=(session.company_id,session.id))
+                        OR EXISTS(SELECT 1 FROM company_meeting_settings AS settings WHERE settings.company_id=session.company_id
+                          AND session.terminal_at+(settings.transcript_retention_days*interval '1 day')<=clock_timestamp())))))
+                OR (job.action='fence_capture_uploads' AND session.status IN ('recording','transcribing','completed','failed')
+                    AND session.deletion_requested_at IS NULL)));
+\echo 108 src/adapters/persistence/meetings/recording.rs:982
+PREPARE p03_108 AS UPDATE meeting_jobs SET
+            state=CASE WHEN $7='progress' THEN 'pending'
+                WHEN $7='pending' AND attempts>=16 THEN 'failed' ELSE $7 END,
+            failure_code=CASE WHEN $7 IN ('done','progress') THEN NULL ELSE $8 END,
+            available_at=CASE WHEN $7='progress' THEN clock_timestamp()
+                ELSE clock_timestamp()+least(2^least(attempts,7),180)*interval '1 second' END,
+            attempts=CASE WHEN $7='progress' THEN 0 ELSE attempts END,
+            lease_owner=NULL,lease_execution=NULL,lease_expires_at=NULL
+        WHERE (company_id,meeting_session_id,id,generation)=($1,$2,$3,$4)
+            AND (lease_owner,lease_execution)=($5,$6) AND state='leased' AND lease_expires_at>clock_timestamp();
+\echo 109 src/adapters/persistence/meetings/recording.rs:999
+PREPARE p03_109 AS SELECT COALESCE(recording.finish_requested_at+interval '10 minutes'>clock_timestamp(),false)
+            AND job.attempts<=16
+         FROM meeting_recordings AS recording JOIN meeting_jobs AS job
+           ON (recording.company_id,recording.meeting_session_id)=(job.company_id,job.meeting_session_id)
+         WHERE (job.company_id,job.meeting_session_id,job.id)=($1,$2,$3);
+\echo 110 src/adapters/persistence/meetings/recording.rs:1029
+PREPARE p03_110 AS UPDATE meeting_recordings
+        SET stt_destination_sha256=COALESCE(stt_destination_sha256,$3)
+        WHERE (company_id,meeting_session_id)=($1,$2)
+            AND (stt_destination_sha256 IS NULL OR stt_destination_sha256=$3)
+        RETURNING stt_destination_sha256;
+\echo 111 src/adapters/persistence/meetings/recording.rs:1044
+PREPARE p03_111 AS SELECT object.object_key,chunk.byte_len,chunk.sha256 FROM meeting_audio_chunks AS chunk
+         JOIN meeting_objects AS object ON (object.company_id,object.meeting_session_id,object.id)=
+            (chunk.company_id,chunk.meeting_session_id,chunk.object_attempt_id)
+         WHERE (chunk.company_id,chunk.meeting_session_id)=($1,$2)
+            AND chunk.write_state='verified' AND object.state='verified' AND object.generation=$3 ORDER BY chunk.seq;
+\echo 112 src/adapters/persistence/meetings/recording.rs:1132
+PREPARE p03_112 AS SELECT job.attempts,recording.finish_requested_at+interval '10 minutes'>clock_timestamp()
+           FROM meeting_jobs AS job JOIN meeting_recordings AS recording
+              ON (recording.company_id,recording.meeting_session_id)=(job.company_id,job.meeting_session_id)
+          WHERE job.id=$1 FOR UPDATE OF job;
+\echo 113 src/adapters/persistence/meetings/transitions.rs:48
+PREPARE p03_113 AS SELECT set_config('openbot.meeting_audit_actor',$1,true),
+        set_config('openbot.meeting_audit_actor_kind',$2,true);
+\echo 114 src/adapters/persistence/meetings/transitions.rs:89
+PREPARE p03_114 AS WITH candidate AS (
+                SELECT job.id FROM meeting_jobs AS job JOIN meeting_sessions AS session
+                  ON (session.company_id,session.id,session.generation)=
+                     (job.company_id,job.meeting_session_id,job.generation)
+                WHERE job.action='dispatch' AND session.status='scheduled' AND session.deletion_requested_at IS NULL
+                  AND EXISTS (SELECT 1 FROM company_meeting_settings AS settings
+                    WHERE settings.company_id=session.company_id AND settings.enabled AND settings.remote_enabled
+                      AND session.capture_source_epoch=settings.remote_capture_epoch)
+                  AND NOT EXISTS (SELECT 1 FROM meeting_calendar_occurrences AS occurrence
+                    JOIN meeting_calendar_rules AS rule ON (rule.company_id,rule.id)=(occurrence.company_id,occurrence.rule_id)
+                    WHERE (occurrence.company_id,occurrence.meeting_session_id)=(session.company_id,session.id)
+                      AND (NOT occurrence.eligible OR NOT rule.enabled OR occurrence.rule_revision<>rule.rule_revision
+                        OR (rule.attempts>=8 AND COALESCE(rule.lease_expires_at,rule.next_sync_at)<=clock_timestamp())))
+                  AND ((job.state='pending' AND job.available_at<=clock_timestamp())
+                    OR (job.state='leased' AND job.lease_expires_at<=clock_timestamp()))
+                ORDER BY CASE job.state WHEN 'leased' THEN job.lease_expires_at ELSE job.available_at END,job.id
+                LIMIT 1 FOR UPDATE OF job SKIP LOCKED
+             )
+             UPDATE meeting_jobs AS job SET state='leased', attempts=job.attempts+1,
+                 lease_owner=$1,lease_execution=gen_random_uuid(),lease_expires_at=clock_timestamp()+interval '60 seconds'
+             FROM candidate WHERE job.id=candidate.id
+             RETURNING job.id,job.company_id,job.lease_owner,job.lease_execution,job.lease_expires_at,
+                 job.meeting_session_id,job.generation;
+\echo 115 src/adapters/persistence/meetings/transitions.rs:129
+PREPARE p03_115 AS SELECT 1 FROM meeting_jobs
+          WHERE (company_id,meeting_session_id,id,generation)=($1,$2,$3,$4)
+              AND (lease_owner,lease_execution)=($5,$6) AND action='dispatch'
+              AND state='leased' AND lease_expires_at>clock_timestamp() FOR UPDATE;
+\echo 116 src/adapters/persistence/meetings/transitions.rs:162
+PREPARE p03_116 AS UPDATE meeting_sessions AS session SET status='dispatching',
+            provider_account_id=$3, provider_request_id=$4, capture_deadline_at=$5,
+            provider_dispatched_at=clock_timestamp(), updated_at=clock_timestamp()
+         WHERE (session.company_id,session.id)=($1,$2) AND session.generation=$6
+           AND session.source='remote_bot' AND session.status='scheduled' AND session.deletion_requested_at IS NULL
+           AND session.capture_reserved_at IS NOT NULL AND session.consent_confirmed_at <= clock_timestamp()
+           AND (session.scheduled_start_at IS NULL OR session.scheduled_start_at <= clock_timestamp() + interval '60 seconds')
+           AND EXISTS (SELECT 1 FROM company_meeting_settings AS settings WHERE settings.company_id=$1
+               AND settings.provider_account_id=$3 AND settings.enabled AND settings.remote_enabled
+               AND session.capture_source_epoch=settings.remote_capture_epoch);
+\echo 117 src/adapters/persistence/meetings/transitions.rs:219
+PREPARE p03_117 AS UPDATE meeting_jobs SET state='done', lease_owner=NULL,lease_execution=NULL,lease_expires_at=NULL
+             WHERE (company_id,meeting_session_id,id,generation)=($1,$2,$3,$4) AND action='dispatch'
+               AND (state='outcome_unknown' OR
+                    (state='leased' AND (lease_owner,lease_execution)=($5,$6)));
+\echo 118 src/adapters/persistence/meetings/transitions.rs:321
+PREPARE p03_118 AS UPDATE meeting_sessions SET deletion_requested_at=clock_timestamp(),
+        generation=generation+1,updated_at=clock_timestamp()
+        WHERE (company_id,id,generation)=($1,$2,$3) RETURNING generation;
+\echo 119 src/adapters/persistence/meetings/transitions.rs:330
+PREPARE p03_119 AS UPDATE meeting_jobs SET state='cancelled',lease_owner=NULL,lease_execution=NULL,lease_expires_at=NULL
+        WHERE (company_id,meeting_session_id,generation)=($1,$2,$3)
+          AND action IN ('retrieve_transcript','transcribe_audio','publish') AND state IN ('pending','leased');
+\echo 120 src/adapters/persistence/meetings/transitions.rs:353
+PREPARE p03_120 AS UPDATE meeting_sessions SET provider_session_id=$3, updated_at=clock_timestamp()
+         WHERE (company_id,id)=($1,$2) AND provider_session_id IS NULL;
+\echo 121 src/adapters/persistence/meetings/transitions.rs:388
+PREPARE p03_121 AS SELECT EXISTS(SELECT 1 FROM meeting_jobs
+            WHERE (company_id,meeting_session_id,generation)=($1,$2,$3) AND action='dispatch'
+               AND state='leased' AND lease_expires_at>clock_timestamp());
+\echo 122 src/adapters/persistence/meetings/transitions.rs:420
+PREPARE p03_122 AS UPDATE meeting_jobs SET state=$4, lease_owner=NULL,lease_execution=NULL,lease_expires_at=NULL
+        WHERE (company_id,meeting_session_id,generation)=($1,$2,$3) AND action='dispatch'
+          AND (state='outcome_unknown' OR (state='leased' AND lease_expires_at<=clock_timestamp()));
+\echo 123 src/adapters/persistence/meetings/transitions.rs:436
+PREPARE p03_123 AS INSERT INTO meeting_jobs (company_id,meeting_session_id,generation,action,available_at)
+         VALUES ($1,$2,$3,$4,clock_timestamp() + ($5::bigint * interval '1 second'))
+         ON CONFLICT (company_id,meeting_session_id,action,generation) DO NOTHING;
+\echo 124 src/adapters/persistence/meetings/transitions.rs:477
+PREPARE p03_124 AS SELECT CASE WHEN enabled AND remote_enabled THEN remote_capture_epoch END
+         FROM company_meeting_settings WHERE company_id=$1 FOR SHARE;
+\echo 125 src/adapters/persistence/meetings/transitions.rs:544
+PREPARE p03_125 AS UPDATE meeting_sessions SET provider_event_at=greatest(provider_event_at,$4)
+                WHERE (company_id,id,generation)=($1,$2,$3);
+\echo 126 src/adapters/persistence/meetings/transitions.rs:586
+PREPARE p03_126 AS UPDATE meeting_jobs SET available_at=least($4,
+                    greatest(available_at,clock_timestamp()+interval '90 seconds'))
+                 WHERE (company_id,meeting_session_id,generation)=($1,$2,$3)
+                    AND action='poll_provider' AND state='pending';
+\echo 127 src/adapters/persistence/meetings/transitions.rs:605
+PREPARE p03_127 AS UPDATE meeting_jobs SET available_at=least(available_at,clock_timestamp())
+         WHERE (company_id,meeting_session_id,generation)=($1,$2,$3)
+           AND action='poll_provider' AND state='pending';
+\echo 128 src/adapters/persistence/meetings/transitions.rs:625
+PREPARE p03_128 AS UPDATE meeting_sessions SET status=$4, provider_event_at=greatest(provider_event_at,$5),
+            terminal_at=CASE WHEN $6 THEN clock_timestamp() ELSE terminal_at END,
+            failure_reason=CASE $4 WHEN 'failed' THEN 'provider_capture_failed'
+                WHEN 'denied_permission' THEN 'provider_permission_denied' ELSE failure_reason END,
+            updated_at=clock_timestamp()
+         WHERE (company_id,id,generation)=($1,$2,$3) AND status=$7 AND deletion_requested_at IS NULL;
+\echo 129 src/adapters/persistence/meetings/transitions.rs:645
+PREPARE p03_129 AS UPDATE meeting_sessions SET provider_capture_ended_at=coalesce(provider_capture_ended_at,clock_timestamp()),
+           capture_reserved_at=NULL, updated_at=clock_timestamp()
+         WHERE (company_id,id,generation)=($1,$2,$3) AND status <> 'deleted'
+         RETURNING provider_capture_ended_at;
+\echo 130 src/adapters/persistence/memory/deliveries.rs:116
+PREPARE p03_130 AS SELECT run.knowledge_ceiling::smallint AS knowledge_ceiling,             run.content_level::smallint AS content_level, run.content_exact           FROM workflow_runs AS run WHERE run.company_id = $1 AND run.id = $2 FOR UPDATE;
+\echo 131 src/adapters/persistence/memory/deliveries.rs:135
+PREPARE p03_131 AS SELECT meeting_run_has_publication($1,$2);
+\echo 132 src/adapters/persistence/memory/deliveries.rs:158
+PREPARE p03_132 AS SELECT delivery.id FROM memory_deliveries AS delivery           WHERE delivery.company_id = $1 AND delivery.idempotency_key = $2;
+\echo 133 src/adapters/persistence/memory/deliveries.rs:170
+PREPARE p03_133 AS SELECT tenant.state, tenant.disable_epoch FROM memory_tenants AS tenant           WHERE tenant.company_id = $1 FOR SHARE;
+\echo 134 src/adapters/persistence/memory/deliveries.rs:184
+PREPARE p03_134 AS SELECT namespace.id FROM memory_namespaces AS namespace           WHERE namespace.company_id = $1 AND namespace.scope_kind = $2             AND namespace.unit_id IS NOT DISTINCT FROM $3             AND namespace.principal_id IS NOT DISTINCT FROM $4 AND namespace.state = 'ready'           FOR SHARE;
+\echo 135 src/adapters/persistence/memory/deliveries.rs:240
+PREPARE p03_135 AS INSERT INTO memory_deliveries (company_id, id, namespace_id, kind, run_id, execution_id,             invocation_id, wait_id, idempotency_key, expires_at, request, disable_epoch, state,             available_at, unit_id, principal_id, subject_principal_id)           VALUES ($1, $2, $3, 'save', $4, $5, $6, $7, $8, $9, $10, $11, 'pending', clock_timestamp(), $12, $13, $14);
+\echo 136 src/adapters/persistence/memory/deliveries.rs:309
+PREPARE p03_136 AS SELECT run.knowledge_ceiling::smallint AS knowledge_ceiling,             run.content_level::smallint AS content_level, run.content_exact           FROM workflow_runs AS run WHERE run.company_id = $1 AND run.id = $2 FOR UPDATE;
+\echo 137 src/adapters/persistence/memory/deliveries.rs:342
+PREPARE p03_137 AS SELECT delivery.id FROM memory_deliveries AS delivery           WHERE delivery.company_id = $1 AND delivery.idempotency_key = $2;
+\echo 138 src/adapters/persistence/memory/deliveries.rs:354
+PREPARE p03_138 AS SELECT tenant.state, tenant.disable_epoch, tenant.generation_cap           FROM memory_tenants AS tenant WHERE tenant.company_id = $1 FOR SHARE;
+\echo 139 src/adapters/persistence/memory/deliveries.rs:372
+PREPARE p03_139 AS SELECT namespace.id FROM memory_namespaces AS namespace           WHERE namespace.company_id = $1 AND namespace.scope_kind = $2             AND namespace.unit_id IS NOT DISTINCT FROM $3             AND namespace.principal_id IS NOT DISTINCT FROM $4 AND namespace.state = 'ready'           FOR SHARE;
+\echo 140 src/adapters/persistence/memory/deliveries.rs:388
+PREPARE p03_140 AS SELECT policy.enabled, policy.allowance_tokens, policy.max_output_tokens,             policy.expiry_hours FROM memory_agent_capture AS policy           WHERE policy.company_id = $1 AND policy.agent_id = $2 AND policy.kind = $3 FOR SHARE;
+\echo 141 src/adapters/persistence/memory/deliveries.rs:441
+PREPARE p03_141 AS INSERT INTO memory_deliveries (company_id, id, namespace_id, kind, run_id, execution_id,             exchange_id, idempotency_key, expires_at, request, disable_epoch, state, available_at, unit_id, principal_id)           VALUES ($1, $2, $3, 'generation', $4, $5, $6, $7, $8, $9, $10, 'pending',             clock_timestamp(), $11, $12);
+\echo 142 src/adapters/persistence/memory/deliveries.rs:495
+PREPARE p03_142 AS WITH open AS (SELECT delivery.company_id, delivery.id FROM memory_deliveries AS delivery             WHERE delivery.company_id = $1 AND delivery.state IN ('pending', 'claimed')               AND ($2::uuid[] IS NULL OR delivery.namespace_id = ANY($2))             ORDER BY delivery.id FOR UPDATE)           UPDATE memory_deliveries AS delivery SET state = $3, outcome_code = $4, request = NULL,             lease_owner = NULL, lease_until = NULL, updated_at = clock_timestamp()           FROM open WHERE delivery.company_id = open.company_id AND delivery.id = open.id;
+\echo 143 src/adapters/persistence/memory/deliveries.rs:542
+PREPARE p03_143 AS UPDATE memory_deliveries AS delivery SET state = $3, outcome_code = $4,                 request = NULL, lease_owner = NULL, lease_until = NULL,                 updated_at = clock_timestamp()               WHERE delivery.company_id = $1 AND delivery.id = $2;
+\echo 144 src/adapters/persistence/memory/deliveries.rs:613
+PREPARE p03_144 AS WITH full_company AS (                 SELECT busy.company_id FROM memory_deliveries AS busy                 LEFT JOIN workflow_company_capacity AS own ON own.company_id = busy.company_id                 LEFT JOIN workflow_capacity_policy AS policy ON policy.singleton                 WHERE busy.state = 'claimed' AND busy.lease_until > clock_timestamp()                 GROUP BY busy.company_id, own.background_memory_call_limit,                   policy.background_memory_call_limit                 HAVING count(*) >= LEAST($1, COALESCE(own.background_memory_call_limit,                   policy.background_memory_call_limit, $2))               )               SELECT delivery.company_id, delivery.id, delivery.kind, delivery.state, delivery.attempts,                 delivery.transient_retries, delivery.request,                 delivery.expires_at <= clock_timestamp() AS expired,                 COALESCE(tenant.state = 'enabled' AND tenant.disable_epoch = delivery.disable_epoch, false)                   AS epoch_current,                 delivery.namespace_id,                 CASE WHEN namespace.state = 'ready' THEN namespace.credential_id END                   AS credential_id,                 CASE WHEN namespace.state = 'ready' THEN namespace.credential_envelope END                   AS credential_envelope               FROM memory_deliveries AS delivery               LEFT JOIN memory_tenants AS tenant ON tenant.company_id = delivery.company_id               LEFT JOIN memory_namespaces AS namespace ON namespace.company_id = delivery.company_id                 AND namespace.id = delivery.namespace_id               WHERE ((delivery.state = 'pending' AND delivery.available_at <= clock_timestamp())                  OR (delivery.state = 'claimed' AND delivery.lease_until <= clock_timestamp()))               AND NOT EXISTS (SELECT 1 FROM full_company                 WHERE full_company.company_id = delivery.company_id)               ORDER BY delivery.available_at, delivery.id LIMIT 1               FOR UPDATE OF delivery SKIP LOCKED;
+\echo 145 src/adapters/persistence/memory/deliveries.rs:691
+PREPARE p03_145 AS UPDATE memory_deliveries AS delivery SET state = 'claimed',                 fence = delivery.fence + 1, lease_owner = $3,                 lease_until = clock_timestamp() + $4 * interval '1 millisecond',                 attempts = delivery.attempts + CASE WHEN delivery.state = 'claimed' THEN 1 ELSE 0 END,                 updated_at = clock_timestamp()               WHERE delivery.company_id = $1 AND delivery.id = $2 RETURNING delivery.fence;
+\echo 146 src/adapters/persistence/memory/deliveries.rs:748
+PREPARE p03_146 AS UPDATE memory_deliveries AS delivery SET state = $5, outcome_code = $6, result = $7,                 request = CASE WHEN $5 = 'pending' THEN delivery.request END,                 available_at = clock_timestamp() + $8 * interval '1 millisecond',                 transient_retries = delivery.transient_retries + $9,                 lease_owner = NULL, lease_until = NULL, updated_at = clock_timestamp()               WHERE delivery.company_id = $1 AND delivery.id = $2 AND delivery.state = 'claimed'                 AND delivery.fence = $3 AND delivery.lease_owner = $4;
+\echo 147 src/adapters/persistence/workflow/agent_history_views/mod.rs:35
+PREPARE p03_147 AS SELECT exchange.conversation_id,conversation.expired_count,conversation.expired_through_order,run.channel_id,run.principal_id,run.thread_id
+        FROM workflow_runs AS run JOIN agent_history_exchanges AS exchange
+          ON exchange.company_id=run.company_id AND exchange.run_id=run.id
+        JOIN agent_history_conversations AS conversation ON conversation.company_id=exchange.company_id AND conversation.id=exchange.conversation_id
+        WHERE run.company_id=$1 AND run.id=$2 AND exchange.execution_id=$3
+          AND meeting_run_publications_live(run.company_id,run.id,$4);
+\echo 148 src/adapters/persistence/workflow/agent_history_views/mod.rs:71
+PREPARE p03_148 AS SELECT meeting_run_publications_live($1,$2,$3);
+\echo 149 src/adapters/persistence/thread/mod.rs:161
+PREPARE p03_149 AS 
+    SELECT thread.id, thread.company_id, thread.channel_id, thread.principal_id, thread.subject,
+           COALESCE(
+               (SELECT array_agg(DISTINCT thread_principal.principal_id)
+                  FROM thread_principals AS thread_principal
+                 WHERE thread_principal.company_id = thread.company_id
+                   AND thread_principal.thread_id = thread.id),
+               ARRAY[]::uuid[]
+           ) AS participant_principal_ids,
+           COALESCE((
+               SELECT jsonb_agg(jsonb_build_object(
+                          'transport', identity.transport,
+                          'namespace', identity.namespace,
+                          'subject', identity.subject)
+                      ORDER BY identity.transport, identity.namespace, identity.subject)
+                 FROM (
+                     SELECT DISTINCT handle.transport, handle.namespace, handle.subject
+                       FROM thread_principals AS thread_principal
+                       JOIN participant_identities AS handle
+                         ON (handle.company_id, handle.principal_id) =
+                            (thread_principal.company_id, thread_principal.principal_id)
+                      WHERE thread_principal.company_id = thread.company_id
+                        AND thread_principal.thread_id = thread.id
+                        AND handle.status <> 'disabled'
+                 ) AS identity
+           ), '[]'::jsonb) AS participant_identities,
+           thread.created_at, thread.updated_at
+      FROM threads AS thread
+;
+\echo 150 src/adapters/persistence/thread/mod.rs:287
+PREPARE p03_150 AS INSERT INTO thread_principals
+                   (company_id, channel_id, thread_id, principal_id, role, target_principal_id)
+               VALUES ($1, $2, $3, $4, $5, $6)
+               ON CONFLICT DO NOTHING;
+\echo 151 src/adapters/persistence/thread/mod.rs:317
+PREPARE p03_151 AS SELECT publication.message_id,CASE
+            WHEN meeting_publication_reader(publication.company_id,publication.meeting_session_id,publication.generation,$4)
+              THEN meeting_publication_header(publication.company_id,publication.message_id) END
+            FROM meeting_publications AS publication WHERE (publication.company_id,publication.thread_id)=($1,$2)
+              AND publication.message_id=ANY($3)
+            UNION ALL SELECT producer.message_id,NULL::text FROM workflow_message_producer_seals AS producer
+             WHERE producer.company_id=$1 AND producer.message_id=ANY($3)
+               AND NOT meeting_run_publications_live(producer.company_id,producer.producer_run_id,$4);
+\echo 152 src/adapters/persistence/thread/mod.rs:341
+PREPARE p03_152 AS SELECT thread.id AS thread_id, COALESCE(MAX(message.access_level),0)::smallint AS access_level               FROM threads AS thread LEFT JOIN thread_messages AS association                 ON (association.company_id,association.thread_id)=(thread.company_id,thread.id)               LEFT JOIN messages AS message ON (message.company_id,message.id)=(association.company_id,association.message_id)               WHERE thread.company_id=$1 AND thread.id=ANY($2) GROUP BY thread.id;
+\echo 153 src/adapters/persistence/thread/mod.rs:364
+PREPARE p03_153 AS INSERT INTO threads(id,company_id,channel_id,principal_id,subject) VALUES($1,$2,$3,$4,$5);
+\echo 154 src/adapters/persistence/thread/mod.rs:428
+PREPARE p03_154 AS SELECT DISTINCT ON (association.thread_id) association.thread_id, message.role
+               FROM thread_messages AS association
+               JOIN messages AS message
+                 ON (message.company_id, message.id) =
+                    (association.company_id, association.message_id)
+               WHERE association.thread_id = ANY($1)
+               ORDER BY association.thread_id, association.created_at DESC, association.id DESC;
+\echo 155 src/adapters/persistence/thread/mod.rs:500
+PREPARE p03_155 AS SELECT channel_id,principal_id FROM threads WHERE company_id=$1 AND id=$2 FOR UPDATE;
+\echo 156 src/adapters/persistence/thread/mod.rs:517
+PREPARE p03_156 AS UPDATE threads SET updated_at=CURRENT_TIMESTAMP WHERE company_id=$1 AND id=$2;
+\echo 157 src/adapters/persistence/thread/mod.rs:562
+PREPARE p03_157 AS SELECT COUNT(*) FROM thread_messages
+               WHERE thread_id = $1
+                 AND created_at >= CURRENT_TIMESTAMP - make_interval(secs => $2);
+\echo 158 src/adapters/persistence/thread/mod.rs:604
+PREPARE p03_158 AS SELECT message.author_principal_id FROM room_message_addressing AS header               JOIN messages AS message ON message.company_id = header.company_id                 AND message.id = header.message_id               WHERE header.company_id = $1 AND header.channel_id = $2 AND header.thread_id = $3                 AND header.message_id = $4 AND header.origin = 'human'                 AND header.mention_source IN ('structured', 'none')                 AND message.direction = 'inbound' AND message.role = 'human';
+\echo 159 src/adapters/persistence/workflow/admission.rs:17
+PREPARE p03_159 AS SELECT EXISTS(SELECT 1 FROM native_mcp_brokers WHERE company_id=$1 AND version_id=$2);
+\echo 160 src/adapters/persistence/workflow/admission.rs:160
+PREPARE p03_160 AS SELECT id FROM workflow_message_intents WHERE company_id=$1 AND id=$2                   AND state='claimed' AND worker_id=$3 AND claim_generation=$4                   AND message_id=$5 AND channel_id IS NOT DISTINCT FROM $6::uuid AND thread_id=$7                   AND principal_id IS NOT DISTINCT FROM $8::uuid                   AND lease_expires_at > clock_timestamp() FOR UPDATE;
+\echo 161 src/adapters/persistence/workflow/admission.rs:208
+PREPARE p03_161 AS SELECT id FROM schedule_runs WHERE company_id=$1 AND id=$2                   AND materialization_status='materializing' AND materialization_worker_id=$3                   AND materialization_generation=$4 AND materialization_lock_expires_at > clock_timestamp() FOR UPDATE;
+\echo 162 src/adapters/persistence/workflow/admission.rs:254
+PREPARE p03_162 AS SELECT id FROM workflow_webhook_deliveries                       WHERE company_id = $1 AND id = $2 AND trigger_id = $3                         AND status = 'processing'                         AND execution_id = $4 AND owner_worker_id = $5                         AND lock_expires_at > clock_timestamp()                       FOR UPDATE;
+\echo 163 src/adapters/persistence/workflow/admission.rs:272
+PREPARE p03_163 AS SELECT id FROM workflow_change_watchers                       WHERE company_id = $1 AND id = $2                         AND status = 'active'                         AND lease_owner_worker_id = $3                         AND lease_generation = $4                         AND lease_expires_at > clock_timestamp()                       FOR UPDATE;
+\echo 164 src/adapters/persistence/workflow/admission.rs:323
+PREPARE p03_164 AS INSERT INTO workflow_message_intent_bindings                   (company_id,intent_id,binding_id,binding_revision,outcome,run_id)                   VALUES ($1,$2,$3,$4,'admitted',$5)                   ON CONFLICT (company_id,intent_id,binding_id) DO NOTHING;
+\echo 165 src/adapters/persistence/workflow/admission.rs:344
+PREPARE p03_165 AS UPDATE schedule_runs SET run_id=$3, last_error=NULL,                   materialization_status='materialized', materialization_worker_id=NULL,                   materialization_generation=NULL, materialization_locked_at=NULL,                   materialization_lock_expires_at=NULL, updated_at=clock_timestamp()                   WHERE company_id=$1 AND id=$2;
+\echo 166 src/adapters/persistence/workflow/admission.rs:356
+PREPARE p03_166 AS UPDATE channel_schedules SET last_error=NULL WHERE company_id=$1                   AND id=(SELECT schedule_id FROM schedule_runs WHERE company_id=$1 AND id=$2)                   AND last_error IS NOT NULL;
+\echo 167 src/adapters/persistence/workflow/admission.rs:369
+PREPARE p03_167 AS UPDATE meeting_publication_bindings SET state='admitted',reason=NULL,run_id=$4
+                WHERE (company_id,meeting_session_id,binding_id)=($1,$2,$3) AND (state='pending' OR (state='admitted' AND run_id=$4));
+\echo 168 src/adapters/persistence/workflow/admission.rs:376
+PREPARE p03_168 AS INSERT INTO workflow_run_meetings
+               (company_id,run_id,meeting_session_id,publication_generation,publication_run_id)
+               VALUES($1,$2,$3,$4,$2) ON CONFLICT DO NOTHING;
+\echo 169 src/adapters/persistence/workflow/admission.rs:391
+PREPARE p03_169 AS UPDATE workflow_webhook_deliveries                       SET status = 'completed', admitted_run_id = $6,                           processed_at = clock_timestamp(), ignore_reason = NULL,                           last_error_class = NULL, last_error_detail = NULL,                           execution_id = NULL, owner_worker_id = NULL,                           locked_at = NULL, lock_expires_at = NULL,                           updated_at = clock_timestamp()                       WHERE company_id = $1 AND id = $2 AND trigger_id = $3                         AND status = 'processing'                         AND execution_id = $4 AND owner_worker_id = $5                         AND lock_expires_at > clock_timestamp();
+\echo 170 src/adapters/persistence/workflow/admission.rs:428
+PREPARE p03_170 AS SELECT user_id FROM principals WHERE company_id=$1 AND id=$2 AND kind='person';
+\echo 171 src/adapters/persistence/workflow/admission.rs:472
+PREPARE p03_171 AS SELECT id FROM workflow_bindings WHERE company_id = $1 AND id = $2 FOR SHARE;
+\echo 172 src/adapters/persistence/workflow/admission.rs:536
+PREPARE p03_172 AS SELECT 1 FROM companies WHERE id = $1 FOR NO KEY UPDATE;
+\echo 173 src/adapters/persistence/workflow/admission.rs:562
+PREPARE p03_173 AS SELECT 1 FROM meeting_publication_bindings AS selected
+        JOIN meeting_publications AS publication USING(company_id,meeting_session_id,generation)
+        JOIN meeting_sessions AS session ON (session.company_id,session.id,session.generation)=(publication.company_id,publication.meeting_session_id,publication.generation)
+        JOIN workflow_bindings AS binding ON (binding.company_id,binding.id)=(selected.company_id,selected.binding_id)
+        JOIN workflow_meeting_triggers AS trigger ON (trigger.company_id,trigger.binding_id)=(binding.company_id,binding.id)
+        JOIN meeting_jobs AS job ON (job.company_id,job.meeting_session_id,job.generation)=(publication.company_id,publication.meeting_session_id,publication.generation)
+        WHERE (selected.company_id,selected.meeting_session_id,selected.generation,selected.binding_id)=($1,$2,$3,$4)
+          AND (publication.channel_id,publication.thread_id,publication.manifest_id,publication.message_id)=($5,$6,$7,$8)
+          AND (job.id,job.lease_owner,job.lease_execution)=($9,$10,$11) AND job.action='publish'
+          AND job.state='leased' AND job.lease_expires_at>clock_timestamp() AND session.status='completed' AND session.deletion_requested_at IS NULL
+          AND (binding.active AND binding.configuration_revision=selected.binding_revision AND binding.state_revision=selected.binding_state_revision)
+          AND selected.state IN ('pending','admitted') AND trigger.enabled AND trigger.revision=selected.trigger_revision
+        FOR SHARE OF session,publication,binding,trigger FOR UPDATE OF selected,job;
+\echo 174 src/adapters/persistence/workflow/admission_history.rs:41
+PREPARE p03_174 AS WITH eligible AS (             SELECT member.message_id,member.created_at,member.id FROM thread_messages AS member             JOIN messages AS message ON (message.company_id,message.id)=(member.company_id,member.message_id)             JOIN workflow_runs AS run ON run.company_id=message.company_id AND run.id=$2             WHERE member.company_id=$1 AND member.channel_id IS NOT DISTINCT FROM $3::uuid AND member.thread_id=$4               AND member.principal_id IS NOT DISTINCT FROM $6::uuid               AND message.access_level<=run.knowledge_ceiling               AND NOT EXISTS (SELECT 1 FROM meeting_publications AS meeting                   WHERE (meeting.company_id,meeting.message_id)=(member.company_id,member.message_id)                   AND NOT meeting_publication_reader(meeting.company_id,meeting.meeting_session_id,meeting.generation,run.actor_id))               AND NOT EXISTS (SELECT 1 FROM internal_notes AS note                   WHERE note.company_id=member.company_id AND note.message_id=member.message_id)           ), counts AS ( SELECT count(*)::bigint AS eligible FROM eligible           ), newest AS (             SELECT message_id,created_at,id FROM eligible             ORDER BY created_at DESC,id DESC LIMIT $5           ), stored_members AS (             INSERT INTO workflow_history_members (company_id,run_id,channel_id,thread_id,message_id,ordinal,principal_id)             SELECT $1,$2,$3,$4,message_id,row_number() OVER (ORDER BY created_at,id)::integer,$6               FROM newest RETURNING 1           ), stored_count AS (             INSERT INTO workflow_history_snapshots (company_id,run_id,eligible_count)             SELECT $1,$2,eligible FROM counts RETURNING 1           ) SELECT (SELECT count(*) FROM stored_members)+(SELECT count(*) FROM stored_count);
+\echo 175 src/adapters/persistence/workflow/admission_refusal_claims.rs:17
+PREPARE p03_175 AS INSERT INTO workflow_message_intent_bindings                   (company_id,intent_id,binding_id,binding_revision,outcome,reason,role_refusal)                   VALUES ($1,$2,$3,$4,'refused',$5,$6)                   ON CONFLICT (company_id,intent_id,binding_id) DO NOTHING;
+\echo 176 src/adapters/persistence/workflow/admission_refusal_claims.rs:36
+PREPARE p03_176 AS UPDATE schedule_runs SET run_id=NULL,refusal=$3,role_refusal=$4,last_error=$5,                   materialization_status='failed',materialization_worker_id=NULL,                   materialization_generation=NULL,materialization_locked_at=NULL,                   materialization_lock_expires_at=NULL,updated_at=clock_timestamp()                   WHERE company_id=$1 AND id=$2 RETURNING schedule_id;
+\echo 177 src/adapters/persistence/workflow/admission_refusal_claims.rs:49
+PREPARE p03_177 AS UPDATE channel_schedules SET last_error=$3 WHERE company_id=$1 AND id=$2;
+\echo 178 src/adapters/persistence/workflow/admission_refusal_claims.rs:58
+PREPARE p03_178 AS UPDATE meeting_publication_bindings SET state='refused',reason=$4
+                WHERE (company_id,meeting_session_id,binding_id)=($1,$2,$3) AND state='pending';
+\echo 179 src/adapters/persistence/workflow/admission_refusal_claims.rs:80
+PREPARE p03_179 AS UPDATE workflow_webhook_triggers                       SET last_refused_at = clock_timestamp(), last_refusal_code = $3,                           updated_at = clock_timestamp()                       WHERE company_id = $1 AND id = $2;
+\echo 180 src/adapters/persistence/workflow/admission_refusal_claims.rs:86
+PREPARE p03_180 AS UPDATE workflow_change_watchers                       SET last_refused_at = clock_timestamp(), last_refusal_code = $3,                           updated_at = clock_timestamp()                       WHERE company_id = $1 AND id = $2;
+\echo 181 src/adapters/persistence/workflow/admission_refusal_claims.rs:105
+PREPARE p03_181 AS UPDATE workflow_webhook_deliveries                       SET status = 'ignored', ignore_reason = 'role_refused',                           processed_at = clock_timestamp(),                           last_error_class = NULL, last_error_detail = NULL,                           execution_id = NULL, owner_worker_id = NULL,                           locked_at = NULL, lock_expires_at = NULL,                           updated_at = clock_timestamp()                       WHERE company_id = $1 AND id = $2 AND trigger_id = $3                         AND status = 'processing'                         AND execution_id = $4 AND owner_worker_id = $5                         AND lock_expires_at > clock_timestamp();
+\echo 182 src/adapters/persistence/workflow/association.rs:21
+PREPARE p03_182 AS SELECT channel_id, principal_id, id AS thread_id FROM threads WHERE company_id=$1 AND id=$2;
+\echo 183 src/adapters/persistence/workflow/association.rs:68
+PREPARE p03_183 AS SELECT id FROM principals WHERE company_id=$1 AND id=$2 FOR SHARE;
+\echo 184 src/adapters/persistence/workflow/association.rs:76
+PREPARE p03_184 AS SELECT direct_thread_can_view($1,$2,$3,actor.id) FROM principals AS actor                   WHERE actor.company_id=$1 AND actor.user_id=$4 AND actor.kind='person';
+\echo 185 src/adapters/persistence/workflow/association.rs:93
+PREPARE p03_185 AS SELECT id FROM threads WHERE company_id=$1 AND id=$2               AND channel_id IS NOT DISTINCT FROM $3::uuid               AND principal_id IS NOT DISTINCT FROM $4::uuid FOR SHARE;
+\echo 186 src/adapters/persistence/workflow/association.rs:122
+PREPARE p03_186 AS SELECT access_mode FROM channels WHERE company_id = $1 AND id = $2;
+\echo 187 src/adapters/persistence/workflow/association.rs:130
+PREPARE p03_187 AS SELECT user_id = $2 FROM companies WHERE id = $1;
+\echo 188 src/adapters/persistence/workflow/association.rs:140
+PREPARE p03_188 AS SELECT access_grant.principal_id FROM channel_principal_grants AS access_grant                           JOIN principals AS principal ON principal.company_id = access_grant.company_id                             AND principal.id = access_grant.principal_id                           JOIN users AS account ON account.id = principal.user_id                           WHERE access_grant.company_id = $1 AND access_grant.channel_id = $2                             AND principal.user_id = $3                             AND (access_grant.provenance IN ('department_membership','room_membership') OR account.email_verified_at IS NOT NULL)                             AND access_grant.capability = 'view';
+\echo 189 src/adapters/persistence/workflow/association.rs:161
+PREPARE p03_189 AS SELECT id FROM principals WHERE company_id = $1 AND id = $2;
+\echo 190 src/adapters/persistence/workflow/association.rs:169
+PREPARE p03_190 AS SELECT direct_thread_can_view($1,$2,$3,actor.id) FROM principals AS actor                   WHERE actor.company_id=$1 AND actor.user_id=$4 AND actor.kind='person';
+\echo 191 src/adapters/persistence/workflow/association.rs:186
+PREPARE p03_191 AS SELECT id FROM threads WHERE company_id=$1 AND id=$2               AND channel_id IS NOT DISTINCT FROM $3::uuid               AND principal_id IS NOT DISTINCT FROM $4::uuid;
+\echo 192 src/adapters/persistence/workflow/association.rs:242
+PREPARE p03_192 AS SELECT channel_id, principal_id, thread_id           FROM workflow_runs           WHERE company_id = $1 AND id = $2;
+\echo 193 src/adapters/persistence/workflow/association.rs:276
+PREPARE p03_193 AS SELECT meeting_run_publications_live($1,$2,$3);
+\echo 194 src/adapters/persistence/workflow/association.rs:296
+PREPARE p03_194 AS SELECT EXISTS(SELECT 1 FROM channel_reply_owners AS source                   JOIN workflow_runs AS run ON run.company_id=source.company_id AND run.id=source.run_id                     AND run.binding_id=source.binding_id AND run.binding_revision=source.binding_revision                   JOIN principals AS target ON target.company_id=source.company_id                     AND target.id=source.principal_id AND target.kind='agent'                   WHERE source.company_id=$1 AND source.run_id=$2 AND source.actor_id=$3                     AND run.actor_id=source.actor_id AND source.channel_id IS NULL AND run.channel_id IS NULL                     AND source.principal_id=$4 AND run.principal_id=$4                     AND source.thread_id=$5 AND run.thread_id=$5);
+\echo 195 src/adapters/persistence/workflow/association.rs:327
+PREPARE p03_195 AS SELECT access_mode FROM channels WHERE company_id = $1 AND id = $2 FOR SHARE;
+\echo 196 src/adapters/persistence/workflow/association.rs:334
+PREPARE p03_196 AS SELECT user_id = $2 FROM companies WHERE id = $1;
+\echo 197 src/adapters/persistence/workflow/association.rs:344
+PREPARE p03_197 AS SELECT access_grant.principal_id FROM channel_principal_grants AS access_grant                   JOIN principals AS principal ON principal.company_id = access_grant.company_id                     AND principal.id = access_grant.principal_id                   JOIN users AS account ON account.id = principal.user_id                   WHERE access_grant.company_id = $1 AND access_grant.channel_id = $2                     AND principal.user_id = $3                     AND (access_grant.provenance IN ('department_membership','room_membership') OR account.email_verified_at IS NOT NULL)                     AND access_grant.capability = 'view'                   FOR SHARE OF access_grant, account;
+\echo 198 src/adapters/persistence/workflow/decisions.rs:283
+PREPARE p03_198 AS INSERT INTO workflow_waits(company_id,run_id,execution_id,id,reason,deadline,created_at,notification_intent) VALUES($1,$2,$3,$4,'decision',$5,clock_timestamp(),$6) RETURNING deadline;
+\echo 199 src/adapters/persistence/workflow/decisions.rs:285
+PREPARE p03_199 AS INSERT INTO workflow_decisions(company_id,run_id,execution_id,id,wait_id,subject_kind,proposal_digest) VALUES($1,$2,$3,$4,$5,'business',$6);
+\echo 200 src/adapters/persistence/workflow/decisions.rs:301
+PREPARE p03_200 AS UPDATE workflow_runs SET state='waiting',waiting_reason='decision' WHERE company_id=$1 AND id=$2;
+\echo 201 src/adapters/persistence/workflow/decisions.rs:364
+PREPARE p03_201 AS SELECT run.company_id,version.title,company.name AS company_label,run.correlation_id FROM workflow_runs AS run JOIN workflow_versions AS version ON version.company_id=run.company_id AND version.workflow_id=run.workflow_id AND version.id=run.version_id JOIN companies AS company ON company.id=run.company_id WHERE run.company_id=$1 AND run.id=$2;
+\echo 202 src/adapters/persistence/workflow/decisions.rs:412
+PREPARE p03_202 AS SELECT run.company_id, version.title, company.name AS company_label, run.correlation_id,                  run.delivery_policy, run.channel_id, run.principal_id, run.thread_id,                  budget.root_run_id,                  COALESCE(channel.kind = 'room', false) AS is_room             FROM workflow_runs AS run             JOIN workflow_versions AS version               ON version.company_id = run.company_id              AND version.workflow_id = run.workflow_id              AND version.id = run.version_id             JOIN companies AS company ON company.id = run.company_id             JOIN workflow_run_budgets AS budget               ON budget.company_id = run.company_id AND budget.run_id = run.id             LEFT JOIN channels AS channel               ON channel.company_id = run.company_id AND channel.id = run.channel_id            WHERE run.company_id = $1 AND run.id = $2;
+\echo 203 src/adapters/persistence/workflow/decisions.rs:446
+PREPARE p03_203 AS SELECT intent.message_id             FROM workflow_message_intent_bindings AS outcome             JOIN workflow_message_intents AS intent               ON (intent.company_id, intent.id) = (outcome.company_id, outcome.intent_id)            WHERE outcome.company_id = $1 AND outcome.run_id = $2            LIMIT 1;
+\echo 204 src/adapters/persistence/workflow/decisions.rs:527
+PREPARE p03_204 AS SELECT author.id FROM messages AS message                     JOIN principals AS author                       ON author.company_id = message.company_id                      AND author.id = message.author_principal_id AND author.kind = 'person'                    WHERE message.company_id = $1 AND message.id = $2;
+\echo 205 src/adapters/persistence/workflow/decisions.rs:545
+PREPARE p03_205 AS SELECT workflow_follow_reviewer_eligible($1, $2, $3);
+\echo 206 src/adapters/persistence/workflow/decisions.rs:696
+PREPARE p03_206 AS INSERT INTO message_delivery_interactive_prompts (
+               delivery_id, company_id, prompt_id, binding_id, transport, prompt_kind,
+               decision_id, expected_revision, expected_artifact, external_thread_key
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);
+\echo 207 src/adapters/persistence/workflow/decisions.rs:741
+PREPARE p03_207 AS INSERT INTO workflow_decision_reviewers(company_id,decision_id,ordinal,principal_id,notice_delivery_id,notice_opted_out) VALUES($1,$2,$3,$4,$5,$6);
+\echo 208 src/adapters/persistence/workflow/decisions.rs:809
+PREPARE p03_208 AS SELECT decision_email_enabled FROM user_notification_preferences WHERE user_id=$1 FOR SHARE;
+\echo 209 src/adapters/persistence/workflow/decisions.rs:823
+PREPARE p03_209 AS SELECT principal.user_id,principal.id AS principal_id,account.email::text AS email FROM principals AS principal          JOIN department_members AS member ON member.company_id=principal.company_id AND member.root_user_id=principal.user_id          JOIN users AS account ON account.id=principal.user_id          JOIN companies AS company ON company.id=principal.company_id          JOIN workflow_runs AS run ON run.company_id=principal.company_id AND run.id=$3          WHERE principal.company_id=$1 AND principal.id=$2 AND principal.kind='person'            AND workflow_follow_reviewer_eligible($1,$3,$2)          ORDER BY principal.id LIMIT 1 FOR SHARE OF member, principal, account;
+\echo 210 src/adapters/persistence/workflow/decisions.rs:893
+PREPARE p03_210 AS SELECT subject_kind,submitted_at FROM workflow_decisions           WHERE company_id=$1 AND run_id=$2 AND execution_id=$3 AND id=$4;
+\echo 211 src/adapters/persistence/workflow/decisions.rs:906
+PREPARE p03_211 AS SELECT binding_id,state,deadline,max_steps FROM workflow_runs WHERE company_id=$1 AND id=$2;
+\echo 212 src/adapters/persistence/workflow/decisions.rs:953
+PREPARE p03_212 AS SELECT set_config('lock_timeout','1000ms',true),set_config('statement_timeout','1000ms',true);
+\echo 213 src/adapters/persistence/workflow/decisions.rs:958
+PREPARE p03_213 AS SELECT run_id,execution_id FROM workflow_decisions WHERE company_id=$1 AND id=$2;
+\echo 214 src/adapters/persistence/workflow/decisions.rs:967
+PREPARE p03_214 AS SELECT id FROM background_tasks WHERE company_id=$1 AND workflow_execution_id=$2 ;
+\echo 215 src/adapters/persistence/workflow/decisions.rs:999
+PREPARE p03_215 AS SELECT id FROM users WHERE id=$1 FOR SHARE;
+\echo 216 src/adapters/persistence/workflow/decisions.rs:1021
+PREPARE p03_216 AS SELECT binding_id,state,deadline,max_steps FROM workflow_runs WHERE company_id=$1 AND id=$2 FOR UPDATE;
+\echo 217 src/adapters/persistence/workflow/decisions.rs:1031
+PREPARE p03_217 AS SELECT id FROM workflow_executions WHERE company_id=$1 AND run_id=$2 AND id=$3 FOR UPDATE;
+\echo 218 src/adapters/persistence/workflow/decisions.rs:1039
+PREPARE p03_218 AS SELECT id FROM background_tasks WHERE company_id=$1 AND id=$2 FOR UPDATE;
+\echo 219 src/adapters/persistence/workflow/decisions.rs:1071
+PREPARE p03_219 AS SELECT channel_id,principal_id,thread_id FROM workflow_runs WHERE company_id=$1 AND id=$2 AND meeting_run_publications_live($1,$2,$3);
+\echo 220 src/adapters/persistence/workflow/decisions.rs:1125
+PREPARE p03_220 AS SELECT reply_proposal_id,subject_kind,choice,revision,proposal_digest,submitted_by,command_key,command_fingerprint, EXISTS (SELECT 1 FROM learning_decision_capture_refusals AS refusal
+        WHERE refusal.company_id=$1 AND refusal.decision_id=$2) AS learning_feedback_dropped FROM workflow_decisions WHERE company_id=$1 AND id=$2 FOR UPDATE;
+\echo 221 src/adapters/persistence/workflow/decisions.rs:1176
+PREPARE p03_221 AS SELECT EXISTS(SELECT 1 FROM workflow_decision_reviewers WHERE company_id=$1 AND decision_id=$2 AND principal_id=$3);
+\echo 222 src/adapters/persistence/workflow/decisions.rs:1267
+PREPARE p03_222 AS INSERT INTO learning_decision_capture_refusals (company_id, decision_id) VALUES ($1, $2);
+\echo 223 src/adapters/persistence/workflow/decisions.rs:1290
+PREPARE p03_223 AS SELECT COALESCE(NULLIF(btrim(username::text), ''), NULLIF(btrim(email::text), ''), 'Member')             FROM users WHERE id = $1;
+\echo 224 src/adapters/persistence/workflow/decisions.rs:1305
+PREPARE p03_224 AS SELECT workflow_id FROM workflow_runs WHERE company_id = $1 AND id = $2;
+\echo 225 src/adapters/persistence/workflow/decisions.rs:1412
+PREPARE p03_225 AS SELECT EXISTS(SELECT 1 FROM workflow_follow_decisions
+          WHERE company_id=$1 AND decision_id=$2 AND selection->>'learning_managers'='true');
+\echo 226 src/adapters/persistence/workflow/decisions.rs:1430
+PREPARE p03_226 AS SELECT $4 = ANY(workflow_learning_review_managers($1, $2, $3))
+                    AND workflow_learning_review_items_allowed($1, $5, CASE WHEN member.role='owner'
+                        THEN 9::smallint ELSE member.access_level::smallint END, $6)
+               FROM membership_of($5, $1) AS member;
+\echo 227 src/adapters/persistence/workflow/decisions.rs:1448
+PREPARE p03_227 AS UPDATE workflow_decisions SET submitted_at=clock_timestamp(),submitted_by=$3,command_key=$4,command_fingerprint=$5,choice=$6,feedback=$7,data=$8,revision=revision+1 WHERE company_id=$1 AND id=$2 AND submitted_at IS NULL;
+\echo 228 src/adapters/persistence/workflow/decisions.rs:1466
+PREPARE p03_228 AS UPDATE workflow_waits SET state='completed',settled_at=clock_timestamp() WHERE company_id=$1 AND run_id=$2 AND execution_id=$3 AND state='waiting' RETURNING id;
+\echo 229 src/adapters/persistence/workflow/decisions.rs:1468
+PREPARE p03_229 AS UPDATE workflow_runs SET state='running',waiting_reason=NULL WHERE company_id=$1 AND id=$2;
+\echo 230 src/adapters/persistence/workflow/decisions.rs:1505
+PREPARE p03_230 AS SELECT successor_execution_id FROM workflow_executions WHERE company_id=$1 AND run_id=$2 AND id=$3;
+\echo 231 src/adapters/persistence/workflow/decisions.rs:1511
+PREPARE p03_231 AS SELECT id FROM background_tasks WHERE company_id=$1 AND workflow_execution_id=$2 ;
+\echo 232 src/adapters/persistence/workflow/decisions.rs:1538
+PREPARE p03_232 AS SELECT sequence,body FROM workflow_decision_comments WHERE company_id=$1 AND decision_id=$2 AND author_principal_id=$3 AND command_key=$4;
+\echo 233 src/adapters/persistence/workflow/decisions.rs:1556
+PREPARE p03_233 AS SELECT COALESCE(MAX(sequence),0) FROM workflow_decision_comments WHERE company_id=$1 AND decision_id=$2;
+\echo 234 src/adapters/persistence/workflow/decisions.rs:1569
+PREPARE p03_234 AS INSERT INTO workflow_decision_comments(company_id,decision_id,sequence,author_principal_id,command_key,body) VALUES($1,$2,$3,$4,$5,$6);
+\echo 235 src/adapters/persistence/workflow/decisions.rs:1610
+PREPARE p03_235 AS SELECT wait.id,wait.deadline,wait.reason,wait.state,wait.event_name,wait.correlation,wait.failure_code FROM workflow_decisions AS decision JOIN workflow_waits AS wait ON wait.company_id=decision.company_id AND wait.id=decision.wait_id WHERE decision.company_id=$1 AND decision.run_id=$2 AND decision.execution_id=$3 AND decision.id=$4;
+\echo 236 src/adapters/persistence/workflow/history_reader.rs:178
+PREPARE p03_236 AS SELECT eligible_count FROM workflow_history_snapshots WHERE company_id=$1 AND run_id=$2;
+\echo 237 src/adapters/persistence/workflow/history_reader.rs:188
+PREPARE p03_237 AS SELECT meeting_run_has_publication($1,$2);
+\echo 238 src/adapters/persistence/workflow/history_reader.rs:229
+PREPARE p03_238 AS INSERT INTO workflow_run_meetings
+        (company_id,run_id,meeting_session_id,publication_generation,publication_run_id)
+        SELECT publication.company_id,run.lineage_root_run_id,publication.meeting_session_id,publication.generation,run.id
+        FROM workflow_history_members AS member JOIN meeting_publications AS publication
+          ON (publication.company_id,publication.message_id)=(member.company_id,member.message_id)
+        JOIN workflow_runs AS run ON (run.company_id,run.id)=(member.company_id,member.run_id)
+        WHERE (member.company_id,member.run_id)=($1,$2) AND member.message_id=ANY($3)
+        UNION
+        SELECT dependency.company_id,run.lineage_root_run_id,dependency.meeting_session_id,
+            dependency.publication_generation,dependency.publication_run_id
+        FROM workflow_history_members AS member
+        JOIN workflow_runs AS run ON (run.company_id,run.id)=(member.company_id,member.run_id)
+        JOIN workflow_message_producer_seals AS producer ON (producer.company_id,producer.message_id)=(member.company_id,member.message_id)
+        JOIN workflow_runs AS producing ON (producing.company_id,producing.id)=(producer.company_id,producer.producer_run_id)
+        JOIN workflow_run_meetings AS dependency ON dependency.company_id=producing.company_id
+           AND dependency.run_id IN (producing.id,producing.lineage_root_run_id)
+        WHERE (member.company_id,member.run_id)=($1,$2) AND member.message_id=ANY($3)
+        ON CONFLICT DO NOTHING;
+\echo 239 src/adapters/persistence/workflow/history_reader.rs:257
+PREPARE p03_239 AS SELECT newest.message_id, message.access_level::smallint AS access_level, message.content_exact, association.created_at AS at, message.role, message.audience,                      association.entry_kind, author.display_label AS author_label,                      author_identity.subject AS author_subject,                      left(message.subject, $3) AS subject, left(COALESCE(meeting_publication_header(message.company_id,message.id),message.clean_text_body), $3) AS body,
+                    transcript.object_id AS transcript_object,transcript.object_key AS transcript_key,
+                    transcript.byte_len AS transcript_bytes,transcript.sha256 AS transcript_digest,
+                    transcript.attachment_digest                 FROM (SELECT * FROM workflow_history_members WHERE company_id=$1 AND run_id=$2                       ORDER BY ordinal DESC LIMIT $4) AS newest                 JOIN thread_messages AS association                   ON (association.company_id, association.channel_id, association.thread_id, association.message_id) =                      ($1, newest.channel_id, newest.thread_id, newest.message_id)                 JOIN messages AS message                   ON (message.company_id, message.id) = ($1, newest.message_id)                 JOIN principals AS author                   ON (author.company_id, author.id) = (message.company_id, message.author_principal_id)                 LEFT JOIN participant_identities AS author_identity                   ON (author_identity.company_id, author_identity.id) = (message.company_id, message.authored_identity_id)                 LEFT JOIN LATERAL (
+                 SELECT object.id AS object_id,object.object_key,object.byte_len,object.sha256,
+                        encode(attachment.sha256,'hex') AS attachment_digest
+                 FROM meeting_publications AS publication JOIN meeting_manifest_entries AS entry
+                   ON (entry.company_id,entry.meeting_session_id,entry.manifest_id)=
+                      (publication.company_id,publication.meeting_session_id,publication.manifest_id)
+                 JOIN meeting_objects AS object ON (object.company_id,object.meeting_session_id,object.id)=
+                      (entry.company_id,entry.meeting_session_id,entry.object_attempt_id)
+                 JOIN meeting_objects AS attachment ON (attachment.company_id,attachment.meeting_session_id,attachment.id)=
+                      (publication.company_id,publication.meeting_session_id,publication.attachment_attempt_id)
+                 WHERE (publication.company_id,publication.message_id)=($1,newest.message_id)
+                   AND entry.kind='transcript_json' AND object.kind=entry.kind
+                   AND object.state='verified' AND object.write_settled_at IS NOT NULL
+                   AND attachment.state='verified' AND attachment.write_settled_at IS NOT NULL
+               ) AS transcript ON true
+              WHERE NOT EXISTS (SELECT 1 FROM meeting_publications AS publication JOIN workflow_runs AS run
+                  ON (run.company_id,run.id)=(publication.company_id,$2)
+                  WHERE (publication.company_id,publication.message_id)=($1,newest.message_id)
+                  AND NOT meeting_publication_reader(publication.company_id,publication.meeting_session_id,publication.generation,run.actor_id))
+                AND NOT EXISTS (SELECT 1 FROM workflow_message_producer_seals AS producer JOIN workflow_runs AS run
+                    ON (run.company_id,run.id)=(producer.company_id,$2)
+                    WHERE (producer.company_id,producer.message_id)=($1,newest.message_id)
+                        AND NOT meeting_run_publications_live(producer.company_id,producer.producer_run_id,run.actor_id))
+              ORDER BY newest.ordinal DESC;
+\echo 240 src/adapters/persistence/workflow/history_reader.rs:331
+PREPARE p03_240 AS INSERT INTO workflow_history_consumptions
+        (company_id,run_id,execution_id,job_id,attempt_number,execution_generation,worker_id,content_level)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+        ON CONFLICT (company_id,run_id,execution_id,job_id,attempt_number)
+        DO UPDATE SET content_level=EXCLUDED.content_level;
+\echo 241 src/adapters/persistence/workflow/inspection.rs:25
+PREPARE p03_241 AS SELECT run.company_id,run.id,run.workflow_id,run.version_id,run.channel_id,run.principal_id,run.thread_id,run.trigger_id,run.correlation_id,run.state,run.waiting_reason,run.revision,admission.source_key,run.rerun_of_run_id,run.knowledge_ceiling::smallint AS knowledge_ceiling,run.content_level::smallint AS content_level FROM workflow_runs AS run JOIN workflow_admissions AS admission ON admission.company_id=run.company_id AND admission.run_id=run.id WHERE run.company_id=$1 AND run.id=$2;
+\echo 242 src/adapters/persistence/workflow/lease.rs:270
+PREPARE p03_242 AS SELECT status,workflow_retirement FROM task_attempts WHERE task_id=$1 AND attempt_number=$2 AND execution_generation=$3 AND worker_id=$4;
+\echo 243 src/adapters/persistence/workflow/lease.rs:315
+PREPARE p03_243 AS SELECT id FROM companies WHERE id=$1 FOR NO KEY UPDATE;
+\echo 244 src/adapters/persistence/workflow/lease.rs:327
+PREPARE p03_244 AS SELECT binding_id, max_context_bytes FROM workflow_runs WHERE company_id=$1 AND id=$2 AND state IN ('queued','running') FOR UPDATE;
+\echo 245 src/adapters/persistence/workflow/lease.rs:332
+PREPARE p03_245 AS SELECT step_id FROM workflow_executions WHERE company_id=$1 AND run_id=$2 AND id=$3 AND completed_at IS NULL FOR UPDATE;
+\echo 246 src/adapters/persistence/workflow/lease.rs:337
+PREPARE p03_246 AS SELECT status,retry_count,attempt_ordinal,max_retries,worker_id,execution_generation,lock_expires_at,$4::text AS step_id FROM background_tasks WHERE company_id=$1 AND id=$2 AND workflow_execution_id=$3  FOR UPDATE;
+\echo 247 src/adapters/persistence/workflow/lease.rs:343
+PREPARE p03_247 AS SELECT state IN ('queued','running') AND deadline > clock_timestamp() FROM workflow_runs WHERE company_id=$1 AND id=$2;
+\echo 248 src/adapters/persistence/workflow/lease.rs:390
+PREPARE p03_248 AS SELECT COALESCE(public.native_mcp_run_live($1,$2),false) AND meeting_run_publications_live($1,$2);
+\echo 249 src/adapters/persistence/workflow/lease.rs:398
+PREPARE p03_249 AS SELECT extract(epoch FROM (job.lock_expires_at-clock_timestamp()))::float8 AS lease_seconds, extract(epoch FROM (run.deadline-clock_timestamp()))::float8 AS run_seconds FROM background_tasks AS job JOIN workflow_executions AS execution ON execution.company_id=job.company_id AND execution.id=job.workflow_execution_id JOIN workflow_runs AS run ON run.company_id=execution.company_id AND run.id=execution.run_id JOIN task_attempts AS attempt ON attempt.task_id=job.id AND attempt.attempt_number=$7 AND attempt.execution_generation=$6 AND attempt.worker_id=$5 AND attempt.status='processing' WHERE job.company_id=$1 AND run.id=$2 AND execution.id=$3 AND job.id=$4  AND job.status='processing' AND job.worker_id=$5 AND job.execution_generation=$6 AND job.attempt_ordinal=$7 AND job.lock_expires_at > clock_timestamp() AND execution.completed_at IS NULL AND run.state IN ('queued','running') AND run.deadline > clock_timestamp();
+\echo 250 src/adapters/persistence/workflow/lease.rs:536
+PREPARE p03_250 AS UPDATE background_tasks SET lock_expires_at = LEAST(clock_timestamp() + make_interval(secs => $2), (SELECT deadline FROM workflow_runs WHERE company_id=$3 AND id=$4)) WHERE id=$1 AND company_id=$3 AND workflow_execution_id=$5  AND status='processing' AND execution_generation=$6 AND worker_id=$7 AND attempt_ordinal=$8 AND lock_expires_at > clock_timestamp() AND EXISTS (SELECT 1 FROM workflow_runs AS run WHERE run.company_id=$3 AND run.id=$4 AND run.deadline > clock_timestamp() AND meeting_run_publications_live(run.company_id,run.id));
+\echo 251 src/adapters/persistence/workflow/lease_claim.rs:20
+PREPARE p03_251 AS SELECT COALESCE(public.native_mcp_run_live($1,$2),false) AND meeting_run_publications_live($1,$2);
+\echo 252 src/adapters/persistence/workflow/lease_claim.rs:61
+PREPARE p03_252 AS SELECT run_at <= clock_timestamp() FROM background_tasks WHERE id=$1;
+\echo 253 src/adapters/persistence/workflow/lease_claim.rs:115
+PREPARE p03_253 AS SELECT EXISTS(SELECT 1 FROM background_tasks WHERE id=$1);
+\echo 254 src/adapters/persistence/workflow/lease_claim.rs:122
+PREPARE p03_254 AS SELECT attempt_number FROM task_attempts WHERE task_id=$1 AND execution_generation=$2 AND worker_id=$3;
+\echo 255 src/adapters/persistence/workflow/lease_claim.rs:157
+PREPARE p03_255 AS SELECT $1::timestamptz <= clock_timestamp();
+\echo 256 src/adapters/persistence/workflow/lease_claim.rs:182
+PREPARE p03_256 AS UPDATE background_tasks SET status='processing', worker_id=$4, execution_generation=$5, locked_at=clock_timestamp(), lock_expires_at=LEAST(clock_timestamp()+make_interval(secs => $6), (SELECT deadline FROM workflow_runs WHERE company_id=$1 AND id=$7)) WHERE company_id=$1 AND id=$2 AND workflow_execution_id=$3  AND status='pending' AND retry_count < max_retries AND run_at <= clock_timestamp() AND EXISTS (SELECT 1 FROM workflow_runs AS run WHERE run.company_id=$1 AND run.id=$7 AND run.state IN ('queued','running') AND run.deadline > clock_timestamp());
+\echo 257 src/adapters/persistence/workflow/lease_claim.rs:187
+PREPARE p03_257 AS INSERT INTO task_attempts (id,task_id,attempt_number,execution_generation,status,worker_id,started_at) VALUES (gen_random_uuid(),$1,$2,$3,'processing',$4,clock_timestamp());
+\echo 258 src/adapters/persistence/workflow/lease_claim.rs:190
+PREPARE p03_258 AS UPDATE workflow_runs SET state='running' WHERE company_id=$1 AND id=$2 AND state='queued';
+\echo 259 src/adapters/persistence/workflow/lease_claim.rs:206
+PREPARE p03_259 AS SELECT workflow_action_pending_claim_episode($1,$2,$3,$4);
+\echo 260 src/adapters/persistence/workflow/lease_claim.rs:218
+PREPARE p03_260 AS SELECT usage.root_run_id FROM workflow_root_budget_usage AS usage JOIN workflow_run_budgets AS link ON link.company_id=usage.company_id AND link.root_run_id=usage.root_run_id WHERE link.company_id=$1 AND link.run_id=$2 FOR UPDATE OF usage;
+\echo 261 src/adapters/persistence/workflow/lease_claim.rs:220
+PREPARE p03_261 AS SELECT state IN ('queued','running') AND deadline>clock_timestamp() FROM workflow_runs WHERE company_id=$1 AND id=$2;
+\echo 262 src/adapters/persistence/workflow/lease_claim.rs:227
+PREPARE p03_262 AS SELECT workflow_action_reconciliation_budget_eligible($1,$2);
+\echo 263 src/adapters/persistence/workflow/lease_claim.rs:242
+PREPARE p03_263 AS INSERT INTO workflow_action_claim_budget_refusals(company_id,run_id,execution_id,job_id,command_key,retired_attempt,audit_sequence) SELECT company_id,run_id,execution_id,job_id,command_key,retired_attempt,audit_sequence FROM workflow_action_claim_retirement_witnesses WHERE company_id=$1 AND run_id=$2 AND execution_id=$3 AND job_id=$4 AND command_key=$5 AND transaction_id=pg_current_xact_id() AND retirement_confirmed AND audit_sequence IS NOT NULL;
+\echo 264 src/adapters/persistence/workflow/management.rs:112
+PREPARE p03_264 AS SELECT department_id FROM channels WHERE company_id=$1 AND id=$2 FOR SHARE;
+\echo 265 src/adapters/persistence/workflow/management.rs:124
+PREPARE p03_265 AS SELECT agent_id FROM principals WHERE company_id=$1 AND id=$2 FOR SHARE;
+\echo 266 src/adapters/persistence/workflow/management.rs:177
+PREPARE p03_266 AS SELECT id FROM threads WHERE company_id=$1 AND id=$2               AND channel_id IS NOT DISTINCT FROM $3::uuid               AND principal_id IS NOT DISTINCT FROM $4::uuid FOR SHARE;
+\echo 267 src/adapters/persistence/workflow/management.rs:200
+PREPARE p03_267 AS SELECT meeting_run_publications_live($1,$2,$3);
+\echo 268 src/adapters/persistence/workflow/management.rs:231
+PREPARE p03_268 AS SELECT channel_id,principal_id,thread_id FROM workflow_runs WHERE company_id=$1 AND id=$2;
+\echo 269 src/adapters/persistence/workflow/meeting_trigger.rs:22
+PREPARE p03_269 AS SELECT revision,enabled FROM workflow_meeting_triggers WHERE (company_id,binding_id)=($1,$2);
+\echo 270 src/adapters/persistence/workflow/meeting_trigger.rs:72
+PREPARE p03_270 AS SELECT count(*) FROM workflow_meeting_triggers AS trigger
+                JOIN workflow_bindings AS binding ON (binding.company_id,binding.id)=(trigger.company_id,trigger.binding_id)
+                WHERE (binding.company_id,binding.channel_id)=($1,$2) AND binding.id<>$3 AND trigger.enabled;
+\echo 271 src/adapters/persistence/workflow/meeting_trigger.rs:83
+PREPARE p03_271 AS SELECT revision,enabled FROM workflow_meeting_triggers
+            WHERE (company_id,binding_id)=($1,$2) FOR UPDATE;
+\echo 272 src/adapters/persistence/workflow/meeting_trigger.rs:100
+PREPARE p03_272 AS INSERT INTO workflow_meeting_triggers AS trigger(company_id,binding_id,revision,enabled)
+            VALUES($1,$2,1,$3) ON CONFLICT(company_id,binding_id) DO UPDATE SET revision=trigger.revision+1,enabled=EXCLUDED.enabled
+            RETURNING revision,enabled;
+\echo 273 src/adapters/persistence/workflow/meeting_trigger.rs:143
+PREPARE p03_273 AS SELECT publication.meeting_session_id AS session,publication.message_id AS message,
+            session.meeting_title,manifest.summary,attachment.sha256 AS digest,object.id AS object_id,object.object_key,object.byte_len,object.sha256
+          FROM workflow_runs AS run JOIN workflow_admissions AS admission ON (admission.company_id,admission.run_id)=(run.company_id,run.id)
+          JOIN workflow_run_meetings AS reference ON (reference.company_id,reference.run_id)=(run.company_id,run.id)
+          JOIN meeting_publications AS publication ON (publication.company_id,publication.meeting_session_id,publication.generation)=
+              (reference.company_id,reference.meeting_session_id,reference.publication_generation)
+          JOIN meeting_sessions AS session ON (session.company_id,session.id,session.generation)=(publication.company_id,publication.meeting_session_id,publication.generation)
+          JOIN meeting_manifests AS manifest ON (manifest.company_id,manifest.meeting_session_id,manifest.id)=(publication.company_id,publication.meeting_session_id,publication.manifest_id)
+          JOIN meeting_objects AS attachment ON (attachment.company_id,attachment.meeting_session_id,attachment.id)=
+               (publication.company_id,publication.meeting_session_id,publication.attachment_attempt_id)
+          JOIN meeting_manifest_entries AS entry ON (entry.company_id,entry.meeting_session_id,entry.manifest_id)=(manifest.company_id,manifest.meeting_session_id,manifest.id)
+          JOIN meeting_objects AS object ON (object.company_id,object.meeting_session_id,object.id)=(entry.company_id,entry.meeting_session_id,entry.object_attempt_id)
+          WHERE (run.company_id,run.id)=($1,$2) AND substring(admission.source_key from 4)::jsonb=jsonb_build_array('meeting.completed',session.id,session.generation,publication.message_id)
+            AND (run.channel_id,run.thread_id)=(publication.channel_id,publication.thread_id)
+            AND reference.publication_run_id=run.id
+            AND entry.kind='transcript_json' AND object.kind=entry.kind AND object.state='verified' AND object.write_settled_at IS NOT NULL
+            AND attachment.state='verified' AND meeting_publication_reader(publication.company_id,publication.meeting_session_id,publication.generation,run.actor_id);
+\echo 274 src/adapters/persistence/workflow/meeting_trigger.rs:204
+PREPARE p03_274 AS SELECT EXISTS(SELECT 1 FROM workflow_run_meetings AS reference JOIN workflow_runs AS run
+            ON (run.company_id,run.id)=(reference.company_id,reference.run_id)
+            WHERE (run.company_id,run.id,reference.meeting_session_id)=($1,$2,$3)
+              AND meeting_publication_reader(reference.company_id,reference.meeting_session_id,reference.publication_generation,run.actor_id));
+\echo 275 src/adapters/persistence/workflow/message_receipts.rs:35
+PREPARE p03_275 AS SELECT action.invocation_id, action.run_id, action.execution_id, action.argument_digest, action.dispatch_id, action.consume_failures               FROM workflow_message_actions AS action               WHERE action.company_id=$1 AND action.execution_id=$2 AND action.state IN ('pending','uncertain')                 AND action.consume_after<=clock_timestamp()                 AND EXISTS(SELECT 1 FROM workflow_message_delivery_events AS event WHERE event.company_id=action.company_id                   AND event.invocation_id=action.invocation_id AND event.seq>action.consumed_through)               ORDER BY action.consume_after, action.invocation_id LIMIT $3;
+\echo 276 src/adapters/persistence/workflow/message_receipts.rs:106
+PREPARE p03_276 AS SELECT id FROM workflow_runs WHERE company_id=$1 AND id=$2 FOR UPDATE;
+\echo 277 src/adapters/persistence/workflow/message_receipts.rs:112
+PREPARE p03_277 AS SELECT state, consumed_through FROM workflow_message_actions WHERE company_id=$1 AND invocation_id=$2 FOR NO KEY UPDATE;
+\echo 278 src/adapters/persistence/workflow/message_receipts.rs:120
+PREPARE p03_278 AS SELECT delivery.id FROM message_deliveries AS delivery               JOIN workflow_message_destinations AS target ON target.company_id=delivery.company_id AND target.delivery_id=delivery.id               WHERE target.company_id=$1 AND target.invocation_id=$2 ORDER BY delivery.id FOR SHARE OF delivery;
+\echo 279 src/adapters/persistence/workflow/message_receipts.rs:135
+PREPARE p03_279 AS SELECT COALESCE(max(seq),0) FROM workflow_message_delivery_events WHERE company_id=$1 AND invocation_id=$2;
+\echo 280 src/adapters/persistence/workflow/message_receipts.rs:157
+PREPARE p03_280 AS SELECT state, result FROM workflow_message_aggregate($1,$2);
+\echo 281 src/adapters/persistence/workflow/message_receipts.rs:164
+PREPARE p03_281 AS INSERT INTO workflow_action_receipts (company_id,run_id,execution_id,invocation_id,argument_digest,dispatch_id,effect_kind,result) VALUES ($1,$2,$3,$4,$5,$6,'message',$7);
+\echo 282 src/adapters/persistence/workflow/message_receipts.rs:169
+PREPARE p03_282 AS UPDATE workflow_message_actions SET state=$3, consumed_through=GREATEST(consumed_through,$4), updated_at=clock_timestamp()           WHERE company_id=$1 AND invocation_id=$2;
+\echo 283 src/adapters/persistence/workflow/message_receipts.rs:180
+PREPARE p03_283 AS INSERT INTO workflow_action_reconciliations (company_id,run_id,execution_id,invocation_id,argument_digest,dispatch_id,effect_kind,failure_code) VALUES ($1,$2,$3,$4,$5,$6,'message','message.outcome_unknown') ON CONFLICT (company_id,invocation_id) DO NOTHING;
+\echo 284 src/adapters/persistence/workflow/message_receipts.rs:226
+PREPARE p03_284 AS UPDATE workflow_message_actions SET consume_failures=$3, consume_after=clock_timestamp()+make_interval(secs=>$4),                 state=CASE WHEN $3>=5 THEN 'stalled' ELSE state END, updated_at=clock_timestamp()               WHERE company_id=$1 AND invocation_id=$2 AND state IN ('pending','uncertain') AND consume_failures<$3;
+\echo 285 src/adapters/persistence/workflow/message_receipts.rs:281
+PREPARE p03_285 AS SELECT receipt.result FROM workflow_message_actions AS action           JOIN workflow_action_receipts AS receipt ON receipt.company_id=action.company_id AND receipt.invocation_id=action.invocation_id           WHERE action.company_id=$1 AND action.execution_id=$2 AND action.wait_id=$3;
+\echo 286 src/adapters/persistence/workflow/message_receipts.rs:308
+PREPARE p03_286 AS SELECT EXISTS(SELECT 1 FROM workflow_message_actions WHERE company_id=$1 AND execution_id=$2 AND wait_id=$3 AND origin=$4);
+\echo 287 src/adapters/persistence/workflow/message_receipts.rs:324
+PREPARE p03_287 AS UPDATE workflow_waits SET state='failed',failure_code='evidence_conflict',settled_at=clock_timestamp() WHERE company_id=$1 AND run_id=$2 AND execution_id=$3 AND reason='effect' AND state='waiting';
+\echo 288 src/adapters/persistence/workflow/message_receipts.rs:326
+PREPARE p03_288 AS UPDATE background_tasks SET status='failed',updated_at=clock_timestamp() WHERE company_id=$1 AND id=$2 AND workflow_execution_id=$3  AND status='completed';
+\echo 289 src/adapters/persistence/workflow/message_receipts.rs:347
+PREPARE p03_289 AS SELECT invocation_id FROM workflow_message_actions WHERE company_id=$1 AND execution_id=$2 ORDER BY invocation_id;
+\echo 290 src/adapters/persistence/workflow/message_receipts.rs:397
+PREPARE p03_290 AS SELECT EXISTS(SELECT 1 FROM task_attempts AS attempt                 JOIN workflow_message_actions AS action ON action.company_id=$1 AND action.execution_id=$2 AND action.wait_id=$3                 JOIN workflow_action_dispatches AS marker ON marker.company_id=action.company_id AND marker.invocation_id=action.invocation_id                WHERE attempt.task_id=$4 AND attempt.attempt_number=$5 AND attempt.worker_id=$6 AND attempt.execution_generation=$7                  AND attempt.status='completed' AND attempt.stop_reason IN ('effect_parked','question_parked')                  AND marker.job_id=attempt.task_id AND marker.attempt_number=attempt.attempt_number);
+\echo 291 src/adapters/persistence/workflow/message_receipts.rs:451
+PREPARE p03_291 AS SELECT EXISTS(SELECT 1 FROM message_deliveries AS delivery
+        JOIN workflow_message_producer_seals AS producer ON (producer.company_id,producer.message_id)=(delivery.company_id,delivery.message_id)
+        WHERE delivery.id=$1 AND NOT meeting_run_publications_live(producer.company_id,producer.producer_run_id));
+\echo 292 src/adapters/persistence/workflow/message_receipts.rs:494
+PREPARE p03_292 AS SELECT delivery.company_id, room.id AS room_id, delivery.external_destination AS recipient,                  message.access_level::smallint AS content_level,                  (SELECT count(*) FROM message_participants AS participant WHERE participant.company_id=message.company_id                     AND participant.message_id=message.id AND participant.kind='to') AS addressed,                  (SELECT count(*) FROM message_participants AS participant WHERE participant.company_id=message.company_id                     AND participant.message_id=message.id AND participant.kind IN ('cc','bcc')) AS copied             FROM message_deliveries AS delivery             JOIN messages AS message ON message.company_id=delivery.company_id AND message.id=delivery.message_id             JOIN thread_messages AS filed ON filed.company_id=message.company_id AND filed.message_id=message.id             JOIN channels AS room ON room.company_id=filed.company_id AND room.id=filed.channel_id AND room.kind='room'            WHERE delivery.id=$1 LIMIT 1;
+\echo 293 src/adapters/persistence/workflow/message_receipts.rs:581
+PREPARE p03_293 AS SELECT principal.kind, member.role AS membership, member.access_level::smallint AS access_level,                  COALESCE(company.user_id = principal.user_id, false) AS is_owner,                  EXISTS (SELECT 1 FROM room_members AS roster WHERE roster.company_id=$1 AND roster.channel_id=$2                            AND roster.principal_id=principal.id) AS listed             FROM principals AS principal             JOIN users AS account ON account.id=principal.user_id             JOIN participant_identities AS identity ON identity.company_id=principal.company_id               AND identity.principal_id=principal.id             JOIN companies AS company ON company.id=principal.company_id             LEFT JOIN LATERAL membership_of(principal.user_id, $1) AS member ON true            WHERE principal.company_id=$1 AND principal.kind='person'              AND account.email_verified_at IS NOT NULL AND identity.transport='email'              AND identity.status='verified' AND lower(identity.subject)=lower(account.email)              AND lower(identity.subject)=lower($3)            LIMIT 2;
+\echo 294 src/adapters/persistence/workflow/message_receipts.rs:629
+PREPARE p03_294 AS SELECT target.company_id, target.run_id, action.execution_id, target.kind, target.destination_id, target.principal_id, target.recipient_address,                  delivery.transport, delivery.channel_id AS delivery_channel_id, delivery.principal_id AS delivery_principal_id,                  delivery.source_binding_id, delivery.destination_binding_id           FROM message_deliveries AS delivery           JOIN workflow_message_destinations AS target ON target.company_id=delivery.company_id AND target.delivery_id=delivery.id           JOIN workflow_message_actions AS action ON action.company_id=target.company_id AND action.invocation_id=target.invocation_id           WHERE delivery.id=$1;
+\echo 295 src/adapters/persistence/workflow/message_receipts.rs:645
+PREPARE p03_295 AS SELECT actor_id FROM workflow_runs WHERE company_id=$1 AND id=$2;
+\echo 296 src/adapters/persistence/workflow/message_receipts.rs:669
+PREPARE p03_296 AS SELECT state, deadline>clock_timestamp() FROM workflow_runs WHERE company_id=$1 AND id=$2 FOR SHARE;
+\echo 297 src/adapters/persistence/workflow/message_receipts.rs:761
+PREPARE p03_297 AS SELECT EXISTS(SELECT 1 FROM message_deliveries AS delivery             JOIN workflow_message_delivery_reopens AS reopen ON reopen.company_id=delivery.company_id AND reopen.id=delivery.reopen_id             JOIN message_delivery_parts AS part ON part.delivery_id=delivery.id AND part.id=$2            WHERE delivery.id=$1 AND (part.request_started_at IS NULL OR part.request_started_at<reopen.created_at)              AND reopen.valid_until<=clock_timestamp());
+\echo 298 src/adapters/persistence/workflow/message.rs:333
+PREPARE p03_298 AS SELECT agent_id FROM agent_history_exchanges WHERE company_id=$1 AND run_id=$2 AND execution_id=$3;
+\echo 299 src/adapters/persistence/workflow/message.rs:342
+PREPARE p03_299 AS SELECT member.id, member.agent_id FROM workflow_runs AS run               JOIN workflow_bindings AS binding ON binding.company_id=run.company_id AND binding.id=run.binding_id               JOIN principals AS member ON member.company_id=binding.company_id                 AND member.id=binding.member_principal_id AND member.kind='agent'               WHERE run.company_id=$1 AND run.id=$2;
+\echo 300 src/adapters/persistence/workflow/message.rs:356
+PREPARE p03_300 AS SELECT EXISTS(SELECT 1 FROM agent_history_exchanges WHERE company_id=$1 AND run_id=$2                     AND state='completed' AND agent_id IS DISTINCT FROM $3);
+\echo 301 src/adapters/persistence/workflow/message.rs:377
+PREPARE p03_301 AS SELECT id FROM principals WHERE company_id=$1 AND agent_id=$2 AND kind='agent';
+\echo 302 src/adapters/persistence/workflow/message.rs:387
+PREPARE p03_302 AS SELECT id FROM principals WHERE company_id=$1 AND id=$2 AND kind='agent';
+\echo 303 src/adapters/persistence/workflow/message.rs:423
+PREPARE p03_303 AS SELECT company.slug::text,run.correlation_id,run.channel_id,run.principal_id,run.thread_id,run.delivery_policy           FROM workflow_runs AS run JOIN companies AS company ON company.id=run.company_id WHERE run.company_id=$1 AND run.id=$2;
+\echo 304 src/adapters/persistence/workflow/message.rs:450
+PREPARE p03_304 AS SELECT address.slug::text AS slug, COALESCE(channel.name,principal.display_label) AS name           FROM addresses AS address           LEFT JOIN channels AS channel ON channel.company_id=address.company_id AND channel.id=address.channel_id           LEFT JOIN principals AS principal ON principal.company_id=address.company_id AND principal.id=address.principal_id           WHERE address.company_id=$1 AND address.channel_id IS NOT DISTINCT FROM $2::uuid             AND address.principal_id IS NOT DISTINCT FROM $3::uuid AND address.is_primary;
+\echo 305 src/adapters/persistence/workflow/message.rs:474
+PREPARE p03_305 AS SELECT EXISTS (SELECT 1 FROM channels WHERE company_id=$1 AND id=$2 AND kind='room');
+\echo 306 src/adapters/persistence/workflow/message.rs:491
+PREPARE p03_306 AS SELECT principal.display_label FROM room_turns AS turn             JOIN principals AS principal ON principal.company_id=turn.company_id AND principal.id=turn.member_principal_id            WHERE turn.company_id=$1 AND turn.run_id=$2 AND turn.message_id=$3;
+\echo 307 src/adapters/persistence/workflow/message.rs:599
+PREPARE p03_307 AS SELECT association.thread_id,association.channel_id,association.principal_id FROM thread_messages AS association           WHERE association.company_id=$1 AND association.message_id=$2             AND ($3::uuid IS NULL OR association.thread_id=$3)             AND ($4 OR (association.channel_id IS NOT DISTINCT FROM $5::uuid               AND association.principal_id IS NOT DISTINCT FROM $6::uuid))           ORDER BY association.id LIMIT 2;
+\echo 308 src/adapters/persistence/workflow/message.rs:644
+PREPARE p03_308 AS SELECT message.direction, message.audience, email.rfc_message_id, email.references_list,             (SELECT identity.subject FROM message_participants AS participant                JOIN participant_identities AS identity ON identity.company_id=participant.company_id                  AND identity.id=participant.participant_identity_id               WHERE participant.company_id=message.company_id AND participant.message_id=message.id                 AND participant.kind='sender' AND identity.transport='email'               ORDER BY participant.position LIMIT 1) AS sender,             message.role = 'human' AS human           FROM messages AS message           LEFT JOIN email_message_metadata AS email ON email.company_id=message.company_id AND email.message_id=message.id           WHERE message.company_id=$1 AND message.id=$2;
+\echo 309 src/adapters/persistence/workflow/message.rs:827
+PREPARE p03_309 AS SELECT hop_count, trace_targets FROM workflow_message_intents           WHERE company_id=$1 AND message_id=$2 AND channel_id IS NOT DISTINCT FROM $3::uuid AND principal_id IS NOT DISTINCT FROM $4::uuid;
+\echo 310 src/adapters/persistence/workflow/action_reconciliation/delivery.rs:47
+PREPARE p03_310 AS SELECT invocation_id FROM workflow_message_actions WHERE company_id=$1 AND run_id=$2 AND execution_id=$3             AND invocation_id=$4 AND argument_digest=$5 AND dispatch_id=$6 FOR NO KEY UPDATE;
+\echo 311 src/adapters/persistence/workflow/action_reconciliation/delivery.rs:162
+PREPARE p03_311 AS INSERT INTO workflow_action_evidence_conflicts(company_id,run_id,execution_id,invocation_id,argument_digest,dispatch_id,evidence_id,contradictory_evidence_id,reason)                   SELECT proof.company_id,proof.run_id,proof.execution_id,proof.invocation_id,proof.argument_digest,proof.dispatch_id,proof.id,$3,'finality_breach'                     FROM workflow_message_delivery_reopens AS reopen                     JOIN workflow_action_evidence AS proof ON proof.company_id=reopen.company_id AND proof.id=reopen.evidence_id                    WHERE reopen.company_id=$1 AND reopen.delivery_id=$2 AND proof.observed_at>$4 ORDER BY proof.id;
+\echo 312 src/adapters/persistence/workflow/action_reconciliation/delivery.rs:188
+PREPARE p03_312 AS SELECT state,state IN ('queued','running','waiting') AND deadline>clock_timestamp(),
+                        meeting_run_publications_live($1,$2)
+                 FROM workflow_runs WHERE company_id=$1 AND id=$2;
+\echo 313 src/adapters/persistence/workflow/action_reconciliation/delivery.rs:203
+PREPARE p03_313 AS INSERT INTO workflow_message_delivery_reopens(company_id,run_id,execution_id,invocation_id,argument_digest,dispatch_id,id,evidence_id,ordinal,delivery_id,attempt_count,valid_until)                       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12);
+\echo 314 src/adapters/persistence/workflow/action_reconciliation/delivery.rs:251
+PREPARE p03_314 AS SELECT workflow_action_has_evidence_conflict($1,$2);
+\echo 315 src/adapters/persistence/workflow/action_reconciliation/settlement.rs:16
+PREPARE p03_315 AS SELECT set_config('lock_timeout','5s',true),set_config('statement_timeout','5s',true);
+\echo 316 src/adapters/persistence/workflow/action_reconciliation/settlement.rs:93
+PREPARE p03_316 AS INSERT INTO workflow_run_events(company_id,run_id,sequence,event_kind,actor_id,execution_id) SELECT $1,$2,COALESCE(MAX(sequence),0)+1,'action_reconciled',$3,$4 FROM workflow_run_events WHERE company_id=$1 AND run_id=$2 RETURNING sequence;
+\echo 317 src/adapters/persistence/workflow/action_reconciliation/settlement.rs:97
+PREPARE p03_317 AS INSERT INTO workflow_action_evidence_commands(company_id,command_key,id,run_id,execution_id,invocation_id,argument_digest,dispatch_id,actor_id,request_digest,expected_revision,result_revision,outcome,evidence_id,audit_sequence,scheduled_job_id,previous_state,previous_waiting_reason) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18);
+\echo 318 src/adapters/persistence/workflow/action_reconciliation/settlement.rs:184
+PREPARE p03_318 AS SELECT clock_timestamp();
+\echo 319 src/adapters/persistence/workflow/action_reconciliation/settlement.rs:217
+PREPARE p03_319 AS SELECT id FROM background_tasks WHERE company_id=$1 AND workflow_execution_id=$2  AND status='failed';
+\echo 320 src/adapters/persistence/workflow/action_reconciliation/settlement.rs:228
+PREPARE p03_320 AS SELECT workflow_action_reconciliation_reopen_safe($1,$2,$3);
+\echo 321 src/adapters/persistence/workflow/action_reconciliation/settlement.rs:242
+PREPARE p03_321 AS SELECT NOT EXISTS(SELECT 1 FROM workflow_action_dispatches AS marker WHERE marker.company_id=$1 AND marker.execution_id=$2 AND NOT EXISTS(SELECT 1 FROM workflow_action_receipts AS receipt WHERE receipt.company_id=marker.company_id AND receipt.invocation_id=marker.invocation_id));
+\echo 322 src/adapters/persistence/workflow/action_reconciliation/settlement.rs:244
+PREPARE p03_322 AS UPDATE background_tasks SET status='pending',run_at=clock_timestamp(),updated_at=clock_timestamp() WHERE company_id=$1 AND id=$2;
+\echo 323 src/adapters/persistence/workflow/action_reconciliation/settlement.rs:246
+PREPARE p03_323 AS UPDATE workflow_runs SET state='running',waiting_reason=NULL WHERE company_id=$1 AND id=$2;
+\echo 324 src/adapters/persistence/workflow/action_reconciliation/mod.rs:54
+PREPARE p03_324 AS SELECT set_config('lock_timeout','5s',true),set_config('statement_timeout','5s',true);
+\echo 325 src/adapters/persistence/workflow/action_reconciliation/mod.rs:102
+PREPARE p03_325 AS SELECT set_config('lock_timeout','5s',true),set_config('statement_timeout','5s',true);
+\echo 326 src/adapters/persistence/workflow/action_reconciliation/mod.rs:176
+PREPARE p03_326 AS SELECT clock_timestamp();
+\echo 327 src/adapters/persistence/workflow/action_reconciliation/mod.rs:257
+PREPARE p03_327 AS SELECT actor_id,version_id,workflow_id,stored.bundle AS bundle,resources FROM workflow_runs AS run LEFT JOIN workflow_bundles AS stored ON stored.company_id=run.company_id AND stored.digest=run.bundle_digest WHERE run.company_id=$1 AND id=$2;
+\echo 328 src/adapters/persistence/workflow/action_reconciliation/mod.rs:260
+PREPARE p03_328 AS SELECT id FROM workflow_executions WHERE company_id=$1 AND run_id=$2 AND id=$3 FOR UPDATE;
+\echo 329 src/adapters/persistence/workflow/action_reconciliation/mod.rs:268
+PREPARE p03_329 AS SELECT id FROM background_tasks WHERE company_id=$1 AND workflow_execution_id=$2  FOR UPDATE;
+\echo 330 src/adapters/persistence/workflow/action_reconciliation/mod.rs:270
+PREPARE p03_330 AS SELECT operation FROM workflow_action_intents WHERE company_id=$1 AND run_id=$2 AND execution_id=$3 AND id=$4 AND argument_digest=$5 FOR SHARE;
+\echo 331 src/adapters/persistence/workflow/action_reconciliation/mod.rs:302
+PREPARE p03_331 AS SELECT created_at FROM workflow_action_dispatches WHERE company_id=$1 AND run_id=$2 AND execution_id=$3 AND invocation_id=$4 AND argument_digest=$5 AND id=$6 AND effect_kind=$7 FOR SHARE;
+\echo 332 src/adapters/persistence/workflow/action_reconciliation/mod.rs:322
+PREPARE p03_332 AS SELECT request_digest,result_revision,outcome,evidence_id FROM workflow_action_evidence_commands WHERE company_id=$1 AND command_key=$2;
+\echo 333 src/adapters/persistence/workflow/action_reconciliation/mod.rs:353
+PREPARE p03_333 AS INSERT INTO workflow_action_evidence_commands(company_id,command_key,id,run_id,execution_id,invocation_id,argument_digest,dispatch_id,actor_id,request_digest,expected_revision,result_revision,outcome) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13);
+\echo 334 src/adapters/persistence/workflow/action_reconciliation/mod.rs:365
+PREPARE p03_334 AS SELECT (SELECT count(*) FROM (SELECT id FROM workflow_action_remote_entries WHERE company_id=$1 AND invocation_id=$2 LIMIT 129) AS entries)>128 OR (SELECT count(*) FROM (SELECT id FROM workflow_action_dispatches WHERE company_id=$1 AND execution_id=$3 LIMIT 129) AS siblings)>128;
+\echo 335 src/adapters/persistence/workflow/action_reconciliation/mod.rs:380
+PREPARE p03_335 AS SELECT entry.id,attempt.id AS attempt_id,entry.execution_generation,entry.worker_id,entry.created_at FROM workflow_action_remote_entries AS entry JOIN task_attempts AS attempt ON attempt.task_id=entry.job_id AND attempt.attempt_number=entry.attempt_number AND attempt.execution_generation=entry.execution_generation AND attempt.worker_id=entry.worker_id WHERE entry.company_id=$1 AND entry.invocation_id=$2 ORDER BY entry.id LIMIT 129;
+\echo 336 src/adapters/persistence/workflow/maintenance.rs:6
+PREPARE p03_336 AS SELECT set_config('lock_timeout','1000ms',true),set_config('statement_timeout','1000ms',true);
+\echo 337 src/adapters/persistence/workflow/maintenance.rs:13
+PREPARE p03_337 AS SELECT id FROM companies WHERE id=$1 FOR NO KEY UPDATE;
+\echo 338 src/adapters/persistence/workflow/maintenance.rs:22
+PREPARE p03_338 AS SELECT id FROM workflow_runs WHERE company_id=$1 AND id=$2 FOR UPDATE;
+\echo 339 src/adapters/persistence/workflow/maintenance.rs:30
+PREPARE p03_339 AS SELECT state IN ('queued','running','waiting') AND deadline<=clock_timestamp() FROM workflow_runs WHERE company_id=$1 AND id=$2;
+\echo 340 src/adapters/persistence/workflow/maintenance.rs:39
+PREPARE p03_340 AS SELECT id FROM workflow_executions WHERE company_id=$1 AND run_id=$2 ORDER BY id FOR UPDATE;
+\echo 341 src/adapters/persistence/workflow/maintenance.rs:41
+PREPARE p03_341 AS SELECT job.id FROM background_tasks AS job JOIN workflow_executions AS execution ON execution.company_id=job.company_id AND execution.id=job.workflow_execution_id WHERE execution.company_id=$1 AND execution.run_id=$2  ORDER BY job.id FOR UPDATE OF job;
+\echo 342 src/adapters/persistence/workflow/maintenance.rs:44
+PREPARE p03_342 AS UPDATE workflow_waits SET state='expired',settled_at=clock_timestamp() WHERE company_id=$1 AND run_id=$2 AND state='waiting';
+\echo 343 src/adapters/persistence/workflow/maintenance.rs:54
+PREPARE p03_343 AS UPDATE workflow_runs SET state='failed',waiting_reason=NULL,terminal_execution_id=$3 WHERE company_id=$1 AND id=$2;
+\echo 344 src/adapters/persistence/workflow/maintenance.rs:71
+PREPARE p03_344 AS SELECT id FROM companies WHERE id=$1 FOR NO KEY UPDATE;
+\echo 345 src/adapters/persistence/workflow/maintenance.rs:79
+PREPARE p03_345 AS SELECT state IN ('queued','running','waiting') FROM workflow_runs
+         WHERE (company_id,id)=($1,$2) FOR UPDATE;
+\echo 346 src/adapters/persistence/workflow/maintenance.rs:101
+PREPARE p03_346 AS SELECT EXISTS (SELECT 1 FROM workflow_executions AS execution JOIN background_tasks AS job ON job.company_id=execution.company_id AND job.workflow_execution_id=execution.id WHERE execution.company_id=$1 AND execution.run_id=$2 AND execution.id=$3 AND job.id=$4  AND execution.completed_at IS NULL);
+\echo 347 src/adapters/persistence/workflow/maintenance.rs:111
+PREPARE p03_347 AS SELECT meeting_run_publications_live($1,$2);
+\echo 348 src/adapters/persistence/workflow/maintenance.rs:138
+PREPARE p03_348 AS UPDATE task_attempts AS attempt SET status='failed',finished_at=clock_timestamp(),workflow_failure_class='terminal',workflow_failure_code=$3,workflow_retry_safety='unknown',workflow_retirement=$4,stop_reason=$5 FROM background_tasks AS job JOIN workflow_executions AS execution ON execution.company_id=job.company_id AND execution.id=job.workflow_execution_id WHERE execution.company_id=$1 AND execution.run_id=$2  AND job.status='processing' AND attempt.task_id=job.id AND attempt.attempt_number=job.attempt_ordinal AND attempt.execution_generation=job.execution_generation AND attempt.worker_id=job.worker_id AND attempt.status='processing';
+\echo 349 src/adapters/persistence/workflow/maintenance.rs:140
+PREPARE p03_349 AS UPDATE background_tasks AS job SET status='failed',retry_count=retry_count+1,worker_id=NULL,execution_generation=NULL,locked_at=NULL,lock_expires_at=NULL,updated_at=clock_timestamp() FROM workflow_executions AS execution WHERE execution.company_id=$1 AND execution.run_id=$2 AND job.company_id=execution.company_id AND job.workflow_execution_id=execution.id  AND job.status='processing';
+\echo 350 src/adapters/persistence/workflow/maintenance.rs:145
+PREPARE p03_350 AS UPDATE background_tasks AS job SET status='failed',updated_at=clock_timestamp() FROM workflow_executions AS execution WHERE execution.company_id=$1 AND execution.run_id=$2 AND job.company_id=execution.company_id AND job.workflow_execution_id=execution.id  AND job.status='pending';
+\echo 351 src/adapters/persistence/workflow/polling.rs:21
+PREPARE p03_351 AS SELECT set_config('lock_timeout','1000ms',true),set_config('statement_timeout','1000ms',true);
+\echo 352 src/adapters/persistence/workflow/polling.rs:45
+PREPARE p03_352 AS SELECT set_config('lock_timeout','1000ms',true),set_config('statement_timeout','1000ms',true);
+\echo 353 src/adapters/persistence/workflow/polling.rs:48
+PREPARE p03_353 AS SELECT run.binding_id, execution.step_id FROM workflow_runs AS run                   JOIN workflow_executions AS execution ON execution.company_id=run.company_id AND execution.run_id=run.id                   JOIN background_tasks AS job ON job.company_id=run.company_id AND job.workflow_execution_id=execution.id                   WHERE run.company_id=$1 AND run.id=$2 AND execution.id=$3 AND job.id=$4 ;
+\echo 354 src/adapters/persistence/workflow/wait_commit.rs:278
+PREPARE p03_354 AS UPDATE workflow_waits SET state='completed',settled_at=clock_timestamp() WHERE company_id=$1 AND run_id=$2 AND execution_id=$3 AND id=$4 AND reason='effect' AND state='waiting';
+\echo 355 src/adapters/persistence/workflow/wait_commit.rs:283
+PREPARE p03_355 AS UPDATE workflow_runs SET state='running',waiting_reason=NULL WHERE company_id=$1 AND id=$2 AND state='waiting' AND waiting_reason='effect';
+\echo 356 src/adapters/persistence/workflow/wait_commit.rs:305
+PREPARE p03_356 AS UPDATE workflow_waits SET state='expired',settled_at=clock_timestamp() WHERE company_id=$1 AND run_id=$2 AND execution_id=$3 AND id=$4 AND state='waiting';
+\echo 357 src/adapters/persistence/workflow/wait_commit.rs:307
+PREPARE p03_357 AS UPDATE workflow_runs SET state='running',waiting_reason=NULL WHERE company_id=$1 AND id=$2;
+\echo 358 src/adapters/persistence/workflow/wait_commit.rs:309
+PREPARE p03_358 AS SELECT id FROM workflow_decisions WHERE company_id=$1 AND wait_id=$2 AND subject_kind='token_allowance';
+\echo 359 src/adapters/persistence/workflow/wait_commit.rs:321
+PREPARE p03_359 AS SELECT id FROM workflow_decisions WHERE company_id=$1 AND wait_id=$2 AND subject_kind='action_approval';
+\echo 360 src/adapters/persistence/workflow/wait_commit.rs:350
+PREPARE p03_360 AS UPDATE workflow_waits SET state='completed',settled_at=clock_timestamp() WHERE company_id=$1 AND run_id=$2 AND execution_id=$3 AND state='waiting';
+\echo 361 src/adapters/persistence/workflow/wait_commit.rs:352
+PREPARE p03_361 AS UPDATE workflow_runs SET state='running',waiting_reason=NULL WHERE company_id=$1 AND id=$2;
+\echo 362 src/adapters/persistence/workflow/wait_commit.rs:370
+PREPARE p03_362 AS UPDATE workflow_waits SET state='completed',settled_at=clock_timestamp() WHERE company_id=$1 AND run_id=$2 AND execution_id=$3 AND id=$4 AND reason='effect' AND state='waiting';
+\echo 363 src/adapters/persistence/workflow/wait_commit.rs:375
+PREPARE p03_363 AS UPDATE workflow_runs SET state='running',waiting_reason=NULL WHERE company_id=$1 AND id=$2;
+\echo 364 src/adapters/persistence/workflow/wait_commit.rs:460
+PREPARE p03_364 AS UPDATE workflow_wait_events SET consumed_execution_id=$3 WHERE company_id=$1 AND run_id=$2 AND id=$4 AND consumed_execution_id IS NULL;
+\echo 365 src/adapters/persistence/workflow/wait_commit.rs:466
+PREPARE p03_365 AS UPDATE workflow_waits SET state='completed',settled_at=clock_timestamp(),consumed_event_id=$4 WHERE company_id=$1 AND run_id=$2 AND execution_id=$3 AND state='waiting' RETURNING id;
+\echo 366 src/adapters/persistence/workflow/wait_commit.rs:469
+PREPARE p03_366 AS UPDATE workflow_runs SET state='running',waiting_reason=NULL WHERE company_id=$1 AND id=$2;
+\echo 367 src/adapters/persistence/workflow/wait_commit.rs:510
+PREPARE p03_367 AS UPDATE workflow_waits SET state='expired',settled_at=clock_timestamp() WHERE company_id=$1 AND run_id=$2 AND execution_id=$3 AND state='waiting';
+\echo 368 src/adapters/persistence/workflow/wait_commit.rs:514
+PREPARE p03_368 AS UPDATE workflow_runs SET state='failed',waiting_reason=NULL,terminal_execution_id=$3 WHERE company_id=$1 AND id=$2;
+\echo 369 src/adapters/persistence/workflow/wait_commit.rs:541
+PREPARE p03_369 AS SELECT response_disposition,committed_output,committed_route,route_target,successor_execution_id FROM workflow_executions WHERE company_id=$1 AND run_id=$2 AND id=$3 AND completed_at IS NOT NULL AND committed_route IS NOT NULL;
+\echo 370 src/adapters/persistence/workflow/wait_commit.rs:569
+PREPARE p03_370 AS SELECT id FROM background_tasks WHERE company_id=$1 AND workflow_execution_id=$2 ;
+\echo 371 src/adapters/persistence/workflow/wait_commit.rs:619
+PREPARE p03_371 AS UPDATE workflow_waits SET state='failed',failure_code=$4,settled_at=clock_timestamp() WHERE company_id=$1 AND run_id=$2 AND execution_id=$3 AND state='waiting';
+\echo 372 src/adapters/persistence/workflow/wait_commit.rs:622
+PREPARE p03_372 AS UPDATE workflow_runs SET state='failed',waiting_reason=NULL,terminal_execution_id=$3 WHERE company_id=$1 AND id=$2;
+\echo 373 src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:323
+PREPARE p03_373 AS UPDATE users SET email_verified_at=clock_timestamp() WHERE id=ANY($1);
+\echo 374 src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:337
+PREPARE p03_374 AS SELECT id FROM principals WHERE company_id=$1 AND user_id=$2;
+\echo 375 src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:538
+PREPARE p03_375 AS SELECT EXISTS(SELECT 1 FROM workflow_runs
+                        WHERE company_id=$1 AND state='failed');
+\echo 376 src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:563
+PREPARE p03_376 AS SELECT
+                (SELECT count(*) FROM workflow_decisions WHERE company_id=$1),
+                (SELECT count(*) FROM workflow_action_dispatches WHERE company_id=$1),
+                (SELECT count(*) FROM message_deliveries WHERE company_id=$1);
+\echo 377 src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:591
+PREPARE p03_377 AS SELECT id FROM workflow_decisions WHERE company_id=$1 AND subject_kind='business';
+\echo 378 src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:642
+PREPARE p03_378 AS SELECT wait.deadline=run.deadline FROM workflow_waits AS wait
+                 JOIN workflow_runs AS run ON (run.company_id,run.id)=(wait.company_id,wait.run_id)
+                 WHERE run.company_id=$1 AND wait.state='waiting';
+\echo 379 src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:648
+PREPARE p03_379 AS SELECT count(*) FROM workflow_waits
+                WHERE company_id=$1 AND state='expired';
+\echo 380 src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:677
+PREPARE p03_380 AS SELECT EXISTS(SELECT 1 FROM message_deliveries
+                  WHERE company_id=$1 AND purpose='workflow_send' AND status='pending');
+\echo 381 src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:687
+PREPARE p03_381 AS SELECT revision.version_id FROM workflow_bindings AS binding
+                     JOIN workflow_binding_revisions AS revision ON
+                       (revision.company_id,revision.binding_id,revision.revision)
+                       =(binding.company_id,binding.id,binding.configuration_revision)
+                     WHERE (binding.company_id,binding.id)=($1,$2);
+\echo 382 src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:712
+PREPARE p03_382 AS SELECT
+                (SELECT count(*) FROM message_deliveries WHERE company_id=$1 AND status='dead_letter' AND cancellation_reason IS NOT NULL),
+                (SELECT count(*) FROM workflow_action_receipts WHERE company_id=$1);
+\echo 383 src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:722
+PREPARE p03_383 AS SELECT count(*) FROM workflow_action_receipts
+                 WHERE company_id=$1 AND effect_kind='message';
+\echo 384 src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:734
+PREPARE p03_384 AS SELECT EXISTS(SELECT 1 FROM workflow_message_actions
+                     WHERE company_id=$1 AND state='uncertain');
+\echo 385 src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:762
+PREPARE p03_385 AS SELECT
+                    (SELECT count(*) FROM message_deliveries WHERE company_id=$1
+                      AND purpose='workflow_send' AND status='delivered'),
+                    (SELECT count(*) FROM workflow_action_dispatches WHERE company_id=$1),
+                    (SELECT count(*) FROM workflow_action_evidence WHERE company_id=$1);
+\echo 386 src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:791
+PREPARE p03_386 AS SELECT EXISTS(SELECT 1 FROM workflow_runs
+                     WHERE company_id=$1 AND state='waiting' AND waiting_reason='reconciliation');
+\echo 387 src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:809
+PREPARE p03_387 AS SELECT EXISTS(SELECT 1 FROM workflow_runs WHERE company_id=$1 AND state='failed');
+\echo 388 src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:820
+PREPARE p03_388 AS SELECT committed_output FROM workflow_executions
+                 WHERE company_id=$1 AND step_id='send' AND committed_output IS NOT NULL;
+\echo 389 src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:860
+PREPARE p03_389 AS SELECT
+                (SELECT count(*) FROM message_deliveries WHERE company_id=$1 AND purpose='workflow_send' AND status='delivered'),
+                (SELECT count(*) FROM workflow_action_dispatches WHERE company_id=$1 AND effect_kind='message'),
+                (SELECT count(*) FROM workflow_action_receipts WHERE company_id=$1 AND effect_kind='message');
+\echo 390 src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:871
+PREPARE p03_390 AS SELECT
+            (SELECT count(*) FROM meeting_publication_bindings WHERE company_id=$1 AND state='admitted'),
+            (SELECT count(*) FROM workflow_action_dispatches WHERE company_id=$1);
+\echo 391 src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:886
+PREPARE p03_391 AS SELECT
+                (SELECT count(*) FROM workflow_action_dispatches WHERE company_id=$1 AND effect_kind='remote'),
+                (SELECT count(*) FROM workflow_message_actions WHERE company_id=$1);
+\echo 392 src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:916
+PREPARE p03_392 AS SELECT subject,clean_text_body FROM messages
+            WHERE company_id=$1 AND id=($2::text)::uuid;
+\echo 393 src/adapters/persistence/meetings/phase_three_media_tests.rs:105
+PREPARE p03_393 AS SELECT object.kind,object.object_key,object.sha256,object.byte_len
+        FROM meeting_sessions AS session
+        JOIN meeting_manifest_entries AS entry
+          ON (entry.company_id,entry.meeting_session_id,entry.manifest_id)=(session.company_id,session.id,session.manifest_id)
+        JOIN meeting_objects AS object ON (object.company_id,object.meeting_session_id,object.id)=
+            (entry.company_id,entry.meeting_session_id,entry.object_attempt_id)
+        WHERE (session.company_id,session.id)=($1,$2) ORDER BY object.kind;
+\echo 394 src/adapters/persistence/meetings/phase_three_media_tests.rs:118
+PREPARE p03_394 AS SELECT count(*) FROM meeting_audio_chunks WHERE (company_id,meeting_session_id)=($1,$2);
+\echo 395 src/adapters/persistence/meetings/phase_three_media_tests.rs:149
+PREPARE p03_395 AS UPDATE company_meeting_settings SET allow_audio_retention=true WHERE company_id=$1;
+\echo 396 src/adapters/persistence/meetings/phase_three_media_tests.rs:194
+PREPARE p03_396 AS UPDATE meeting_jobs SET lease_expires_at=clock_timestamp()-interval '1 second'
+        WHERE (company_id,meeting_session_id,action)=($1,$2,'transcribe_audio');
+\echo 397 src/adapters/persistence/meetings/phase_three_media_tests.rs:248
+PREPARE p03_397 AS DELETE FROM meeting_audio_chunks WHERE meeting_session_id=$1;
+\echo 398 src/adapters/persistence/meetings/phase_three_media_tests.rs:400
+PREPARE p03_398 AS UPDATE users SET email_verified_at=clock_timestamp() WHERE id=$1;
+\echo 399 src/adapters/persistence/meetings/phase_three_media_tests.rs:426
+PREPARE p03_399 AS UPDATE meeting_jobs SET lease_expires_at=clock_timestamp()-interval '1 second'
+        WHERE (company_id,meeting_session_id,action)=($1,$2,'transcribe_audio');
+\echo 400 src/adapters/persistence/meetings/phase_three_media_tests.rs:445
+PREPARE p03_400 AS SELECT outcome FROM meeting_stt_attempts
+            WHERE (company_id,meeting_session_id)=($1,$2) ORDER BY outcome;
+\echo 401 src/adapters/persistence/meetings/phase_three_media_tests.rs:463
+PREPARE p03_401 AS SELECT count(*) FROM meeting_manifests
+        WHERE (company_id,meeting_session_id,export_state)=($1,$2,'committed');
+\echo 402 src/adapters/persistence/meetings/phase_three_media_tests.rs:513
+PREPARE p03_402 AS SELECT outcome FROM meeting_stt_attempts
+        WHERE (company_id,meeting_session_id,generation)=($1,$2,1);
+\echo 403 src/adapters/persistence/meetings/phase_three_media_tests.rs:577
+PREPARE p03_403 AS UPDATE meeting_sessions SET terminal_at=clock_timestamp()-interval '2 days'
+        WHERE (company_id,id)=($1,$2);
+\echo 404 src/adapters/persistence/meetings/phase_three_media_tests.rs:586
+PREPARE p03_404 AS UPDATE company_meeting_settings SET transcript_retention_days=1 WHERE company_id=$1;
+\echo 405 src/adapters/persistence/meetings/phase_three_media_tests.rs:711
+PREPARE p03_405 AS SELECT count(*) FROM meeting_transcription_pins
+            WHERE (company_id,meeting_session_id)=($1,$2);
+\echo 406 src/adapters/persistence/meetings/phase_three_media_tests.rs:781
+PREPARE p03_406 AS UPDATE meeting_jobs SET attempts=6 WHERE (company_id,action)=($1,'transcribe_audio')
+        AND meeting_session_id=ANY($2);
+\echo 407 src/adapters/persistence/meetings/phase_three_media_tests.rs:791
+PREPARE p03_407 AS UPDATE company_meeting_settings SET enabled=true,in_person_enabled=true WHERE company_id=$1;
+\echo 408 src/adapters/persistence/meetings/phase_three_media_tests.rs:837
+PREPARE p03_408 AS SELECT count(*) FROM meeting_jobs
+        WHERE (company_id,action,state,failure_code)=($1,'transcribe_audio','failed','media_retry_exhausted')
+          AND meeting_session_id=ANY($2);
+\echo 409 src/adapters/persistence/meetings/phase_three_media_tests.rs:846
+PREPARE p03_409 AS UPDATE meeting_recordings SET started_at=clock_timestamp()-interval '6 minutes'
+        WHERE (company_id,meeting_session_id)=($1,$2);
+\echo 410 src/adapters/persistence/meetings/phase_three_publication_tests.rs:241
+PREPARE p03_410 AS SELECT
+        (SELECT count(*) FROM meeting_publications WHERE (company_id,meeting_session_id)=($1,$2)),
+        (SELECT count(*) FROM workflow_run_meetings WHERE (company_id,meeting_session_id)=($1,$2)),
+        (SELECT count(*) FROM background_tasks WHERE company_id=$1);
+\echo 411 src/adapters/persistence/meetings/phase_three_publication_tests.rs:305
+PREPARE p03_411 AS UPDATE users SET email_verified_at=clock_timestamp() WHERE id=$1;
+\echo 412 src/adapters/persistence/meetings/phase_three_publication_tests.rs:358
+PREPARE p03_412 AS SELECT publication.message_id,publication.thread_id,message.clean_text_body,email.raw_text_body,thread.subject
+        FROM meeting_publications AS publication JOIN messages AS message ON (message.company_id,message.id)=(publication.company_id,publication.message_id)
+        JOIN threads AS thread ON (thread.company_id,thread.id)=(publication.company_id,publication.thread_id)
+        LEFT JOIN email_message_metadata AS email ON (email.company_id,email.message_id)=(publication.company_id,publication.message_id)
+        WHERE (publication.company_id,publication.meeting_session_id)=($1,$2);
+\echo 413 src/adapters/persistence/meetings/phase_three_publication_tests.rs:388
+PREPARE p03_413 AS SELECT binding_id,state FROM meeting_publication_bindings
+        WHERE (company_id,meeting_session_id)=($1,$2);
+\echo 414 src/adapters/persistence/meetings/phase_three_publication_tests.rs:410
+PREPARE p03_414 AS SELECT step_id,committed_output FROM workflow_executions
+                WHERE company_id=$1 AND committed_output IS NOT NULL ORDER BY step_id;
+\echo 415 src/adapters/persistence/meetings/phase_three_publication_tests.rs:464
+PREPARE p03_415 AS SELECT count(*) FROM message_deliveries WHERE company_id=$1;
+\echo 416 src/adapters/persistence/meetings/phase_three_publication_tests.rs:471
+PREPARE p03_416 AS SELECT thread_id FROM meeting_publications
+        WHERE (company_id,meeting_session_id)=($1,$2);
+\echo 417 src/adapters/persistence/meetings/phase_three_publication_tests.rs:494
+PREPARE p03_417 AS SELECT binding_id FROM meeting_publication_bindings
+        WHERE (company_id,meeting_session_id,state)=($1,$2,'admitted') ORDER BY binding_id;
+\echo 418 src/adapters/persistence/meetings/phase_three_publication_tests.rs:518
+PREPARE p03_418 AS SELECT thread_id FROM meeting_publications
+        WHERE (company_id,meeting_session_id)=($1,$2);
+\echo 419 src/adapters/persistence/meetings/phase_three_publication_tests.rs:533
+PREPARE p03_419 AS SELECT id FROM principals WHERE company_id=$1 AND user_id=$2;
+\echo 420 src/adapters/persistence/meetings/phase_three_publication_tests.rs:611
+PREPARE p03_420 AS SELECT run_id,committed_output FROM workflow_executions
+                 WHERE (company_id,step_id)=($1,'history') AND run_id=ANY($2)
+                   AND committed_output IS NOT NULL;
+\echo 421 src/adapters/persistence/meetings/phase_three_publication_tests.rs:621
+PREPARE p03_421 AS SELECT EXISTS(SELECT 1 FROM workflow_message_actions WHERE
+                    (company_id,run_id,state)=($1,$2,'pending'));
+\echo 422 src/adapters/persistence/meetings/phase_three_publication_tests.rs:663
+PREPARE p03_422 AS SELECT run.id,
+        meeting_run_has_publication(run.company_id,run.id),
+        meeting_run_publications_live(run.company_id,run.id)
+        FROM workflow_runs AS run WHERE run.company_id=$1;
+\echo 423 src/adapters/persistence/meetings/phase_three_publication_tests.rs:797
+PREPARE p03_423 AS UPDATE users SET email_verified_at=clock_timestamp() WHERE id=$1;
+\echo 424 src/adapters/persistence/meetings/phase_three_publication_tests.rs:818
+PREPARE p03_424 AS SELECT state,reason FROM meeting_publication_bindings
+            WHERE (company_id,meeting_session_id,binding_id)=($1,$2,$3);
+\echo 425 src/adapters/persistence/meetings/phase_three_publication_tests.rs:836
+PREPARE p03_425 AS SELECT NOT EXISTS(SELECT 1 FROM meeting_publication_bindings
+                WHERE (company_id,meeting_session_id,binding_id)=($1,$2,$3));
+\echo 426 src/adapters/persistence/meetings/phase_three_recording_worker_tests.rs:18
+PREPARE p03_426 AS SELECT id FROM meeting_jobs WHERE (company_id,meeting_session_id,action,state)
+         =($1,$2,'transcribe_audio','pending') FOR UPDATE;
+\echo 427 src/adapters/persistence/meetings/phase_three_recording_worker_tests.rs:29
+PREPARE p03_427 AS UPDATE company_meeting_settings SET enabled=true,in_person_enabled=true,
+              last_media_claim_at=clock_timestamp() WHERE company_id=$1;
+\echo 428 src/adapters/persistence/meetings/phase_three_recording_worker_tests.rs:81
+PREPARE p03_428 AS SELECT attempts FROM meeting_jobs WHERE id=$1;
+\echo 429 src/adapters/persistence/meetings/phase_three_recording_worker_tests.rs:192
+PREPARE p03_429 AS SELECT count(*) FROM meeting_stt_attempts
+            WHERE (company_id,meeting_session_id)=($1,$2);
+\echo 430 src/adapters/persistence/meetings/phase_three_recording_worker_tests.rs:250
+PREPARE p03_430 AS SELECT count(*) FROM meeting_objects
+            WHERE (company_id,meeting_session_id,kind)=($1,$2,'transcript_json')
+              AND encrypted_upload_session IS NOT NULL;
+\echo 431 src/adapters/persistence/meetings/phase_three_recording_worker_tests.rs:262
+PREPARE p03_431 AS UPDATE meeting_jobs SET lease_expires_at=clock_timestamp()-interval '1 second'
+            WHERE (company_id,meeting_session_id,action)=($1,$2,'transcribe_audio');
+\echo 432 src/adapters/persistence/meetings/phase_three_recording_worker_tests.rs:279
+PREPARE p03_432 AS SELECT count(*) FROM meeting_objects AS object
+                JOIN meeting_manifests AS manifest ON manifest.id=object.export_manifest_id
+                WHERE (object.company_id,object.meeting_session_id)=($1,$2)
+                AND manifest.export_state='superseded' AND object.encrypted_upload_session IS NOT NULL
+                AND object.state<>'purged';
+\echo 433 src/adapters/persistence/meetings/phase_three_recording_worker_tests.rs:299
+PREPARE p03_433 AS UPDATE meeting_jobs SET attempts=15,available_at=clock_timestamp()
+                WHERE (company_id,meeting_session_id,action)=($1,$2,'retire_exports');
+\echo 434 src/adapters/persistence/meetings/phase_three_recording_worker_tests.rs:338
+PREPARE p03_434 AS UPDATE meeting_jobs SET lease_expires_at=clock_timestamp()-interval '1 second'
+                    WHERE (company_id,meeting_session_id,action)=($1,$2,'retire_exports');
+\echo 435 src/adapters/persistence/meetings/phase_three_recording_worker_tests.rs:425
+PREPARE p03_435 AS UPDATE company_meeting_settings SET allow_audio_retention=true WHERE company_id=$1;
+\echo 436 src/adapters/persistence/meetings/phase_three_recording_worker_tests.rs:453
+PREPARE p03_436 AS UPDATE meeting_objects SET write_deadline_at=clock_timestamp()-interval '1 second'
+        WHERE id=(SELECT object_attempt_id FROM meeting_audio_chunks WHERE meeting_session_id=$1 AND seq=1);
+\echo 437 src/adapters/persistence/meetings/phase_three_recording_worker_tests.rs:457
+PREPARE p03_437 AS UPDATE meeting_recordings SET last_verified_at=clock_timestamp()-interval '6 minutes'
+        WHERE meeting_session_id=$1;
+\echo 438 src/adapters/persistence/meetings/phase_three_recording_worker_tests.rs:483
+PREPARE p03_438 AS SELECT count(*) FROM meeting_objects
+            WHERE (company_id,meeting_session_id,kind)=($1,$2,$3) AND encrypted_upload_session IS NOT NULL;
+\echo 439 src/adapters/persistence/meetings/phase_three_recording_worker_tests.rs:493
+PREPARE p03_439 AS UPDATE company_meeting_settings SET allow_audio_retention=false WHERE company_id=$1;
+\echo 440 src/adapters/persistence/meetings/phase_three_recording_worker_tests.rs:627
+PREPARE p03_440 AS UPDATE meeting_objects SET write_deadline_at=clock_timestamp()-interval '1 second'
+                WHERE id=(SELECT object_attempt_id FROM meeting_audio_chunks WHERE meeting_session_id=$1 AND seq=1);
+\echo 441 src/adapters/persistence/meetings/phase_three_recording_worker_tests.rs:630
+PREPARE p03_441 AS UPDATE meeting_recordings SET last_verified_at=clock_timestamp()-interval '6 minutes'
+                WHERE meeting_session_id=$1;
+\echo 442 src/adapters/persistence/meetings/phase_three_attachment_tests.rs:30
+PREPARE p03_442 AS SELECT id FROM departments WHERE company_id=$1 AND is_root;
+\echo 443 src/adapters/persistence/meetings/phase_three_attachment_tests.rs:36
+PREPARE p03_443 AS SELECT id FROM principals WHERE company_id=$1 AND user_id=$2;
+\echo 444 src/adapters/persistence/meetings/phase_three_attachment_tests.rs:43
+PREPARE p03_444 AS UPDATE users SET email_verified_at=clock_timestamp()
+        WHERE id=$1 RETURNING email_verified_at;
+\echo 445 src/adapters/persistence/meetings/phase_three_attachment_tests.rs:94
+PREPARE p03_445 AS SELECT publication.thread_id,publication.message_id,message.author_principal_id,message.role,
+            message.access_level::smallint,
+            (SELECT count(*) FROM room_message_addressees WHERE company_id=$1),
+            (SELECT count(*) FROM room_turns WHERE company_id=$1),
+            (SELECT count(*) FROM message_deliveries WHERE company_id=$1)
+         FROM meeting_publications AS publication
+         JOIN messages AS message ON (message.company_id,message.id)=(publication.company_id,publication.message_id)
+         WHERE (publication.company_id,publication.meeting_session_id)=($1,$2);
+\echo 446 src/adapters/persistence/meetings/phase_three_attachment_tests.rs:205
+PREPARE p03_446 AS SELECT id FROM principals WHERE company_id=$1 AND user_id=$2;
+\echo 447 src/adapters/persistence/meetings/phase_three_attachment_tests.rs:212
+PREPARE p03_447 AS UPDATE users SET email_verified_at=clock_timestamp() WHERE id=$1 RETURNING email_verified_at;
+\echo 448 src/adapters/persistence/meetings/phase_three_attachment_tests.rs:283
+PREPARE p03_448 AS SELECT meeting_publication_reader($1,$2,1,$3);
+\echo 449 src/adapters/persistence/meetings/phase_three_publication_recovery_tests.rs:20
+PREPARE p03_449 AS UPDATE users SET email_verified_at=clock_timestamp() WHERE id=$1;
+\echo 450 src/adapters/persistence/meetings/phase_three_publication_recovery_tests.rs:57
+PREPARE p03_450 AS UPDATE meeting_jobs SET attempts=15
+            WHERE (company_id,meeting_session_id,action)=($1,$2,'publish');
+\echo 451 src/adapters/persistence/meetings/phase_three_publication_recovery_tests.rs:102
+PREPARE p03_451 AS UPDATE meeting_jobs SET lease_expires_at=clock_timestamp()-interval '1 second'
+            WHERE (company_id,meeting_session_id,action,state)=($1,$2,'publish','leased');
+\echo 452 src/adapters/persistence/meetings/phase_three_publication_recovery_tests.rs:115
+PREPARE p03_452 AS SELECT state FROM meeting_publication_bindings
+             WHERE (company_id,meeting_session_id,binding_id)=($1,$2,$3);
+\echo 453 src/adapters/persistence/meetings/phase_three_sample_reconciliation.rs:99
+PREPARE p03_453 AS SELECT dispatch.run_id,dispatch.execution_id,dispatch.id,
+               jsonb_build_object('invocation',dispatch.invocation_id,'argument_digest',dispatch.argument_digest),
+               run.revision,entry.id
+             FROM workflow_action_dispatches AS dispatch
+             JOIN workflow_action_remote_entries AS entry
+               ON (entry.company_id,entry.dispatch_id)=(dispatch.company_id,dispatch.id)
+             JOIN workflow_runs AS run ON (run.company_id,run.id)=(dispatch.company_id,dispatch.run_id)
+             WHERE dispatch.company_id=$1 AND dispatch.effect_kind='remote';
+\echo 454 src/adapters/persistence/meetings/phase_three_sample_reconciliation.rs:180
+PREPARE p03_454 AS SELECT dispatch.run_id,dispatch.execution_id,dispatch.id,
+               jsonb_build_object('invocation',dispatch.invocation_id,'argument_digest',dispatch.argument_digest),
+               run.revision,target.delivery_id
+             FROM workflow_action_dispatches AS dispatch
+             JOIN workflow_message_destinations AS target
+               ON (target.company_id,target.invocation_id)=(dispatch.company_id,dispatch.invocation_id)
+             JOIN workflow_runs AS run ON (run.company_id,run.id)=(dispatch.company_id,dispatch.run_id)
+             JOIN message_deliveries AS delivery ON (delivery.company_id,delivery.id)=(target.company_id,target.delivery_id)
+             WHERE dispatch.company_id=$1 AND dispatch.effect_kind='message'
+               AND target.ordinal=0 AND delivery.status='outcome_unknown';
+\echo 455 src/adapters/persistence/meetings/phase_three_sample_review_fences.rs:57
+PREPARE p03_455 AS SELECT state_revision FROM workflow_bindings WHERE (company_id,id)=($1,$2);
+\echo 456 src/adapters/persistence/meetings/phase_three_sample_review_fences.rs:70
+PREPARE p03_456 AS SELECT EXISTS(SELECT 1 FROM workflow_runs AS run JOIN workflow_run_events AS event
+              ON (event.company_id,event.run_id)=(run.company_id,run.id)
+              WHERE run.company_id=$1 AND event.event_kind=$2 AND run.state=$3);
+\echo 457 src/adapters/persistence/meetings/phase_three_child_publication_tests.rs:14
+PREPARE p03_457 AS UPDATE users SET email_verified_at=clock_timestamp() WHERE id=$1;
+\echo 458 src/adapters/persistence/meetings/phase_three_child_publication_tests.rs:100
+PREPARE p03_458 AS SELECT child.id,meeting_run_publications_live(child.company_id,child.id)
+               FROM workflow_runs AS child JOIN workflow_waits AS parked
+                 ON (parked.company_id,parked.run_id)=(child.company_id,child.id)
+               WHERE child.company_id=$1 AND child.parent_run_id IS NOT NULL AND parked.state='waiting';
+\echo 459 src/adapters/persistence/meetings/phase_three_child_publication_tests.rs:143
+PREPARE p03_459 AS SELECT run.state,meeting_run_publications_live(run.company_id,run.id),
+                  (SELECT count(*) FROM workflow_executions WHERE company_id=$1 AND run_id=$2
+                   AND step_id='finish' AND committed_output IS NOT NULL)
+                 FROM workflow_runs AS run WHERE (run.company_id,run.id)=($1,$2);
+\echo 460 src/adapters/persistence/meetings/phase_three_ordinary_release_tests.rs:42
+PREPARE p03_460 AS SELECT msg.clean_text_body FROM workflow_message_destinations AS destination
+                   JOIN messages AS msg ON (msg.company_id,msg.id)=(destination.company_id,destination.message_id)
+                   JOIN message_deliveries AS delivery ON (delivery.company_id,delivery.id)=(destination.company_id,destination.delivery_id)
+                   JOIN workflow_message_producer_seals AS producer
+                     ON (producer.company_id,producer.message_id)=(msg.company_id,msg.id)
+                  WHERE (destination.company_id,destination.run_id)=($1,$2) AND delivery.status='pending'
+                    AND producer.producer_run_id=destination.run_id;
+\echo 461 src/adapters/persistence/meetings/phase_three_ordinary_release_tests.rs:69
+PREPARE p03_461 AS SELECT count(*) FROM workflow_runs WHERE company_id=$1 AND id=ANY($2) AND state='cancelled';
+\echo 462 src/adapters/persistence/meetings/phase_three_ordinary_release_tests.rs:79
+PREPARE p03_462 AS SELECT count(*) FROM workflow_executions
+             WHERE (company_id,run_id)=($1,$2) AND committed_output IS NOT NULL;
+\echo 463 src/adapters/persistence/meetings/phase_three_ordinary_release_tests.rs:97
+PREPARE p03_463 AS SELECT id FROM principals WHERE company_id=$1 AND user_id=$2;
+\echo 464 src/adapters/persistence/meetings/phase_three_ordinary_release_tests.rs:106
+PREPARE p03_464 AS SELECT id FROM workflow_executions WHERE (company_id,run_id,step_id)=($1,$2,'history');
+\echo 465 src/adapters/persistence/meetings/../blueprint_portability_tests.rs:381
+PREPARE p03_465 AS SELECT binding.id, binding.channel_id           FROM workflow_bindings AS binding           JOIN addresses AS address             ON address.company_id = binding.company_id AND address.channel_id = binding.channel_id            AND address.target_kind = 'desk'           WHERE binding.company_id = $1 AND address.slug = $2;
+\echo 466 src/adapters/persistence/meetings/../blueprint_portability_tests.rs:443
+PREPARE p03_466 AS SELECT execution.id, job.id           FROM workflow_executions AS execution           JOIN background_tasks AS job ON job.workflow_execution_id = execution.id           WHERE execution.run_id = $1 AND execution.step_id = $2;
+\echo 467 src/adapters/persistence/meetings/../blueprint_portability_tests.rs:481
+PREPARE p03_467 AS SELECT state FROM workflow_runs WHERE company_id = $1 AND id = $2;
+\echo 468 src/adapters/persistence/meetings/../blueprint_portability_tests.rs:716
+PREPARE p03_468 AS SELECT count(*) FROM workflow_definitions WHERE company_id = $1 AND id = $2;
+\echo 469 src/adapters/persistence/meetings/../blueprint_portability_tests.rs:797
+PREPARE p03_469 AS SELECT slot_name, connection_id, operation_name FROM workflow_version_http_selections           WHERE company_id = $1 AND version_id = $2;
+\echo 470 src/adapters/persistence/meetings/../blueprint_portability_tests.rs:814
+PREPARE p03_470 AS SELECT slot_name, connection_id, tool_name FROM workflow_version_mcp_selections           WHERE company_id = $1 AND version_id = $2;
+\echo 471 src/adapters/persistence/meetings/../blueprint_portability_tests.rs:830
+PREPARE p03_471 AS SELECT count(*) FROM workflow_version_http_selections WHERE company_id = $1 AND version_id = $2;
+\echo 472 src/adapters/persistence/meetings/../blueprint_portability_tests.rs:838
+PREPARE p03_472 AS SELECT count(*) FROM workflow_version_mcp_selections WHERE company_id = $1 AND version_id = $2;
+\echo 473 src/adapters/persistence/meetings/../blueprint_portability_tests.rs:951
+PREPARE p03_473 AS SELECT count(*) FROM workflow_versions WHERE company_id = $1 AND workflow_id = $2;
+\echo 474 src/adapters/persistence/meetings/../blueprint_portability_tests.rs:962
+PREPARE p03_474 AS DELETE FROM workflow_http_connections WHERE company_id = $1 AND id = $2;
+\echo 475 src/adapters/persistence/meetings/../blueprint_portability_tests.rs:969
+PREPARE p03_475 AS SELECT company_id, connection_id, operation_name FROM workflow_version_http_selections           WHERE company_id = $1 AND version_id = $2;
+\echo 476 src/adapters/persistence/meetings/../blueprint_portability_tests.rs:979
+PREPARE p03_476 AS SELECT EXISTS(SELECT 1 FROM workflow_versions WHERE company_id = $1 AND id = $2);
+\echo 477 src/adapters/persistence/meetings/../blueprint_portability_tests.rs:1078
+PREPARE p03_477 AS SELECT binding.configuration_revision,binding.active,revision.resources
+             FROM workflow_bindings AS binding
+             JOIN workflow_binding_revisions AS revision ON
+              (revision.company_id,revision.binding_id,revision.revision)=
+              (binding.company_id,binding.id,binding.configuration_revision)
+             JOIN workflow_versions AS version ON
+              (version.company_id,version.id)=(revision.company_id,revision.version_id)
+             WHERE binding.company_id=$1 AND version.workflow_id=$2;
+\echo 478 src/adapters/persistence/meetings/../blueprint_portability_tests.rs:1653
+PREPARE p03_478 AS SELECT count(*) FROM workflow_definitions WHERE company_id = $1 AND id = $2;
+\echo 479 src/adapters/persistence/meetings/../blueprint_portability_tests.rs:1661
+PREPARE p03_479 AS SELECT count(*) FROM addresses WHERE company_id = $1 AND slug = $2;
+\echo 480 src/adapters/persistence/meetings/../blueprint_portability_tests.rs:1723
+PREPARE p03_480 AS SELECT unit_id FROM workflow_http_connections WHERE company_id = $1 AND id = $2;
+\echo 481 src/adapters/persistence/meetings/../blueprint_portability_tests.rs:1838
+PREPARE p03_481 AS INSERT INTO company_model_connections           (id, company_id, provider, api_key, models, unit_id, default_for_unit)           VALUES (gen_random_uuid(), $1, 'openai', 'enc:v2:fixture', ARRAY['gpt-4o'], $2, true)           ON CONFLICT DO NOTHING;
+\echo 482 src/adapters/persistence/meetings/../blueprint_portability_tests.rs:1908
+PREPARE p03_482 AS SELECT execution.id, job.id               FROM workflow_executions AS execution               JOIN background_tasks AS job ON job.workflow_execution_id = execution.id               WHERE execution.run_id = $1 AND execution.step_id = $2;
+\echo 483 src/adapters/persistence/meetings/../blueprint_portability_tests.rs:1935
+PREPARE p03_483 AS SELECT state FROM workflow_runs WHERE company_id = $1 AND id = $2;
+\echo 484 src/adapters/persistence/meetings/../blueprint_portability_tests.rs:2366
+PREPARE p03_484 AS SELECT count(*) FROM workflow_definitions WHERE company_id = $1 AND id = $2;
+\echo 485 src/adapters/persistence/meetings/../blueprint_portability_tests.rs:2374
+PREPARE p03_485 AS SELECT count(*) FROM addresses WHERE company_id = $1 AND slug = 'rename-race-desk';
+\echo 486 src/adapters/persistence/view_visibility.rs:46
+PREPARE p03_486 AS 
+        SELECT run.id, run.content_level::smallint AS content_level,
+               member.role AS membership, member.access_level::smallint AS access_level,
+               company.user_id = account.id AS is_owner
+        FROM workflow_runs AS run
+        JOIN companies AS company ON company.id = run.company_id
+        JOIN users AS account ON account.id = $3
+        LEFT JOIN LATERAL membership_of(account.id, run.company_id) AS member ON true
+        WHERE run.company_id = $1 AND run.id = ANY($2)
+          AND meeting_run_publications_live(run.company_id,run.id,$3)
+    ;
+\echo 487 src/adapters/persistence/view_visibility.rs:74
+PREPARE p03_487 AS 
+        SELECT message.id, message.access_level::smallint AS content_level,
+               member.role AS membership, member.access_level::smallint AS access_level,
+               company.user_id = account.id AS is_owner
+        FROM messages AS message
+        JOIN companies AS company ON company.id = message.company_id
+        JOIN users AS account ON account.id = $3
+        LEFT JOIN LATERAL membership_of(account.id, message.company_id) AS member ON true
+        WHERE message.company_id = $1 AND message.id = ANY($2)
+          AND NOT EXISTS(SELECT 1 FROM workflow_message_producer_seals AS producer
+            WHERE (producer.company_id,producer.message_id)=(message.company_id,message.id)
+              AND NOT meeting_run_publications_live(producer.company_id,producer.producer_run_id,$3))
+    ;
+\echo 488 src/adapters/persistence/view_visibility.rs:104
+PREPARE p03_488 AS SELECT delivery.id, message.access_level::smallint AS content_level,
+                  member.role AS membership, member.access_level::smallint AS access_level,
+                  company.user_id=account.id AS is_owner
+           FROM message_deliveries AS delivery
+           JOIN messages AS message ON (message.company_id,message.id)=(delivery.company_id,delivery.message_id)
+           JOIN companies AS company ON company.id=delivery.company_id
+           JOIN users AS account ON account.id=$3
+           LEFT JOIN LATERAL membership_of(account.id, delivery.company_id) AS member ON true
+           LEFT JOIN principals AS principal ON principal.company_id=delivery.company_id
+               AND principal.user_id=account.id AND principal.kind='person'
+           WHERE delivery.company_id=$1 AND delivery.id=ANY($2)
+               AND NOT EXISTS(SELECT 1 FROM workflow_message_producer_seals AS producer
+                   WHERE (producer.company_id,producer.message_id)=(delivery.company_id,delivery.message_id)
+                     AND NOT meeting_run_publications_live(producer.company_id,producer.producer_run_id,$3))
+               AND (company.user_id=account.id OR member.user_id IS NOT NULL)
+               AND (delivery.principal_id IS NULL
+                    OR principal_direct_can_view(delivery.company_id,delivery.principal_id,principal.id)
+                    OR EXISTS (SELECT 1 FROM thread_messages AS association
+                               WHERE association.company_id=delivery.company_id
+                                 AND association.message_id=delivery.message_id
+                                 AND direct_thread_can_view(delivery.company_id,delivery.principal_id,association.thread_id,principal.id)));
+\echo 489 complete polling candidate
+PREPARE p03_489 AS 
+                SELECT job.company_id, execution.run_id, execution.id AS execution_id,
+                       job.id AS job_id,
+                       CASE WHEN execution.completed_at IS NULL AND run.state IN ('queued','running','waiting')
+                                AND (run.deadline <= clock_timestamp() OR NOT meeting_run_publications_live(run.company_id,run.id)) THEN 'deadline'
+                            WHEN EXISTS (SELECT 1 FROM workflow_message_actions AS action
+                WHERE action.company_id = execution.company_id AND action.execution_id = execution.id
+                  AND action.state IN ('pending','uncertain') AND action.consume_after <= clock_timestamp()
+                  AND EXISTS (SELECT 1 FROM workflow_message_delivery_events AS event
+                      WHERE event.company_id = action.company_id AND event.invocation_id = action.invocation_id
+                        AND event.seq > action.consumed_through)) THEN 'message_receipt'
+                            WHEN wait.id IS NOT NULL THEN 'wait'
+                            WHEN job.status = 'processing' THEN 'expired'
+                            WHEN job.retry_count >= job.max_retries THEN 'exhausted' ELSE 'job' END AS work
+                FROM background_tasks AS job
+                JOIN workflow_executions AS execution
+                  ON execution.company_id = job.company_id AND execution.id = job.workflow_execution_id
+                JOIN workflow_runs AS run
+                  ON run.company_id = execution.company_id AND run.id = execution.run_id
+                LEFT JOIN workflow_waits AS wait
+                  ON wait.company_id = execution.company_id AND wait.execution_id = execution.id
+                 AND wait.run_id = run.id AND wait.state = 'waiting'
+                WHERE ((execution.completed_at IS NULL
+                  AND (
+                    (run.state IN ('queued','running','waiting')
+                      AND (run.deadline <= clock_timestamp() OR NOT meeting_run_publications_live(run.company_id,run.id)))
+                    OR (wait.id IS NULL AND run.state IN ('queued','running')
+                     AND run.deadline > clock_timestamp()
+                     AND ((job.status = 'pending' AND job.run_at <= clock_timestamp()
+                           )
+                          OR (job.status = 'processing' AND job.lock_expires_at <= clock_timestamp())))
+                    OR (wait.id IS NOT NULL AND (
+                        wait.deadline <= clock_timestamp() OR run.deadline <= clock_timestamp()
+                        OR run.state IN ('cancelled','failed','succeeded')
+                        -- Run-scoped events wake only event waits (05-D2 §11): a persisted,
+                        -- unconsumed match, however early it arrived.
+                        OR (wait.reason = 'event' AND EXISTS (SELECT 1 FROM workflow_wait_events AS event
+                            WHERE event.company_id = wait.company_id AND event.run_id = wait.run_id
+                              AND event.consumed_execution_id IS NULL
+                              AND event.event_name = wait.event_name AND event.correlation = wait.correlation))
+                        OR (wait.reason='agent_turn' AND agent_history_turn_ready(wait.company_id,wait.agent_exchange_id))
+                        -- A child_run wait wakes on its child's terminal fact (07-D1 §D1.4).
+                        OR (wait.reason = 'child_run' AND EXISTS (SELECT 1 FROM workflow_runs AS child
+                            WHERE child.company_id = wait.company_id AND child.id = wait.child_run_id
+                              AND child.terminal_wakeup_sequence IS NOT NULL))
+                        -- An effect wait wakes on its action's receipt or on a finality breach
+                        -- (04.11-D2 §4.4, D4 §M); otherwise only at the run deadline.
+                        OR (wait.reason = 'effect' AND (
+                            EXISTS (SELECT 1 FROM workflow_message_actions AS action
+                                JOIN workflow_action_receipts AS receipt
+                                  ON receipt.company_id = action.company_id AND receipt.invocation_id = action.invocation_id
+                                WHERE action.company_id = wait.company_id AND action.execution_id = wait.execution_id
+                                  AND action.wait_id = wait.id)
+                            -- or on its memory.save intent's terminal state (phase 05 E8)
+                            OR EXISTS (SELECT 1 FROM memory_deliveries AS intent
+                                WHERE intent.company_id = wait.company_id AND intent.wait_id = wait.id
+                                  AND intent.state IN ('delivered','failed','expired','cancelled'))
+                            OR EXISTS (SELECT 1 FROM workflow_local_agent_calls AS call
+                                WHERE call.company_id=wait.company_id AND call.run_id=wait.run_id
+                                  AND call.execution_id=wait.execution_id AND call.wait_id=wait.id
+                                  AND call.ready_at IS NOT NULL)
+                            OR workflow_action_has_evidence_conflict(wait.company_id, wait.execution_id)))))
+                  )) OR EXISTS (SELECT 1 FROM workflow_message_actions AS action
+                WHERE action.company_id = execution.company_id AND action.execution_id = execution.id
+                  AND action.state IN ('pending','uncertain') AND action.consume_after <= clock_timestamp()
+                  AND EXISTS (SELECT 1 FROM workflow_message_delivery_events AS event
+                      WHERE event.company_id = action.company_id AND event.invocation_id = action.invocation_id
+                        AND event.seq > action.consumed_through)))
+;
+\echo 490 src/adapters/persistence/workflow/agent_history/selection_candidates.sql:1
+PREPARE p03_490 AS SELECT exchange.id, exchange.position, exchange.access_level::smallint AS access_level, exchange.content_exact,
+       octet_length((execution.frozen_inputs->'context')::text) AS input_bytes,
+       octet_length(exchange.output::text) AS output_bytes
+FROM agent_history_exchanges AS exchange
+JOIN workflow_executions AS execution ON execution.company_id=exchange.company_id
+    AND execution.run_id=exchange.run_id AND execution.id=exchange.execution_id
+WHERE exchange.company_id=$1 AND exchange.conversation_id=$2 AND exchange.state='completed' AND exchange.payload_retained
+    AND exchange.position<$3 AND exchange.access_level<=$4
+    AND NOT meeting_run_has_publication(exchange.company_id,exchange.run_id)
+ORDER BY exchange.position DESC
+LIMIT $5;
+\echo 491 src/adapters/persistence/workflow/agent_history/selection_count.sql:1
+PREPARE p03_491 AS SELECT count(*)
+FROM agent_history_exchanges
+WHERE company_id=$1 AND conversation_id=$2 AND state='completed' AND payload_retained
+    AND position<$3 AND access_level<=$4
+    AND NOT meeting_run_has_publication(company_id,run_id);
+\echo 492 src/adapters/persistence/workflow/agent_history/selection_payload.sql:1
+PREPARE p03_492 AS SELECT execution.frozen_inputs->'context' AS input, exchange.output
+FROM agent_history_exchanges AS exchange
+JOIN workflow_executions AS execution ON execution.company_id=exchange.company_id
+    AND execution.run_id=exchange.run_id AND execution.id=exchange.execution_id
+WHERE exchange.company_id=$1 AND exchange.id=$2 AND exchange.state='completed' AND exchange.payload_retained
+    AND octet_length((execution.frozen_inputs->'context')::text)=$3
+    AND octet_length(exchange.output::text)=$4
+    AND $3::bigint+$4::bigint<=$5
+    AND NOT meeting_run_has_publication(exchange.company_id,exchange.run_id);
+\echo 492 prepared statements

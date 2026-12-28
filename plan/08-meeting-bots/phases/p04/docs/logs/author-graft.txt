@@ -1,0 +1,10 @@
+parsing 3060/3065: src/infra/workflow/services.rs                    
+parsing 3061/3065: src/lib.rs                                        
+parsing 3062/3065: src/main.rs                                       
+parsing 3063/3065: src/memory_subject.rs                             
+parsing 3064/3065: src/test_support.rs                               
+parsing 3065/3065: tests/source_modules.rs                           
+✓ wiring: 51376 nodes (33180 function, 5241 struct, 3185 module, 3065 file, 2438 constant, 2096 method, 1262 enum, 322 type, 294 class, 293 interface), 82532 edges, 3065 cards [javascript, python, rust, typescript]
+  parsed: 12 of 3065 files (3053 replayed from cache)
+  → /home/mh/dev/openbot/graft
+  graft/ is git-ignored (added automatically) — a local cache; teammates run `graft build` to get their own.

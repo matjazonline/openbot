@@ -1,0 +1,2 @@
+Formatting check passed
+Final native Room replay fixture passed cargo fmt --all -- --check.

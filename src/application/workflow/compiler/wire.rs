@@ -349,7 +349,7 @@ fn resources(node: &LocatedNode, path: &str) -> Result<Vec<ResourceRequirement>,
         .enumerate()
         .map(|(i, item)| {
             let at = child(path, &i.to_string());
-            let map = fields(item, &at, &["slot", "kind", "contract", "spreadsheets"])?;
+            let map = fields(item, &at, &["slot", "kind", "contract", "spreadsheets", "optional"])?;
             let slot_node = required(&map, "slot", &at, item)?;
             let slot_path = child(&at, "slot");
             let slot = name(slot_node, &slot_path, |s| ResourceName::parse(s).ok())?;
@@ -370,6 +370,13 @@ fn resources(node: &LocatedNode, path: &str) -> Result<Vec<ResourceRequirement>,
                 .get("contract")
                 .map(|node| name(node, &child(&at, "contract"), |s| TypeName::parse(s).ok()))
                 .transpose()?;
+            let optional = match map.get("optional") {
+                None => false,
+                Some(flag) => match &flag.value {
+                    NodeValue::Scalar(Value::Bool(value)) if !*value || kind.as_str()=="http" => *value,
+                    _ => return Err(Diagnostic::at("resource.optional_http", "Optional resource declarations must be booleans. Only HTTP slots may be optional.", &child(&at,"optional"),flag.span)),
+                },
+            };
             let is_sheets = kind.as_str() == "mcp"
                 && contract.as_ref().map(TypeName::as_str) == Some(GOOGLE_SHEETS_CONTRACT);
             let sheets_path = child(&at, "spreadsheets");
@@ -397,6 +404,7 @@ fn resources(node: &LocatedNode, path: &str) -> Result<Vec<ResourceRequirement>,
                 slot,
                 kind,
                 contract,
+                optional,
                 spreadsheets,
             })
         })

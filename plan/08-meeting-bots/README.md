@@ -7,8 +7,13 @@
 ## Outcome and status
 
 Proposed on 2026-12-06. Revised on 2026-12-16 for in-person recording and on 2026-12-20
-for implementation by Sol 6.2. All thirteen cards are pending. The repository observations
-below use `b86bcd6f` as a baseline. New types, routes, settings and tests describe planned work.
+for implementation by Sol 6.2. Cards 01A–04B passed phase review. Cards 05A–05B add the
+integrated capture-to-approval journeys, production activation and shutdown checks and operator
+guidance. See the [final integration task](phases/p05/docs/TASK.md) for targeted verification,
+review status and local fixture limits. The architectural observations below retain `b86bcd6f`
+as their planning baseline. Scripted provider checks establish the tested wire contracts.
+Live bot visibility, platform admission and physical departure require deployment-specific
+verification.
 
 Allow authorized OpenBots users and opt-in calendar rules to dispatch a visible, clearly identified
 **Meeting Bot** into **Zoom**, **Google Meet**, and **Microsoft Teams** calls, capture a

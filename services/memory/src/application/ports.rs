@@ -671,6 +671,11 @@ pub trait Store: MemoryStore + SearchStore + RecallStore + GenerationStore + Sen
         actor: Actor,
         request: &super::contract::SubjectListRequest,
     ) -> Result<super::contract::SubjectPage, ServiceError>;
+    async fn erase_meeting(
+        &self,
+        actor: Actor,
+        request: &super::contract::EraseMeetingRequest,
+    ) -> Result<super::contract::EraseMeetingReceipt, ServiceError>;
     async fn delete_subject(
         &self,
         actor: Actor,

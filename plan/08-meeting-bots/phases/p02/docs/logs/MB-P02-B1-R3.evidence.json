@@ -1,0 +1,147 @@
+{
+  "version": 1,
+  "round": "MB-P02-B1-R3",
+  "artifact": "03371f90e0e1bed241fa489c3086c0e6f7f818ecc982fb3c253e8787cd52d4ab",
+  "checks": [
+    {
+      "criteria": [
+        "MB-P02-B1-F09 settle Ready before dispatch drain",
+        "02A upstream and quota custody"
+      ],
+      "command": "cargo test --locked --offline --lib -- meeting_manual_dispatch_ meeting_calendar_sync_ meeting_in_person_capture_ meeting_domain_and_schema_ meeting_provider_webhook_ meeting_stt_driver_ knowledge_scope_upload_http_requires_first_unit_and_rejects_before_collecting_file_body knowledge_view_attachment_denial_precedes_storage_and_filename_access integration_contract_unknown_registry_and_method_schema_mismatch_fail_closed bounded_sends_stay_on_the_pinned_origin_and_type_an_oversized_body workplace_messaging_multi_transport_mirroring_without_echo_loops --test-threads=2",
+      "fixture": "PostgreSQL 18.6, active in-call self-hosted captures, authenticated disable and immediate re-enable, actual signed webhook ingress and native scripted HTTP polling. Four scenarios exercise both paths with matched stale and current epochs and verify exact cleanup/retrieval, bound identity and quota records.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R3-targeted-exact.txt",
+          "sha256": "c1437d36daf5f188844b0bc52fb39057f979a5671ed4185fa58a361c854fb7b8"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "MB-P02-B1-F16 calendar scan exhaustion, due work and reconfirmation",
+        "02B failure isolation"
+      ],
+      "command": "cargo test --locked --offline --lib -- meeting_manual_dispatch_ meeting_calendar_sync_ meeting_in_person_capture_ meeting_domain_and_schema_ meeting_provider_webhook_ meeting_stt_driver_ knowledge_scope_upload_http_requires_first_unit_and_rejects_before_collecting_file_body knowledge_view_attachment_denial_precedes_storage_and_filename_access integration_contract_unknown_registry_and_method_schema_mismatch_fail_closed bounded_sends_stay_on_the_pinned_origin_and_type_an_oversized_body workplace_messaging_multi_transport_mirroring_without_echo_loops --test-threads=2",
+      "fixture": "Native Google Calendar vault and scheduler with two companies. Stage due work, expire or fail the final scan, contend on a leased job, advance the other tenant, replay stale prejoin and dispatch claims, and reconfirm the exact occurrence. Scripted peer records its final GET and one provider create.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R3-targeted-exact.txt",
+          "sha256": "c1437d36daf5f188844b0bc52fb39057f979a5671ed4185fa58a361c854fb7b8"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "MB-P02-B1-F17 independent inspection verdicts, capacity and wire protocol",
+        "02C capture limits",
+        "D1 r3 item 4"
+      ],
+      "command": "cargo test --locked --offline --lib -- meeting_manual_dispatch_ meeting_calendar_sync_ meeting_in_person_capture_ meeting_domain_and_schema_ meeting_provider_webhook_ meeting_stt_driver_ knowledge_scope_upload_http_requires_first_unit_and_rejects_before_collecting_file_body knowledge_view_attachment_denial_precedes_storage_and_filename_access integration_contract_unknown_registry_and_method_schema_mismatch_fail_closed bounded_sends_stay_on_the_pinned_origin_and_type_an_oversized_body workplace_messaging_multi_transport_mirroring_without_echo_loops --test-threads=2",
+      "fixture": "Authenticated database-backed recording routes and actual inspection driver with controlled replies. Compare 59,999, 60,000 and 60,001 ms and isolate bad digest within cap. Exercise absent STT and capabilities, actual cumulative bytes, seeded near-limit ledger plus real final count requests, and an unpolled body at the microphone deadline. Scripted GCS peer records conditional initiation metadata and exact capability-bound media method, path and bytes.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R3-targeted-exact.txt",
+          "sha256": "c1437d36daf5f188844b0bc52fb39057f979a5671ed4185fa58a361c854fb7b8"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Retained exact R2 regression families and named neighbors"
+      ],
+      "command": "cargo test --locked --offline --lib -- meeting_manual_dispatch_ meeting_calendar_sync_ meeting_in_person_capture_ meeting_domain_and_schema_ meeting_provider_webhook_ meeting_stt_driver_ knowledge_scope_upload_http_requires_first_unit_and_rejects_before_collecting_file_body knowledge_view_attachment_denial_precedes_storage_and_filename_access integration_contract_unknown_registry_and_method_schema_mismatch_fail_closed bounded_sends_stay_on_the_pinned_origin_and_type_an_oversized_body workplace_messaging_multi_transport_mirroring_without_echo_loops --test-threads=2",
+      "fixture": "Fresh PostgreSQL 18.6 database mb08_p02_r3_tests; isolated SQLx integration fixtures migrate their own databases.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R3-targeted-exact.txt",
+          "sha256": "c1437d36daf5f188844b0bc52fb39057f979a5671ed4185fa58a361c854fb7b8"
+        },
+        {
+          "path": "logs/MB-P02-B1-R3-test-inventory.txt",
+          "sha256": "5d3f27dd1bba11b3e8dbe93dbc4d1ea18209385693485ac54dad446ba18ea8a7"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Concurrent settings and settlement lock ordering",
+        "Exhaustion claim filtering with available manual control"
+      ],
+      "command": "python3 logs/MB-P02-B1-R3-epoch-lock.py mb08_p02_r3_prepare; psql -X -v ON_ERROR_STOP=1 mb08_p02_r3_prepare -f logs/MB-P02-B1-R3-exhaustion-probe.sql",
+      "fixture": "Supplemental exact SQL statements on fresh migrated PostgreSQL 18.6. Competing connections observe the SQL lock wait in both orders. A manual control remains claimable while due calendar work with an expired final scan is fenced before and after the rule and occurrence retirement.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R3-epoch-lock.py",
+          "sha256": "8f0b4b090b5c564bff112e22c8b99432ad1f0eea3e3cd58b19531d837a8e3be2"
+        },
+        {
+          "path": "logs/MB-P02-B1-R3-epoch-lock.txt",
+          "sha256": "cf318e34e6dbd4f9c7bef3aa6868878c8056c16b6f67ccca03c09845c2cf6d69"
+        },
+        {
+          "path": "logs/MB-P02-B1-R3-exhaustion-probe.sql",
+          "sha256": "80ed252be40bfd28cab12794554861f0ec318073da36ed2489a5b965a4ffc9d8"
+        },
+        {
+          "path": "logs/MB-P02-B1-R3-exhaustion-probe.txt",
+          "sha256": "2f4c8b6eb4132d03186e42aa678f9c92e472278db47125e1b28a00106f0d30dc"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Schema identity, changed dynamic SQL, SQLx cache and all-target compilation"
+      ],
+      "command": "sqlx migrate run --database-url postgres://mh@127.0.0.1:32768/mb08_p02_r3_prepare; compare migration SHA-384; psql -X -v ON_ERROR_STOP=1 against dynamic statement inventory; SQLX_OFFLINE=false cargo sqlx prepare -- --all-targets --locked --offline",
+      "fixture": "Fresh PostgreSQL 18.6 databases mb08_p02_r3_prepare and mb08_p02_r3_sqlx. Cargo dependencies are cached. The applied init and regenerated SQLx cache match R2.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R3-prepared-queries.txt",
+          "sha256": "066fb882b103953c424bc1b676cd00e693a3bf8fcb18cb467d24f02cfd7094d0"
+        },
+        {
+          "path": "logs/MB-P02-B1-R3-sqlx.txt",
+          "sha256": "d5ed0400944c45f52ce8fa6adbc53f41bd1b9763a908e0465a930ee631c382f4"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Changed integration and transport paths, formatting, caller graph and inherited module connectivity"
+      ],
+      "command": "scripts/transport-boundary-check.sh; scripts/tests/transport-boundary.sh; python3 scripts/integration-boundary.py; python3 scripts/check-integration-docs.py; cargo fmt --all -- --check; git diff HEAD --check; graft build; reuse exact R2 cargo test --locked --offline --test source_modules",
+      "fixture": "Current paths and earlier exact R2 source module verification. R3 edits existing files and uses the same module declarations.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R3-path-gates.txt",
+          "sha256": "1cf5ca644e138ee6b1b9b1e8fa963aa9af0aaf1adf1961894d35ce3ac67dbe17"
+        },
+        {
+          "path": "logs/MB-P02-B1-R3-graft.txt",
+          "sha256": "6767c04dbc2496f80e2fee6011aca7c020fa9104348a1b90fa3f5d701a2139e7"
+        },
+        {
+          "path": "logs/MB-P02-B1-R2-source-modules.txt",
+          "sha256": "eaa87e816c82608da4fc8feb06ace88317da6ea0c10f95f5686332dfef7e6ee3"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Commercial deployment accounts and later P03C STT transfer"
+      ],
+      "command": "Provision live provider and cloud accounts and exercise the activated P03C pipeline",
+      "fixture": "Live provider workspaces and storage policy configuration",
+      "status": "NOT EXERCISED",
+      "reason": "This replay uses controlled peers. P03C owns the later send context and pin checks and P04 owns the final erasure lifecycle."
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+PREPARE
+ pending | leased | failed | outcome_unknown | provider_retries_waiting | storage_attention | memory_attention | oldest_cleanup_seconds 
+---------+--------+--------+-----------------+--------------------------+-------------------+------------------+------------------------
+       0 |      0 |      0 |               0 |                        0 |                 0 |                0 |                      0
+(1 row)
+

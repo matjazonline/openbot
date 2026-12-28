@@ -63,6 +63,12 @@ pub(super) fn content() -> Value {
 pub(super) fn uuid() -> Value {
     json!({"type":"string","pattern":"^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"})
 }
+pub(super) fn transcript_attachment_ref() -> Value {
+    object(
+        json!({"message_id":uuid(),"sha256":text(64)}),
+        &["message_id", "sha256"],
+    )
+}
 /// One frozen thread-history message (06-D6 A). `audience` and `entry_kind` keep the
 /// message's disclosure boundary as data; nothing beyond internal notes is dropped.
 pub(super) fn history_item() -> Value {
@@ -72,7 +78,8 @@ pub(super) fn history_item() -> Value {
             "audience":{"enum":["external_conversation","internal_only"]},
             "entry_kind":{"enum":["conversation","note","delegation","system_event"]},
             "author":{"type":"string","maxLength":MAX_TEXT},"subject":{"type":"string","maxLength":MAX_TEXT},
-            "body":{"type":"string","maxLength":MAX_TEXT},"truncated":{"type":"boolean"}}),
+            "body":{"type":"string","maxLength":MAX_TEXT},"truncated":{"type":"boolean"},
+            "transcript_attachment_ref":transcript_attachment_ref()}),
         &[
             "message_id",
             "at",

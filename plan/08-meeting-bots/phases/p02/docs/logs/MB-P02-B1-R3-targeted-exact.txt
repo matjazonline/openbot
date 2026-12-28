@@ -1,0 +1,73 @@
+   Compiling open_bots v0.1.0 (/home/mh/dev/openbot)
+    Finished `test` profile [unoptimized] target(s) in 18m 03s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f19da6bbfe8ce47d)
+
+running 65 tests
+test adapters::guarded_http::tests::bounded_sends_stay_on_the_pinned_origin_and_type_an_oversized_body ... ok
+test adapters::http::routes::knowledge::tests::scopes::knowledge_scope_upload_http_requires_first_unit_and_rejects_before_collecting_file_body ... ok
+test adapters::http::routes::ui::stream_tests::knowledge_views::knowledge_view_attachment_denial_precedes_storage_and_filename_access ... ok
+test adapters::integrations::meeting_calendar::tests::meeting_calendar_sync_owned_match_requires_authenticated_primary_mailbox ... ok
+test adapters::integrations::meeting_calendar::tests::meeting_calendar_sync_preserves_recurring_identity_when_dst_changes_current_start ... ok
+test adapters::integrations::meeting_calendar::tests::meeting_calendar_sync_refuses_foreign_and_mismatched_graph_page_lineage ... ok
+test adapters::http::routes::ui::stream_tests::direct_tests::meeting_manual_dispatch_mailbox_and_room_command_canary_avoids_canonical_posts ... ok
+test adapters::meetings::tests::meeting_provider_webhook_recall_ambiguous_dispatch_is_not_reported_as_retryable_create ... ok
+test adapters::meetings::tests::meeting_manual_dispatch_provider_noncreation_requires_declared_status_and_scope ... ok
+test adapters::meetings::tests::meeting_provider_webhook_self_hosted_driver_preserves_operation_and_auth ... ok
+test adapters::meetings::tests::meeting_provider_webhook_recall_driver_conforms_to_published_api ... ok
+test adapters::meetings::tests::meeting_stt_driver_loads_hosted_profile_from_process_environment ... ok
+test adapters::meetings::tests::meeting_stt_driver_enforces_wire_caps_and_redacts_refused_payloads ... ok
+test adapters::meetings::tests::meeting_stt_driver_success_maps_observed_absent_and_text_only_evidence ... ok
+test adapters::persistence::meetings::tests::calendar_sync::meeting_calendar_sync_both_scoped_vault_providers_suspend_and_resume_one_occurrence ... ok
+test adapters::persistence::meetings::tests::calendar_sync::meeting_calendar_sync_exhaustion_parks_due_dispatches_until_fresh_confirmation ... ok
+test adapters::meetings::tests::meeting_stt_driver_retries_a_response_that_stalls_after_headers ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_ambiguous_recall_cleanup_keeps_quota_and_purge_outstanding ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_duration_cap_leaves_then_waits_for_confirmed_transcript ... ok
+test adapters::persistence::meetings::tests::calendar_sync::meeting_calendar_sync_rule_edit_revocation_policy_and_competing_dispatch_for_both_providers ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_poison_batch_preserves_obligations_and_does_not_skip_cleanup ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_policy_is_rechecked_before_network_and_does_not_block_known_purge ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_prequeued_dispatch_is_fenced_and_reconciles_lost_ack_once ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_status_poll_recovers_a_missing_readiness_event ... ok
+test adapters::persistence::meetings::tests::leases::meeting_provider_webhook_delayed_poll_cannot_overwrite_signed_readiness_and_stale_terminal_keeps_polling ... ok
+test adapters::persistence::meetings::tests::leases::meeting_provider_webhook_same_owner_takeover_drops_blocked_io_and_precall_policy ... ok
+test adapters::persistence::meetings::tests::leases::meeting_provider_webhook_supervised_shutdown_drops_inflight_work_and_reclaims_the_lease ... ok
+test adapters::persistence::meetings::tests::phase_two::meeting_in_person_capture_count_edges_and_server_deadline_gate_the_body ... ok
+test adapters::persistence::meetings::tests::phase_two::meeting_in_person_capture_file_attests_duration_and_pins_transcription_destination ... ok
+test adapters::persistence::meetings::tests::phase_two::meeting_in_person_capture_cumulative_bytes_enforce_limit_minus_one_limit_and_limit_plus_one ... ok
+test adapters::persistence::meetings::tests::phase_two::meeting_in_person_capture_http_authorizes_before_body_and_replays_verified_chunk ... ok
+test adapters::persistence::meetings::tests::phase_two::meeting_in_person_capture_purge_progress_survives_more_than_sixteen_pages_and_errors ... ok
+test adapters::persistence::meetings::tests::phase_two::meeting_in_person_capture_shared_admission_and_competing_writes_respect_the_verified_cursor ... ok
+test adapters::persistence::meetings::tests::phase_two::meeting_in_person_capture_sweep_seals_only_confirmed_mic_prefix_and_discards_incomplete_files ... ok
+test adapters::persistence::meetings::tests::phase_two::meeting_in_person_capture_unconfigured_stt_and_unproven_file_inspection_refuse_before_audio ... ok
+test adapters::persistence::meetings::tests::phase_two::meeting_in_person_capture_inspection_refusals_do_not_read_or_send_after_exhaustion ... ok
+test adapters::persistence::meetings::tests::phase_two::meeting_in_person_capture_writer_fence_repairs_lost_ack_and_blocks_late_write ... ok
+test adapters::persistence::meetings::tests::phase_two::meeting_manual_dispatch_confirmation_rotates_consumes_and_expires_encrypted_operand ... ok
+test adapters::persistence::meetings::tests::phase_two::meeting_manual_dispatch_disable_reenable_fences_all_old_sources_and_provider_custody ... ok
+test adapters::persistence::meetings::tests::phase_two::meeting_manual_dispatch_final_local_refusal_is_distinct_from_unknown_create ... ok
+test adapters::persistence::meetings::tests::phase_two::meeting_manual_dispatch_http_competing_claimants_and_definitive_noncreation ... ok
+test adapters::persistence::meetings::tests::phase_two::meeting_manual_dispatch_requester_leave_keeps_quota_until_confirmed_exit ... ok
+test adapters::persistence::meetings::tests::phase_two::meeting_manual_dispatch_observed_absence_settles_original_execution_while_closing ... ok
+test adapters::persistence::meetings::tests::phase_two::meeting_manual_dispatch_stop_hides_sessions_from_posting_peer_and_admin ... ok
+test adapters::persistence::meetings::tests::receipts::meeting_provider_webhook_host_denial_and_empty_call_registry_close_capture ... ok
+test adapters::persistence::meetings::tests::receipts::meeting_provider_webhook_signed_early_replay_conflict_and_competing_fences ... ok
+test adapters::persistence::meetings::tests::phase_two::meeting_manual_dispatch_source_epoch_fences_signed_and_polled_ready_before_drain ... ok
+test adapters::persistence::meetings::tests::receipts::meeting_provider_webhook_signed_foreign_account_and_late_success_cannot_schedule_retrieval ... ok
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_audit_refuses_direct_dml_and_rolls_back_with_transition ... ok
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_drained_meeting_releases_parent_teardown_with_historical_audit ... ok
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_meeting_custody_rotates_scoped_secrets_and_guards_parent_deletion ... ok
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_rejects_nonwinning_manifest_and_unverified_optional_audio ... ok
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_rejects_null_combinations_cross_scope_and_invalid_edges ... ok
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_sibling_thread_and_unverified_object_cannot_be_committed ... ok
+test adapters::persistence::meetings::tests::receipts::meeting_provider_webhook_slow_bodies_are_isolated_by_account_and_release_on_timeout ... ok
+test adapters::persistence::transport::cross_transport_tests::meeting_manual_dispatch_signed_slack_keeps_exact_ingress_and_redacts_replies ... ok
+test adapters::storage::gcs::meeting_deletion_tests::meeting_domain_and_schema_gcs_private_delete_distinguishes_confirmed_absence_and_failure ... ok
+test adapters::storage::gcs::tests::meeting_in_person_capture_gcs_sends_conditional_metadata_then_exact_private_media ... ok
+test adapters::storage::gcs::tests::meeting_in_person_capture_gcs_terminal_response_fences_the_exact_upload ... ok
+test adapters::storage::gcs::tests::meeting_in_person_capture_gcs_validates_exact_resumable_location ... ok
+test application::integrations::tests::integration_contract_unknown_registry_and_method_schema_mismatch_fail_closed ... ok
+test domain::entities::meeting::state_matrix_tests::meeting_domain_and_schema_state_graph_is_monotone_and_source_specific ... ok
+test domain::entities::meeting::tests::meeting_domain_and_schema_url_targets_and_redacted_round_trip ... ok
+test infra::config::meeting_stt_config_tests::meeting_stt_driver_config_disables_absence_and_refuses_partial_or_unsafe_profiles ... ok
+test adapters::persistence::transport::cross_transport_tests::workplace_messaging_multi_transport_mirroring_without_echo_loops ... ok
+
+test result: ok. 65 passed; 0 failed; 0 ignored; 0 measured; 6491 filtered out; finished in 76.43s
+

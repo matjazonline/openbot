@@ -331,6 +331,19 @@ pub static OPERATIONS: &[OperationSpec] = &[
         "Delete exact tagged IDs in an owned namespace"
     ),
     op!(
+        "admin.sources.meeting.erase",
+        Admin,
+        Post,
+        "/admin/v1/sources/meeting/erase",
+        None,
+        None,
+        Standard,
+        true,
+        EraseMeetingRequest,
+        EraseMeetingReceipt,
+        "Erase one platform meeting source and its attributed copies"
+    ),
+    op!(
         "admin.tenants.create",
         Admin,
         Post,

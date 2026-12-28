@@ -117,6 +117,7 @@ pub enum AdmissionClaim {
     RoomTurn(super::room_turns::TurnClaim),
     /// An external webhook or change-watcher trigger admission carrying its atomic quota fence.
     ExternalTrigger(super::trigger_admission::ExternalTriggerClaim),
+    Meeting(Box<crate::application::meetings::publication::BindingSelection>),
 }
 
 /// Input validated against the pinned bundle and aggregate input/parameter bound.

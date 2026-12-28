@@ -1,0 +1,8 @@
+
+running 3 tests
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_fences_live_writer_replays_start_and_preserves_a_second_capture ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_erases_private_exports_and_replays_receipt ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_private_export_revoked_after_storage ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 6599 filtered out; finished in 8.28s
+

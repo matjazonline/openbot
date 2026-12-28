@@ -9,6 +9,7 @@ use super::registry::ToolContract;
 use crate::application::agent::{ActionEffect, ActionRecovery, AgentKey, ApprovedActionPolicy};
 use crate::domain::workflow::{CompanyId, ResourceName, TypeName, VersionId};
 use serde_json::json;
+use std::sync::OnceLock;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,9 +26,10 @@ pub enum Fixture {
     RoleLeadResponse,
     RoleSponsorApproval,
     GoalPlanApproveDispatch,
+    MeetingFollowupReview,
 }
 
-pub const ALL: [Fixture; 11] = [
+pub const ALL: [Fixture; 12] = [
     Fixture::ReviewedSupport,
     Fixture::AutonomousResponse,
     Fixture::TriageRouting,
@@ -39,6 +41,7 @@ pub const ALL: [Fixture; 11] = [
     Fixture::RoleLeadResponse,
     Fixture::RoleSponsorApproval,
     Fixture::GoalPlanApproveDispatch,
+    Fixture::MeetingFollowupReview,
 ];
 
 impl Fixture {
@@ -52,6 +55,16 @@ impl Fixture {
             Self::McpLookup => include_str!("mcp-lookup.yaml"),
             Self::ReviewFeedbackSuccessor => include_str!("review-feedback-successor.yaml"),
             Self::DepartmentLead => include_str!("department-lead.yaml"),
+            Self::MeetingFollowupReview => {
+                static SOURCE: OnceLock<String> = OnceLock::new();
+                SOURCE.get_or_init(|| {
+                    let sample: serde_json::Value = serde_json::from_str(include_str!(
+                        "../../../../samples/meeting-followup-review.json"
+                    ))
+                    .expect("shipped meeting sample JSON");
+                    sample["source"].to_string()
+                })
+            }
             Self::RoleLeadResponse => include_str!("../templates/role-lead-response.yaml"),
             Self::RoleSponsorApproval => include_str!("role-sponsor-approval.yaml"),
             Self::GoalPlanApproveDispatch => {
@@ -73,6 +86,7 @@ impl Fixture {
             Self::RoleLeadResponse => 109,
             Self::RoleSponsorApproval => 110,
             Self::GoalPlanApproveDispatch => 111,
+            Self::MeetingFollowupReview => 112,
         };
         VersionId::new(Uuid::from_u128(suffix))
     }
@@ -93,6 +107,7 @@ impl Fixture {
             | Self::HumanRevisionRound
             | Self::ReviewFeedbackSuccessor
             | Self::TriageRouting
+            | Self::MeetingFollowupReview
             | Self::DepartmentLead => agent_snapshots(self, company),
             Self::McpLookup => DependencySnapshots {
                 google_tools: vec![],
@@ -109,7 +124,9 @@ fn name(value: &str) -> TypeName {
 
 fn agent_snapshots(fixture: Fixture, company: CompanyId) -> DependencySnapshots {
     let steps: &[(&str, AgentUseMode)] = match fixture {
-        Fixture::ReviewedSupport => &[("draft", AgentUseMode::Tools)],
+        Fixture::ReviewedSupport | Fixture::MeetingFollowupReview => {
+            &[("draft", AgentUseMode::Tools)]
+        }
         Fixture::AutonomousResponse => &[("draft", AgentUseMode::Tools)],
         Fixture::TriageRouting => &[("classify", AgentUseMode::ModelOnly)],
         Fixture::HumanRevisionRound => &[("draft", AgentUseMode::Tools)],
@@ -126,6 +143,7 @@ fn agent_snapshots(fixture: Fixture, company: CompanyId) -> DependencySnapshots 
     };
     let key = match fixture {
         Fixture::DepartmentLead => "lead",
+        Fixture::MeetingFollowupReview => "meeting-draft",
         _ => "assistant",
     };
     DependencySnapshots {
@@ -146,17 +164,21 @@ fn agent_snapshots(fixture: Fixture, company: CompanyId) -> DependencySnapshots 
                     .collect(),
             }]
         },
-        tools: vec![ToolSnapshot {
-            workflow: None,
-            company_id: company,
-            contract: ToolContract {
-                name: name("knowledge.search"),
-                connection: None,
-                input_schema: json!({"type":"object","properties":{"query":{"type":"string"}},"required":["query"],"additionalProperties":false}),
-                output_schema: json!({"type":"array","items":{"type":"string"},"maxItems":10}),
-            },
-            policy: read_policy(),
-        }],
+        tools: if fixture == Fixture::MeetingFollowupReview {
+            Vec::new()
+        } else {
+            vec![ToolSnapshot {
+                workflow: None,
+                company_id: company,
+                contract: ToolContract {
+                    name: name("knowledge.search"),
+                    connection: None,
+                    input_schema: json!({"type":"object","properties":{"query":{"type":"string"}},"required":["query"],"additionalProperties":false}),
+                    output_schema: json!({"type":"array","items":{"type":"string"},"maxItems":10}),
+                },
+                policy: read_policy(),
+            }]
+        },
     }
 }
 

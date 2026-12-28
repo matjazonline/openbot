@@ -8,11 +8,18 @@ use super::{
     worker::WorkflowHandler,
 };
 use crate::app_error::{AppError, AppResult};
+use crate::application::meetings::{
+    ports::MAX_TRANSCRIPT_BYTES,
+    ports::MeetingObjectStorage,
+    transcript::excerpt,
+    transcription::{ExportEntry, verify_private},
+};
 use crate::domain::workflow::{FailureClass, FailureCode, RetrySafety, StepFailure};
 use crate::entities::message::{MessageAudience, MessageRole, ThreadEntryKind};
 use async_trait::async_trait;
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::{Value, json};
+use std::sync::Arc;
 use uuid::Uuid;
 
 pub const KIND: &str = "context.history";
@@ -20,6 +27,9 @@ pub const KIND: &str = "context.history";
 pub const MAX_HISTORY_ITEMS: usize = 256;
 /// The registry's text bound, in characters; longer bodies are cut and marked.
 pub const MAX_HISTORY_TEXT: usize = 16_384;
+const MAX_MEETING_HISTORY_READS: usize = 4;
+const MAX_MEETING_HISTORY_BYTES: usize = 2 * MAX_TRANSCRIPT_BYTES;
+const MAX_MEETING_HEADER_BYTES: usize = 4096;
 
 pub struct HistoryMessage {
     pub message_id: Uuid,
@@ -30,6 +40,13 @@ pub struct HistoryMessage {
     pub author: String,
     pub subject: String,
     pub body: String,
+    pub meeting: Option<HistoryPublication>,
+}
+
+pub struct HistoryPublication {
+    pub object: ExportEntry,
+    pub attachment_sha256: String,
+    pub truncated: bool,
 }
 
 /// The admission snapshot read for one claimed `context.history` step.
@@ -39,6 +56,7 @@ pub struct FrozenHistory {
     pub newest: Vec<HistoryMessage>,
     /// Every eligible member of the snapshot (internal notes are never eligible).
     pub eligible: u64,
+    pub guarded: bool,
 }
 
 #[async_trait]
@@ -46,6 +64,7 @@ pub trait WorkflowHistory: Send + Sync {
     /// The claimed step's frozen `max_tokens` and the run's frozen thread history. A
     /// malformed stored message is `BadRequest`; nothing outside the run is read.
     async fn frozen_history(&self, claim: &ClaimedWorkflow) -> AppResult<FrozenHistory>;
+    async fn confirm_history(&self, claim: &ClaimedWorkflow) -> AppResult<()>;
 }
 
 fn cut(text: &str) -> (String, bool) {
@@ -57,7 +76,7 @@ fn cut(text: &str) -> (String, bool) {
 
 fn item(message: &HistoryMessage) -> Value {
     let (body, truncated) = cut(&message.body);
-    json!({
+    let mut result = json!({
         "message_id": message.message_id.to_string(),
         "at": message.at.to_rfc3339_opts(SecondsFormat::Micros, true),
         "role": message.role.as_str(),
@@ -67,7 +86,15 @@ fn item(message: &HistoryMessage) -> Value {
         "subject": cut(&message.subject).0,
         "body": body,
         "truncated": truncated,
-    })
+    });
+    if let Some(meeting) = &message.meeting {
+        result["transcript_attachment_ref"] = json!({
+            "message_id": message.message_id,
+            "sha256": meeting.attachment_sha256,
+        });
+        result["truncated"] = json!(truncated || meeting.truncated);
+    }
+    result
 }
 
 fn size(value: &Value) -> AppResult<u64> {
@@ -107,12 +134,63 @@ pub fn select(history: &FrozenHistory, max_result_bytes: usize) -> AppResult<Val
 /// The `context.history` handler: one read, no model call and no effect.
 pub struct WorkflowHistoryRuntime<P> {
     port: P,
+    storage: Option<Arc<dyn MeetingObjectStorage>>,
 }
 
 impl<P: WorkflowHistory> WorkflowHistoryRuntime<P> {
     pub fn new(port: P) -> Self {
-        Self { port }
+        Self {
+            port,
+            storage: None,
+        }
     }
+
+    pub fn with_meeting_storage(mut self, storage: Option<Arc<dyn MeetingObjectStorage>>) -> Self {
+        self.storage = storage;
+        self
+    }
+
+    async fn read(&self, claim: &ClaimedWorkflow) -> AppResult<Value> {
+        let mut history = self.port.frozen_history(claim).await?;
+        let mut reads = 0;
+        let mut bytes = 0_usize;
+        for message in &mut history.newest {
+            let Some(meeting) = &mut message.meeting else {
+                continue;
+            };
+            let size = meeting.object.descriptor.size;
+            if reads >= MAX_MEETING_HISTORY_READS
+                || size > MAX_TRANSCRIPT_BYTES
+                || size > MAX_MEETING_HISTORY_BYTES - bytes
+            {
+                meeting.truncated = true;
+                continue;
+            }
+            let storage = self.storage.as_ref().ok_or_else(unavailable)?;
+            let bytes_read = verify_private(storage.as_ref(), &meeting.object)
+                .await
+                .map_err(|_| unavailable())?;
+            let (excerpt, clipped) = excerpt(&bytes_read)
+                .map_err(|_| AppError::BadRequest("Invalid meeting artifact.".into()))?;
+            let bound = message
+                .body
+                .floor_char_boundary(MAX_MEETING_HEADER_BYTES.min(message.body.len()));
+            meeting.truncated = clipped || bound < message.body.len();
+            message.body.truncate(bound);
+            message.body.push_str("\n\n");
+            message.body.push_str(&excerpt);
+            reads += 1;
+            bytes += size;
+        }
+        if history.guarded {
+            self.port.confirm_history(claim).await?;
+        }
+        select(&history, claim.max_result_bytes)
+    }
+}
+
+fn unavailable() -> AppError {
+    AppError::ServiceUnavailable("Meeting transcript could not be verified.".into())
 }
 
 #[async_trait]
@@ -126,10 +204,7 @@ impl<P: WorkflowHistory> WorkflowHandler for WorkflowHistoryRuntime<P> {
         _: &WorkflowStepKind,
         claim: &ClaimedWorkflow,
     ) -> WorkflowHandlerOutcome {
-        let result = match self.port.frozen_history(claim).await {
-            Ok(history) => select(&history, claim.max_result_bytes),
-            Err(error) => Err(error),
-        };
+        let result = self.read(claim).await;
         WorkflowHandlerOutcome::Completed(result.map_err(|error| failure(&error)))
     }
 }

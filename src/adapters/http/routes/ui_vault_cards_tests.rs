@@ -146,6 +146,7 @@ impl CardTestEnv {
         let engine = WorkflowEngine::new(
             p,
             WorkflowEngineSetup {
+                meeting_storage: None,
                 integrations: integrations.clone(),
                 config,
                 composer: DeliveryComposer::new(
@@ -941,6 +942,7 @@ async fn connect_card_resume_enforces_proposal_binding_private_desk_isolation_ui
     let engine = WorkflowEngine::new(
         p,
         WorkflowEngineSetup {
+            meeting_storage: None,
             integrations: integrations.clone(),
             config: &fixture.config,
             composer: DeliveryComposer::new(

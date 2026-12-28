@@ -1,4 +1,5 @@
 pub mod guard;
+pub mod meetings;
 pub mod resend_api;
 pub mod sendgrid;
 pub mod slack;
@@ -15,6 +16,7 @@ use crate::adapters::http::app_state::AppState;
 
 pub fn router() -> Router<AppState> {
     Router::new()
+        .merge(meetings::router())
         .merge(resend_api::router())
         .merge(sendgrid::router())
         .merge(slack::router())

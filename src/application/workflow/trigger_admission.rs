@@ -606,7 +606,9 @@ fn build_admit_request(
             watcher_id: ChangeWatcherId::new(request.trigger_row_id),
             poll_id: ChangeWatchPollId::new(request.firing_id),
         },
-        WorkflowTriggerKind::Message | WorkflowTriggerKind::Schedule => {
+        WorkflowTriggerKind::Message
+        | WorkflowTriggerKind::Schedule
+        | WorkflowTriggerKind::MeetingCompleted => {
             return Err(AppError::BadRequest(
                 "External trigger admission requires webhook or change_watch trigger kind".into(),
             ));
@@ -853,5 +855,100 @@ mod tests {
                 &[(WorkflowTriggerKind::Webhook, row_id, expected_code)]
             );
         }
+    }
+}
+
+#[async_trait]
+impl<A, S, P> crate::application::meetings::publication::MeetingWorkflowAdmission
+    for TriggerAdmissionService<A, S, P>
+where
+    A: WorkflowAdmitter,
+    S: ExternalTriggerAdmissionStore,
+    P: CompanyExecutionPolicy,
+{
+    async fn admit_meeting_selection(
+        &self,
+        selection: &crate::application::meetings::publication::BindingSelection,
+        policy: &dyn crate::application::meetings::ports::MeetingEgressPolicy,
+    ) -> AppResult<crate::application::meetings::publication::BindingOutcome> {
+        self.admit_meeting(selection, policy).await
+    }
+}
+
+impl<A, S, P> TriggerAdmissionService<A, S, P>
+where
+    A: WorkflowAdmitter,
+    S: ExternalTriggerAdmissionStore,
+    P: CompanyExecutionPolicy,
+{
+    pub async fn admit_meeting(
+        &self,
+        selection: &crate::application::meetings::publication::BindingSelection,
+        policy: &dyn crate::application::meetings::ports::MeetingEgressPolicy,
+    ) -> AppResult<crate::application::meetings::publication::BindingOutcome> {
+        use crate::{
+            application::meetings::{ports::MeetingEffect, publication::BindingOutcome},
+            entities::{address::AddressTarget, message::CanonicalMessageId},
+        };
+        let company = selection.claim.meeting.company;
+        let meeting = selection.claim.meeting.session;
+        let generation = selection.claim.generation;
+        let trigger = TriggerRef::new(
+            company,
+            TriggerId::new(selection.message),
+            TriggerSource::MeetingCompleted {
+                meeting_id: meeting,
+                generation,
+                message_id: CanonicalMessageId::new(selection.message),
+            },
+        )
+        .map_err(|error| AppError::BadRequest(error.to_string()))?;
+        let request = AdmitWorkflowRequest {
+            selection: None,
+            history_session: None,
+            company_id: company,
+            actor: WorkflowActor::authenticated(selection.run_as)?,
+            association: RelatedAssociation::Thread {
+                target: AddressTarget::Desk(selection.channel),
+                thread_id: super::RelatedThreadId::new(selection.thread),
+            },
+            trigger,
+            correlation_id: CorrelationId::new(),
+            binding_id: selection.binding,
+            idempotency_key: IdempotencyKey::parse(format!(
+                "meeting.completed:{}:{}",
+                meeting.as_uuid(),
+                selection.binding.as_uuid()
+            ))?,
+            input: serde_json::json!({"meeting_session_id":meeting.as_uuid(),"publication_generation":generation}),
+            rerun_of: None,
+            delivery_policy: DeliveryPolicy::Deliver,
+            expected_binding_revision: Some(selection.revision),
+            admission_claim: Some(AdmissionClaim::Meeting(Box::new(selection.clone()))),
+        };
+        match policy.allows(company, MeetingEffect::PublishWorkflow).await {
+            Ok(true) => {}
+            Ok(false) => return Ok(BindingOutcome::Refused("meeting_policy_denied")),
+            Err(_) => return Ok(BindingOutcome::Retry("meeting_policy_unavailable")),
+        }
+        Ok(
+            match classify_external_result(self.admitter.admit(request).await) {
+                ExternalClassified::Admitted(run) => {
+                    if let Some(admitted) = &self.admitted {
+                        admitted.notify_waiters();
+                    }
+                    BindingOutcome::Admitted(run)
+                }
+                ExternalClassified::Stale | ExternalClassified::NotFound => {
+                    BindingOutcome::Refused("meeting_binding_stale")
+                }
+                ExternalClassified::Refused(reason) => BindingOutcome::Refused(reason.code()),
+                ExternalClassified::RoleRefused(reason) => {
+                    BindingOutcome::Refused(reason.kind.code())
+                }
+                ExternalClassified::Deferred(reason) => BindingOutcome::Retry(reason.code()),
+                ExternalClassified::Transient => BindingOutcome::Retry("meeting_admission_retry"),
+            },
+        )
     }
 }

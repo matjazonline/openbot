@@ -1,0 +1,212 @@
+{
+  "version": 1,
+  "round": "MB-P03-B1-R1",
+  "artifact": "4c5695a07bf94594bfaa93628ef0f3871e757881785ad16673c5781e4ce695c6",
+  "checks": [
+    {
+      "criteria": [
+        "03A",
+        "MB-P03-B1-F02",
+        "MB-P03-B1-F05",
+        "MB-C001"
+      ],
+      "command": "export TEST_DATABASE_URL=postgresql://mh@127.0.0.1:32768/mb08_p03_r1_final_tests\ntarget/debug/deps/open_bots-f19da6bbfe8ce47d \\\n  meeting_transcript_store_ meeting_in_person_transcription_ meeting_workflow_ \\\n  meeting_domain_and_schema_ meeting_calendar_sync_ meeting_manual_dispatch_ \\\n  meeting_in_person_capture_ meeting_provider_webhook_ meeting_stt_driver_ \\\n  test_context_only_quiet_mode_ingestion room_authorization_ingest_admits_the_roster_only \\\n  workflow_trigger_kind_and_external_enums_round_trip trigger_admission_spine_unit_ \\\n  workflow_fixtures_ workflow_storage_restores_all_frozen_fixtures_and_child_identity \\\n  vault_authoring_gmail_mcp_examples_use_reviewed_tools_and_stop_without_scripts \\\n  blueprint_binding_resources_ blueprint_procedure_optional_http_plan_preserves_or_removes_exact_named_resources \\\n  workflow_authoring_optional_http_resource_preview_and_binding_form_agree \\\n  workflow_http_real_publication_admission_receipt_restart_and_competitors \\\n  workflow_http_remote_failure_remains_unknown_without_second_entry \\\n  workflow_cutover_http_historical_evidence_never_authorizes_an_extra_effect \\\n  workflow_action_reconciliation_runtime_supported_positive_veto_then_genuine_valid_receipt \\\n  workflow_action_reconciliation_snapshot_binding_late_actual_receipt_same_coverage_revision \\\n  workflow_message_delivery_duplicate_callback_adds_no_event \\\n  workflow_message_delivery_reaper_locks_parents_and_marks_started_requests_unknown \\\n  workflow_message_reconcile_applied_on_a_live_run_resumes_after_every_destination \\\n  workflow_decision_timeout_error_route_successor_receives_null \\\n  workflow_decision_submit_competes_with_timeout \\\n  memory_capture_an_accepted_private_session_exchange_is_captured_for_its_creator \\\n  agent_history_level_history_reader_rechecks_demotion_and_inflight_raise_after_payload_fetch \\\n  adapters::protocols::email::egress::tests:: \\\n  workflow_authoring_optional_http_form_saves_only_the_required_connection \\\n  a_resource_that_is_not_ready_is_refused_as_such_on_create_configure_and_activate \\\n  unit_resource_selection_binding_form_shows_the_out_of_reach_refusal \\\n  --test-threads=3",
+      "fixture": "PG18.6 isolated fixture, authenticated webhook, native local HTTP provider and resumable bucket stand-in. Verify manifest SHA-256, exact MIME/length, checked storage bytes, no early purge, partial acknowledgement and failed commit replay, measured-file one-millisecond bounds and independent cap controls.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P03-B1-R1-targeted.txt",
+          "sha256": "763f0eca142ff353a9653a081ecffb7b682b8bbc7bbc952bea35ff71762c980b"
+        },
+        {
+          "path": "logs/MB-P03-B1-R1-targeted-command.txt",
+          "sha256": "cdcd29765fbbdf9822958bcf58effb4381770c8fe2913ece49a79cd7e14c72a7"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "03B",
+        "MB-P03-B1-F03",
+        "MB-P03-B1-F04"
+      ],
+      "command": "export TEST_DATABASE_URL=postgresql://mh@127.0.0.1:32768/mb08_p03_r1_final_tests\ntarget/debug/deps/open_bots-f19da6bbfe8ce47d \\\n  meeting_transcript_store_ meeting_in_person_transcription_ meeting_workflow_ \\\n  meeting_domain_and_schema_ meeting_calendar_sync_ meeting_manual_dispatch_ \\\n  meeting_in_person_capture_ meeting_provider_webhook_ meeting_stt_driver_ \\\n  test_context_only_quiet_mode_ingestion room_authorization_ingest_admits_the_roster_only \\\n  workflow_trigger_kind_and_external_enums_round_trip trigger_admission_spine_unit_ \\\n  workflow_fixtures_ workflow_storage_restores_all_frozen_fixtures_and_child_identity \\\n  vault_authoring_gmail_mcp_examples_use_reviewed_tools_and_stop_without_scripts \\\n  blueprint_binding_resources_ blueprint_procedure_optional_http_plan_preserves_or_removes_exact_named_resources \\\n  workflow_authoring_optional_http_resource_preview_and_binding_form_agree \\\n  workflow_http_real_publication_admission_receipt_restart_and_competitors \\\n  workflow_http_remote_failure_remains_unknown_without_second_entry \\\n  workflow_cutover_http_historical_evidence_never_authorizes_an_extra_effect \\\n  workflow_action_reconciliation_runtime_supported_positive_veto_then_genuine_valid_receipt \\\n  workflow_action_reconciliation_snapshot_binding_late_actual_receipt_same_coverage_revision \\\n  workflow_message_delivery_duplicate_callback_adds_no_event \\\n  workflow_message_delivery_reaper_locks_parents_and_marks_started_requests_unknown \\\n  workflow_message_reconcile_applied_on_a_live_run_resumes_after_every_destination \\\n  workflow_decision_timeout_error_route_successor_receives_null \\\n  workflow_decision_submit_competes_with_timeout \\\n  memory_capture_an_accepted_private_session_exchange_is_captured_for_its_creator \\\n  agent_history_level_history_reader_rechecks_demotion_and_inflight_raise_after_payload_fetch \\\n  adapters::protocols::email::egress::tests:: \\\n  workflow_authoring_optional_http_form_saves_only_the_required_connection \\\n  a_resource_that_is_not_ready_is_refused_as_such_on_create_configure_and_activate \\\n  unit_resource_selection_binding_form_shows_the_out_of_reach_refusal \\\n  --test-threads=3",
+      "fixture": "PG18.6 production canonical thread and workflow publishers with real claimants, rollback of first job, revocation after selection, two live bindings and verified use-time projections. Desk publication and current meeting-policy denial/unavailability at network and admission. Room evidence has its own replay entry.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P03-B1-R1-targeted.txt",
+          "sha256": "763f0eca142ff353a9653a081ecffb7b682b8bbc7bbc952bea35ff71762c980b"
+        },
+        {
+          "path": "logs/MB-P03-B1-R1-targeted-command.txt",
+          "sha256": "cdcd29765fbbdf9822958bcf58effb4381770c8fe2913ece49a79cd7e14c72a7"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "03C",
+        "MB-P03-B1-F01",
+        "MB-P03-B1-F02",
+        "MB-P03-B1-F06",
+        "MB-C001"
+      ],
+      "command": "export TEST_DATABASE_URL=postgresql://mh@127.0.0.1:32768/mb08_p03_r1_final_tests\ntarget/debug/deps/open_bots-f19da6bbfe8ce47d \\\n  meeting_transcript_store_ meeting_in_person_transcription_ meeting_workflow_ \\\n  meeting_domain_and_schema_ meeting_calendar_sync_ meeting_manual_dispatch_ \\\n  meeting_in_person_capture_ meeting_provider_webhook_ meeting_stt_driver_ \\\n  test_context_only_quiet_mode_ingestion room_authorization_ingest_admits_the_roster_only \\\n  workflow_trigger_kind_and_external_enums_round_trip trigger_admission_spine_unit_ \\\n  workflow_fixtures_ workflow_storage_restores_all_frozen_fixtures_and_child_identity \\\n  vault_authoring_gmail_mcp_examples_use_reviewed_tools_and_stop_without_scripts \\\n  blueprint_binding_resources_ blueprint_procedure_optional_http_plan_preserves_or_removes_exact_named_resources \\\n  workflow_authoring_optional_http_resource_preview_and_binding_form_agree \\\n  workflow_http_real_publication_admission_receipt_restart_and_competitors \\\n  workflow_http_remote_failure_remains_unknown_without_second_entry \\\n  workflow_cutover_http_historical_evidence_never_authorizes_an_extra_effect \\\n  workflow_action_reconciliation_runtime_supported_positive_veto_then_genuine_valid_receipt \\\n  workflow_action_reconciliation_snapshot_binding_late_actual_receipt_same_coverage_revision \\\n  workflow_message_delivery_duplicate_callback_adds_no_event \\\n  workflow_message_delivery_reaper_locks_parents_and_marks_started_requests_unknown \\\n  workflow_message_reconcile_applied_on_a_live_run_resumes_after_every_destination \\\n  workflow_decision_timeout_error_route_successor_receives_null \\\n  workflow_decision_submit_competes_with_timeout \\\n  memory_capture_an_accepted_private_session_exchange_is_captured_for_its_creator \\\n  agent_history_level_history_reader_rechecks_demotion_and_inflight_raise_after_payload_fetch \\\n  adapters::protocols::email::egress::tests:: \\\n  workflow_authoring_optional_http_form_saves_only_the_required_connection \\\n  a_resource_that_is_not_ready_is_refused_as_such_on_create_configure_and_activate \\\n  unit_resource_selection_binding_form_shows_the_out_of_reach_refusal \\\n  --test-threads=3",
+      "fixture": "PG18.6, actual microphone and file routes, native loopback STT and resumable bucket stand-in. Competing claimants, pinned endpoint drift, lost lease and actual deletion fence with delayed STT, poison work and healthy tenant, retained/expired/corrupt audio, detached writer and concurrent export.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P03-B1-R1-targeted.txt",
+          "sha256": "763f0eca142ff353a9653a081ecffb7b682b8bbc7bbc952bea35ff71762c980b"
+        },
+        {
+          "path": "logs/MB-P03-B1-R1-targeted-command.txt",
+          "sha256": "cdcd29765fbbdf9822958bcf58effb4381770c8fe2913ece49a79cd7e14c72a7"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "03B follow-up workflow",
+        "MB-P03-B1-F07",
+        "MB-P03-B1-F08",
+        "MB-P03-B1-D1 r5"
+      ],
+      "command": "export TEST_DATABASE_URL=postgresql://mh@127.0.0.1:32768/mb08_p03_r1_final_tests\ntarget/debug/deps/open_bots-f19da6bbfe8ce47d \\\n  meeting_transcript_store_ meeting_in_person_transcription_ meeting_workflow_ \\\n  meeting_domain_and_schema_ meeting_calendar_sync_ meeting_manual_dispatch_ \\\n  meeting_in_person_capture_ meeting_provider_webhook_ meeting_stt_driver_ \\\n  test_context_only_quiet_mode_ingestion room_authorization_ingest_admits_the_roster_only \\\n  workflow_trigger_kind_and_external_enums_round_trip trigger_admission_spine_unit_ \\\n  workflow_fixtures_ workflow_storage_restores_all_frozen_fixtures_and_child_identity \\\n  vault_authoring_gmail_mcp_examples_use_reviewed_tools_and_stop_without_scripts \\\n  blueprint_binding_resources_ blueprint_procedure_optional_http_plan_preserves_or_removes_exact_named_resources \\\n  workflow_authoring_optional_http_resource_preview_and_binding_form_agree \\\n  workflow_http_real_publication_admission_receipt_restart_and_competitors \\\n  workflow_http_remote_failure_remains_unknown_without_second_entry \\\n  workflow_cutover_http_historical_evidence_never_authorizes_an_extra_effect \\\n  workflow_action_reconciliation_runtime_supported_positive_veto_then_genuine_valid_receipt \\\n  workflow_action_reconciliation_snapshot_binding_late_actual_receipt_same_coverage_revision \\\n  workflow_message_delivery_duplicate_callback_adds_no_event \\\n  workflow_message_delivery_reaper_locks_parents_and_marks_started_requests_unknown \\\n  workflow_message_reconcile_applied_on_a_live_run_resumes_after_every_destination \\\n  workflow_decision_timeout_error_route_successor_receives_null \\\n  workflow_decision_submit_competes_with_timeout \\\n  memory_capture_an_accepted_private_session_exchange_is_captured_for_its_creator \\\n  agent_history_level_history_reader_rechecks_demotion_and_inflight_raise_after_payload_fetch \\\n  adapters::protocols::email::egress::tests:: \\\n  workflow_authoring_optional_http_form_saves_only_the_required_connection \\\n  a_resource_that_is_not_ready_is_refused_as_such_on_create_configure_and_activate \\\n  unit_resource_selection_binding_form_shows_the_out_of_reach_refusal \\\n  --test-threads=3",
+      "fixture": "Literal JSON compiler and frozen restore, sample runner with both meeting sources, live PG handoff, workflow worker, controlled model and HTTP peers, actual human/business decision and checked mail enqueue. Missing/authorized/ambiguous CRM and tool-free preparation controls. Blueprint plan and authoring projection tests.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P03-B1-R1-targeted.txt",
+          "sha256": "763f0eca142ff353a9653a081ecffb7b682b8bbc7bbc952bea35ff71762c980b"
+        },
+        {
+          "path": "logs/MB-P03-B1-R1-targeted-command.txt",
+          "sha256": "cdcd29765fbbdf9822958bcf58effb4381770c8fe2913ece49a79cd7e14c72a7"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Protected scope, decisions, receipts and shared spine regressions"
+      ],
+      "command": "export TEST_DATABASE_URL=postgresql://mh@127.0.0.1:32768/mb08_p03_r1_final_tests\ntarget/debug/deps/open_bots-f19da6bbfe8ce47d \\\n  meeting_transcript_store_ meeting_in_person_transcription_ meeting_workflow_ \\\n  meeting_domain_and_schema_ meeting_calendar_sync_ meeting_manual_dispatch_ \\\n  meeting_in_person_capture_ meeting_provider_webhook_ meeting_stt_driver_ \\\n  test_context_only_quiet_mode_ingestion room_authorization_ingest_admits_the_roster_only \\\n  workflow_trigger_kind_and_external_enums_round_trip trigger_admission_spine_unit_ \\\n  workflow_fixtures_ workflow_storage_restores_all_frozen_fixtures_and_child_identity \\\n  vault_authoring_gmail_mcp_examples_use_reviewed_tools_and_stop_without_scripts \\\n  blueprint_binding_resources_ blueprint_procedure_optional_http_plan_preserves_or_removes_exact_named_resources \\\n  workflow_authoring_optional_http_resource_preview_and_binding_form_agree \\\n  workflow_http_real_publication_admission_receipt_restart_and_competitors \\\n  workflow_http_remote_failure_remains_unknown_without_second_entry \\\n  workflow_cutover_http_historical_evidence_never_authorizes_an_extra_effect \\\n  workflow_action_reconciliation_runtime_supported_positive_veto_then_genuine_valid_receipt \\\n  workflow_action_reconciliation_snapshot_binding_late_actual_receipt_same_coverage_revision \\\n  workflow_message_delivery_duplicate_callback_adds_no_event \\\n  workflow_message_delivery_reaper_locks_parents_and_marks_started_requests_unknown \\\n  workflow_message_reconcile_applied_on_a_live_run_resumes_after_every_destination \\\n  workflow_decision_timeout_error_route_successor_receives_null \\\n  workflow_decision_submit_competes_with_timeout \\\n  memory_capture_an_accepted_private_session_exchange_is_captured_for_its_creator \\\n  agent_history_level_history_reader_rechecks_demotion_and_inflight_raise_after_payload_fetch \\\n  adapters::protocols::email::egress::tests:: \\\n  workflow_authoring_optional_http_form_saves_only_the_required_connection \\\n  a_resource_that_is_not_ready_is_refused_as_such_on_create_configure_and_activate \\\n  unit_resource_selection_binding_form_shows_the_out_of_reach_refusal \\\n  --test-threads=3",
+      "fixture": "Isolated and scoped PostgreSQL fixtures, authorized workflow and current room roster, scripted authoritative receipt and model evidence. Normal workflow authorization and history remain exercised alongside the meeting-specific cases.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P03-B1-R1-targeted.txt",
+          "sha256": "763f0eca142ff353a9653a081ecffb7b682b8bbc7bbc952bea35ff71762c980b"
+        },
+        {
+          "path": "logs/MB-P03-B1-R1-targeted-command.txt",
+          "sha256": "cdcd29765fbbdf9822958bcf58effb4381770c8fe2913ece49a79cd7e14c72a7"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "03B Room roster projection",
+        "MB-P03-B1-F03",
+        "MB-P03-B1-F08 direct form"
+      ],
+      "command": "export TEST_DATABASE_URL=postgresql://mh@127.0.0.1:32768/mb08_p03_r1_assertions\ncargo test --locked --offline --lib -- \\\n  meeting_workflow_handoff_room_is_quiet_and_roster_removal_revokes_header \\\n  workflow_authoring_optional_http_form_saves_only_the_required_connection \\\n  workflow_authoring_optional_http_resource_preview_and_binding_form_agree \\\n  a_resource_that_is_not_ready_is_refused_as_such_on_create_configure_and_activate \\\n  unit_resource_selection_binding_form_shows_the_out_of_reach_refusal \\\n  --test-threads=2",
+      "fixture": "Fresh PG18.6. Classified authenticated Room publication retains a generic restricted row after the owner's roster removal with no protected subject, body, or attachment. Real authoring form refuses missing required, undeclared and out-of-scope assignments, saves the ready required HTTP resource alone and activates its binding.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P03-B1-R1-assertion-replay.txt",
+          "sha256": "adb9276d4971c06552127186005d3589bc597a48a43d98367772f76a78e76f1e"
+        },
+        {
+          "path": "logs/MB-P03-B1-R1-assertion-command.txt",
+          "sha256": "429577630916d3648d4d55e007994866c731de3ca86410afc6cdaa0ac984e04d"
+        },
+        {
+          "path": "logs/MB-P03-B1-R1-targeted.txt",
+          "sha256": "763f0eca142ff353a9653a081ecffb7b682b8bbc7bbc952bea35ff71762c980b"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Schema, SQLx cache and direct statements"
+      ],
+      "command": "sqlx migrate run && SQLX_OFFLINE=false cargo sqlx prepare -- --all-targets --locked --offline && psql -X -v ON_ERROR_STOP=1 against the retained dynamic statement inventory",
+      "fixture": "Fresh disposable PG18.6 schemas. Only SQL and compilation on this leg.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P03-B1-R1-migration.txt",
+          "sha256": "bbebf432e385613aac0858fa32a311dc40751ce0694058c643468922f114a495"
+        },
+        {
+          "path": "logs/MB-P03-B1-R1-sqlx.txt",
+          "sha256": "816f428bebcfaa415f16a53182ebaddf4cd984671c378d98e74b98b3d85e2fe9"
+        },
+        {
+          "path": "logs/MB-P03-B1-R1-prepared-queries.txt",
+          "sha256": "85b589b57ad1ad01015eb86461ae7c2e1bab6115225e3935d02003da323bc8a7"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Affected paths, source connectivity, formatter and offline compilation"
+      ],
+      "command": "cargo check --locked --offline --all-targets; cargo test --locked --offline --test source_modules; scripts/transport-boundary-check.sh; scripts/tests/transport-boundary.sh; python3 scripts/integration-boundary.py; python3 scripts/check-integration-docs.py; python3 scripts/workflow-sample-boundary.py; CHROME_PATH=/usr/bin/chromium node --test scripts/tests/workflow-samples.mjs; cargo fmt --all -- --check; git diff HEAD --check; graft build",
+      "fixture": "Current worktree with cached dependencies and Chromium, exact frozen files and no external effect credentials.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P03-B1-R1-offline.txt",
+          "sha256": "091bb61ad8c5c3eb51d1a2acdb112bdef41022734948be3f90a14dd2bd43537c"
+        },
+        {
+          "path": "logs/MB-P03-B1-R1-source-modules.txt",
+          "sha256": "e5d31ae5cbebc8b1963c091629978ff532d16aeabca746cea082d163fe34f95e"
+        },
+        {
+          "path": "logs/MB-P03-B1-R1-path-gates.txt",
+          "sha256": "dc6c8006eb636cabc950ab96a70493dc81a23a93c1d2c7bb338d1477201cf9d7"
+        },
+        {
+          "path": "logs/MB-P03-B1-R1-browser.txt",
+          "sha256": "f9b84a1a8808a13fbaf2ca29971e401e0d83e02cb9436706ae55a3f1c4081a02"
+        },
+        {
+          "path": "logs/MB-P03-B1-R1-graft.txt",
+          "sha256": "aa1c2ed390576c1a0514a07bed1073e639a370a67afdc4d86e2e3b87a85780bb"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "03A managed provider export equivalence"
+      ],
+      "command": "Separate exact replay pending",
+      "fixture": "Local Recall driver and self-hosted media fixtures",
+      "status": "NOT EXERCISED",
+      "reason": "Both drivers had published-contract checks. The replay verifies full export recovery on the self-hosted source; there is no byte-for-byte Recall/self-hosted export comparison in this batch."
+    },
+    {
+      "criteria": [
+        "03B literal live deadline expiry"
+      ],
+      "command": "Separate exact replay pending",
+      "fixture": "Scripted source and native decision timeout fixtures",
+      "status": "NOT EXERCISED",
+      "reason": "The literal rehearsal covers draft edits, rejection and invalid output. The live deadline test exercises the shared decision error route. The literal sample did not itself expire while wired to the mail sink."
+    },
+    {
+      "criteria": [
+        "MB-P03-B1-F08 editor-published optional-only Blueprint update"
+      ],
+      "command": "Separate exact replay pending",
+      "fixture": "Native optional carried procedure and editor publication portability fixtures",
+      "status": "NOT EXERCISED",
+      "reason": "Optional create, preserve and remove use a carried source. The editor-published portability control uses the existing required-slot shape."
+    }
+  ]
+}

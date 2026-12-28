@@ -1,0 +1,5 @@
+graft build
+✓ wiring: 50738 nodes (32732 function, 5165 struct, 3153 module, 3030 file, 2416 constant, 2090 method, 1253 enum, 322 type, 294 class, 283 interface), 81297 edges, 3030 cards [javascript, python, rust, typescript]
+  parsed: 1 of 3030 files (3029 replayed from cache)
+  → /home/mh/dev/openbot/graft
+  graft/ is git-ignored (added automatically) — a local cache; teammates run `graft build` to get their own.

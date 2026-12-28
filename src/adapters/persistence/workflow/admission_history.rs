@@ -45,6 +45,9 @@ pub(super) async fn capture_for(
            WHERE member.company_id=$1 AND member.channel_id IS NOT DISTINCT FROM $3::uuid AND member.thread_id=$4 \
              AND member.principal_id IS NOT DISTINCT FROM $6::uuid \
              AND message.access_level<=run.knowledge_ceiling \
+             AND NOT EXISTS (SELECT 1 FROM meeting_publications AS meeting \
+                 WHERE (meeting.company_id,meeting.message_id)=(member.company_id,member.message_id) \
+                 AND NOT meeting_publication_reader(meeting.company_id,meeting.meeting_session_id,meeting.generation,run.actor_id)) \
              AND NOT EXISTS (SELECT 1 FROM internal_notes AS note \
                  WHERE note.company_id=member.company_id AND note.message_id=member.message_id) \
          ), counts AS ( SELECT count(*)::bigint AS eligible FROM eligible \

@@ -52,6 +52,7 @@ pub(super) async fn run_levels_on<'e>(
         JOIN users AS account ON account.id = $3
         LEFT JOIN LATERAL membership_of(account.id, run.company_id) AS member ON true
         WHERE run.company_id = $1 AND run.id = ANY($2)
+          AND meeting_run_publications_live(run.company_id,run.id,$3)
     "#,
     )
     .bind(company.as_uuid())
@@ -79,6 +80,9 @@ pub(super) async fn message_levels_on<'e>(
         JOIN users AS account ON account.id = $3
         LEFT JOIN LATERAL membership_of(account.id, message.company_id) AS member ON true
         WHERE message.company_id = $1 AND message.id = ANY($2)
+          AND NOT EXISTS(SELECT 1 FROM workflow_message_producer_seals AS producer
+            WHERE (producer.company_id,producer.message_id)=(message.company_id,message.id)
+              AND NOT meeting_run_publications_live(producer.company_id,producer.producer_run_id,$3))
     "#,
     )
     .bind(company.as_uuid())
@@ -108,6 +112,9 @@ pub(super) async fn delivery_levels_on<'e>(
            LEFT JOIN principals AS principal ON principal.company_id=delivery.company_id
                AND principal.user_id=account.id AND principal.kind='person'
            WHERE delivery.company_id=$1 AND delivery.id=ANY($2)
+               AND NOT EXISTS(SELECT 1 FROM workflow_message_producer_seals AS producer
+                   WHERE (producer.company_id,producer.message_id)=(delivery.company_id,delivery.message_id)
+                     AND NOT meeting_run_publications_live(producer.company_id,producer.producer_run_id,$3))
                AND (company.user_id=account.id OR member.user_id IS NOT NULL)
                AND (delivery.principal_id IS NULL
                     OR principal_direct_can_view(delivery.company_id,delivery.principal_id,principal.id)

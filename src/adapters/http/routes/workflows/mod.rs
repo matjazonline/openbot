@@ -164,6 +164,10 @@ where
             get(bindings::read).put(bindings::configure),
         )
         .route(
+            &format!("{company}/workflow-bindings/{{binding_id}}/meeting-completed"),
+            get(bindings::read_meeting_trigger).put(bindings::set_meeting_trigger),
+        )
+        .route(
             &format!("{company}/workflow-bindings/{{binding_id}}/activate"),
             post(bindings::activate),
         )

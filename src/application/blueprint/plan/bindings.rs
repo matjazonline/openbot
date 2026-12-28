@@ -486,15 +486,21 @@ impl<'a> Planner<'a> {
         at: &str,
     ) -> Option<BTreeMap<ResourceName, ResolvedBindingResource>> {
         let mut ok = true;
-        for slot in stated.keys() {
-            if !requirements.iter().any(|req| &req.slot == slot) {
-                self.refuse(
+        use crate::application::workflow::binding::{SlotMismatch, slot_mismatches};
+        for mismatch in slot_mismatches(requirements, stated.keys()) {
+            match mismatch {
+                SlotMismatch::Undeclared(slot) => self.refuse(
                     RefusalCode::Invalid,
                     format!("{at}.resources.{slot}"),
                     format!("this workflow does not declare a resource slot `{slot}`"),
-                );
-                ok = false;
+                ),
+                SlotMismatch::Missing(slot) => self.refuse(
+                    RefusalCode::BindingResources,
+                    format!("{at}.resources.{slot}"),
+                    format!("this workflow requires resource slot `{slot}`"),
+                ),
             }
+            ok = false;
         }
         let chain = self.chain_of(desk_unit);
         let in_reach = |unit: DepartmentId| {
@@ -519,15 +525,6 @@ impl<'a> Planner<'a> {
             }
             let slot_path = format!("{at}.resources.{}", req.slot);
             let Some(reference) = stated.get(&req.slot) else {
-                self.refuse(
-                    RefusalCode::BindingResources,
-                    slot_path,
-                    format!(
-                        "this workflow requires resource slot `{}` ({kind})",
-                        req.slot
-                    ),
-                );
-                ok = false;
                 continue;
             };
             if reference.kind_str() != kind {
@@ -879,14 +876,17 @@ fn live_resources_satisfy(
     live: &BTreeMap<ResourceName, LiveBindingResource>,
     requirements: &[ResourceRequirement],
 ) -> bool {
-    if live.len() != requirements.len() {
+    if crate::application::workflow::binding::slot_mismatches(requirements, live.keys())
+        .next()
+        .is_some()
+    {
         return false;
     }
     requirements.iter().all(|req| match live.get(&req.slot) {
         Some(LiveBindingResource::Http { .. }) => req.kind.as_str() == "http",
         Some(LiveBindingResource::Mcp { .. }) => req.kind.as_str() == "mcp",
         Some(LiveBindingResource::Opaque { .. }) => true,
-        None => false,
+        None => req.optional,
     })
 }
 

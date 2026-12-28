@@ -5,6 +5,11 @@ SELECT
     EXISTS(SELECT 1 FROM tree)
     AND NOT EXISTS(SELECT 1 FROM workflow_runs AS run JOIN tree ON tree.run_id=run.id
         WHERE run.company_id=candidate.company_id AND run.state NOT IN ('succeeded','failed','cancelled'))
+    -- Meeting erasure uses these exact witnesses to retire content outside the workflow tree.
+    AND NOT EXISTS(SELECT 1 FROM workflow_run_meetings AS witness
+        JOIN tree ON tree.run_id=witness.run_id
+        JOIN meeting_sessions AS meeting ON (meeting.company_id,meeting.id)=(witness.company_id,witness.meeting_session_id)
+        WHERE witness.company_id=candidate.company_id AND meeting.status<>'deleted')
     -- Retained history payloads pin their source; expired metadata cascades with eligible source retirement.
     AND NOT EXISTS(SELECT 1 FROM agent_history_exchanges AS exchange
         JOIN tree ON tree.run_id=exchange.run_id WHERE exchange.company_id=candidate.company_id AND exchange.payload_retained)

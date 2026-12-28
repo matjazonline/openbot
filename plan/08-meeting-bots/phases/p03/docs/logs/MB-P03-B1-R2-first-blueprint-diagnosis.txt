@@ -1,0 +1,15 @@
+
+running 1 test
+
+thread 'adapters::persistence::department::tests::blueprint_portability::blueprint_binding_resources_optional_http_create_preserve_remove_and_recheck' (403999) panicked at src/adapters/persistence/blueprint_portability_tests.rs:1054:14:
+called `Result::unwrap()` on an `Err` value: Application(ResourceOutsideUnit(ResourceOutsideUnit { stage: Publication, kind: HttpConnection, resource: 2996579e-0594-4280-b1c9-cbd9db08f7a7, name: "https://crm.example.test for operation http.request" }))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test adapters::persistence::department::tests::blueprint_portability::blueprint_binding_resources_optional_http_create_preserve_remove_and_recheck ... FAILED
+
+failures:
+
+failures:
+    adapters::persistence::department::tests::blueprint_portability::blueprint_binding_resources_optional_http_create_preserve_remove_and_recheck
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6592 filtered out; finished in 8.81s
+

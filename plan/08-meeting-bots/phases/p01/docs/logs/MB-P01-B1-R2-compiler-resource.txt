@@ -1,0 +1,7 @@
+               total        used        free      shared  buff/cache   available
+Mem:           13783       13122         122          52        1400         660
+Swap:          20679       20249         429
+    PID ELAPSED     TIME %CPU   RSS STAT COMMAND
+  77797    1706 00:24:25 85.8 7619420 Sl rustc
+VmSwap:	18780252 kB
+Threads:	6

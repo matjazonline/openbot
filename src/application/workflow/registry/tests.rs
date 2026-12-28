@@ -37,7 +37,7 @@ pub(super) fn context<'a>(
 }
 #[test]
 fn workflow_registry_exact_catalogue_and_help_examples_compile() {
-    let expected = "agent.run ai.classify channel.deny channel.hand_off channel.no_reply context.history data.map data.url decision.agent decision.human decision.rule flow.repeat gmail.reply http.request integration.request_connect integration.request_secret jev.evaluate learning.apply learning.gather local_agent.run mcp.call memory.load memory.save message.ask message.reply message.send tool.call wait.event wait.timer watch.skip_item workflow.call";
+    let expected = "agent.run ai.classify channel.deny channel.hand_off channel.no_reply context.history context.meeting data.map data.url decision.agent decision.human decision.rule flow.repeat gmail.reply http.request integration.request_connect integration.request_secret jev.evaluate learning.apply learning.gather local_agent.run mcp.call memory.load memory.save message.ask message.reply message.send tool.call wait.event wait.timer watch.skip_item workflow.call";
     assert_eq!(
         TYPES.iter().copied().collect::<BTreeSet<_>>(),
         expected.split_whitespace().collect()

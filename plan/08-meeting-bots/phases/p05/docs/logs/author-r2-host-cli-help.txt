@@ -1,0 +1,9 @@
+Usage:
+  open_bots
+  open_bots credentials status [--require-version <N>]
+  open_bots credentials rotate
+  open_bots knowledge model-check
+  open_bots memory subject list --company <UUID> --subject <UUID>
+  open_bots memory subject purge --company <UUID> --subject <UUID>
+  open_bots meetings redrive <COMPANY_UUID> <ERASURE_UUID> <JOB_UUID>
+  open_bots meetings redrive-cleanup <COMPANY_UUID> <MEETING_UUID> <JOB_UUID>

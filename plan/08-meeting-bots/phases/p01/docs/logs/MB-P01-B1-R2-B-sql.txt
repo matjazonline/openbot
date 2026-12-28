@@ -1,0 +1,13 @@
+              set_config              | set_config 
+--------------------------------------+------------
+ 00000000-0000-4000-8000-000000000005 | worker
+(1 row)
+
+                  id                  
+--------------------------------------
+ 710c1d04-95ce-4ff8-8ca7-921369deb73f
+(1 row)
+
+psql:plan/08-meeting-bots/phases/p01/docs/logs/MB-P01-B1-R1-B-probe.sql:9: ERROR:  invalid meeting session transition
+CONTEXT:  PL/pgSQL function guard_meeting_transition() line 92 at RAISE
+psql:plan/08-meeting-bots/phases/p01/docs/logs/MB-P01-B1-R2-custody-probes.sql:59: NOTICE:  Refused bad chunk and manifest custody and accepted matching verified controls.

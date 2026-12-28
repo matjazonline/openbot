@@ -304,6 +304,31 @@ pub(super) async fn insert_thread_principals(
 
 #[async_trait]
 impl ThreadPersistence for PostgresPersistence {
+    async fn meeting_publication_headers(
+        &self,
+        company: Uuid,
+        thread: Uuid,
+        viewer: Uuid,
+        messages: &[Uuid],
+    ) -> AppResult<std::collections::HashMap<Uuid, Option<String>>> {
+        if messages.is_empty() {
+            return Ok(std::collections::HashMap::new());
+        }
+        let rows:Vec<(Uuid,Option<String>)>=sqlx::query_as("SELECT publication.message_id,CASE
+            WHEN publication.erased_at IS NOT NULL AND meeting_target_reader(
+              publication.company_id,publication.channel_id,publication.access_level,$4)
+              THEN '[Meeting transcript deleted]'
+            WHEN meeting_publication_reader(publication.company_id,publication.meeting_session_id,publication.generation,$4)
+              THEN meeting_publication_header(publication.company_id,publication.message_id) END
+            FROM meeting_publications AS publication WHERE (publication.company_id,publication.thread_id)=($1,$2)
+              AND publication.message_id=ANY($3)
+            UNION ALL SELECT producer.message_id,NULL::text FROM workflow_message_producer_seals AS producer
+             WHERE producer.company_id=$1 AND producer.message_id=ANY($3)
+               AND NOT meeting_run_publications_live(producer.company_id,producer.producer_run_id,$4)")
+            .bind(company).bind(thread).bind(messages).bind(viewer).fetch_all(&self.pool).await?;
+        Ok(rows.into_iter().collect())
+    }
+
     async fn thread_access_levels(
         &self,
         company_id: Uuid,

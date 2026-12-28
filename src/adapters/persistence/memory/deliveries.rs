@@ -130,6 +130,16 @@ pub(crate) async fn enqueue_save_on(
     freeze_save_on(db, intent, run).await
 }
 
+async fn meeting_derived(db: &mut PgConnection, company: CompanyId, run: RunId) -> AppResult<bool> {
+    Ok(
+        sqlx::query_scalar("SELECT meeting_run_has_publication($1,$2)")
+            .bind(company.as_uuid())
+            .bind(run.as_uuid())
+            .fetch_one(db)
+            .await?,
+    )
+}
+
 /// The freeze after the run read: tenant FOR SHARE (enabled, its epoch) → namespace FOR SHARE
 /// (ready) → the intent with its frozen body.
 pub(crate) async fn freeze_save_on(
@@ -137,6 +147,11 @@ pub(crate) async fn freeze_save_on(
     intent: &SaveIntent<'_>,
     run: LockedRun,
 ) -> AppResult<SaveEnqueue> {
+    if meeting_derived(db, intent.company, intent.run).await? {
+        return Err(AppError::Forbidden(
+            "Meeting-derived content cannot be saved to memory.".into(),
+        ));
+    }
     let company = intent.company.as_uuid();
     let (ceiling, content) = (run.ceiling, run.content);
     let existing: Option<Uuid> = sqlx::query_scalar(
@@ -318,6 +333,9 @@ pub(crate) async fn freeze_capture_on(
     intent: &CaptureIntent<'_>,
     run: LockedRun,
 ) -> AppResult<CaptureEnqueue> {
+    if meeting_derived(db, intent.company, intent.run).await? {
+        return Ok(CaptureEnqueue::Skipped("revocable_meeting_source"));
+    }
     let company = intent.company.as_uuid();
     let key = format!("ob.g.{}", intent.exchange.simple());
     let existing: Option<Uuid> = sqlx::query_scalar(

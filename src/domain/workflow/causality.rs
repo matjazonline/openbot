@@ -172,6 +172,11 @@ pub enum TriggerSource {
         watcher_id: ChangeWatcherId,
         poll_id: ChangeWatchPollId,
     },
+    MeetingCompleted {
+        meeting_id: crate::entities::meeting::MeetingSessionId,
+        generation: i64,
+        message_id: CanonicalMessageId,
+    },
     Manual,
     Child {
         parent: ChildCause,

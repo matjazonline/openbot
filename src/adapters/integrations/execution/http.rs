@@ -74,8 +74,19 @@ async fn prepare_origin(
     c: &ExecutionContext,
     injection: TypedInjection,
     origin: HttpOrigin,
-    request: HttpRequest,
+    mut request: HttpRequest,
 ) -> IntegrationResult<Box<dyn PreparedBusinessCall>> {
+    let calendar = i
+        .authorization
+        .binding
+        .as_str()
+        .starts_with("meeting-calendar/");
+    if calendar && i.authorization.destination.as_str() == "https://graph.microsoft.com/" {
+        request.headers.insert(
+            "Prefer".into(),
+            "IdType=\"ImmutableId\", outlook.timezone=\"UTC\"".into(),
+        );
+    }
     let client = preflight(i.deadline, &c.cancellation, async {
         guarded_http::client(&transports.http, &origin)
             .await
@@ -88,6 +99,7 @@ async fn prepare_origin(
         request: Mutex::new(Some(request)),
         injection,
         bound: c.response_bound,
+        calendar,
     }))
 }
 struct HttpCall {
@@ -96,6 +108,7 @@ struct HttpCall {
     request: Mutex<Option<HttpRequest>>,
     injection: TypedInjection,
     bound: ResponseBound,
+    calendar: bool,
 }
 #[async_trait]
 impl PreparedBusinessCall for HttpCall {
@@ -136,11 +149,14 @@ impl PreparedBusinessCall for HttpCall {
                 retry_after_secs: resp.retry_after_secs,
             });
         }
-        let data = serde_json::json!({
+        let mut data = serde_json::json!({
             "status": resp.status,
             "headers": resp.headers,
             "body": resp.body,
         });
+        if self.calendar {
+            data["body_bytes"] = serde_json::json!(resp.body_bytes);
+        }
         ProviderData::from_redacted_within(data, self.bound)
     }
     async fn close(&self) -> IntegrationResult<()> {

@@ -521,6 +521,50 @@ async fn channel_call_integration_competing_consumptions() {
     assert_eq!(levels(&s, scope.run).await, (2, false), "absorbed once");
 }
 
+#[tokio::test]
+async fn channel_call_integration_meeting_deletion_fences_the_late_result() {
+    use crate::adapters::persistence::meetings::erase_published_meeting_for_call;
+    use crate::application::workflow::agent::AgentToolObservation;
+
+    let s = CallSetup::new().await;
+    let claim = s.claim("meeting-deletion-late-result").await;
+    let scope = claim.fence.scope;
+    let arguments = s.arguments("Held result from the source meeting");
+    assert!(matches!(
+        s.call(&claim, &arguments).await.unwrap(),
+        AgentToolObservation::Parked(_)
+    ));
+    let child = s.tool.finish_child(scope).await;
+    assert_ne!(child.run, scope.run);
+    let resumed = continued(&s, scope).await;
+    let saved = s.tool.channel_call(&arguments, &resumed).await;
+    erase_published_meeting_for_call(
+        s.pool(),
+        s.company(),
+        s.owner().user_id(),
+        s.desk,
+        scope.run,
+    )
+    .await;
+    let active: bool = sqlx::query_scalar(
+        "SELECT status='processing' AND lock_expires_at>clock_timestamp() FROM background_tasks WHERE id=$1",
+    )
+    .bind(resumed.fence.scope.job.0).fetch_one(s.pool()).await.unwrap();
+    assert!(active);
+    let outcome = s.p().call_channel(resumed.fence, saved).await;
+    assert!(
+        matches!(outcome, Err(crate::app_error::AppError::NotFound(_))),
+        "{outcome:?}"
+    );
+    let stored: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM workflow_channel_call_results WHERE run_id=$1")
+            .bind(scope.run.as_uuid())
+            .fetch_one(s.pool())
+            .await
+            .unwrap();
+    assert_eq!(stored, 0);
+}
+
 /// G4 (scenario 4): launch races the desk unit's request rule being removed by the production
 /// writer (plan 11 `request_competing_`), through the production port. Either the call launched
 /// with its whole record, or it was refused with no row at all.

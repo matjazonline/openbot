@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "(SELECT o.id FROM observations AS o\n                  JOIN namespaces AS n ON (n.tenant_id, n.id) = (o.tenant_id, o.namespace_id)\n                 WHERE o.tenant_id = $1 AND o.namespace_id = ANY($2)\n                   AND o.access_level <= $3::smallint AND n.state = 'active' AND meeting_observation_available(o.tenant_id,o.id)\n                   AND (o.expires_at IS NULL OR o.expires_at > now())\n                   AND (o.occurred_at, o.id) < ($4, $5)\n                   AND (NOT $8::bool OR o.session_id = $9)\n                 ORDER BY o.occurred_at DESC, o.id DESC LIMIT $6)\n               UNION ALL\n               (SELECT o.id FROM observations AS o\n                  JOIN namespaces AS n ON (n.tenant_id, n.id) = (o.tenant_id, o.namespace_id)\n                 WHERE o.tenant_id = $1 AND o.namespace_id = ANY($2)\n                   AND o.access_level <= $3::smallint AND n.state = 'active' AND meeting_observation_available(o.tenant_id,o.id)\n                   AND (o.expires_at IS NULL OR o.expires_at > now())\n                   AND (o.occurred_at, o.id) > ($4, $5)\n                   AND (NOT $8::bool OR o.session_id = $9)\n                 ORDER BY o.occurred_at, o.id LIMIT $7)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Int2",
+        "Timestamptz",
+        "Uuid",
+        "Int8",
+        "Int8",
+        "Bool",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "68045e5ab6669aede919398524de1d83229db884950c505c325fa0d4d80a927c"
+}

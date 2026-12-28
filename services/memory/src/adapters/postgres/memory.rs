@@ -247,6 +247,7 @@ async fn replay_authority(
                  FROM observations AS o JOIN namespaces AS n
                    ON (n.tenant_id, n.id) = (o.tenant_id, o.namespace_id)
                 WHERE o.tenant_id = $1 AND o.id = ANY($2) AND n.state = 'active'
+                  AND meeting_observation_available(o.tenant_id,o.id)
                   AND (o.expires_at IS NULL OR o.expires_at > now())"#,
             write.tenant_id,
             &parents,
@@ -661,9 +662,11 @@ pub(super) async fn provenance(
             WHERE l.tenant_id = $1 AND l.observation_id = ANY($2)
               AND ((s.id IS NOT NULL AND s.namespace_id = ANY($3)
                     AND s.access_level <= $4::smallint
+                    AND meeting_source_available(s.tenant_id,s.external_ref)
                     AND (s.expires_at IS NULL OR s.expires_at > now()))
                 OR (p.id IS NOT NULL AND p.namespace_id = ANY($3) AND pn.state = 'active'
                     AND p.access_level <= $4::smallint
+                    AND meeting_observation_available(p.tenant_id,p.id)
                     AND (p.expires_at IS NULL OR p.expires_at > now())))
             ORDER BY l.observation_id, l.ordinal"#,
         read.tenant_id,
@@ -702,6 +705,24 @@ pub(super) async fn provenance(
     Ok(sources)
 }
 
+pub(super) async fn require_source_authority(
+    tx: &mut PgConnection,
+    write: &ClientWrite,
+    identities: Vec<&str>,
+) -> TxResult<()> {
+    let allowed: bool = sqlx::query_scalar(
+        "SELECT NOT EXISTS(SELECT 1 FROM unnest($4::text[]) AS requested(identity)
+            WHERE NOT meeting_source_record_allowed($1,$2,$3,requested.identity))",
+    )
+    .bind(write.tenant_id)
+    .bind(write.namespace_id)
+    .bind(write.credential_id)
+    .bind(identities)
+    .fetch_one(tx)
+    .await?;
+    if allowed { Ok(()) } else { Err(not_found()) }
+}
+
 impl PgStore {
     async fn record_sources_once(
         &self,
@@ -710,6 +731,16 @@ impl PgStore {
     ) -> TxResult<Value> {
         let mut tx = self.begin().await?;
         lock_writer(&mut tx, write).await?;
+        require_source_authority(
+            &mut tx,
+            write,
+            request
+                .sources
+                .iter()
+                .map(|source| source.external_ref.as_str())
+                .collect(),
+        )
+        .await?;
         if let Some(replay) = claim(&mut tx, write, &[]).await? {
             tx.commit().await?;
             return Ok(replay);
@@ -1301,6 +1332,7 @@ impl MemoryStore for PgStore {
                        ON (n.tenant_id, n.id) = (o.tenant_id, o.namespace_id)
                     WHERE o.tenant_id = $1 AND o.namespace_id = ANY($2) AND o.id = ANY($3)
                       AND o.access_level <= $4::smallint AND n.state = 'active'
+                      AND meeting_observation_available(o.tenant_id,o.id)
                       AND (o.expires_at IS NULL OR o.expires_at > now())"#,
                 read.tenant_id,
                 &read.namespace_ids,

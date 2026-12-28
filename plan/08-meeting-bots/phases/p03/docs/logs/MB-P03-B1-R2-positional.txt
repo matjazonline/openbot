@@ -1,0 +1,43 @@
+BEGIN
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+INSERT 0 4
+INSERT 0 2
+INSERT 0 2
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+CREATE VIEW
+   requested   | has_publication | is_live 
+---------------+-----------------+---------
+ child         | t               | f
+ ordinary      | f               | t
+ other_meeting | t               | t
+ root          | t               | t
+(4 rows)
+
+ delegated_viewer_control 
+--------------------------
+ t
+(1 row)
+
+DO
+UPDATE 1
+UPDATE 1
+   requested   | has_publication | is_live 
+---------------+-----------------+---------
+ child         | t               | f
+ ordinary      | f               | t
+ other_meeting | t               | t
+ root          | t               | f
+(4 rows)
+
+DO
+ROLLBACK

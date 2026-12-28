@@ -1,3 +1,4 @@
+use super::credentials::envelope::MeetingCredentialSlot;
 use std::{collections::BTreeMap, str::FromStr, time::Instant};
 
 use serde::Serialize;
@@ -70,6 +71,13 @@ pub struct CredentialRotationReport {
 /// whose rows never rotate, and nothing else in the system would notice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CredentialTable {
+    MeetingApiKeys,
+    MeetingWebhookSecrets,
+    MeetingJoinUrls,
+    MeetingConfirmationUrls,
+    MeetingCaptureUploadSessions,
+    MeetingExportUploadSessions,
+    MeetingCalendarReplayKeys,
     IntegrationAccounts,
     ConnectAttempts,
     TypeSafeCredentials,
@@ -92,6 +100,13 @@ enum CredentialTable {
 
 impl CredentialTable {
     const ALL: &'static [Self] = &[
+        Self::MeetingApiKeys,
+        Self::MeetingWebhookSecrets,
+        Self::MeetingJoinUrls,
+        Self::MeetingConfirmationUrls,
+        Self::MeetingCaptureUploadSessions,
+        Self::MeetingExportUploadSessions,
+        Self::MeetingCalendarReplayKeys,
         Self::IntegrationAccounts,
         Self::ConnectAttempts,
         Self::TypeSafeCredentials,
@@ -112,6 +127,11 @@ impl CredentialTable {
 /// key of a batch is exactly where the next batch starts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum CredentialKey {
+    Meeting {
+        company_id: Uuid,
+        row_id: Uuid,
+        slot: MeetingCredentialSlot,
+    },
     ConnectAttempt {
         id: Uuid,
     },
@@ -468,6 +488,19 @@ async fn store_rotated_credential(
     rotated: &str,
 ) -> AppResult<bool> {
     let changed = match &row.key {
+        CredentialKey::Meeting { company_id, row_id, slot } => {
+            let statement = match slot {
+                MeetingCredentialSlot::CalendarReplayKey => "UPDATE company_meeting_settings SET encrypted_calendar_replay_key=$3 WHERE company_id=$1 AND company_id=$2 AND encrypted_calendar_replay_key=$4",
+                MeetingCredentialSlot::ApiKey => "UPDATE company_meeting_settings SET encrypted_provider_api_key=$3 WHERE company_id=$1 AND provider_account_id=$2 AND encrypted_provider_api_key=$4",
+                MeetingCredentialSlot::WebhookSecret => "UPDATE company_meeting_settings SET encrypted_webhook_secret=$3 WHERE company_id=$1 AND provider_account_id=$2 AND encrypted_webhook_secret=$4",
+                MeetingCredentialSlot::JoinUrl => "UPDATE meeting_sessions SET encrypted_join_url=$3 WHERE company_id=$1 AND id=$2 AND encrypted_join_url=$4",
+                MeetingCredentialSlot::ConfirmationUrl => "UPDATE meeting_join_confirmations SET encrypted_join_url=$3 WHERE company_id=$1 AND id=$2 AND encrypted_join_url=$4",
+                MeetingCredentialSlot::CaptureUploadSession => "UPDATE meeting_objects SET encrypted_upload_session=$3 WHERE company_id=$1 AND id=$2 AND encrypted_upload_session=$4 AND kind='audio_chunk'",
+                MeetingCredentialSlot::MeetingExportUploadSession => "UPDATE meeting_objects SET encrypted_upload_session=$3 WHERE company_id=$1 AND id=$2 AND encrypted_upload_session=$4 AND export_manifest_id IS NOT NULL",
+            };
+            sqlx::query(statement).bind(company_id).bind(row_id).bind(rotated)
+                .bind(&row.stored).execute(&mut **transaction).await
+        }
         CredentialKey::ConnectAttempt {id} => super::integrations::connect::inventory::rewrap(transaction,*id,&row.stored,rotated).await,
         CredentialKey::IntegrationAccount { id } => {
             super::integrations::inventory::rewrap(transaction,*id,&row.stored,rotated).await
@@ -648,6 +681,48 @@ async fn fetch_credential_batch(
     cursor: Option<&CredentialKey>,
 ) -> AppResult<Vec<InventoryRow>> {
     match table {
+        CredentialTable::MeetingApiKeys => {
+            fetch_meeting_credential_batch(connection, cursor, MeetingCredentialSlot::ApiKey).await
+        }
+        CredentialTable::MeetingWebhookSecrets => {
+            fetch_meeting_credential_batch(connection, cursor, MeetingCredentialSlot::WebhookSecret)
+                .await
+        }
+        CredentialTable::MeetingJoinUrls => {
+            fetch_meeting_credential_batch(connection, cursor, MeetingCredentialSlot::JoinUrl).await
+        }
+        CredentialTable::MeetingCaptureUploadSessions => {
+            fetch_meeting_credential_batch(
+                connection,
+                cursor,
+                MeetingCredentialSlot::CaptureUploadSession,
+            )
+            .await
+        }
+        CredentialTable::MeetingCalendarReplayKeys => {
+            fetch_meeting_credential_batch(
+                connection,
+                cursor,
+                MeetingCredentialSlot::CalendarReplayKey,
+            )
+            .await
+        }
+        CredentialTable::MeetingExportUploadSessions => {
+            fetch_meeting_credential_batch(
+                connection,
+                cursor,
+                MeetingCredentialSlot::MeetingExportUploadSession,
+            )
+            .await
+        }
+        CredentialTable::MeetingConfirmationUrls => {
+            fetch_meeting_credential_batch(
+                connection,
+                cursor,
+                MeetingCredentialSlot::ConfirmationUrl,
+            )
+            .await
+        }
         CredentialTable::ConnectAttempts => {
             let after = match cursor {
                 Some(CredentialKey::ConnectAttempt { id }) => Some(*id),
@@ -1064,6 +1139,79 @@ async fn fetch_workflow_webhook_secret_batch(
                 row.trigger_id,
                 slot,
             )),
+            stored: row.envelope,
+        })
+        .collect())
+}
+
+async fn fetch_meeting_credential_batch(
+    connection: &mut PgConnection,
+    cursor: Option<&CredentialKey>,
+    slot: MeetingCredentialSlot,
+) -> AppResult<Vec<InventoryRow>> {
+    let (company, id) = match cursor {
+        None => (None, None),
+        Some(CredentialKey::Meeting {
+            company_id,
+            row_id,
+            slot: previous,
+        }) if *previous == slot => (Some(*company_id), Some(*row_id)),
+        Some(_) => {
+            return Err(AppError::Internal(
+                "Meeting credential cursor mismatch".into(),
+            ));
+        }
+    };
+    let statement = match slot {
+        MeetingCredentialSlot::CalendarReplayKey => {
+            "SELECT company_id, company_id AS row_id, encrypted_calendar_replay_key AS envelope FROM company_meeting_settings WHERE encrypted_calendar_replay_key IS NOT NULL AND ($1::uuid IS NULL OR (company_id, company_id) > ($1, $2)) ORDER BY company_id LIMIT $3"
+        }
+        MeetingCredentialSlot::ApiKey => {
+            "SELECT company_id, provider_account_id AS row_id, encrypted_provider_api_key AS envelope FROM company_meeting_settings WHERE encrypted_provider_api_key IS NOT NULL AND ($1::uuid IS NULL OR (company_id, provider_account_id) > ($1, $2)) ORDER BY company_id, provider_account_id LIMIT $3"
+        }
+        MeetingCredentialSlot::WebhookSecret => {
+            "SELECT company_id, provider_account_id AS row_id, encrypted_webhook_secret AS envelope FROM company_meeting_settings WHERE encrypted_webhook_secret IS NOT NULL AND ($1::uuid IS NULL OR (company_id, provider_account_id) > ($1, $2)) ORDER BY company_id, provider_account_id LIMIT $3"
+        }
+        MeetingCredentialSlot::JoinUrl => {
+            "SELECT company_id, id AS row_id, encrypted_join_url AS envelope FROM meeting_sessions WHERE encrypted_join_url IS NOT NULL AND ($1::uuid IS NULL OR (company_id, id) > ($1, $2)) ORDER BY company_id, id LIMIT $3"
+        }
+        MeetingCredentialSlot::CaptureUploadSession => {
+            "SELECT company_id, id AS row_id, encrypted_upload_session AS envelope FROM meeting_objects WHERE encrypted_upload_session IS NOT NULL AND kind='audio_chunk' AND ($1::uuid IS NULL OR (company_id, id) > ($1, $2)) ORDER BY company_id,id LIMIT $3"
+        }
+        MeetingCredentialSlot::MeetingExportUploadSession => {
+            "SELECT company_id, id AS row_id, encrypted_upload_session AS envelope FROM meeting_objects WHERE encrypted_upload_session IS NOT NULL AND export_manifest_id IS NOT NULL AND ($1::uuid IS NULL OR (company_id, id) > ($1, $2)) ORDER BY company_id,id LIMIT $3"
+        }
+        MeetingCredentialSlot::ConfirmationUrl => {
+            "SELECT company_id, id AS row_id, encrypted_join_url AS envelope FROM meeting_join_confirmations WHERE encrypted_join_url IS NOT NULL AND ($1::uuid IS NULL OR (company_id, id) > ($1, $2)) ORDER BY company_id, id LIMIT $3"
+        }
+    };
+    #[derive(sqlx::FromRow)]
+    struct MeetingEnvelope {
+        company_id: Uuid,
+        row_id: Uuid,
+        envelope: String,
+    }
+    let rows = sqlx::query_as::<_, MeetingEnvelope>(statement)
+        .bind(company)
+        .bind(id)
+        .bind(CREDENTIAL_BATCH_SIZE)
+        .fetch_all(connection)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| InventoryRow {
+            key: CredentialKey::Meeting {
+                company_id: row.company_id,
+                row_id: row.row_id,
+                slot,
+            },
+            format: CredentialFormat::Envelope(
+                super::credentials::envelope::CredentialContext::meeting_credential(
+                    row.company_id,
+                    row.row_id,
+                    slot,
+                ),
+            ),
             stored: row.envelope,
         })
         .collect())

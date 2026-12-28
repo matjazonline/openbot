@@ -36,8 +36,10 @@ async fn anchor_on(
         FROM workflow_runs AS run JOIN agent_history_exchanges AS exchange
           ON exchange.company_id=run.company_id AND exchange.run_id=run.id
         JOIN agent_history_conversations AS conversation ON conversation.company_id=exchange.company_id AND conversation.id=exchange.conversation_id
-        WHERE run.company_id=$1 AND run.id=$2 AND exchange.execution_id=$3",
-    ).bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(execution).fetch_optional(&mut *db).await?;
+        WHERE run.company_id=$1 AND run.id=$2 AND exchange.execution_id=$3
+          AND meeting_run_publications_live(run.company_id,run.id,$4)",
+    ).bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(execution)
+        .bind(scope.viewer.user_id()).fetch_optional(&mut *db).await?;
     let Some(anchor) = row else {
         return Ok(None);
     };
@@ -66,6 +68,15 @@ async fn source_allowed(
     scope: RunReadScope,
     row: &Metadata,
 ) -> AppResult<bool> {
+    let live: bool = sqlx::query_scalar("SELECT meeting_run_publications_live($1,$2,$3)")
+        .bind(scope.company.as_uuid())
+        .bind(row.run_id)
+        .bind(scope.viewer.user_id())
+        .fetch_one(&mut *db)
+        .await?;
+    if !live {
+        return Ok(false);
+    }
     let association = association::association_from_columns(association::AssociationColumns {
         channel_id: row.channel_id,
         principal_id: row.principal_id,

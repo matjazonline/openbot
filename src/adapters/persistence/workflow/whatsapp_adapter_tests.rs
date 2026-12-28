@@ -124,6 +124,11 @@ impl FileStorage for InMemoryFileStorage {
         Ok(())
     }
 
+    async fn delete_object(&self, _bucket: BucketKind, key: &ObjectKey) -> AppResult<()> {
+        self.objects.lock().await.remove(key.as_str());
+        Ok(())
+    }
+
     async fn read_object_bounded(
         &self,
         _bucket: BucketKind,

@@ -18,7 +18,7 @@ pub(in crate::adapters::persistence::workflow) async fn write_destination_on(
     destination: &PlannedDestination,
     room: Option<&crate::entities::room_addressing::RoomAddressing>,
 ) -> AppResult<CanonicalDestinationReceipt> {
-    create_thread_on(tx, scope.company, destination).await?;
+    create_thread_on(tx, scope, destination).await?;
     let inserted = insert_message_on(
         tx,
         &destination.message,
@@ -79,19 +79,22 @@ pub(in crate::adapters::persistence::workflow) async fn write_destination_on(
 
 async fn create_thread_on(
     db: &mut PgConnection,
-    company: CompanyId,
+    scope: ActionScope,
     destination: &PlannedDestination,
 ) -> AppResult<()> {
     let Some(thread) = &destination.new_thread else {
         return Ok(());
     };
-    sqlx::query("INSERT INTO threads (id, company_id, channel_id, subject, principal_id, goal_unit_id) VALUES ($1,$2,$3,$4,$5,$6)")
+    let company = scope.company;
+    sqlx::query("INSERT INTO threads (id, company_id, channel_id, subject, principal_id, goal_unit_id, workflow_producer_run_id)
+                   VALUES ($1,$2,$3,$4,$5,$6,$7)")
         .bind(thread.id)
         .bind(company.as_uuid())
         .bind(thread.target.desk_id())
         .bind(&thread.subject)
         .bind(thread.target.principal_id().map(|id| id.as_uuid()))
         .bind(thread.goal_unit_id)
+        .bind(scope.run.as_uuid())
         .execute(&mut *db)
         .await?;
     let mut participants = Vec::new();

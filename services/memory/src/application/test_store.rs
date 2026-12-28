@@ -347,6 +347,14 @@ impl Store for StaticStore {
     ) -> Result<SubjectPage, ServiceError> {
         Err(down())
     }
+    async fn erase_meeting(
+        &self,
+        _: Actor,
+        _: &super::contract::EraseMeetingRequest,
+    ) -> Result<super::contract::EraseMeetingReceipt, ServiceError> {
+        Err(down())
+    }
+
     async fn delete_subject(
         &self,
         _: Actor,

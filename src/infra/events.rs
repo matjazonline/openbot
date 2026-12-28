@@ -37,6 +37,7 @@ const INBOUND_EVENT_CHANNEL: &str = "inbound_event_ready";
 const ATTENTION_CHANNEL: &str = "attention_changed";
 /// Run-level workflow transitions (`notify_workflow_run_changed`, P08-D4 §D4.1).
 const WORKFLOW_RUN_CHANNEL: &str = "workflow_run_changed";
+const MEETING_CHANNEL: &str = "meeting_changed";
 const ACTIONABLE_NOTIFICATION_CHANNEL: &str = "actionable_notification_changed";
 
 /// How many events a slow subscriber may fall behind before it is marked lagged. Lag is not data
@@ -108,6 +109,7 @@ pub enum MailboxEvent {
     AttentionChanged(AttentionScope),
     NotificationChanged(NotificationScope),
     WorkflowRunChanged(RunScope),
+    MeetingChanged(Uuid),
     /// The listener reconnected, so notifications may have been lost meanwhile: every view
     /// reconciles in full, as on a broadcast lag (P08-D4 F077, F084).
     Resync,
@@ -135,6 +137,7 @@ impl MailboxEvent {
             MailboxEvent::AttentionChanged(_)
             | MailboxEvent::NotificationChanged(_)
             | MailboxEvent::WorkflowRunChanged(_)
+            | MailboxEvent::MeetingChanged(_)
             | MailboxEvent::Resync => None,
         }
     }
@@ -251,6 +254,7 @@ async fn listen_until_error(
             ATTENTION_CHANNEL,
             ACTIONABLE_NOTIFICATION_CHANNEL,
             WORKFLOW_RUN_CHANNEL,
+            MEETING_CHANNEL,
         ])
         .await?;
     info!("Listening for mailbox notifications");
@@ -285,6 +289,8 @@ async fn listen_until_error(
             }
             WORKFLOW_RUN_CHANNEL => serde_json::from_str::<RunScope>(notification.payload())
                 .map(MailboxEvent::WorkflowRunChanged),
+            MEETING_CHANNEL => serde_json::from_str::<Uuid>(notification.payload())
+                .map(MailboxEvent::MeetingChanged),
             other => {
                 warn!(
                     channel = other,

@@ -1,0 +1,2 @@
+Settings-first: settlement waited and read the committed new epoch (1 -> 2).
+Settlement-first: settings disable waited for settlement; the committed disabled row returns no active epoch.

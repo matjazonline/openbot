@@ -52,10 +52,12 @@ mod clients;
 mod foundation;
 mod inbound;
 mod mail;
+mod meeting_operations;
 mod workers;
 #[cfg(test)]
 pub(crate) use accounts::user_use_cases;
-pub use workers::ApplicationWorkers;
+pub use meeting_operations::MeetingOperationsMonitor;
+pub use workers::{ApplicationWorkers, spawn_meeting_workers};
 
 pub struct Application {
     pub http: AppState,
@@ -154,6 +156,13 @@ pub async fn init_app_state() -> anyhow::Result<Application> {
         teams_client,
         whatsapp_client.clone(),
     )?;
+    let meetings = meeting_services(
+        &foundation,
+        clients.integrations.clone(),
+        threads.clone(),
+        &workflow.services(),
+        memory.as_ref(),
+    )?;
     let inbound = inbound::build(
         &foundation,
         &clients,
@@ -164,12 +173,18 @@ pub async fn init_app_state() -> anyhow::Result<Application> {
             slack_api,
             whatsapp_client,
             delivery_wakeups: delivery_wakeups.clone(),
+            meeting_readiness: meetings
+                .runtime
+                .as_ref()
+                .map(|runtime| runtime.admission.readiness())
+                .unwrap_or_default(),
         },
     )?;
     let cases = accounts::build(&foundation, &workflow.services())?;
     let workers = workers::build(
         &foundation,
         workers::Components {
+            meetings: meetings.clone(),
             workflow: workflow.clone(),
             threads: threads.clone(),
             composer: mail.composer,
@@ -182,6 +197,7 @@ pub async fn init_app_state() -> anyhow::Result<Application> {
     let http = http_state(
         foundation,
         HttpComponents {
+            meetings,
             clients,
             cases,
             threads,
@@ -251,7 +267,296 @@ async fn memory_service_startup(
     Ok(config)
 }
 
+fn meeting_services(
+    f: &foundation::Foundation,
+    gateway: Arc<dyn crate::application::integrations::IntegrationGateway>,
+    threads: Arc<crate::use_cases::thread::ThreadUseCases>,
+    workflow: &crate::infra::workflow::WorkflowServices,
+    memory: Option<&crate::infra::memory_config::MemoryServiceConfig>,
+) -> anyhow::Result<Arc<crate::application::meetings::MeetingServices>> {
+    let mut services = compose_configured_meeting_services(
+        &f.config,
+        f.persistence.as_ref().clone(),
+        f.storage.clone(),
+        gateway,
+        memory.map(|config| config.provisioner.credential_id()),
+        #[cfg(test)]
+        None,
+    )?;
+    let composed = Arc::get_mut(services.runtime.as_mut().expect("composed meeting runtime"))
+        .expect("newly composed meeting runtime");
+    Arc::get_mut(&mut composed.erasure)
+        .expect("newly composed meeting erasure worker")
+        .memory = memory
+        .map(crate::adapters::memory_service::MemoryServiceHttp::new)
+        .transpose()?
+        .map(|service| Arc::new(service) as _);
+    install_meeting_publisher(&mut services, f.persistence.clone(), threads, workflow);
+    Ok(Arc::new(services))
+}
+
+pub(crate) fn install_meeting_publisher(
+    services: &mut crate::application::meetings::MeetingServices,
+    persistence: Arc<crate::adapters::persistence::PostgresPersistence>,
+    threads: Arc<crate::use_cases::thread::ThreadUseCases>,
+    workflow: &crate::infra::workflow::WorkflowServices,
+) {
+    Arc::get_mut(services.runtime.as_mut().expect("composed meeting runtime"))
+        .expect("newly composed meeting runtime")
+        .publication = Some(Arc::new(
+        crate::application::meetings::publication::MeetingPublicationWorker {
+            store: persistence,
+            threads,
+            workflows: Arc::new(workflow.trigger_admission()),
+            policy: services.policy.clone(),
+            owner: crate::application::transport::lease::WorkerId::random(),
+        },
+    ));
+}
+
+pub(crate) fn compose_configured_meeting_services(
+    config: &AppConfig,
+    persistence: crate::adapters::persistence::PostgresPersistence,
+    storage: Option<Arc<dyn FileStorage>>,
+    gateway: Arc<dyn crate::application::integrations::IntegrationGateway>,
+    memory_provisioner: Option<uuid::Uuid>,
+    #[cfg(test)] scripted_peer: Option<&str>,
+) -> anyhow::Result<crate::application::meetings::MeetingServices> {
+    use crate::{
+        adapters::meetings::{
+            ManagedMeetingApiDriver, MeetingDrivers, PrivateMeetingStorage,
+            SelfHostedCaptureDriver, stt::TranscriptionEndpointDriver,
+        },
+        application::meetings::{
+            MeetingServices, dispatch::MeetingReadiness, webhook::LiveMeetingEgressPolicy,
+        },
+    };
+    let self_hosted = config
+        .meeting_capture_worker_base_url
+        .as_ref()
+        .map(SelfHostedCaptureDriver::new)
+        .transpose()?;
+    #[cfg(test)]
+    let self_hosted = match (self_hosted, scripted_peer) {
+        (Some(_), Some(peer)) => Some(SelfHostedCaptureDriver::scripted(peer)),
+        (driver, _) => driver,
+    };
+    let inspection_requested = config.meeting_audio_inspection;
+    let stt = config
+        .meeting_stt
+        .clone()
+        .map(TranscriptionEndpointDriver::new)
+        .transpose()?
+        .map(|driver| driver.with_audio_inspection(inspection_requested))
+        .transpose()?;
+    #[cfg(test)]
+    let stt = match (stt, scripted_peer) {
+        (Some(driver), Some(peer)) => Some(driver.with_scripted_endpoint(peer)),
+        (driver, _) => driver,
+    };
+    let stt = stt.map(Arc::new);
+    let inspection = stt
+        .as_ref()
+        .filter(|driver| driver.has_audio_inspection())
+        .cloned();
+    let readiness = MeetingReadiness {
+        remote_consumer: storage
+            .as_ref()
+            .is_some_and(|storage| storage.supports_private_resumable_upload()),
+        recording_consumer: true,
+        managed_provider: true,
+        self_hosted_provider: self_hosted.is_some(),
+        file_inspection: inspection.is_some(),
+        memory_provisioner,
+    };
+    let mut services = MeetingServices {
+        providers: Arc::new(MeetingDrivers {
+            managed: ManagedMeetingApiDriver::new()?,
+            self_hosted,
+        }),
+        storage: storage.map(|storage| Arc::new(PrivateMeetingStorage(storage)) as _),
+        stt: stt.map(|driver| driver as _),
+        policy: Arc::new(LiveMeetingEgressPolicy),
+        runtime: None,
+    };
+    let runtime = compose_meeting_runtime(
+        persistence,
+        &services,
+        gateway,
+        url::Url::parse(&config.public_base_url())?,
+        readiness,
+        inspection.map(|driver| driver as _),
+    );
+    services.runtime = Some(runtime);
+    Ok(services)
+}
+
+#[cfg(test)]
+pub(crate) fn compose_meeting_services(
+    providers: Arc<dyn crate::application::meetings::ports::MeetingProviderDirectory>,
+    storage: Option<Arc<dyn FileStorage>>,
+    stt: Option<crate::adapters::meetings::stt::SttConfig>,
+    policy: Arc<dyn crate::application::meetings::ports::MeetingEgressPolicy>,
+) -> anyhow::Result<Arc<crate::application::meetings::MeetingServices>> {
+    use crate::{
+        adapters::meetings::{PrivateMeetingStorage, stt::TranscriptionEndpointDriver},
+        application::meetings::MeetingServices,
+    };
+    Ok(Arc::new(MeetingServices {
+        providers,
+        storage: storage.map(|storage| Arc::new(PrivateMeetingStorage(storage)) as _),
+        stt: stt
+            .map(TranscriptionEndpointDriver::new)
+            .transpose()?
+            .map(|driver| Arc::new(driver) as _),
+        policy,
+        runtime: None,
+    }))
+}
+
+pub(crate) fn compose_meeting_runtime(
+    persistence: crate::adapters::persistence::PostgresPersistence,
+    services: &crate::application::meetings::MeetingServices,
+    gateway: Arc<dyn crate::application::integrations::IntegrationGateway>,
+    public_origin: url::Url,
+    readiness: crate::application::meetings::dispatch::MeetingReadiness,
+    inspection: Option<Arc<dyn crate::application::meetings::in_person::AudioInspection>>,
+) -> Arc<crate::application::meetings::MeetingRuntime> {
+    use crate::application::meetings::transcription::{
+        MeetingAudioRecovery, MeetingExportCleanupWorker, MeetingMediaWorker,
+    };
+    use crate::{
+        adapters::persistence::meetings::{
+            PostgresMeetingBrowser, PostgresMeetingCalendar, PostgresMeetingDispatch,
+        },
+        application::{
+            meetings::{
+                MeetingRuntime,
+                calendar_sync::MeetingCalendarSync,
+                dispatch::{MeetingAdmission, MeetingDispatchWorker},
+                in_person::{InPersonCapture, RecordingWorker},
+            },
+            transport::lease::WorkerId,
+        },
+    };
+    let private_exports = services
+        .storage
+        .as_ref()
+        .filter(|storage| storage.supports_capture_upload());
+    let readiness = crate::application::meetings::dispatch::MeetingReadiness {
+        recording_consumer: readiness.recording_consumer
+            && services.stt.is_some()
+            && services
+                .storage
+                .as_ref()
+                .is_some_and(|storage| storage.supports_capture_upload()),
+        ..readiness
+    };
+    let calendar_adapter = Arc::new(PostgresMeetingCalendar {
+        persistence: persistence.clone(),
+        gateway,
+        policy: services.policy.clone(),
+        readiness,
+    });
+    let calendar = Arc::new(MeetingCalendarSync {
+        store: calendar_adapter.clone(),
+        reader: calendar_adapter.clone(),
+        policy: services.policy.clone(),
+        owner: WorkerId::random(),
+    });
+    let worker_store = Arc::new(PostgresMeetingDispatch {
+        persistence: persistence.clone(),
+        public_origin,
+        readiness,
+    });
+    let persistence = Arc::new(persistence);
+    let capture = Arc::new(InPersonCapture {
+        store: persistence.clone(),
+        storage: services.storage.clone(),
+        policy: services.policy.clone(),
+    });
+    Arc::new(MeetingRuntime {
+        deletion: Arc::new(crate::application::meetings::deletion::MeetingDeletion {
+            store: persistence.clone(),
+        }),
+        erasure: Arc::new(
+            crate::application::meetings::deletion::MeetingErasureWorker {
+                store: persistence.clone(),
+                storage: private_exports.cloned(),
+                memory: None,
+                owner: WorkerId::random(),
+            },
+        ),
+        browser: Arc::new(crate::application::meetings::browse::MeetingBrowser {
+            store: Arc::new(PostgresMeetingBrowser {
+                persistence: persistence.as_ref().clone(),
+                readiness,
+            }),
+            storage: private_exports.cloned(),
+        }),
+        admission: Arc::new(MeetingAdmission::new(
+            persistence.clone(),
+            services.policy.clone(),
+            readiness,
+            inspection.clone(),
+        )),
+        calendar_browser: calendar_adapter.clone(),
+        calendar_authorizations: calendar_adapter,
+        dispatch: Arc::new(MeetingDispatchWorker {
+            store: worker_store,
+            providers: services.providers.clone(),
+            policy: services.policy.clone(),
+            calendar: Some(calendar.clone()),
+            owner: WorkerId::random(),
+        }),
+        calendar,
+        recordings: Arc::new(RecordingWorker {
+            capture: capture.clone(),
+            inspection,
+            owner: WorkerId::random(),
+        }),
+        capture,
+        publication: None,
+        media: private_exports.map(|storage| {
+            Arc::new(MeetingMediaWorker::new(
+                persistence.clone(),
+                services.providers.clone(),
+                storage.clone(),
+                services.stt.clone(),
+                services.policy.clone(),
+            ))
+        }),
+        export_cleanup: private_exports.map(|storage| {
+            Arc::new(MeetingExportCleanupWorker {
+                store: persistence.clone(),
+                storage: storage.clone(),
+                owner: WorkerId::random(),
+            })
+        }),
+        recovery: private_exports.map(|storage| {
+            Arc::new(MeetingAudioRecovery {
+                store: persistence.clone(),
+                storage: storage.clone(),
+            })
+        }),
+    })
+}
+
+pub(crate) fn compose_meeting_worker(
+    store: Arc<dyn crate::application::meetings::webhook::MeetingWebhookStore>,
+    services: &crate::application::meetings::MeetingServices,
+) -> Arc<crate::application::meetings::webhook::MeetingWebhookWorker> {
+    Arc::new(
+        crate::application::meetings::webhook::MeetingWebhookWorker::new(
+            store,
+            services.providers.clone(),
+            services.policy.clone(),
+        ),
+    )
+}
+
 struct HttpComponents {
+    meetings: Arc<crate::application::meetings::MeetingServices>,
     clients: clients::Clients,
     cases: accounts::UseCases,
     threads: Arc<ThreadUseCases>,
@@ -284,7 +589,11 @@ fn http_state(f: foundation::Foundation, c: HttpComponents) -> anyhow::Result<Ap
             p.clone(),
         ),
     );
+
     Ok(AppState {
+        meetings: c.meetings,
+        meeting_webhook:
+            crate::adapters::http::routes::webhooks::meetings::MeetingWebhookState::new(p.clone()),
         attribution: f.attribution,
         local_machine_connections: Arc::new(
             crate::adapters::http::routes::local_machine_connection::LocalMachineConnections::new(

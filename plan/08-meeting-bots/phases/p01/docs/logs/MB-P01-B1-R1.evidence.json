@@ -1,0 +1,141 @@
+{
+  "version": 1,
+  "round": "MB-P01-B1-R1",
+  "artifact": "82647087583e9f90036a84edbcf5f1e6eddbe1a0a8f2dcad7f8f9bb1be013cd1",
+  "checks": [
+    {
+      "criteria": [
+        "01A",
+        "01B",
+        "01C",
+        "MB-P01-B1-F01",
+        "MB-P01-B1-F02",
+        "MB-P01-B1-F03"
+      ],
+      "command": "cargo test --locked --offline --lib -- meeting_domain_and_schema_ meeting_provider_webhook_ meeting_stt_driver_ knowledge_view_attachment_rechecks_demotion_after_storage_before_returning_bytes rotation_covers_both_resend_api_columns_of_one_row memory_integration_config_url_rules",
+      "fixture": "Disposable PostgreSQL 18.6 mb08_p01_retest_8798 plus isolated child databases and loopback HTTP fixtures",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/mb-p01-targeted-r3.txt",
+          "sha256": "c81756c1da5a616f0f9e3da94198be1579d300453b7517dd68aa6633f5294eaf"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "01A direct migration and state assertions"
+      ],
+      "command": "psql -X -v ON_ERROR_STOP=1 -f migrations/20260817000000_init_schema.sql -f /tmp/mb08.dZn2DnIO/p01-receipt-prepare.sql -f /tmp/mb08.dZn2DnIO/p01-claim-fixture.sql -f /tmp/mb08.dZn2DnIO/p01-state-probe.sql",
+      "fixture": "Fresh disposable PostgreSQL 18.6 with synthetic tenants and committed scoped fixture",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/mb-p01-runtime-sql-state-graph.txt",
+          "sha256": "c7002ffbeed12ac98b22cd8ea90f77aa4872f4fe1e31b073e4d7bf93cc51d980"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "01B competing PostgreSQL claims"
+      ],
+      "command": "Run the production receipt claim statement concurrently from two psql sessions and compare result counts",
+      "fixture": "Fresh disposable PostgreSQL 18.6 with one claimable meeting webhook receipt",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/mb-p01-runtime-sql-concurrency-r2.txt",
+          "sha256": "ded1bffc4152bce352d6f464a15d341afb524e2bcc0d6fa7778986785a6972a4"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "MB-P01-B1-F03 all-target compilation"
+      ],
+      "command": "cargo check --locked --offline --all-targets --jobs 1",
+      "fixture": "Offline Cargo with debug info disabled",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/mb-p01-offline-all-targets.txt",
+          "sha256": "462fb0fdaa3987ce58ede686e325b0e2fa62c4d475f40e1e003a62f267105b0c"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Source module connectivity"
+      ],
+      "command": "CARGO_BUILD_JOBS=1 cargo test --locked --offline --test source_modules",
+      "fixture": "Current main worktree source module tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/mb-p01-source-modules-final.txt",
+          "sha256": "2986dbd4a5968d8b2ef57306f673ef4207dac33babe18020497be84edd63a65a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "01B transport boundary"
+      ],
+      "command": "scripts/tests/transport-boundary.sh && scripts/transport-boundary-check.sh",
+      "fixture": "Transport boundary fixtures and current source",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/mb-p01-transport-fixtures.txt",
+          "sha256": "480891f26caa8bd468e29fde86837c36980ab880981422add136e69cc813b7e0"
+        },
+        {
+          "path": "logs/mb-p01-transport-final.txt",
+          "sha256": "c923ead8c556a6ed82fc4c192c87b3e0b8e00568630d34a849de155536ef1789"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Integration boundary and published integration documentation"
+      ],
+      "command": "python3 scripts/integration-boundary.py && python3 scripts/check-integration-docs.py",
+      "fixture": "Current source and documentation",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/mb-p01-integration-final.txt",
+          "sha256": "9f55dabd846b9377bfba6441b555d4ae8090f5b38d967ea08d6c338e9346f00a"
+        },
+        {
+          "path": "logs/mb-p01-docs-final.txt",
+          "sha256": "0711b10573ddb366ea657c06e6cfc10cddb0935c2837347910273750f39ebeea"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Formatting and whitespace"
+      ],
+      "command": "cargo fmt --all -- --check && git diff --check",
+      "fixture": "Current source and uncommitted diff",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/mb-p01-format-final.txt",
+          "sha256": "013f20db0a37e4f49dc0a4979ed35ac9f3210880f10cb52c931d3bdfd9bf6212"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Live provider attendance and upstream infrastructure erasure"
+      ],
+      "command": "Live workspace or capture-worker provisioning and end-to-end meeting exercise",
+      "fixture": "Live provider workspace, separate capture deployment and private storage backend",
+      "status": "NOT EXERCISED",
+      "reason": "The user requested targeted checks. P01 qualifies local protocol fixtures. Live environments and product activation are outside the P01 fixture scope."
+    }
+  ]
+}

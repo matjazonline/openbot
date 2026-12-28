@@ -1068,12 +1068,13 @@ async fn authorize_run_association(
     reviewer: &authority::ReviewerAuthority,
 ) -> AppResult<()> {
     let association: RunAssociation = sqlx::query_as(
-        "SELECT channel_id,principal_id,thread_id FROM workflow_runs WHERE company_id=$1 AND id=$2",
+        "SELECT channel_id,principal_id,thread_id FROM workflow_runs WHERE company_id=$1 AND id=$2 AND meeting_run_publications_live($1,$2,$3)",
     )
     .bind(scope.company.as_uuid())
     .bind(scope.run.as_uuid())
-    .fetch_one(&mut *db)
-    .await?;
+    .bind(actor.user_id())
+    .fetch_optional(&mut *db)
+    .await?.ok_or_else(missing)?;
     let association = association::association_from_columns(association::AssociationColumns {
         channel_id: association.channel_id,
         principal_id: association.principal_id,

@@ -40,6 +40,10 @@ pub(crate) fn project_message(message: &mut ThreadMessageView, viewer: AccessLev
     if visible_to(viewer, message.access_level) {
         return;
     }
+    redact_message(message);
+}
+
+fn redact_message(message: &mut ThreadMessageView) {
     message.restricted = true;
     message.subject.clear();
     message.body.clear();
@@ -267,8 +271,25 @@ impl ThreadUseCases {
         let company_id = scope.inbox.company_id;
         // This authority read follows ALL payload reads. Message stamps cannot change.
         let level = self.viewer_level(viewer, company_id).await?;
+        let visible_ids = messages
+            .iter()
+            .filter(|message| visible_to(level, message.access_level))
+            .map(|message| message.canonical_id.as_uuid())
+            .collect::<Vec<_>>();
+        let mut meeting_headers = self
+            .thread_persistence
+            .meeting_publication_headers(company_id, scope.thread_id, viewer.user_id, &visible_ids)
+            .await?;
         for message in &mut messages {
             project_message(message, level);
+            if !message.restricted
+                && let Some(publication) = meeting_headers.remove(&message.canonical_id.as_uuid())
+            {
+                match publication {
+                    Some(header) => message.body = header,
+                    None => redact_message(message),
+                }
+            }
         }
         if let Some(room) = channel.filter(Channel::is_room) {
             self.fill_room_entries(viewer, &room, &mut messages).await?;

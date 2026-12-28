@@ -32,9 +32,7 @@ pub(super) async fn expire_on(db: &mut PgConnection, scope: ActivationRequest) -
     if !eligible {
         return Ok(false);
     }
-    let associated: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM workflow_executions AS execution JOIN background_tasks AS job ON job.company_id=execution.company_id AND job.workflow_execution_id=execution.id WHERE execution.company_id=$1 AND execution.run_id=$2 AND execution.id=$3 AND job.id=$4  AND execution.completed_at IS NULL)")
-        .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(scope.execution.as_uuid()).bind(scope.job.0).fetch_one(&mut *db).await?;
-    if !associated {
+    if !owns_unfinished_execution(db, scope).await? {
         return Ok(false);
     }
     // Runs have a frozen activation bound. These statements do not load the history into memory.
@@ -61,6 +59,61 @@ pub(super) async fn expire_on(db: &mut PgConnection, scope: ActivationRequest) -
     action_uncertainty::record(db, scope.company, scope.run, None, &code).await?;
     Box::pin(escalations::run_failed_on(db, scope, &code)).await?;
     Ok(true)
+}
+
+pub(super) async fn revoke_meeting_on(
+    db: &mut PgConnection,
+    scope: ActivationRequest,
+) -> AppResult<bool> {
+    let company = scope.company.as_uuid();
+    let run = scope.run.as_uuid();
+    let locked: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM companies WHERE id=$1 FOR NO KEY UPDATE")
+            .bind(company)
+            .fetch_optional(&mut *db)
+            .await?;
+    if locked.is_none() {
+        return Ok(false);
+    }
+    let active: Option<bool> = sqlx::query_scalar(
+        "SELECT state IN ('queued','running','waiting') FROM workflow_runs
+         WHERE (company_id,id)=($1,$2) FOR UPDATE",
+    )
+    .bind(company)
+    .bind(run)
+    .fetch_optional(&mut *db)
+    .await?;
+    if active != Some(true)
+        || meeting_live_on(db, scope.company, scope.run).await?
+        || !owns_unfinished_execution(db, scope).await?
+    {
+        return Ok(false);
+    }
+    controls::cancel_run_on(db, scope.company, scope.run).await?;
+    waits::audit(db, scope, "meeting_publication_revoked").await?;
+    Ok(true)
+}
+
+async fn owns_unfinished_execution(
+    db: &mut PgConnection,
+    scope: ActivationRequest,
+) -> AppResult<bool> {
+    Ok(sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM workflow_executions AS execution JOIN background_tasks AS job ON job.company_id=execution.company_id AND job.workflow_execution_id=execution.id WHERE execution.company_id=$1 AND execution.run_id=$2 AND execution.id=$3 AND job.id=$4  AND execution.completed_at IS NULL)")
+        .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(scope.execution.as_uuid()).bind(scope.job.0).fetch_one(db).await?)
+}
+
+pub(super) async fn meeting_live_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    run: RunId,
+) -> AppResult<bool> {
+    Ok(
+        sqlx::query_scalar("SELECT meeting_run_publications_live($1,$2)")
+            .bind(company.as_uuid())
+            .bind(run.as_uuid())
+            .fetch_one(db)
+            .await?,
+    )
 }
 
 pub(super) enum RetirementCause {

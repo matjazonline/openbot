@@ -183,6 +183,7 @@ fn build_chat_card_env(
     let engine = WorkflowEngine::new(
         p,
         WorkflowEngineSetup {
+            meeting_storage: None,
             integrations: integrations.clone(),
             config: &cfg,
             composer,

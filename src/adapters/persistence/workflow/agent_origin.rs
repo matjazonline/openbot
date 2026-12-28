@@ -177,6 +177,7 @@ async fn saved_call_on(
     let rows = sqlx::query_as::<_, SavedCall>(
         "SELECT harness.id,harness.checkpoint,harness.workflow_prepared FROM task_harness_runs AS harness \
          WHERE harness.company_id=$1 AND harness.workflow_run_id=$2 AND harness.workflow_execution_id=$3 AND harness.agent_id=$4 \
+         AND harness.meeting_erased_at IS NULL \
          AND EXISTS(SELECT 1 FROM jsonb_array_elements(harness.checkpoint->'invocations') AS invocation WHERE invocation->'call'->>'invocation_id'=$5) LIMIT 2"
     ).bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(scope.execution.as_uuid()).bind(origin.agent.as_uuid())
         .bind(invocation.to_string()).fetch_all(db).await?;

@@ -938,3 +938,18 @@ pub struct SubjectPage {
 pub struct SubjectDeleted {
     pub deleted: Vec<Uuid>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EraseMeetingRequest {
+    pub tenant: Uuid,
+    pub meeting: Uuid,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EraseMeetingReceipt {
+    pub tenant: Uuid,
+    pub meeting: Uuid,
+    pub complete: bool,
+}

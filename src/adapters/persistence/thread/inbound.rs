@@ -127,6 +127,22 @@ impl InboundMessageCommitter for PostgresPersistence {
         &self,
         request: InboundCommitRequest,
     ) -> AppResult<InboundCommitOutcome> {
+        if let crate::transport::InboundOrigin::Meeting(publication) = request.origin {
+            use super::super::meetings::{finish_canonical_publication, publication_transaction};
+            let mut commit = publication_transaction(self, &request, publication).await?;
+            let outcome = commit_as_on(
+                &mut commit.tx,
+                &request,
+                InboundAuthor::Meeting {
+                    level: commit.level,
+                    principal: commit.principal,
+                },
+            )
+            .await?;
+            finish_canonical_publication(&mut commit, publication, &outcome).await?;
+            commit.tx.commit().await.map_err(commit_error)?;
+            return Ok(outcome);
+        }
         let mut tx = self.pool.begin().await.map_err(AppError::from)?;
         let outcome = commit_on(&mut tx, &request).await?;
         tx.commit().await.map_err(commit_error)?;
@@ -224,6 +240,10 @@ impl RelaySender {
 pub(super) enum InboundAuthor {
     Observed,
     AgentNotice,
+    Meeting {
+        level: crate::entities::access_level::AccessLevel,
+        principal: PrincipalId,
+    },
     /// The authenticated relay sender (system or agent with asking unit, carried level, exactness
     /// and producer ceiling; plan 11 03A.4 + plan 12 01B).
     Relay(RelaySender),
@@ -296,6 +316,7 @@ async fn commit_as_on(
             level: content_level,
             exact: content_exact,
         },
+        InboundAuthor::Meeting { level, .. } => message::MessageStampSource::Meeting(level),
         _ => message::MessageStampSource::Public,
     };
     let stored = store_canonical(tx, request, &write, stamp).await?;
@@ -307,7 +328,11 @@ async fn commit_as_on(
     // After the associations, whose rows the intents' foreign key names, and before the fan-out:
     // keeping the statement order of the whole commit fixed is what stops two concurrent inbound
     // commits on one thread taking their locks in opposite orders.
-    let intent_ids = create_intents(tx, request, &threads, stored.id).await?;
+    let intent_ids = if matches!(author, InboundAuthor::Meeting { .. }) {
+        Vec::new()
+    } else {
+        create_intents(tx, request, &threads, stored.id).await?
+    };
     // A human request addressing room agents queues their turns under the thread gate, in the
     // message's own transaction (gate 09R-P03-D1 D1.5); any other message queues none.
     for intent in &intent_ids {
@@ -1039,9 +1064,9 @@ async fn record_room_addressing(
     }
     let origin = match author {
         InboundAuthor::Relay(RelaySender::Agent { .. }) => AddressingOrigin::Agent,
-        InboundAuthor::Relay(RelaySender::System) | InboundAuthor::AgentNotice => {
-            AddressingOrigin::System
-        }
+        InboundAuthor::Relay(RelaySender::System)
+        | InboundAuthor::AgentNotice
+        | InboundAuthor::Meeting { .. } => AddressingOrigin::System,
         InboundAuthor::Observed => {
             let kind: Option<String> = sqlx::query_scalar(
                 "SELECT author.kind FROM messages AS message \
@@ -1308,6 +1333,12 @@ fn message_write(
         write.role = MessageRole::System;
         write.audience = crate::entities::message::MessageAudience::InternalOnly;
         // Platform notices resolve no observed identities or member accounts.
+        write.participants.clear();
+    }
+    if let InboundAuthor::Meeting { principal, .. } = source {
+        // The application publishes the artifact on the authenticated requester's behalf.
+        write.author = MessageAuthorWrite::Principal(principal);
+        write.role = MessageRole::System;
         write.participants.clear();
     }
     if let InboundAuthor::Relay(sender) = source {

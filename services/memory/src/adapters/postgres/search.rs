@@ -185,7 +185,7 @@ pub(super) async fn keyword_leg(
                 WHERE q.every IS NOT NULL
                   AND (o.search_tsv @@ q.every OR (q.ids IS NOT NULL AND o.search_tsv @@ q.ids))
                   AND o.tenant_id = $1 AND o.namespace_id = ANY($2)
-                  AND o.access_level <= $3::smallint AND n.state = 'active'
+                  AND o.access_level <= $3::smallint AND n.state = 'active' AND meeting_observation_available(o.tenant_id,o.id)
                   AND (o.expires_at IS NULL OR o.expires_at > now())
                 ORDER BY (o.search_tsv @@ q.every) DESC, ts_rank_cd(o.search_tsv, q.any) DESC,
                          o.occurred_at DESC, o.id
@@ -242,7 +242,7 @@ impl PgStore {
                      JOIN namespaces AS n ON (n.tenant_id, n.id) = (p.tenant_id, p.namespace_id)
                     WHERE p.tenant_id = $1 AND p.namespace_id = ANY($2)
                       AND p.access_level <= $3::smallint AND p.model_id = $6
-                      AND n.state = 'active' AND (o.expires_at IS NULL OR o.expires_at > now())
+                      AND n.state = 'active' AND meeting_observation_available(o.tenant_id,o.id) AND (o.expires_at IS NULL OR o.expires_at > now())
                     ORDER BY p.embedding <=> $5::real[]::vector
                     LIMIT $4"#,
                 read.tenant_id,
@@ -316,7 +316,7 @@ impl PgStore {
                    JOIN namespaces AS n ON (n.tenant_id, n.id) = (p.tenant_id, p.namespace_id)
                   WHERE p.tenant_id = $1 AND p.namespace_id = ANY($2)
                     AND p.access_level <= $3::smallint AND p.model_id = $4
-                    AND n.state = 'active' AND (o.expires_at IS NULL OR o.expires_at > now())
+                    AND n.state = 'active' AND meeting_observation_available(o.tenant_id,o.id) AND (o.expires_at IS NULL OR o.expires_at > now())
                   LIMIT $5) AS eligible"#,
             read.tenant_id,
             &read.namespace_ids,
@@ -338,7 +338,7 @@ impl PgStore {
                    JOIN namespaces AS n ON (n.tenant_id, n.id) = (p.tenant_id, p.namespace_id)
                   WHERE p.tenant_id = $1 AND p.namespace_id = ANY($2)
                     AND p.access_level <= $3::smallint AND p.model_id = $4
-                    AND n.state = 'active' AND (o.expires_at IS NULL OR o.expires_at > now())
+                    AND n.state = 'active' AND meeting_observation_available(o.tenant_id,o.id) AND (o.expires_at IS NULL OR o.expires_at > now())
                ), best AS (
                  SELECT DISTINCT ON (observation_id) * FROM eligible
                   ORDER BY observation_id, distance, ordinal
@@ -406,7 +406,7 @@ impl PgStore {
             "SELECT o.id FROM observations AS o \
                JOIN namespaces AS n ON (n.tenant_id, n.id) = (o.tenant_id, o.namespace_id) \
               WHERE o.tenant_id = $1 AND o.id = ANY($2) AND o.namespace_id = ANY($3) \
-                AND o.access_level <= $4::smallint AND n.state = 'active' \
+                AND o.access_level <= $4::smallint AND n.state = 'active' AND meeting_observation_available(o.tenant_id,o.id) \
                 AND (o.expires_at IS NULL OR o.expires_at > now())",
             read.tenant_id,
             &candidates,
@@ -477,7 +477,7 @@ impl PgStore {
                                        FROM r.byte_start + 1 FOR r.byte_end - r.byte_start), 'UTF8')
                              END AS part) AS pt
                 WHERE o.namespace_id = ANY($3) AND o.access_level <= $4::smallint
-                  AND n.state = 'active' AND (o.expires_at IS NULL OR o.expires_at > now())"#,
+                  AND n.state = 'active' AND meeting_observation_available(o.tenant_id,o.id) AND (o.expires_at IS NULL OR o.expires_at > now())"#,
             read.tenant_id,
             &chosen,
             &read.namespace_ids,
@@ -580,7 +580,8 @@ impl PgStore {
         let Some(row) = sqlx::query!(
             r#"SELECT revision, index_fence, access_level::smallint AS "level!",
                       (expires_at IS NOT NULL AND expires_at <= now()) AS "expired!"
-                 FROM observations WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE"#,
+                 FROM observations WHERE tenant_id = $1 AND id = $2
+                   AND meeting_observation_available(tenant_id,id) FOR NO KEY UPDATE"#,
             job.tenant_id,
             job.observation_id,
         )
@@ -699,7 +700,7 @@ impl SearchStore for PgStore {
                       WHERE o.index_state IN ('pending', 'failed') AND o.index_attempts < 8
                         AND o.next_index_at <= now()
                         AND (o.index_lease_until IS NULL OR o.index_lease_until < now())
-                        AND t.state = 'active' AND n.state = 'active'
+                        AND t.state = 'active' AND n.state = 'active' AND meeting_observation_available(o.tenant_id,o.id)
                         AND (o.expires_at IS NULL OR o.expires_at > now())
                       ORDER BY o.next_index_at, o.id
                       LIMIT $1
@@ -744,6 +745,7 @@ impl SearchStore for PgStore {
                    FROM UNNEST($1::uuid[], $2::uuid[], $3::bigint[]) AS h(tenant_id, id, fence) \
                   WHERE (o.tenant_id, o.id, o.index_fence) = (h.tenant_id, h.id, h.fence) \
                     AND o.index_lease_until IS NOT NULL \
+                    AND meeting_observation_available(o.tenant_id,o.id) \
                  RETURNING o.id",
                 &tenants,
                 &ids,

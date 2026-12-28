@@ -24,6 +24,7 @@ pub struct MemoryServiceHttp {
     client: reqwest::Client,
     base_url: String,
     provisioner: SecretString,
+    provisioner_id: Uuid,
     request_timeout: Duration,
     recall_deadline: Duration,
     pools: MemoryPools,
@@ -43,6 +44,7 @@ impl MemoryServiceHttp {
                 .build()?,
             base_url: config.base_url.clone(),
             provisioner: config.provisioner.secret().clone(),
+            provisioner_id: config.provisioner.credential_id(),
             request_timeout: config.request_timeout,
             recall_deadline: config.recall_deadline,
             pools: MemoryPools::new(config.interactive_in_flight, config.background_in_flight),
@@ -895,3 +897,43 @@ pub(crate) mod contract_fake;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+
+#[async_trait::async_trait]
+impl crate::application::meetings::deletion::ErasureMemory for MemoryServiceHttp {
+    async fn erase(
+        &self,
+        scope: crate::application::meetings::deletion::MemoryErasureScope,
+    ) -> crate::app_error::AppResult<bool> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Receipt {
+            tenant: Uuid,
+            meeting: Uuid,
+            complete: bool,
+        }
+
+        if scope.provisioner != self.provisioner_id {
+            return Err(crate::app_error::AppError::ServiceUnavailable(
+                "Meeting memory cleanup requires its original provisioner.".into(),
+            ));
+        }
+        let receipt: Receipt = self
+            .admin(
+                scope.company.as_uuid(),
+                "sources/meeting/erase",
+                &json!({"tenant":scope.tenant,"meeting":scope.meeting}),
+            )
+            .await
+            .map_err(|_| {
+                crate::app_error::AppError::ServiceUnavailable(
+                    "Meeting memory cleanup is unavailable.".into(),
+                )
+            })?;
+        if (receipt.tenant, receipt.meeting) != (scope.tenant, scope.meeting) {
+            return Err(crate::app_error::AppError::Internal(
+                "Invalid meeting memory cleanup receipt.".into(),
+            ));
+        }
+        Ok(receipt.complete)
+    }
+}

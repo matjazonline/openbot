@@ -1,0 +1,256 @@
+{
+  "version": 1,
+  "round": "MB-P05-B1-R1",
+  "artifact": "4224c5e7ab441a6b306656134be1aaa9bdb1bb0644e141b93218af53aff5a496",
+  "checks": [
+    {
+      "criteria": [
+        "01A",
+        "01B",
+        "01C",
+        "02A",
+        "02B",
+        "02C",
+        "03A",
+        "03B",
+        "03C",
+        "04A",
+        "04B",
+        "05A",
+        "05B",
+        "05A Google Zoom and Outlook Teams calendar-to-reviewed-email, microphone, review rejection, expiry and authority loss",
+        "05A native same-Room share replay, valid different-target refusal, one quiet message and one audit",
+        "05B production configuration and native activation, armed dispatch shutdown and exact restart, telemetry retry, retention, recovery"
+      ],
+      "command": "cargo test --locked --offline --lib --no-run\n\"$host_binary\" --list \"<13 focused families and specified regression filters>\"\nRUST_MIN_STACK=16777216 \"$host_binary\" --exact \"<three tests in exact filter inventory>\" --test-threads=2 --nocapture\nRUST_MIN_STACK=16777216 \"$host_binary\" \"<same focused filters>\" --test-threads=2",
+      "fixture": "Native HTTP and real PostgreSQL 18.6 owners on isolated databases. Controlled loopback provider, OAuth, transcription, CRM and model peers, exact delivery via the scripted mail sink and a private resumable storage test double. Tests use actual row locks and separate transactions for competing operations. The exact filter list and matched counts are retained with the runner evidence.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-r1-host-build.txt",
+          "sha256": "af40d6395a1cabcdbcf7951f7346f87dd3c182df2639ebfc00f6492f8095c08a"
+        },
+        {
+          "path": "logs/author-r1-host-inventory.txt",
+          "sha256": "79a91f28ea0c055c1e20cdd56beee2385ce976b8beadd467794e5755a92baa8d"
+        },
+        {
+          "path": "logs/author-r1-host-targeted.txt",
+          "sha256": "f117e0ec40d035428ead278e8450e637bedb7f02bfd2e5c139460b2d91de68a8"
+        },
+        {
+          "path": "logs/author-r1-host-filters.txt",
+          "sha256": "b7e927b8a7c19ac1ede7815facc5e7613565253892ee01a12dd4a934ca3ee2ad"
+        },
+        {
+          "path": "logs/author-r1-card-counts.txt",
+          "sha256": "6fee38cd551d59437144cea3b6a4b4cf2fa7a299ff39f6985b497e5a4e3247e5"
+        },
+        {
+          "path": "logs/author-r1-host-exact-filters.txt",
+          "sha256": "784b9b5608cce798fe83b074cd4ece244bcf36d20f6ac7a9ddc9ee0ead4c063d"
+        },
+        {
+          "path": "logs/author-r1-host-exact.txt",
+          "sha256": "f3f17e88c17c83bfbf97ba2ca9019f9741dfb9bffaf09c5d6986ab754cbc675f"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "04A and 05A mounted native workspace, calendar, recorder and transcript authorization",
+        "03B and 05B workflow sample editor regression"
+      ],
+      "command": "\"$host_binary\" --ignored dump_meetings_browser_fixtures dump_room_browser_fixtures --test-threads=2\nCHROME_PATH=/usr/bin/chromium node --test --test-reporter=tap scripts/tests/meetings-browser.mjs\nCHROME_PATH=/usr/bin/chromium node --test --test-reporter=tap scripts/tests/workflow-samples.mjs",
+      "fixture": "Native authenticated HTML export backed by isolated PostgreSQL and mounted Chromium. Browser devices, selected API completions and SSE wakeups are controlled responses. The published JSON sample compiles and executes in the native selected suite.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-r1-browser-fixtures.txt",
+          "sha256": "b9d7c1362cb1ac63550e0f833dc913ee7800fc292d213627d4c336033406508f"
+        },
+        {
+          "path": "logs/author-r1-browser-meetings.txt",
+          "sha256": "6b702bae52b7bd0f67443693d05764ba94783ab678a0c38926187a25c10b74f1"
+        },
+        {
+          "path": "logs/author-r1-samples-browser.txt",
+          "sha256": "27d68744c0788ce8d33fb172300c985977e60b7ab8dad01283b597187395033d"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "04B, 05A, 05B and MB-C001\u2013C002 exact host-to-memory receipt, loss and replaced provisioner"
+      ],
+      "command": "\"$service_binary\" --ignored serve_meeting_erasure_http_fixture --test-threads=1\n\"$host_binary\" --ignored meeting_deletion_cascade_real_memory_receipt_survives_loss_and_rejects_replaced_provisioner --test-threads=1",
+      "fixture": "The accepted standalone memory-service test binary and actual local service HTTP route with a separate disposable PostgreSQL 18.7 and vector environment. The reply-control peer holds or drops exact responses. The current host build uses its actual private erasure route and worker.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-r1-memory-fixture.txt",
+          "sha256": "1a4fc397d11ffbf6e3f026afbb4d67d0b28b4546e679ef31e127f50b05c0cde0"
+        },
+        {
+          "path": "logs/author-r1-host-memory.txt",
+          "sha256": "20dfa52cf37fe32c6f80302d82be8a0c9ee67420b000464f223c0beef476329d"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "05B fresh init migration, SQLx cache, exact dynamic projection and offline all-target compilation"
+      ],
+      "command": "sqlx migrate run --database-url \"$r1_schema_database\"\nDATABASE_URL=\"$r1_schema_database\" SQLX_OFFLINE=false cargo sqlx prepare -- --all-targets --locked --offline\npsql -X -v ON_ERROR_STOP=1 -d mb08_p05_sqlx_r1_recheck -f plan/08-meeting-bots/phases/p05/docs/logs/author-r1-server-prepare.sql\ncargo check --locked --offline --all-targets",
+      "fixture": "Fresh migrated PostgreSQL 18.6. Server PREPARE and execution use the exact dynamic operations projection and verify the empty result.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-r1-host-migration.txt",
+          "sha256": "eb3eeaef80bd05cd57f6f74c4c6c1f9ce1495aaff3a650cf8d03a88949d7ccbc"
+        },
+        {
+          "path": "logs/author-r1-host-sqlx.txt",
+          "sha256": "15a8a295e627f030cfb4427f20d4c916a9eac1ae953dffd1cb78ec2598bb9462"
+        },
+        {
+          "path": "logs/author-r1-server-prepare.txt",
+          "sha256": "de1d5503f3be4b7d7f445ca9475bf39d821bd394a82568cb0e00d1c676ffca6a"
+        },
+        {
+          "path": "logs/author-r1-host-migration-recheck.txt",
+          "sha256": "b779ee6032d56edc1d936313402d092d13e08157653ac83091350f423377d0a3"
+        },
+        {
+          "path": "logs/author-r1-host-sqlx-recheck.txt",
+          "sha256": "d058f8276cfcfc1b5b8c5b093750681fef0f89c009197cb33d094b88f91d951e"
+        },
+        {
+          "path": "logs/author-r1-server-prepare-recheck.txt",
+          "sha256": "de1d5503f3be4b7d7f445ca9475bf39d821bd394a82568cb0e00d1c676ffca6a"
+        },
+        {
+          "path": "logs/author-r1-server-prepare.sql",
+          "sha256": "9872e7f6b23ed692794e7b390440acf030771f83a39159bd6a8d146cc656bdce"
+        },
+        {
+          "path": "logs/author-r1-host-offline.txt",
+          "sha256": "8aeccf1d886b90d59ab319a29652d4b3376980e024d1714dee206a4501039541"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "05B affected formatting, module, transport, integration and sample gates"
+      ],
+      "command": "cargo fmt --all -- --check\ngit diff HEAD --check\nbash -n scripts/check-support.sh\nscripts/transport-boundary-check.sh\nbash scripts/tests/transport-boundary.sh\npython3 scripts/integration-boundary.py\npython3 scripts/check-integration-docs.py\npython3 scripts/workflow-sample-boundary.py\npython3 scripts/tests/workflow-sample-boundary.py\ntarget/debug/deps/source_modules-0a295cda010e3b32\ngraft build",
+      "fixture": "Current worktree. The unchanged source-discovery executable reads the current source, including the new native test and metric modules.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-r1-format.txt",
+          "sha256": "5f92567857d597cd0b7b286da676e05f770ff43368ebe73d2efd06e8350aaa9a"
+        },
+        {
+          "path": "logs/author-r1-whitespace.txt",
+          "sha256": "103b9b895169777ff444e50e704bb0fcb093dd6245b51960b0fd1262db44b3e4"
+        },
+        {
+          "path": "logs/author-r1-transport.txt",
+          "sha256": "1b68d6034774ee7aca2f9e5849dda348bd45212f833fdc3abe5c573a939fe4cb"
+        },
+        {
+          "path": "logs/author-r1-integration.txt",
+          "sha256": "62a6ec2d9bf075f1cac2d06b831711972bf1df29c82fde2a7a9d9fa6b3805e34"
+        },
+        {
+          "path": "logs/author-r1-sample-boundaries.txt",
+          "sha256": "a837e43cbce49ee8527a3b12c740be704fe3e947b8a327468c1d9bf897c8a1a7"
+        },
+        {
+          "path": "logs/author-r1-modules.txt",
+          "sha256": "fdc48bd75b6645370f7ac05f1de3e576afc5e61b53e95cf46786d8cab5f40047"
+        },
+        {
+          "path": "logs/author-r1-graph.txt",
+          "sha256": "bd5f8e707c1c927df26a9ee1f6bcb102915a949a3961cb4455b51f4029aacd8e"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Earlier SQLx compilation diagnostics"
+      ],
+      "command": "SQLX_OFFLINE=false cargo sqlx prepare -- --all-targets --locked --offline",
+      "fixture": "First preparation rejected the sampler's multi-statement executor future. Separate scoped SQLx commands fix the Send boundary. The following check rejected an incomplete test gateway. The activation fixture now uses the established full gateway.",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/author-r1-host-sqlx-first.txt",
+          "sha256": "388367e83aa1a2454fbbcb101143f69af99b8a91cd2d9e2018eb4d40f6de615f"
+        },
+        {
+          "path": "logs/author-r1-host-sqlx-fixture-first.txt",
+          "sha256": "cadde91102a208357a13e66f5cf16fe54744f5fa7fcd8b2bcb05c0259306f75b"
+        }
+      ],
+      "reason": "Earlier compile failures, superseded by the successful SQLx and affected offline checks."
+    },
+    {
+      "criteria": [
+        "Initial review rejection and erasure attempt fixture diagnostics"
+      ],
+      "command": "RUST_MIN_STACK=16777216 \"$initial_host_binary\" \"<focused filters>\" --test-threads=2\nRUST_MIN_STACK=16777216 \"$initial_host_binary\" --exact \"<recording and remote review outcome test>\" --nocapture",
+      "fixture": "The first fixture omitted mandatory rejection feedback. The second fixture expected positive worker progress when the final eligible storage deletion fails. Exact replays prove the corrected fixture expectations through the same production entry points.",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/author-r1-host-build-first.txt",
+          "sha256": "edc8f00764e7f5b90230747c048c726656c06df86afdfc6db00a7cb20f9a8e29"
+        },
+        {
+          "path": "logs/author-r1-host-targeted-first.txt",
+          "sha256": "1d31a1cd73122bd7f4ecee5d878f10856c55dfcb486e3418c6bc4034ae2d1f7c"
+        },
+        {
+          "path": "logs/author-r1-review-diagnostic.txt",
+          "sha256": "1fd3dfc2fdd916d90b4134e79a0052bdc2360d9386799c67ec1bdb4c21efaf6b"
+        }
+      ],
+      "reason": "Earlier fixture failures superseded by exact successful replays and the final focused run."
+    },
+    {
+      "criteria": [
+        "Interrupted offline host rebuild"
+      ],
+      "command": "cargo test --locked --offline --lib --no-run",
+      "fixture": "The sequential rebuild returned exit 143 before producing a binary. The final focused run uses the subsequent rebuilt executable, including the exact native same-Room replay.",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/author-r1-host-build-interrupted.txt",
+          "sha256": "bedfd5934084da324e9d4dcfd8613a0d7fd2678465bad8ce25c130030cfbc569"
+        }
+      ],
+      "reason": "Earlier interrupted check, superseded by the completed final offline build."
+    },
+    {
+      "criteria": [
+        "Live deployment driver conformance"
+      ],
+      "command": "No live provider run.",
+      "fixture": "Managed and self-hosted HTTP contracts, approved URL shapes and lifecycle paths use synthetic peers.",
+      "status": "NOT EXERCISED",
+      "reason": "Actual provider credentials and an isolated platform deployment were outside the requested implementation verification. Bot visibility, lobby timing and physical departure remain deployment-specific."
+    },
+    {
+      "criteria": [
+        "Original full repository runner"
+      ],
+      "command": "Full scripts/check.sh run excluded under MB-I01 r1.",
+      "fixture": "Verification ran focused named families and the affected path gates.",
+      "status": "NOT EXERCISED",
+      "reason": "MB-I01 r1 records the user's targeted-tests-only instruction."
+    }
+  ]
+}

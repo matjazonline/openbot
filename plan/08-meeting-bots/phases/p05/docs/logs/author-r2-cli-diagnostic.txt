@@ -1,0 +1,15 @@
+
+running 1 test
+test adapters::persistence::meetings::tests::phase_two::media_completion::retained_cleanup::meeting_setup_retained_provider_redrive_keeps_departure_order_and_original_handle ... 
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::retained_cleanup::meeting_setup_retained_provider_redrive_keeps_departure_order_and_original_handle' (749363) panicked at src/adapters/persistence/meetings/phase_five_cleanup_tests.rs:387:5:
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    adapters::persistence::meetings::tests::phase_two::media_completion::retained_cleanup::meeting_setup_retained_provider_redrive_keeps_departure_order_and_original_handle
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6640 filtered out; finished in 83.30s
+

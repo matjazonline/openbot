@@ -149,8 +149,10 @@ async fn write_destinations_on(
         .await?;
         let target = DestinationTarget::of(destination.kind, destination.destination_id);
         sqlx::query(
-            "INSERT INTO workflow_message_destinations (company_id,run_id,invocation_id,ordinal,kind,destination_channel_id,destination_user_id,replied_message_id,channel_id,thread_id,message_id,delivery_id,principal_id,recipient_address,target_principal_id) \
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",
+            "INSERT INTO workflow_message_destinations (company_id,run_id,invocation_id,ordinal,kind,destination_channel_id,destination_user_id,replied_message_id,channel_id,thread_id,message_id,delivery_id,principal_id,recipient_address,target_principal_id,erased_recipient_sha256) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15, \
+                CASE WHEN $12::uuid IS NOT NULL AND EXISTS(SELECT 1 FROM workflow_erased_effect_operations \
+                  WHERE (company_id,run_id)=($1,$2)) THEN encode(sha256(convert_to($14,'UTF8')),'hex') END)",
         )
         .bind(scope.company.as_uuid())
         .bind(scope.run.as_uuid())
@@ -439,6 +441,7 @@ impl<L: SqlLocalAction> PostgresActionDispatch<MessageActionAuthority, L> {
         // The probe above holds the attempt lock, so the SQL admission backstop cannot fire here;
         // it exists for SQL-only writers.
         Self::insert(tx, request, marker, "message", current_policy).await?;
+        super::action_reconciliation::seal_meeting_effect_on(tx, &action, marker, None).await?;
         // Steps and saved model tool calls both park on their own delivery wait; a tool call's
         // receipt later continues the agent job instead of completing the step (D4).
         let wait = (plan.has_delivery() || question.is_some()).then(Uuid::new_v4);

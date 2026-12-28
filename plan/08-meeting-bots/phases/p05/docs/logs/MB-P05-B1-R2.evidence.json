@@ -1,0 +1,260 @@
+{
+  "version": 1,
+  "round": "MB-P05-B1-R2",
+  "artifact": "fdd5f2488f989b8322fa03174aab8c245b3df871130b3f1a38f570b2f298cbb6",
+  "checks": [
+    {
+      "criteria": [
+        "F01",
+        "F02",
+        "F03\u2013F12",
+        "01A",
+        "01B",
+        "01C",
+        "02A",
+        "02B",
+        "02C",
+        "03A",
+        "03B",
+        "03C",
+        "04A",
+        "04B",
+        "05A",
+        "05B",
+        "MB-C001\u2013C003 r1"
+      ],
+      "command": "cargo test --locked --offline --lib --no-run\n\"$host_binary\" --list \"${filters[@]}\"\nRUST_MIN_STACK=16777216 \"$host_binary\" --exact \"${exact[@]}\" --test-threads=2 --nocapture\nRUST_MIN_STACK=16777216 \"$host_binary\" \"${filters[@]}\" --test-threads=2",
+      "fixture": "Fresh PostgreSQL 18.6 mb08_p05_r2_exact_final and mb08_p05_r2_native. The native authorization and persistence paths use scripted provider, STT and email peers. Separate database sessions and observed lock dependencies establish both orders, and the original media and erasure workers hold and settle exact obligations. The real service HTTP memory proof is retained separately.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-r2-host-build.txt",
+          "sha256": "5dffd81430ac9773b34d41fe427a301f72e7030a5b522956b7cbd59f8eb8957e"
+        },
+        {
+          "path": "logs/author-r2-host-exact-filters.txt",
+          "sha256": "14b9ac603c73f0cf1fc563ca4d779bf0b172bd3f2314dd26ce17365beaf3bfcd"
+        },
+        {
+          "path": "logs/author-r2-host-exact.txt",
+          "sha256": "36933599bec28b3e532317e004b231d08457cccc650036a7b8b03db2c4823b6b"
+        },
+        {
+          "path": "logs/author-r2-host-filters.txt",
+          "sha256": "b7e927b8a7c19ac1ede7815facc5e7613565253892ee01a12dd4a934ca3ee2ad"
+        },
+        {
+          "path": "logs/author-r2-host-inventory.txt",
+          "sha256": "6d071409e3c5ee3a239abc285c34de4279dee243feaf7bdcf619663899c6e514"
+        },
+        {
+          "path": "logs/author-r2-host-targeted.txt",
+          "sha256": "b78a46ea6bde3b297daeced6bac405e7891e8c34b73b98ef3527eb5d8a6af8e7"
+        },
+        {
+          "path": "logs/author-r2-card-counts.txt",
+          "sha256": "3896c9679627eff59ec575b0ab95b90a257cb172278ee20dd9d3e235e61f5916"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F03 exact deployment CLI refusal and original lifecycle recovery",
+        "F12 departure prerequisite before purge"
+      ],
+      "command": "cargo build --locked --offline --bin open_bots\n./target/debug/open_bots --help\nOPENBOT_MEETING_REDRIVE_CLI=\"$PWD/target/debug/open_bots\" \"$host_binary\" --exact \"<retained provider redrive case>\" --test-threads=1 --nocapture",
+      "fixture": "The current production executable uses the already migrated owned PostgreSQL fixture inside mb08_p05_r2_cli. It refuses the wrong company, schedules the exact remaining cleanup and the native test polls the original provider handle through settlement.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-r2-host-cli-build.txt",
+          "sha256": "5b05d0813fcf0277252143fab2bb29532b6d45c7782293b95e9e2c170a50d989"
+        },
+        {
+          "path": "logs/author-r2-host-cli-help.txt",
+          "sha256": "878ad58e919f7df86a52a0c0f1f3358646ac3ecaf661745cd0353d2fb221d49e"
+        },
+        {
+          "path": "logs/author-r2-host-cli-exact.txt",
+          "sha256": "ed6a9fe9c27280acaba6a46fd53230338740316569dd77f0aa83e6b9b44c5e79"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F03",
+        "F12",
+        "05B fresh schema, SQLx cache, direct dynamic SQL, locked offline compilation"
+      ],
+      "command": "SQLX_OFFLINE=false sqlx migrate run --database-url \"$schema_fixture\"\npsql -X -v ON_ERROR_STOP=1 -d mb08_p05_sqlx_r2 -f plan/08-meeting-bots/phases/p05/docs/logs/author-r2-server-prepare.sql\nDATABASE_URL=\"$schema_fixture\" SQLX_OFFLINE=false cargo sqlx prepare -- --all-targets --locked --offline\ncargo check --locked --offline --all-targets",
+      "fixture": "Fresh PostgreSQL 18.6 mb08_p05_sqlx_r2. Prepare five exact changed cleanup statements with expanded shared claim predicates, execute a wrong-scope reset under rollback, and verify an unchanged offline cache.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-r2-host-migration.txt",
+          "sha256": "719aaedf2de8971d2a94483cf1b41dcc145d12da3244b7d6ebf79a4f73de1a3a"
+        },
+        {
+          "path": "logs/author-r2-server-prepare.sql",
+          "sha256": "bc0b26f2fea43be285627a2deb35e6972675b25f99a29795a6ca5028e1fe2393"
+        },
+        {
+          "path": "logs/author-r2-server-prepare.txt",
+          "sha256": "86e29bcc7fdf3f099a1e5be76d9d95ea1c2ea17834343311394decc5d50088aa"
+        },
+        {
+          "path": "logs/author-r2-host-sqlx.txt",
+          "sha256": "00a2df637b044c93ba49022d6655d7214685b983625194df47f32714074aee6a"
+        },
+        {
+          "path": "logs/author-r2-host-offline.txt",
+          "sha256": "fd1c818bb03cb99407ea95568357940d318a7da993c58797b111b143801c3ddf"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "04B",
+        "05A",
+        "05B",
+        "MB-C001\u2013C002 r1",
+        "Real host-to-memory fault and acknowledgement boundary"
+      ],
+      "command": "\"$service_binary\" --ignored serve_meeting_erasure_http_fixture --test-threads=1\n\"$host_binary\" --ignored meeting_deletion_cascade_real_memory_receipt_survives_loss_and_rejects_replaced_provisioner --test-threads=1",
+      "fixture": "Fresh host mb08_p05_r2_host_memory and the unchanged separately bound PostgreSQL 18.7 memory service. Actual HTTP routes exercise exact reply loss and provisioning boundaries without passing through a live operator deployment.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-r2-host-memory.txt",
+          "sha256": "ec5a636b7b1eb71da4056ee7bc30f15c64580a19058c92296443a1d3d7346946"
+        },
+        {
+          "path": "logs/author-r2-memory-fixture.txt",
+          "sha256": "856959afb81541568e765d108249b32218cf2232982e1389befb537156739c32"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "04A",
+        "05A",
+        "Fresh native browser fixtures and Chromium workspace regressions"
+      ],
+      "command": "\"$host_binary\" --ignored dump_meetings_browser_fixtures dump_room_browser_fixtures --test-threads=2\nCHROME_PATH=/usr/bin/chromium node --test --test-reporter=tap scripts/tests/meetings-browser.mjs",
+      "fixture": "Fresh host mb08_p05_r2_browser. Authenticated native exported Desk and Room fixtures with controlled media devices, API and stream responses.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-r2-browser-fixtures.txt",
+          "sha256": "9724c93dea9ea57761d2c82dd83b437df01f70ecc09fc2e591e51d1275866c36"
+        },
+        {
+          "path": "logs/author-r2-browser-meetings.txt",
+          "sha256": "e8600f6363ea6d0e6e59b0a0a242e642be86a8f873b6bda9ae8e9204ef668d8b"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "05B format, modules, transport, integration and sample boundary gates"
+      ],
+      "command": "cargo fmt --all -- --check\ngit diff HEAD --check\nscripts/transport-boundary-check.sh\nbash scripts/tests/transport-boundary.sh\npython3 scripts/integration-boundary.py\npython3 scripts/check-integration-docs.py\npython3 scripts/workflow-sample-boundary.py\npython3 scripts/tests/workflow-sample-boundary.py\ntarget/debug/deps/source_modules-0a295cda010e3b32\ngraft build",
+      "fixture": "Current source, documentation and inventory. The source module test executable reads the current source, including the new fixture module.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-r2-format.txt",
+          "sha256": "547adf56f7f711f265ab7bc39174ab061bd07d1275e83c96394c701b127c09c1"
+        },
+        {
+          "path": "logs/author-r2-whitespace.txt",
+          "sha256": "0f67c06fbc7357b39c11111b4a487eb7b3c429be2cf4cb788bbf5b9b4fa83f0a"
+        },
+        {
+          "path": "logs/author-r2-transport.txt",
+          "sha256": "1b68d6034774ee7aca2f9e5849dda348bd45212f833fdc3abe5c573a939fe4cb"
+        },
+        {
+          "path": "logs/author-r2-integration.txt",
+          "sha256": "62a6ec2d9bf075f1cac2d06b831711972bf1df29c82fde2a7a9d9fa6b3805e34"
+        },
+        {
+          "path": "logs/author-r2-workflow-sample.txt",
+          "sha256": "957328d397253e75207adb3328300152889e715a35b0123502bc709c4be2f72a"
+        },
+        {
+          "path": "logs/author-r2-modules.txt",
+          "sha256": "8695715a3f6528e86c69dfb98644a6fd80a96fa69037256baf7e1eb704ec5b3f"
+        },
+        {
+          "path": "logs/author-r2-graph.txt",
+          "sha256": "8a638507820ee062d99e604c4d4e3b1bf2e3d9ff2637e3dcda3faf2421667213"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F03 and F06 first exact fixture results"
+      ],
+      "command": "cargo test --locked --offline --lib --no-run\nRUST_MIN_STACK=16777216 \"$first_host_binary\" --exact \"${exact[@]}\" --test-threads=2 --nocapture",
+      "fixture": "First correction fixture on mb08_p05_r2_exact. The confirmation replay assertion counted the ordinary poll created when dispatch was armed. The retained-provider test expected idle before the expedited obsolete poll had drained. Final replays compare exact job and lease identity and verify that the poll retires without a provider call.",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/author-r2-host-build-first.txt",
+          "sha256": "bdecf48d766476197d53b06d00a9f684f24d2b826a8fdcfe2fb10a0ed7f9baf8"
+        },
+        {
+          "path": "logs/author-r2-host-exact-first.txt",
+          "sha256": "512dc08f49c7d58381a115ba2d514d5ff7714e96196fa09dd9857516507626c3"
+        }
+      ],
+      "reason": "Two fixture assertions failed while twelve exact cases passed. Final exact and consolidated runs supersede these fixture failures."
+    },
+    {
+      "criteria": [
+        "F03 deployment diagnostic fixture scheduling"
+      ],
+      "command": "OPENBOT_MEETING_REDRIVE_CLI=\"$PWD/target/debug/open_bots\" \"$first_host_binary\" --exact \"<retained provider redrive case>\" --test-threads=1 --nocapture",
+      "fixture": "The diagnostic used mb08_p05_r2_cli_diag. Its synchronous child wait blocked the fixture runtime that releases the parent connection. The awaited, bounded child command in the final test keeps that runtime issuing rollbacks. The deployment binary was built before either fixture-only adjustment and uses the same production sources.",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/author-r2-cli-diagnostic.txt",
+          "sha256": "6f28c75fd10f02246cfbe8a22a03c0f012e61c81833fa328523aa791eb04c83f"
+        },
+        {
+          "path": "logs/author-r2-cli-diagnostic-lock.txt",
+          "sha256": "dab3823106560d3a20a694971a726a1b880c4482c3eda7397b35214736b62d6a"
+        },
+        {
+          "path": "logs/author-r2-host-build-interrupted.txt",
+          "sha256": "aab0ffc1f0ae502f7cf47f6f5613f2ee2e667520cbaabd3a356d9b58174700ed"
+        },
+        {
+          "path": "logs/author-r2-host-build-checkpoint.txt",
+          "sha256": "fb7879789355d6840dc52567ca9a9bdb0ba1395fad0e1724397457d22c704b39"
+        }
+      ],
+      "reason": "Stopped the blocked diagnostic and restarted the targeted test rebuild for the fixture-only correction."
+    },
+    {
+      "criteria": [
+        "Live ecosystem provider conformance"
+      ],
+      "command": "Use deployment-specific provider and lobby verification.",
+      "fixture": "Managed and self-hosted contracts and activation use loopback providers. Actual media peers and platform lobby behavior are deployment-specific.",
+      "status": "NOT EXERCISED",
+      "reason": "Live platform accounts and deployment were outside the requested implementation verification."
+    },
+    {
+      "criteria": [
+        "Full repository runner"
+      ],
+      "command": "Apply the MB-I01 r1 targeted-check restriction.",
+      "fixture": "All affected and named integrated tests used selected filters and boundary gates.",
+      "status": "NOT EXERCISED",
+      "reason": "MB-I01 r1 records the user's targeted-tests-only instruction."
+    }
+  ]
+}

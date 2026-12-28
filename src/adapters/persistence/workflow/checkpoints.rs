@@ -358,7 +358,7 @@ async fn authorize_prelocked_on(
 ) -> AppResult<Option<WorkflowActor>> {
     let prepared: Value = sqlx::query_scalar(
         "SELECT workflow_prepared FROM task_harness_runs WHERE company_id=$1
-          AND workflow_run_id=$2 AND workflow_execution_id=$3 AND task_id=$4",
+          AND workflow_run_id=$2 AND workflow_execution_id=$3 AND task_id=$4 AND meeting_erased_at IS NULL",
     )
     .bind(fence.scope.company.as_uuid())
     .bind(fence.scope.run.as_uuid())
@@ -381,7 +381,7 @@ async fn authorize_prelocked_on(
 }
 
 const SAVED_SELECT: &str = "SELECT id,checkpoint,workflow_prepared,model_blocked_decision,model_request_id,model_generation,model_worker_id,model_attempt FROM task_harness_runs
-    WHERE company_id=$1 AND workflow_run_id=$2 AND workflow_execution_id=$3 AND task_id=$4";
+    WHERE company_id=$1 AND workflow_run_id=$2 AND workflow_execution_id=$3 AND task_id=$4 AND meeting_erased_at IS NULL";
 
 enum CheckpointRead {
     Observe,

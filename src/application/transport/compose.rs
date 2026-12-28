@@ -260,10 +260,8 @@ impl DeliveryComposer {
 
 /// The idempotency key one logical delivery always has.
 ///
-/// Shape: `<purpose>:<source>:<destination>`. The destination is part of it, not merely of the
-/// row, because deduplication is `(destination_binding_id, key)` and an explicitly named recipient
-/// has no binding of its own -- without it, two outreach recipients on one message would share a
-/// key and one of them would silently never be written.
+/// The destination participates in deduplication because two explicit recipients can share a
+/// binding. Workflow keys carry a digest so they can be retained as receipts after payload erasure.
 pub fn delivery_key(
     purpose: DeliveryPurpose,
     source_key: &str,
@@ -274,17 +272,19 @@ pub fn delivery_key(
         purpose.as_str(),
         destination.key_fragment()
     );
-    DeliveryKey::parse(key.clone()).unwrap_or_else(|_| {
-        // A source key is built from identifiers this deployment minted, so overrunning the bound
-        // means one of them is not what it claims. Hashing keeps the key stable and unique rather
-        // than truncating two long keys into one.
-        DeliveryKey::parse(format!(
-            "{}:sha256:{:x}",
-            purpose.as_str(),
-            <sha2::Sha256 as sha2::Digest>::digest(key.as_bytes())
-        ))
-        .expect("a purpose and a hex digest are within the delivery key bound")
-    })
+    if !matches!(
+        purpose,
+        DeliveryPurpose::WorkflowSend | DeliveryPurpose::WorkflowReply
+    ) && let Ok(key) = DeliveryKey::parse(key.clone())
+    {
+        return key;
+    }
+    DeliveryKey::parse(format!(
+        "{}:sha256:{:x}",
+        purpose.as_str(),
+        <sha2::Sha256 as sha2::Digest>::digest(key.as_bytes())
+    ))
+    .expect("a purpose and a hex digest are within the delivery key bound")
 }
 
 /// A convenience for the common email context, so producers do not each spell the enum arm.

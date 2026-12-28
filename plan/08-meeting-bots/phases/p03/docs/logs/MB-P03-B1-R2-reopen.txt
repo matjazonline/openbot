@@ -1,0 +1,14 @@
+child|t|f
+ordinary|f|t
+other_meeting|t|t
+root|t|t
+t
+child|t|f
+ordinary|f|t
+other_meeting|t|t
+root|t|f
+revoked-still-waiting
+waiting|t|f
+ordinary-still-waiting
+waiting|t|t
+A revoked meeting cannot reopen a delivery even before run retirement.

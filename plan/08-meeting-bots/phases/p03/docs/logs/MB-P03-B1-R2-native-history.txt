@@ -1,0 +1,18 @@
+child|t|f
+ordinary|f|t
+other_meeting|t|t
+root|t|t
+t
+child|t|f
+ordinary|f|t
+other_meeting|t|t
+root|t|f
+native-candidates-start
+9895556d-3181-4e44-af0f-f3f7df8da1db|1|0|t|20|20
+native-count-start
+1
+ordinary-payload-start
+{"test": "ordinary"}|{"test": "ordinary"}
+protected-payload-start
+native-payload-end
+Native candidate, count and exact-byte payload assertions passed.

@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT o.occurred_at, o.session_id FROM observations AS o JOIN namespaces AS n ON (n.tenant_id, n.id) = (o.tenant_id, o.namespace_id) WHERE o.tenant_id = $1 AND o.id = $2 AND o.namespace_id = ANY($3) AND o.access_level <= $4::smallint AND n.state = 'active' AND meeting_observation_available(o.tenant_id,o.id) AND (o.expires_at IS NULL OR o.expires_at > now())",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "occurred_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 1,
+        "name": "session_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "UuidArray",
+        "Int2"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "4097ae8ea962f828ece1774b1fa9d9a7bf12f3ca0a81427da4ef9d516c430453"
+}

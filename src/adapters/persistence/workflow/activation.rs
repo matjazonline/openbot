@@ -51,6 +51,9 @@ pub(super) async fn activate_on(
     )
     .bind(request.company.as_uuid()).bind(request.run.as_uuid())
     .fetch_optional(&mut *db).await?.ok_or_else(missing)?;
+    if !maintenance::meeting_live_on(db, request.company, request.run).await? {
+        return Err(missing());
+    }
     let row = sqlx::query_as::<_, ExecutionRow>(
         "SELECT step_id, activation, frozen_inputs, frozen_choice FROM workflow_executions \
          WHERE company_id = $1 AND run_id = $2 AND id = $3 FOR UPDATE",

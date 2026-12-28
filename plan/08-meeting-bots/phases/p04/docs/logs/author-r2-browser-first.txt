@@ -1,0 +1,118 @@
+TAP version 13
+# Subtest: meetings native Desk and Room pages reconcile live state in both themes
+ok 1 - meetings native Desk and Room pages reconcile live state in both themes
+  ---
+  duration_ms: 1450.82105
+  type: 'test'
+  ...
+# Subtest: recorder stops the device and drains the final event in sequence before finishing
+ok 2 - recorder stops the device and drains the final event in sequence before finishing
+  ---
+  duration_ms: 1037.62872
+  type: 'test'
+  ...
+# Subtest: recorder releases a stalled microphone at the deadline
+ok 3 - recorder releases a stalled microphone at the deadline
+  ---
+  duration_ms: 2714.468862
+  type: 'test'
+  ...
+# Subtest: permission failure makes no capture requests
+ok 4 - permission failure makes no capture requests
+  ---
+  duration_ms: 746.056771
+  type: 'test'
+  ...
+# Subtest: native transcript renders hostile text literally and filters current turns
+ok 5 - native transcript renders hostile text literally and filters current turns
+  ---
+  duration_ms: 609.850276
+  type: 'test'
+  ...
+# Subtest: recorder stops the device at its byte cap during a stalled upload
+ok 6 - recorder stops the device at its byte cap during a stalled upload
+  ---
+  duration_ms: 771.750648
+  type: 'test'
+  ...
+# Subtest: navigation while permission is pending releases the late device and never creates capture
+ok 7 - navigation while permission is pending releases the late device and never creates capture
+  ---
+  duration_ms: 677.538417
+  type: 'test'
+  ...
+# Subtest: unsupported recording format refuses capture and file upload uses no microphone
+ok 8 - unsupported recording format refuses capture and file upload uses no microphone
+  ---
+  duration_ms: 951.491289
+  type: 'test'
+  ...
+# Subtest: the latest authorized panel wins when two stream refreshes complete out of order
+ok 9 - the latest authorized panel wins when two stream refreshes complete out of order
+  ---
+  duration_ms: 609.727494
+  type: 'test'
+  ...
+# Subtest: native Room Mailbox loads its meeting workspace and subscribes inside the thread column
+ok 10 - native Room Mailbox loads its meeting workspace and subscribes inside the thread column
+  ---
+  duration_ms: 729.533379
+  type: 'test'
+  ...
+# Subtest: join retries the same target once and requires fresh consent for a changed target
+ok 11 - join retries the same target once and requires fresh consent for a changed target
+  ---
+  duration_ms: 1155.700286
+  type: 'test'
+  ...
+# Subtest: calendar selection saves a series and occurrence exclusion with current revision and retains off-page rules
+ok 12 - calendar selection saves a series and occurrence exclusion with current revision and retains off-page rules
+  ---
+  duration_ms: 1060.359336
+  type: 'test'
+  ...
+# Subtest: acknowledged recorder start failure and a no-audio cancellation require fresh consent and keys
+ok 13 - acknowledged recorder start failure and a no-audio cancellation require fresh consent and keys
+  ---
+  duration_ms: 1016.075228
+  type: 'test'
+  ...
+# Subtest: restoring a recorder after navigation during PUT starts a fresh capture
+ok 14 - restoring a recorder after navigation during PUT starts a fresh capture
+  ---
+  duration_ms: 947.318502
+  type: 'test'
+  ...
+# Subtest: an accepted join response from a detached workspace does not navigate
+ok 15 - an accepted join response from a detached workspace does not navigate
+  ---
+  duration_ms: 823.20189
+  type: 'test'
+  ...
+# Subtest: switching calendar accounts discards a late save and requires an explicit current target
+ok 16 - switching calendar accounts discards a late save and requires an explicit current target
+  ---
+  duration_ms: 1277.86998
+  type: 'test'
+  ...
+# Subtest: the mounted older page keeps its cursor through first reconciliation, reconnect and access loss
+ok 17 - the mounted older page keeps its cursor through first reconciliation, reconnect and access loss
+  ---
+  duration_ms: 703.538833
+  type: 'test'
+  ...
+# Subtest: search finds escaped results beyond the first native transcript page
+ok 18 - search finds escaped results beyond the first native transcript page
+  ---
+  duration_ms: 885.362306
+  type: 'test'
+  ...
+1..18
+# tests 18
+# suites 0
+# pass 18
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 18783.301176

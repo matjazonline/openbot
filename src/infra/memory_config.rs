@@ -194,7 +194,11 @@ fn bounded(bound: &Bound, value: Option<String>) -> Result<u64, String> {
 
 /// https, or http only to a loopback host; no userinfo, query or fragment (E1).
 fn parse_base_url(value: &str) -> Result<String, String> {
-    let invalid = |why: &str| format!("{URL_ENV} {why}");
+    parse_operator_base_url(value, URL_ENV)
+}
+
+pub(crate) fn parse_operator_base_url(value: &str, name: &str) -> Result<String, String> {
+    let invalid = |why: &str| format!("{name} {why}");
     let url = url::Url::parse(value).map_err(|_| invalid("must be an absolute URL"))?;
     let loopback = match url.host() {
         Some(url::Host::Domain(name)) => name.eq_ignore_ascii_case("localhost"),

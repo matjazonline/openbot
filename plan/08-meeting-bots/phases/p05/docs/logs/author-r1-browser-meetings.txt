@@ -1,0 +1,130 @@
+TAP version 13
+# Subtest: meetings native Desk and Room pages reconcile live state in both themes
+ok 1 - meetings native Desk and Room pages reconcile live state in both themes
+  ---
+  duration_ms: 1263.942894
+  type: 'test'
+  ...
+# Subtest: recorder stops the device and drains the final event in sequence before finishing
+ok 2 - recorder stops the device and drains the final event in sequence before finishing
+  ---
+  duration_ms: 838.791007
+  type: 'test'
+  ...
+# Subtest: recorder releases a stalled microphone at the deadline
+ok 3 - recorder releases a stalled microphone at the deadline
+  ---
+  duration_ms: 2610.241118
+  type: 'test'
+  ...
+# Subtest: permission failure makes no capture requests
+ok 4 - permission failure makes no capture requests
+  ---
+  duration_ms: 693.627514
+  type: 'test'
+  ...
+# Subtest: native transcript renders hostile text literally and filters current turns
+ok 5 - native transcript renders hostile text literally and filters current turns
+  ---
+  duration_ms: 617.563567
+  type: 'test'
+  ...
+# Subtest: recorder stops the device at its byte cap during a stalled upload
+ok 6 - recorder stops the device at its byte cap during a stalled upload
+  ---
+  duration_ms: 782.609795
+  type: 'test'
+  ...
+# Subtest: navigation while permission is pending releases the late device and never creates capture
+ok 7 - navigation while permission is pending releases the late device and never creates capture
+  ---
+  duration_ms: 652.884846
+  type: 'test'
+  ...
+# Subtest: unsupported recording format refuses capture and file upload uses no microphone
+ok 8 - unsupported recording format refuses capture and file upload uses no microphone
+  ---
+  duration_ms: 916.976536
+  type: 'test'
+  ...
+# Subtest: the latest authorized panel wins when two stream refreshes complete out of order
+ok 9 - the latest authorized panel wins when two stream refreshes complete out of order
+  ---
+  duration_ms: 601.833993
+  type: 'test'
+  ...
+# Subtest: native Room Mailbox loads its meeting workspace and subscribes inside the thread column
+ok 10 - native Room Mailbox loads its meeting workspace and subscribes inside the thread column
+  ---
+  duration_ms: 651.836016
+  type: 'test'
+  ...
+# Subtest: join retries the same target once and requires fresh consent for a changed target
+ok 11 - join retries the same target once and requires fresh consent for a changed target
+  ---
+  duration_ms: 1077.698949
+  type: 'test'
+  ...
+# Subtest: calendar selection saves a series and occurrence exclusion with current revision and retains off-page rules
+ok 12 - calendar selection saves a series and occurrence exclusion with current revision and retains off-page rules
+  ---
+  duration_ms: 1075.029009
+  type: 'test'
+  ...
+# Subtest: acknowledged recorder start failure and a no-audio cancellation require fresh consent and keys
+ok 13 - acknowledged recorder start failure and a no-audio cancellation require fresh consent and keys
+  ---
+  duration_ms: 1084.697783
+  type: 'test'
+  ...
+# Subtest: restoring a recorder after navigation during PUT starts a fresh capture
+ok 14 - restoring a recorder after navigation during PUT starts a fresh capture
+  ---
+  duration_ms: 1025.605271
+  type: 'test'
+  ...
+# Subtest: microphone permission revoked during a recording requires a fresh capture
+ok 15 - microphone permission revoked during a recording requires a fresh capture
+  ---
+  duration_ms: 1012.042073
+  type: 'test'
+  ...
+# Subtest: an accepted join response from a detached workspace does not navigate
+ok 16 - an accepted join response from a detached workspace does not navigate
+  ---
+  duration_ms: 782.178282
+  type: 'test'
+  ...
+# Subtest: switching calendar accounts discards a late save and requires an explicit current target
+ok 17 - switching calendar accounts discards a late save and requires an explicit current target
+  ---
+  duration_ms: 1429.322123
+  type: 'test'
+  ...
+# Subtest: calendar consent saves both live visibility restorations and refuses a missing choice
+ok 18 - calendar consent saves both live visibility restorations and refuses a missing choice
+  ---
+  duration_ms: 1028.594232
+  type: 'test'
+  ...
+# Subtest: the mounted older page keeps its cursor through first reconciliation, reconnect and access loss
+ok 19 - the mounted older page keeps its cursor through first reconciliation, reconnect and access loss
+  ---
+  duration_ms: 665.421468
+  type: 'test'
+  ...
+# Subtest: search finds escaped results beyond the first native transcript page
+ok 20 - search finds escaped results beyond the first native transcript page
+  ---
+  duration_ms: 839.034911
+  type: 'test'
+  ...
+1..20
+# tests 20
+# suites 0
+# pass 20
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 20312.071211

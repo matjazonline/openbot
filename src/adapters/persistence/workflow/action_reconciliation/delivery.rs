@@ -184,14 +184,17 @@ pub(super) async fn truth_on(
                     reason: ReconciliationBlockedReason::EvidenceConflict,
                 });
             }
-            let (state, live): (String, bool) = sqlx::query_as(
-                "SELECT state, state IN ('queued','running','waiting') AND deadline>clock_timestamp() FROM workflow_runs WHERE company_id=$1 AND id=$2",
+            let (state, live, publication_live): (String, bool, bool) = sqlx::query_as(
+                "SELECT state,state IN ('queued','running','waiting') AND deadline>clock_timestamp(),
+                        meeting_run_publications_live($1,$2)
+                 FROM workflow_runs WHERE company_id=$1 AND id=$2",
             )
             .bind(command.scope.company.as_uuid())
             .bind(command.scope.run.as_uuid())
             .fetch_one(&mut **tx)
             .await?;
             let settlement = if live
+                && publication_live
                 && subject.cancellation.is_none()
                 && subject.attempt_count < subject.max_attempts
             {
@@ -215,9 +218,10 @@ pub(super) async fn truth_on(
                 .execute(&mut **tx)
                 .await?;
                 UnknownSettlement::Reopened { reopen }
-            } else if !live || subject.cancellation.is_some() {
+            } else if !live || !publication_live || subject.cancellation.is_some() {
                 let reason = match subject.cancellation.as_deref() {
                     Some(reason) => reason.parse().map_err(|_| invalid())?,
+                    None if !publication_live => DeliveryCancellationReason::WorkflowRevoked,
                     None if state == "cancelled" => DeliveryCancellationReason::WorkflowCancelled,
                     None => DeliveryCancellationReason::WorkflowExpired,
                 };

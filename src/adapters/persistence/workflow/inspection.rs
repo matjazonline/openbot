@@ -110,6 +110,14 @@ fn source(company: CompanyId, trigger: Uuid, source: &str) -> AppResult<TriggerS
         Some("message") if fields.len() == 2 => TriggerSource::Message {
             message_id: CanonicalMessageId::new(uuid(1)?),
         },
+        Some("meeting.completed") if fields.len() == 4 => TriggerSource::MeetingCompleted {
+            meeting_id: crate::entities::meeting::MeetingSessionId::new(uuid(1)?),
+            generation: fields[2]
+                .as_i64()
+                .filter(|value| *value > 0)
+                .ok_or_else(invalid)?,
+            message_id: CanonicalMessageId::new(uuid(3)?),
+        },
         Some("schedule") if fields.len() == 3 => TriggerSource::Schedule {
             schedule_id: ScheduleId::new(uuid(1)?),
             occurrence_id: ScheduleOccurrenceId::new(uuid(2)?),

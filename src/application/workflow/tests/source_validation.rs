@@ -22,6 +22,8 @@ pub(super) fn validate_source(state: &State, command: &PreparedAdmission) -> App
             RelatedAssociation::Channel(_) | RelatedAssociation::Company
         )
         .then_some(command.association()),
+        // A meeting source needs its exact published association and selection in PostgreSQL.
+        TriggerSource::MeetingCompleted { .. } => None,
         // Like the SQL owner: children are created only by their parent's runtime step.
         TriggerSource::Child { .. } => {
             return Err(AppError::BadRequest(

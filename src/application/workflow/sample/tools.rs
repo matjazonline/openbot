@@ -21,6 +21,23 @@ impl Session {
             })
             .cloned()
     }
+    pub(super) fn model_agent(
+        &self,
+        bundle: &PublishedBundle,
+        activation: &ActivatedExecution,
+    ) -> AppResult<&crate::application::agent::ResolvedAgentDefinition> {
+        let key = activation
+            .inputs
+            .get("agent")
+            .and_then(Value::as_str)
+            .and_then(AgentKey::parse)
+            .ok_or_else(|| refused("Invalid frozen agent selection"))?;
+        let reference = bundle.agent_reference(bundle.company_id(), &key)?;
+        self.agents
+            .get(&reference.agent_id)
+            .ok_or_else(|| refused("Sample agent definition is missing"))
+    }
+
     pub(super) fn agent_tools(
         &mut self,
         bundle: &Arc<PublishedBundle>,
@@ -31,18 +48,7 @@ impl Session {
     ) -> AppResult<()> {
         use super::super::agent::{McpErrorPolicy, McpResultSource};
         let policy = McpErrorPolicy::from_inputs(&activation.inputs)?;
-        let key = activation
-            .inputs
-            .get("agent")
-            .and_then(Value::as_str)
-            .and_then(AgentKey::parse)
-            .ok_or_else(|| refused("Invalid frozen agent selection"))?;
-        let reference = bundle.agent_reference(bundle.company_id(), &key)?;
-        let agent = self
-            .agents
-            .get(&reference.agent_id)
-            .ok_or_else(|| refused("Sample agent definition is missing"))?
-            .clone();
+        let agent = self.model_agent(bundle, activation)?.clone();
         for (index, call) in response.tools.iter().enumerate() {
             if self.report.usage.direct_tool_calls >= MAX_TOOL_CALLS {
                 return Err(refused("Sample exceeds 64 direct tool calls"));
@@ -65,7 +71,7 @@ impl Session {
                     &snapshot,
                     frame,
                     &path.child(format!("tool-{}:{}", index + 1, call.name.as_str())),
-                    reference.agent_id,
+                    agent.agent_id,
                     call,
                 )?;
                 continue;

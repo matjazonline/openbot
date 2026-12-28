@@ -34,6 +34,8 @@ use crate::{
 
 #[derive(Clone)]
 pub struct AppState {
+    pub meetings: Arc<crate::application::meetings::MeetingServices>,
+    pub meeting_webhook: super::routes::webhooks::meetings::MeetingWebhookState,
     pub attribution: Option<Arc<super::attribution::Bridge>>,
     pub local_machine_connections:
         Arc<super::routes::local_machine_connection::LocalMachineConnections>,
@@ -141,6 +143,12 @@ pub struct AppState {
     /// WhatsApp Business (Meta Cloud API) configuration and installation service.
     pub whatsapp_config: Arc<crate::adapters::protocols::whatsapp::WhatsAppAppConfig>,
     pub whatsapp_service: Arc<crate::adapters::protocols::whatsapp::WhatsAppInstallationService>,
+}
+
+impl FromRef<AppState> for Arc<crate::application::meetings::MeetingServices> {
+    fn from_ref(state: &AppState) -> Self {
+        state.meetings.clone()
+    }
 }
 
 impl FromRef<AppState> for Arc<crate::application::local_agents::management::LocalAgentManagement> {

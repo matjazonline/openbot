@@ -463,6 +463,7 @@ pub(super) fn canonical_message_hash(
 #[derive(Clone, Copy)]
 pub(crate) enum MessageStampSource {
     Public,
+    Meeting(crate::entities::access_level::AccessLevel),
     Workflow {
         company: crate::domain::workflow::CompanyId,
         run: crate::domain::workflow::RunId,
@@ -492,6 +493,10 @@ impl MessageStampSource {
             Self::Public => Ok(MessageStamp {
                 level: AccessLevel::PUBLIC,
                 content_exact: carries_bit.then_some(false),
+            }),
+            Self::Meeting(level) => Ok(MessageStamp {
+                level,
+                content_exact: carries_bit.then_some(true),
             }),
             Self::Relay { level, exact } => Ok(MessageStamp {
                 level,
@@ -815,7 +820,9 @@ pub(super) async fn insert_canonical_message(
         )?;
     }
     let producer = match &stamp {
-        MessageStampSource::Public | MessageStampSource::Relay { .. } => None,
+        MessageStampSource::Public
+        | MessageStampSource::Meeting(_)
+        | MessageStampSource::Relay { .. } => None,
         MessageStampSource::Workflow { run, .. } => Some(run.as_uuid()),
     };
     // A chat link code in any stored message is readable by everyone who can read the message,

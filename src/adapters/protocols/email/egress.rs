@@ -30,11 +30,11 @@ use crate::{
         value_objects::{EmailAddress, MessageId},
     },
     transport::{
-        CanonicalContentV1, ContentDigest, ConversationAnchor, DeliveryEnvelope, DeliveryRecord,
-        EmailDeliveryContext, EmailThreading, FailureDetail, InternalMailRelay, InternalRelayMail,
-        InternalRelayProof, PartIndex, PartKey, ProviderSendOutcome, RelayDisposition,
-        RenderedPart, StandaloneDeliveryEnvelope, TransportPayload, TransportRenderer,
-        TransportSender,
+        CanonicalContentV1, ContentDigest, ConversationAnchor, DeliveryEnvelope, DeliveryPurpose,
+        DeliveryRecord, EmailDeliveryContext, EmailThreading, FailureDetail, InternalMailRelay,
+        InternalRelayMail, InternalRelayProof, PartIndex, PartKey, ProviderSendOutcome,
+        RelayDisposition, RenderedPart, StandaloneDeliveryEnvelope, TransportPayload,
+        TransportRenderer, TransportSender,
     },
 };
 
@@ -318,7 +318,7 @@ impl TransportRenderer for EmailRenderer {
             envelope.correlation_id,
             &envelope.content,
             context,
-            true,
+            envelope.intent.purpose != DeliveryPurpose::WorkflowSend,
         )
     }
 

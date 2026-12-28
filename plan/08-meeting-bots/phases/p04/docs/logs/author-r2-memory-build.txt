@@ -1,0 +1,3 @@
+   Compiling memory-service v0.1.0 (/home/mh/dev/openbot/services/memory)
+    Finished `test` profile [unoptimized] target(s) in 36.62s
+  Executable unittests src/lib.rs (/home/mh/dev/openbot/target/debug/deps/memory_service-1edf41115ff2226c)

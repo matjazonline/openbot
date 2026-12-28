@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT o.id, o.namespace_id, o.access_level::smallint AS \"level!\"\n                 FROM observations AS o JOIN namespaces AS n\n                   ON (n.tenant_id, n.id) = (o.tenant_id, o.namespace_id)\n                WHERE o.tenant_id = $1 AND o.id = ANY($2) AND n.state = 'active'\n                  AND meeting_observation_available(o.tenant_id,o.id)\n                  AND (o.expires_at IS NULL OR o.expires_at > now())",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "namespace_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "level!",
+        "type_info": "Int2"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "b0c7fe5d70190f970e754d7b7217107a7b0bb7f86495e97688702c53970e8472"
+}

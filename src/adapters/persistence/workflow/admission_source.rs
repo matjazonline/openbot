@@ -54,6 +54,15 @@ pub(super) async fn authorize(
         )
         .await
         .map(Some),
+        TriggerSource::MeetingCompleted { .. }
+            if matches!(
+                command.admission_claim(),
+                Some(super::AdmissionClaim::Meeting(_))
+            ) =>
+        {
+            Ok(None)
+        }
+        TriggerSource::MeetingCompleted { .. } => Err(missing()),
         // The runtime child writer is the only creation path (07-D1 §D1.2a).
         TriggerSource::Child { .. } => Err(AppError::BadRequest(
             "Child workflow runs are created only by their parent's workflow step".into(),
@@ -285,7 +294,9 @@ async fn external_trigger(
                AND channel_id IS NOT DISTINCT FROM $4::uuid \
              FOR UPDATE"
         }
-        WorkflowTriggerKind::Message | WorkflowTriggerKind::Schedule => return Err(missing()),
+        WorkflowTriggerKind::Message
+        | WorkflowTriggerKind::Schedule
+        | WorkflowTriggerKind::MeetingCompleted => return Err(missing()),
     };
     let row = sqlx::query_as::<_, ExternalTriggerRow>(query)
         .bind(command.company_id().as_uuid())

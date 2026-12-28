@@ -6,3 +6,4 @@ WHERE exchange.company_id=$1 AND exchange.id=$2 AND exchange.state='completed' A
     AND octet_length((execution.frozen_inputs->'context')::text)=$3
     AND octet_length(exchange.output::text)=$4
     AND $3::bigint+$4::bigint<=$5
+    AND NOT meeting_run_has_publication(exchange.company_id,exchange.run_id)

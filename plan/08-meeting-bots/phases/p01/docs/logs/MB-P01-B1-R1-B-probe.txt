@@ -1,0 +1,20 @@
+              set_config              | set_config 
+--------------------------------------+------------
+ 00000000-0000-4000-8000-000000000005 | worker
+(1 row)
+
+                  id                  
+--------------------------------------
+ 4871f208-a056-40a5-b8f5-b6d65244ec12
+(1 row)
+
+    status    | chunks | attempts 
+--------------+--------+----------
+ transcribing |      2 |        1
+(1 row)
+
+  status   | generation | manifest_generation | retained_audio 
+-----------+------------+---------------------+----------------
+ completed |          1 |                   2 | reserved
+(1 row)
+

@@ -213,7 +213,11 @@ async fn purge_fixtures(pool: &PgPool) {
                  FROM pg_tables
                 WHERE schemaname = 'public' AND tablename <> '_sqlx_migrations';
                IF tables IS NOT NULL THEN
+                   -- This disposable fixture reset is DDL authority. The ordinary runtime
+                   -- must still be refused even if it directly tries to truncate the audit.
+                   ALTER TABLE public.meeting_audit DISABLE TRIGGER meeting_audit_guard_truncate;
                    EXECUTE 'TRUNCATE TABLE ' || tables || ' CASCADE';
+                   ALTER TABLE public.meeting_audit ENABLE TRIGGER meeting_audit_guard_truncate;
                END IF;
            END $$"#,
     )

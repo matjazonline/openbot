@@ -184,6 +184,7 @@ async fn knowledge_view_attachment_denial_precedes_storage_and_filename_access()
             actor,
             Path((thread, "a".repeat(64))),
             Query(AttachmentQuery {
+                view: false,
                 company_id: h.company_id,
                 inbox: crate::adapters::http::routes::ui::InboxSelection {
                     channel_id: Some(h.channel_id),
@@ -273,6 +274,13 @@ impl crate::adapters::storage::FileStorage for RevokeDuringStorageRead {
     ) -> AppResult<()> {
         Err(AppError::Internal("unexpected object write".into()))
     }
+    async fn delete_object(
+        &self,
+        _: crate::adapters::storage::BucketKind,
+        _: &ObjectKey,
+    ) -> AppResult<()> {
+        Err(AppError::Internal("unexpected object deletion".into()))
+    }
     async fn read_object_bounded(
         &self,
         _: crate::adapters::storage::BucketKind,
@@ -326,6 +334,7 @@ async fn knowledge_view_attachment_rechecks_demotion_after_storage_before_return
         viewer,
         Path((thread, "a".repeat(64))),
         Query(AttachmentQuery {
+            view: false,
             company_id: h.company_id,
             inbox: crate::adapters::http::routes::ui::InboxSelection {
                 channel_id: Some(h.channel_id),
@@ -344,6 +353,7 @@ async fn knowledge_view_attachment_rechecks_demotion_after_storage_before_return
         h.owner.clone(),
         Path((thread, "a".repeat(64))),
         Query(AttachmentQuery {
+            view: false,
             company_id: h.company_id,
             inbox: crate::adapters::http::routes::ui::InboxSelection {
                 channel_id: Some(h.channel_id),

@@ -1,0 +1,91 @@
+
+running 58 tests
+test adapters::http::routes::ui::stream_tests::knowledge_views::knowledge_view_attachment_denial_precedes_storage_and_filename_access ... ok
+test adapters::integrations::meeting_calendar::tests::meeting_calendar_sync_owned_match_requires_authenticated_primary_mailbox ... ok
+test adapters::integrations::meeting_calendar::tests::meeting_calendar_sync_preserves_recurring_identity_when_dst_changes_current_start ... ok
+test adapters::integrations::meeting_calendar::tests::meeting_calendar_sync_refuses_foreign_and_mismatched_graph_page_lineage ... ok
+test adapters::meetings::tests::meeting_provider_webhook_recall_ambiguous_dispatch_is_not_reported_as_retryable_create ... ok
+test adapters::meetings::tests::meeting_provider_webhook_recall_driver_conforms_to_published_api ... ok
+test adapters::meetings::tests::meeting_provider_webhook_self_hosted_driver_preserves_operation_and_auth ... ok
+test adapters::http::routes::ui::stream_tests::direct_tests::meeting_manual_dispatch_mailbox_and_room_command_canary_avoids_canonical_posts ... ok
+test adapters::persistence::meetings::tests::calendar_sync::meeting_calendar_sync_both_scoped_vault_providers_suspend_and_resume_one_occurrence ... ok
+test adapters::persistence::meetings::tests::calendar_sync::meeting_calendar_sync_exhaustion_parks_due_dispatches_until_fresh_confirmation ... ok
+test adapters::persistence::meetings::tests::calendar_sync::meeting_calendar_sync_revoked_grant_discards_held_browse_and_primary_id ... ok
+test adapters::persistence::meetings::tests::calendar_sync::meeting_calendar_sync_rule_edit_revocation_policy_and_competing_dispatch_for_both_providers ... ok
+test adapters::persistence::meetings::tests::calendar_sync::meeting_deletion_cascade_suppresses_a_held_moved_occurrence_after_rule_revision ... FAILED
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_ambiguous_recall_cleanup_keeps_quota_and_purge_outstanding ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_duration_cap_leaves_then_waits_for_confirmed_transcript ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_poison_batch_preserves_obligations_and_does_not_skip_cleanup ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_policy_is_rechecked_before_network_and_does_not_block_known_purge ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_prequeued_dispatch_is_fenced_and_reconciles_lost_ack_once ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_status_poll_recovers_a_missing_readiness_event ... ok
+test adapters::persistence::meetings::tests::leases::meeting_provider_webhook_delayed_poll_cannot_overwrite_signed_readiness_and_stale_terminal_keeps_polling ... ok
+test adapters::persistence::meetings::tests::leases::meeting_provider_webhook_same_owner_takeover_drops_blocked_io_and_precall_policy ... ok
+test adapters::persistence::meetings::tests::leases::meeting_provider_webhook_supervised_shutdown_drops_inflight_work_and_reclaims_the_lease ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_armed_unknown_waits_for_exact_late_handle_and_departure ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_erases_private_exports_and_replays_receipt ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_covers_local_cancellation_inspection_and_both_audio_policies ... FAILED
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_failed_key_page_allows_later_objects_and_reclaims_absent_key ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_fences_live_writer_replays_start_and_preserves_a_second_capture ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_holds_capacity_until_departure_then_redrives_exact_failed_purge ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_erases_waiting_denied_failed_and_cancelled_bots ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_overdue_capture_reaper_races_the_native_delete_receipt ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_prefenced_parent_and_empty_owned_company_keep_teardown_barriers ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_real_memory_receipt_survives_loss_and_rejects_replaced_provisioner ... ignored, Requires the isolated memory-service HTTP fixture
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_scheduled_unarmed_releases_its_only_slot_without_provider_work ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_purges_failed_and_transcribing_capture ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_older_cursor_survives_first_live_reconciliation_and_reconnect ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_private_export_revoked_after_storage ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_rejects_valid_foreign_routes_before_side_effects ... FAILED
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_shared_room_admin_can_erase_without_export_access ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::child_publication::meeting_workflow_handoff_child_inherits_guard_through_native_event_wait ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::meeting_deletion_cascade_resumes_derivative_pages_and_preserves_ordinary_sibling ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::remote_media::meeting_transcript_store_partial_and_lost_commit_recover_through_real_workers ... ok
+test adapters::persistence::meetings::tests::receipts::meeting_provider_webhook_host_denial_and_empty_call_registry_close_capture ... ok
+test adapters::persistence::meetings::tests::receipts::meeting_provider_webhook_signed_early_replay_conflict_and_competing_fences ... ok
+test adapters::persistence::meetings::tests::receipts::meeting_provider_webhook_signed_foreign_account_and_late_success_cannot_schedule_retrieval ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_deletion_cascade_retains_evidence_of_accepted_crm_and_mail_without_recovery ... ok
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_audit_refuses_direct_dml_and_rolls_back_with_transition ... ok
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_drained_meeting_releases_parent_teardown_with_historical_audit ... ok
+test adapters::persistence::meetings::tests::receipts::meeting_provider_webhook_slow_bodies_are_isolated_by_account_and_release_on_timeout ... ok
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_meeting_custody_rotates_scoped_secrets_and_guards_parent_deletion ... ok
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_rejects_nonwinning_manifest_and_unverified_optional_audio ... ok
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_rejects_null_combinations_cross_scope_and_invalid_edges ... ok
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_sibling_thread_and_unverified_object_cannot_be_committed ... ok
+test adapters::persistence::transport::cross_transport_tests::meeting_manual_dispatch_signed_slack_keeps_exact_ingress_and_redacts_replies ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_integration_tests::channel_call_integration_competing_consumptions ... ok
+test adapters::storage::gcs::meeting_deletion_tests::meeting_domain_and_schema_gcs_private_delete_distinguishes_confirmed_absence_and_failure ... ok
+test domain::entities::meeting::state_matrix_tests::meeting_domain_and_schema_state_graph_is_monotone_and_source_specific ... ok
+test domain::entities::meeting::tests::meeting_domain_and_schema_url_targets_and_redacted_round_trip ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_integration_tests::channel_call_integration_pinned_while_waiting_later_call_current ... ok
+
+failures:
+
+---- adapters::persistence::meetings::tests::calendar_sync::meeting_deletion_cascade_suppresses_a_held_moved_occurrence_after_rule_revision stdout ----
+
+thread 'adapters::persistence::meetings::tests::calendar_sync::meeting_deletion_cascade_suppresses_a_held_moved_occurrence_after_rule_revision' (622264) panicked at src/adapters/persistence/meetings/calendar_tests.rs:1169:9:
+assertion `left == right` failed
+  left: 5
+ right: 3
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_covers_local_cancellation_inspection_and_both_audio_policies stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_covers_local_cancellation_inspection_and_both_audio_policies' (623067) panicked at src/adapters/persistence/meetings/phase_three_media_tests.rs:44:5:
+assertion `left == right` failed
+  left: "recording"
+ right: "transcribing"
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_rejects_valid_foreign_routes_before_side_effects stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_rejects_valid_foreign_routes_before_side_effects' (623402) panicked at src/adapters/persistence/meetings/phase_four_tests.rs:1942:10:
+called `Result::unwrap()` on an `Err` value: Database(PgDatabaseError { severity: Error, code: "23503", message: "update or delete on table \"department_members\" violates foreign key constraint \"principals_company_user_fk\" on table \"principals\"", detail: Some("Key (company_id, root_user_id)=(b8915337-3dfa-4869-bd66-0fcc640bae43, e135d62d-1d60-486b-896f-fe004936e8a2) is still referenced from table \"principals\"."), hint: None, position: None, where: None, schema: Some("public"), table: Some("principals"), column: None, data_type: None, constraint: Some("principals_company_user_fk"), file: Some("ri_triggers.c"), line: Some(2799), routine: Some("ri_ReportViolation") })
+
+
+failures:
+    adapters::persistence::meetings::tests::calendar_sync::meeting_deletion_cascade_suppresses_a_held_moved_occurrence_after_rule_revision
+    adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_covers_local_cancellation_inspection_and_both_audio_policies
+    adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_rejects_valid_foreign_routes_before_side_effects
+
+test result: FAILED. 54 passed; 3 failed; 1 ignored; 0 measured; 6561 filtered out; finished in 120.58s
+

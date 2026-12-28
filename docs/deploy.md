@@ -982,6 +982,7 @@ Limits:
 OAuth connector credentials use dedicated per-vendor pairs read from the environment.
 
 - `INTEGRATION_GOOGLE_MCP_CLIENT_ID` / `INTEGRATION_GOOGLE_MCP_CLIENT_SECRET` (Gmail, Calendar, and Sheets MCP; dedicated Google Auth Platform Web application client with **Use this client for an AI-powered agent** enabled and redirect URI `https://<APP_DOMAIN_NAME>/auth/integrations/google/callback`; enable Gmail/Calendar/Google Sheets/Google Drive APIs and their MCP APIs in the Google Cloud project; `sheets_mcp` uses `openid`, `email`, and per-file `https://www.googleapis.com/auth/drive.file`)
+- `INTEGRATION_GOOGLE_CALENDAR_CLIENT_ID` / `INTEGRATION_GOOGLE_CALENDAR_CLIENT_SECRET` (Google Calendar REST client for the meeting service. Read access covers events and the primary calendar ID. Enable the Google Calendar API and register `https://<APP_DOMAIN_NAME>/auth/integrations/google-calendar/callback` on this client)
 - `INTEGRATION_GOOGLE_PICKER_APP_ID` / `INTEGRATION_GOOGLE_PICKER_API_KEY` (optional Google Cloud numeric project number and HTTP-referrer-restricted browser API key for Google Picker spreadsheet selection with Google Picker API enabled; requires the Google MCP OAuth pair; only the restricted Picker API key and project number are sent to the browser, while `INTEGRATION_GOOGLE_MCP_CLIENT_SECRET` and vault tokens remain server-side)
 - `INTEGRATION_MICROSOFT_CLIENT_ID` / `INTEGRATION_MICROSOFT_CLIENT_SECRET` (`microsoft_outlook`)
 - `INTEGRATION_HUBSPOT_CLIENT_ID` / `INTEGRATION_HUBSPOT_CLIENT_SECRET` (`hubspot`)
@@ -992,9 +993,202 @@ OAuth connector credentials use dedicated per-vendor pairs read from the environ
 
 Each OAuth vendor pair must be either both set or both absent (a half-configured pair fails
 startup). Register `<public-base>/auth/integrations/<provider>/callback` on each vendor's OAuth
-client (`google`, `microsoft`, `hubspot`, `linear`, `notion`, `github`); the public base comes
+client (`google`, `google-calendar`, `microsoft`, `hubspot`, `linear`, `notion`, `github`); the public base comes
 from `APP_DOMAIN_NAME`. Use HTTPS for public deployments. See
 [Vault integrations](vault-integrations.md) for consent, key rotation, and custody details.
+
+### Meeting capture and transcription
+
+Capture starts disabled for each company. OpenBots operates Meeting Bots and
+in-person capture in live mode. Use a separate deployment and disposable
+accounts for test capture. Review the recording and consent rules that apply to
+the participants and location. OpenBots records the requester's consent
+confirmation without independently verifying consent. The requester must
+tell participants and obtain the consent their meeting requires.
+
+#### Private storage and mode activation
+
+Configure the private attachments bucket with `GCS_ATTACHMENTS_BUCKET_PRIVATE`
+alongside the existing GCS credentials and public avatar bucket configuration.
+The worker identity needs to create, read and delete private objects and to
+initiate, probe, finalize and cancel resumable sessions. Keep storage private
+and retain those permissions while cleanup is pending. Startup constructs the
+configured driver. Verify the actual private upload, read and deletion
+permissions in an isolated setup before admitting real meetings.
+
+A company bound to a memory tenant also needs the service configuration and
+credential for its bound provisioner. Erasure records that binding so later
+retries can settle the same obligation. Keep that credential available until
+pending erasure finishes.
+
+Use the company administrator's authenticated meeting settings endpoint
+`GET /api/companies/{company_id}/meetings/settings` to obtain the current
+revision and readiness. Send it back as `expected_revision` in the
+corresponding PUT. Include `enabled`, `remote_enabled`,
+`in_person_enabled`, `max_concurrent_meetings`,
+`max_meeting_duration_minutes` and `default_bot_display_name`. Enable only
+the intended sources. Remote-only deployments need a configured provider
+account and the private capture and cleanup path. In-person-only deployments
+need the private capture and cleanup path and a configured STT service.
+For uploaded files, enable and verify endpoint duration inspection. The
+default company limits are one active capture and 60 minutes. The API accepts
+limits from 1–100 captures and 1–240 minutes subject to current reservations.
+
+Remote credentials can be supplied on the same PUT as a `credentials` object
+with `kind`, `api_key` and `webhook_secret`. Pass credential values through
+an authenticated HTTPS session via a secret-safe client. Select `recall` for
+the managed profile or `self_hosted` for the worker profile. Keep the old
+account and callback signing credentials available while outstanding provider
+work and erasure drain. Disable remote admission and identify every session
+that still references the account, including completed retained meetings.
+Credential changes require those sessions to reach `Deleted` through normal
+retention or authorized erasure. Submit the new credentials against the latest
+settings revision, update the provider configuration and verify an
+authenticated callback before re-enabling capture.
+
+#### Remote provider and calendar setup
+
+For the managed profile, use a dedicated Recall US East workspace with its API
+key and workspace verification secret for `webhook-*` deliveries. Enable
+per-bot callback routing and the lifecycle and recording events described in the
+[provider contract](../src/adapters/meetings/contract.md#recallai). The bot's
+callback targets the public HTTPS path `/webhooks/meetings/{company_slug}`.
+The managed bot uses the configured visible name and an audio-only profile.
+Provider lobby and recording permissions still determine whether it can join
+and capture. [Recall verification secrets](https://docs.recall.ai/docs/authenticating-requests-from-recallai) ·
+[Recall bot events](https://docs.recall.ai/docs/bot-status-change-events)
+
+For the self-hosted profile, set `MEETING_CAPTURE_WORKER_BASE_URL` to the
+trusted worker's HTTPS base URL. Provision its account-bound API key and a
+separate callback secret. Deploy the media worker independently and implement
+the [worker v1 operations](../src/adapters/meetings/contract.md#self-hosted-capture-worker-v1)
+for idempotent dispatch, lookup, verified leave, transcript retrieval and
+acknowledged purge. The worker must enforce account isolation, the allowed
+meeting platforms, the visible bot identity and the recording and leave
+deadlines. OpenBots' host integration implements and tests that contract
+against scripted peers. Confirm actual bot visibility and departure on Zoom,
+Google Meet and Teams against the deployed managed or worker profile.
+
+For Calendar Auto-Join, each rule owner connects Google Calendar or Microsoft
+Outlook in the Vault, chooses events or a recurring series and confirms
+recording consent. Google uses `calendar.events.readonly` for event reads and
+`calendar.calendars.readonly` for the primary calendar ID lookup. Existing
+connections missing the metadata consent need renewed authorization. Outlook
+uses delegated `Calendars.Read`, including `GET /v1.0/me/calendar?$select=id`
+for the default calendar ID. OpenBots normalizes the named primary ID to the
+same rule and erasure scope as `primary`. Distinct calendar IDs keep their
+own scopes. [Google calendar permissions](https://developers.google.com/workspace/calendar/api/v3/reference/calendars/get) ·
+[Microsoft Graph calendar permissions](https://learn.microsoft.com/en-us/graph/api/calendar-get?view=graph-rest-1.0)
+
+#### In-person audio and retention
+
+Set `MEETING_STT_BASE_URL`, `MEETING_STT_API_KEY` and `MEETING_STT_MODEL`
+together. The URL ends at the API prefix for `audio/transcriptions`. For
+example, OpenAI uses `https://api.openai.com/v1` with `gpt-transcribe`.
+Use the current [supported endpoint profiles](../src/adapters/meetings/contract.md#in-person-transcription)
+when selecting a model and proxy limit. `MEETING_STT_AUDIO_INSPECTION=true`
+selects file-duration inspection on an OpenBots-compatible HTTPS endpoint.
+The service attests with `GET inspection-capabilities` and accepts the
+bounded audio with `POST inspect-audio` under the same base path and authentication.
+
+A recording can contain up to 24,900,000 bytes of encoded audio. At a constant
+64 kbit/s that is roughly 52 minutes, or roughly 26 minutes at 128 kbit/s,
+before container overhead and subject to the company duration limit. Actual
+duration varies with codec and bitrate. A phone lock or browser navigation can
+interrupt microphone capture. Keep the page in view while recording. Speaker
+separation depends on the configured endpoint. The OpenAI `gpt-transcribe`
+profile supplies plain text. OpenBots sends verified in-person audio to the
+configured endpoint. Apply an appropriate endpoint retention policy because
+the STT contract provides no purge operation. [OpenAI transcription guide](https://developers.openai.com/api/docs/guides/speech-to-text)
+
+Private recordings publish only after an authorized explicit share. After a
+successful transcript commit, the default is to purge in-person audio while
+keeping the verified transcript. The recording requester can use the failed
+recording's audio download while it remains available and they retain access.
+For a failed capture, follow the recording's status and export any authorized
+audio before its cleanup deadline. Start a fresh capture with fresh consent
+when needed.
+
+Deployment operators tune the existing `company_meeting_settings` row for
+the exact company with their approved database procedure.
+`transcript_retention_days` defaults to 90 and accepts 1–3650.
+`allow_audio_retention` defaults to false. These fields are database
+settings. The meeting settings API changes admission, duration, capacity,
+visible name and provider credentials. Retention uses the terminal time and
+the current company policy. Lowering retention can make old recordings
+immediately unavailable. Disabling audio retention applies to subsequent
+transcript commits. The cleanup worker removes temporary capture chunks
+separately. Audio already committed to a retained manifest stays in private storage
+until the meeting is deleted. To remove it, request deletion
+of the meeting through the authorized meeting workspace and track its receipt.
+The retention reaper can also delete the whole meeting at its retention deadline.
+
+#### Uncertain dispatch, cleanup and reviewed follow-up
+
+When a dispatch outcome is uncertain, use the company's scoped original
+operation ID in the provider logs or worker operations API. Keep the original
+provider account and worker running so OpenBots can reconcile by that ID.
+An ambiguous result can retain the capture slot until provider custody is
+settled. Wait for a confirmed result before starting another capture of that
+meeting. Hand-editing the dispatch state or replaying a create with a new key
+can produce a second bot.
+
+Disable new capture through the settings endpoint while leaving the deployment
+running to settle queued work. Turning off remote capture also disables the
+company's calendar rules. Confirm consent again and re-enable the rules
+when reopening capture. Transcript commit queues remote provider media purge
+separately from thread publication. Track pending cleanup and its oldest age
+through deployment meeting metrics. For a failed cleanup on a retained meeting,
+locate the exact row in `meeting_jobs` by `company_id`, `meeting_session_id`
+and `state = 'failed'`. The `action` and `failure_code` identify the outstanding
+work. Restore the original provider account or storage connection as needed.
+Run `open_bots meetings redrive-cleanup <COMPANY_UUID> <MEETING_UUID> <JOB_UUID>`
+with the row's `id`. The command schedules the original job for polling with a
+fresh retry budget. It covers provider departure and media purge, temporary
+recording chunk purge, detached capture-writer fencing and export retirement.
+Restore unresolved departure before retrying provider purge. If native cancellation
+has handed the detached writer to chunk purge, follow the purge job. Confirm
+settlement in subsequent job status and metrics.
+
+When a deletion shows **Attention
+required**, identify the exact failed obligation and run
+`open_bots meetings redrive <COMPANY_UUID> <ERASURE_UUID> <JOB_UUID>`.
+Use the matching `meeting_jobs.id` for a provider or coordinator job,
+`meeting_objects.id` for exhausted private storage cleanup, or
+`meeting_erasure_operations.memory_job_id` for exhausted memory cleanup.
+The command grants a fresh retry budget to that unfinished obligation.
+
+The deployment monitoring sink receives a snapshot every minute when PostgreSQL
+is reachable. Track `meeting_jobs` by state, `meeting_queue_depth`,
+`meeting_provider_retries_waiting`, `meeting_erasure_attention` by storage or
+memory, and `meeting_oldest_cleanup_seconds`. The provider retry gauge
+covers only provider lifecycle jobs awaiting a committed retry. Routine status
+polls do not increment it. Exhausted independent storage and memory budgets
+remain visible even when the coordinator has retries available. A failed
+snapshot increments `meeting_operations_probe_failures` and keeps the last
+gauge values. Default tracing exports these metrics through
+`monitoring::counter` and `monitoring::gauge`. Verified deployment operators
+configured in `OPERATOR_EMAILS` can read the same process gauges at
+`GET /api/v1/monitoring/stats`. The metrics use fixed labels and omit
+meeting content and tenant identifiers.
+
+Deletion first hides the meeting and fences new protected use. Completion
+acknowledges the controlled private objects, scoped provider purge where
+supported, workflow derivatives and the bound memory-service result. Copies
+downloaded before deletion, unrelated downstream records, independent provider
+metadata and prior mail delivery remain outside that guarantee.
+
+The [meeting follow-up sample](../samples/meeting-followup-review.json)
+requires a company agent with slug `meeting-draft`, an available model and
+a tool-free drafting configuration. Set the reviewer and recipient on a Desk
+binding. For the optional CRM note, register the allowed `http.request` POST
+operation, select it for the CRM slot at publication and bind the connection
+and permitted record's notes path. The sender delivers the exact approved
+subject and body to the approved recipient. Rejection, expired review or lost
+review authority sends no follow-up. If the run reaches its deadline while
+review is pending, it fails with `workflow.run_deadline` and closes the
+review. An uncertain CRM outcome pauses the workflow before email. Resume
+only with verified evidence of the original effect.
 
 ### Google connected apps
 

@@ -1,0 +1,9 @@
+
+running 3 tests
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_holds_capacity_until_departure_then_redrives_exact_failed_purge ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::retained_cleanup::meeting_setup_retained_provider_redrive_hands_off_to_native_delete_in_both_orders ... ok
+The deployment subprocess scheduled one exact retained cleanup after refusing the wrong company.
+test adapters::persistence::meetings::tests::phase_two::media_completion::retained_cleanup::meeting_setup_retained_provider_redrive_keeps_departure_order_and_original_handle ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 6639 filtered out; finished in 5.87s
+

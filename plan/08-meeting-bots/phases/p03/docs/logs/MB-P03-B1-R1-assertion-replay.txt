@@ -1,0 +1,13 @@
+   Compiling open_bots v0.1.0 (/home/mh/dev/openbot)
+    Finished `test` profile [unoptimized] target(s) in 18m 20s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f19da6bbfe8ce47d)
+
+running 5 tests
+test adapters::http::pages::workflow_authoring::resource_tests::workflow_authoring_optional_http_resource_preview_and_binding_form_agree ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::bindings_tests::unit_resource_selection_binding_form_shows_the_out_of_reach_refusal ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::bindings_tests::a_resource_that_is_not_ready_is_refused_as_such_on_create_configure_and_activate ... ok
+test adapters::http::routes::workflows::ui::authoring::tests::bindings_tests::workflow_authoring_optional_http_form_saves_only_the_required_connection ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::meeting_workflow_handoff_room_is_quiet_and_roster_removal_revokes_header ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 6578 filtered out; finished in 7.17s
+

@@ -1,0 +1,31 @@
+visible option Private to me saved channel matches Desk true
+✖ calendar submit uses the live visibility after restoration without a change event (777.320228ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 781.242499
+
+✖ failing tests:
+
+test at [eval1]:264:1
+✖ calendar submit uses the live visibility after restoration without a change event (777.320228ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'c5711f20-ccc3-4a51-84f1-6a64fcb11364'
+  - null
+  
+      at TestContext.<anonymous> (file:///home/mh/dev/openbot/[eval1]:282:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'c5711f20-ccc3-4a51-84f1-6a64fcb11364',
+    expected: null,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

@@ -26,6 +26,7 @@ pub mod local_agents;
 pub mod local_machine_connection;
 pub mod local_machines;
 pub mod mcp;
+pub(crate) mod meetings;
 mod model_usage;
 pub mod monitoring;
 pub mod notifications;
@@ -147,6 +148,7 @@ pub fn router(sessions: Arc<SessionAuthority>) -> Router<AppState> {
         .merge(attention::router())
         .merge(monitoring::router())
         .merge(model_usage::router())
+        .merge(meetings::router())
         .merge(notifications::router())
         .merge(onboarding::router())
         .merge(ui::router())

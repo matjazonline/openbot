@@ -1,0 +1,8 @@
+export TEST_DATABASE_URL=postgresql://mh@127.0.0.1:32768/mb08_p03_r1_assertions
+cargo test --locked --offline --lib -- \
+  meeting_workflow_handoff_room_is_quiet_and_roster_removal_revokes_header \
+  workflow_authoring_optional_http_form_saves_only_the_required_connection \
+  workflow_authoring_optional_http_resource_preview_and_binding_form_agree \
+  a_resource_that_is_not_ready_is_refused_as_such_on_create_configure_and_activate \
+  unit_resource_selection_binding_form_shows_the_out_of_reach_refusal \
+  --test-threads=2

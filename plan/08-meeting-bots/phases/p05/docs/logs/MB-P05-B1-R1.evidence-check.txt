@@ -1,0 +1,2 @@
+plan/08-meeting-bots/phases/p05/docs/logs/MB-P05-B1-R1.evidence.json: retained evidence valid {"FAIL": 3, "NOT EXERCISED": 2, "PASS": 5}
+1 evidence manifest(s) validated; declared results are not acceptance

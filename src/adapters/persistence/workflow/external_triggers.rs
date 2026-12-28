@@ -34,7 +34,9 @@ impl ExternalTriggerAdmissionStore for PostgresPersistence {
                 "SELECT workflow_binding_id, channel_id, status, max_runs_per_minute \
                  FROM workflow_change_watchers WHERE company_id = $1 AND id = $2"
             }
-            WorkflowTriggerKind::Message | WorkflowTriggerKind::Schedule => {
+            WorkflowTriggerKind::Message
+            | WorkflowTriggerKind::Schedule
+            | WorkflowTriggerKind::MeetingCompleted => {
                 return Err(AppError::BadRequest(
                     "External trigger preflight requires webhook or change_watch trigger kind"
                         .into(),
@@ -167,7 +169,9 @@ impl ExternalTriggerAdmissionStore for PostgresPersistence {
                      updated_at = clock_timestamp() \
                  WHERE company_id = $1 AND id = $2"
             }
-            WorkflowTriggerKind::Message | WorkflowTriggerKind::Schedule => {
+            WorkflowTriggerKind::Message
+            | WorkflowTriggerKind::Schedule
+            | WorkflowTriggerKind::MeetingCompleted => {
                 return Err(AppError::BadRequest(
                     "External trigger refusal recording requires webhook or change_watch kind"
                         .into(),
@@ -330,7 +334,9 @@ pub(super) async fn record_firing_on(
              SET last_fired_at = clock_timestamp(), updated_at = clock_timestamp() \
              WHERE company_id = $1 AND id = $2"
         }
-        WorkflowTriggerKind::Message | WorkflowTriggerKind::Schedule => return Ok(()),
+        WorkflowTriggerKind::Message
+        | WorkflowTriggerKind::Schedule
+        | WorkflowTriggerKind::MeetingCompleted => return Ok(()),
     };
     sqlx::query(update)
         .bind(company.as_uuid())

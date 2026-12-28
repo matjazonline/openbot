@@ -1,0 +1,18 @@
+    Checking memory-service v0.1.0 (/home/mh/dev/openbot/services/memory)
+error[E0373]: async block may outlive the current function, but it borrows `stopped`, which is owned by the current function
+   --> src/adapters/postgres/meeting_source_tests.rs:270:33
+    |
+270 |         .with_graceful_shutdown(async {
+    |                                 ^^^^^ may outlive borrowed value `stopped`
+271 |             while !stopped.exists() {
+    |                    ------- `stopped` is borrowed here
+    |
+    = note: async blocks are not executed immediately and must either take a reference or ownership of outside variables they use
+help: to force the async block to take ownership of `stopped` (and any other referenced variables), use the `move` keyword
+    |
+270 |         .with_graceful_shutdown(async move {
+    |                                       ++++
+
+For more information about this error, try `rustc --explain E0373`.
+error: could not compile `memory-service` (lib test) due to 1 previous error
+error: `cargo check` failed with status: exit status: 101

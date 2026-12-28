@@ -27,6 +27,8 @@ pub enum WorkflowTriggerKind {
     Schedule,
     Webhook,
     ChangeWatch,
+    #[serde(rename = "meeting.completed")]
+    MeetingCompleted,
 }
 
 impl WorkflowTriggerKind {
@@ -36,6 +38,7 @@ impl WorkflowTriggerKind {
             Self::Schedule => "schedule",
             Self::Webhook => "webhook",
             Self::ChangeWatch => "change_watch",
+            Self::MeetingCompleted => "meeting.completed",
         }
     }
 
@@ -59,6 +62,7 @@ impl FromStr for WorkflowTriggerKind {
             "schedule" => Ok(Self::Schedule),
             "webhook" => Ok(Self::Webhook),
             "change_watch" => Ok(Self::ChangeWatch),
+            "meeting.completed" => Ok(Self::MeetingCompleted),
             other => Err(format!("unknown workflow trigger kind {other}")),
         }
     }

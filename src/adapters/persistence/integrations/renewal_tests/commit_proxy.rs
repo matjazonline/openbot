@@ -21,6 +21,7 @@ pub(crate) enum Fault {
     PendingReservation,
     PauseGrantCommit,
     DropGrantCommit,
+    DropMeetingCompletionCommit,
     AbortGrantCommit,
     DropHostRollback,
 }
@@ -130,6 +131,9 @@ fn target(frame: &Frame, fault: Fault) -> bool {
         Fault::PendingReservation => b"UPDATE integration_accounts SET renewal_attempt_id=$2",
         Fault::PauseGrantCommit | Fault::DropGrantCommit | Fault::AbortGrantCommit => {
             b"INSERT INTO integration_use_grants"
+        }
+        Fault::DropMeetingCompletionCommit => {
+            b"UPDATE meeting_sessions SET status='completed',manifest_id="
         }
         Fault::DropHostRollback => b"UPDATE company_mcp_connections SET google_setup_phase=$3",
     };

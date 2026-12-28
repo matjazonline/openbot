@@ -1,0 +1,238 @@
+{
+  "version": 1,
+  "round": "MB-P04-B1-R1",
+  "artifact": "ea4f24c5bd305c506c9882a39607b6a6ae5f1122baca36d518ae24eb0010228b",
+  "checks": [
+    {
+      "criteria": [
+        "04A native authorization",
+        "04B native erase and reaper",
+        "F01 held calendar selection",
+        "F03 native CRM and mail reconciliation",
+        "F05 current scope",
+        "F06 native provider settlement"
+      ],
+      "command": "cargo test --locked --offline --lib --no-run\nRUST_MIN_STACK=16777216 \"$binary\" ui_meetings_authorization_ meeting_deletion_cascade_ meeting_provider_webhook_ --test-threads=2",
+      "fixture": "Fresh PostgreSQL 18.6 mb08_p04_host_b4_test with native routes, jobs and effect owners. Counted private object storage, language model, CRM, mail and provider peers on loopback.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-host-build-final.txt",
+          "sha256": "f60a67e7753c81768097c934d3d1a466ccaae1927f48aaeea31a2c2ab00f0fa8"
+        },
+        {
+          "path": "logs/author-host-targeted.txt",
+          "sha256": "54e4d37f0056113bdcc3450326a62c5479e783e09c5988ef8a60c5bf988c9d5f"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "04A mounted Desk, Room and Mailbox",
+        "F04 recorder and stale responses",
+        "F05 search markup",
+        "F01 calendar selection form"
+      ],
+      "command": "RUST_MIN_STACK=16777216 \"$binary\" --ignored dump_meetings_browser_fixtures dump_room_browser_fixtures --test-threads=2\nCHROME_PATH=/usr/bin/chromium node --test --test-reporter=tap scripts/tests/meetings-browser.mjs",
+      "fixture": "Native authenticated fixture HTML and app assets from isolated PostgreSQL 18.6, actual Chromium with per-theme media preference and computed colors. Device, API and SSE doubles.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-browser-fixtures.txt",
+          "sha256": "4e864676833825eecfe01474ede82bd49fe3e1d20c46e80ba228277c407f4e48"
+        },
+        {
+          "path": "logs/author-browser-targeted.txt",
+          "sha256": "bdb11b03c63de36c812d23791e6cd8d36a730ea330e27be5161055f5593cdd2f"
+        },
+        {
+          "path": "logs/meetings-mobile-light.png",
+          "sha256": "30efbe8e26bd459657b6bfc7ada8cfb8bee599aa9e7e818b61923683447778e0"
+        },
+        {
+          "path": "logs/meetings-mobile-dark.png",
+          "sha256": "ff728d21871b35557e8775d231ddbaceb20e23724ae921b92eb2dcb554c29975"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "04B retained custody through tenant and account deletion",
+        "F06 existing scope regression"
+      ],
+      "command": "RUST_MIN_STACK=16777216 \"$binary\" meeting_domain_and_schema_meeting_custody_rotates_scoped_secrets_and_guards_parent_deletion",
+      "fixture": "Fresh PostgreSQL 18.6 isolated parent teardown fixture, real native account/company ownership operations and exact late provider handle.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-host-parent-teardown.txt",
+          "sha256": "5be39d76bd4f4064281f9fb151f4d071dd2f5edfca32c5777c9d3ca071985292"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "04A and 04B related previously shipped behavior",
+        "F03 first-run SQL assertion failure",
+        "F06 first-run cleanup failure"
+      ],
+      "command": "RUST_MIN_STACK=16777216 \"$earlier_binary\" ui_meetings_authorization_ meeting_deletion_cascade_ --test-threads=2\nRUST_MIN_STACK=16777216 \"$earlier_binary\" meeting_domain_and_schema_ meeting_calendar_sync_ meeting_manual_dispatch_ meeting_in_person_capture_ meeting_provider_webhook_ meeting_in_person_transcription_ meeting_workflow_handoff_ meeting_transcript_store_ knowledge_view_attachment_denial_precedes_storage_and_filename_access knowledge_scope_upload_http_requires_first_unit_and_rejects_before_collecting_file_body a_delivery_key_separates_purpose_source_and_destination run_retention_complete_tree_jobs_usage_and_idempotent_retry run_retention_native_checkpoint_and_model_usage_delete_with_only_owned_jobs agent_history_retention_competing_collectors_expire_json_null_once_and_keep_checkpoint_proof workflow_action_reconciliation_snapshot_binding_late_actual_receipt_same_coverage_revision workflow_message_reconcile_applied_on_a_live_run_resumes_after_every_destination workflow_message_delivery_reaper_locks_parents_and_marks_started_requests_unknown memory_capture_an_accepted_private_session_exchange_is_captured_for_its_creator --test-threads=2",
+      "fixture": "Isolated host test databases. Earlier primary run 7/9, adjacent run 98/101. Current recheck covers all three earlier adjacent failures.",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/author-host-targeted-first-build.txt",
+          "sha256": "42fe40a490c1fb5b53d3d1e8465fff36e6349bd8b3d37cbb67032a7d21e7e466"
+        },
+        {
+          "path": "logs/author-host-targeted-first-run.txt",
+          "sha256": "04a11709b9637adc3002b09ac402ada73143df57ca40eff627c6959ec6e4c1c8"
+        },
+        {
+          "path": "logs/author-host-adjacent-first-run.txt",
+          "sha256": "4ac98477e98e3ce020708d3e311dd77c9ba9a29d9d1eed13d648fd8f2a826c0d"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F02 actual source erasure, mixed descendants, in-flight generation and unaffected siblings"
+      ],
+      "command": "cargo +stable sqlx prepare -- --all-targets --locked --offline\n\"$memory_binary\" meeting_source_erasure_ memory_generation_retention_is_bounded_spares_live_inputs_and_backs_off memory_generation_worker_saves_labelled_output_once_and_indexes_it memory_contract_ memory_context_pack_is_deterministic memory_context_validate_and_valid_until memory_storage_fetch_filters",
+      "fixture": "Standalone memory service application and PostgreSQL 18.7 with vector. Actual scoped SQL, capture audit, fetch, recall and indexing; loopback model generation.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-memory-migration.txt",
+          "sha256": "d2ccad3d1a6cb61f130dee7643511ccdd035116821ce405e3be6a257d0b11f7e"
+        },
+        {
+          "path": "logs/author-memory-sqlx.txt",
+          "sha256": "9c910cb0a301539c3a5353e20f8c3b8080b2ea4c3ce664c6a73981e412741dc7"
+        },
+        {
+          "path": "logs/author-memory-focused.txt",
+          "sha256": "5ca5b163d9397acbc885baf883cc7308e4b51068906f648b9c962bf8caee006c"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F03 exact derivative retirement statements",
+        "F03 restoration and wrong-scope negative probes"
+      ],
+      "command": "python3 p04-derivatives-final-probe.py",
+      "fixture": "Exact current producer-owned SQL and migrated init; earlier native sample data with explicit stand-ins for the new producer fields and owner lease. Rolled back after taint scan and deferred constraints.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-derivative-retirement-sql.txt",
+          "sha256": "34e4c21fed758b6158504fcaa5f3cb6c4cff56f0b8a09e0ea13e6ba407bd42db"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F03 ordinary workflow retention cannot lose the live meeting witness"
+      ],
+      "command": "psql -X -v ON_ERROR_STOP=1 against exact old and new storage_retention_eligible.sql predicates",
+      "fixture": "Earlier native sample rows in disposable PostgreSQL with explicit terminal/witness controls isolating eligibility.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-workflow-retention-witness.txt",
+          "sha256": "d0ab6b2132163ce6fca2ad5b64d20d7e217ee166e2a1fec4e7846fc278d2f8e5"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F06 independent cleanup job identity and deduplication"
+      ],
+      "command": "psql -X -v ON_ERROR_STOP=1 -f author-provider-cleanup-query-probe.sql",
+      "fixture": "Rollback-only temp table with the job identity constraint and the exact previous/current production statements.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-provider-cleanup-query-probe.sql",
+          "sha256": "f99652dbbf271f24dabd34397fcad15476708636ef0b34f800d2b8070b8264ba"
+        },
+        {
+          "path": "logs/author-provider-cleanup-query-probe.txt",
+          "sha256": "bac9c8cb8a59eb50fd03f80d75434a53747c65c3599033c24dffaffca16086ed"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F01 locked-older-company reaper progress"
+      ],
+      "command": "python3 p04-reaper-parent-probe.py",
+      "fixture": "Exact production reaper selector, isolated PostgreSQL with two due meetings and a held older company lock.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-reaper-parent-lock.txt",
+          "sha256": "e8ad2505f26bcd81bab3b783cf62575bc04ec1e4941be0e716ba47dcaab32185"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Current init migration, SQLx cache, and dynamic SQL typing"
+      ],
+      "command": "cargo sqlx migrate run\nSQLX_OFFLINE=false cargo sqlx prepare -- --all-targets --locked --offline\npsql -X -v ON_ERROR_STOP=1 against discovered fixed SQL statements",
+      "fixture": "Fresh migrated PostgreSQL 18.6 mb08_p04_host_checks10 for server SQL and mb08_p04_host_checks11 for SQLx, using locked and cached dependencies.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-host-migration-final.txt",
+          "sha256": "64d822d0ae6577749da78103771123d926c005a21e313307280e576a90bfc57b"
+        },
+        {
+          "path": "logs/author-derivative-server-prepare.txt",
+          "sha256": "0fe27b8e696acd33ed159a6cd4644658172da8558e7917d9e98a182382fb30b1"
+        },
+        {
+          "path": "logs/author-host-sqlx-final.txt",
+          "sha256": "b137e6f716af8d35f04076b9b99b3af6e6d2909f2e347c398d1af72b4b84861a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Offline compile, module inventory and affected path gates"
+      ],
+      "command": "cargo fmt --all -- --check\ngit diff HEAD --check\ncargo check --locked --offline --all-targets\ncargo test --locked --offline --test source_modules\nnpm run check:css\nscripts/tests/transport-boundary.sh\nscripts/transport-boundary-check.sh\npython3 scripts/integration-boundary.py\npython3 scripts/check-integration-docs.py\npython3 scripts/workflow-sample-boundary.py\npython3 services/memory/scripts/boundary_check.py\ngraft build",
+      "fixture": "Current workspace source, offline host and standalone memory dependency inventories, and Chromium-matched generated CSS.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-path-gates.txt",
+          "sha256": "3a0beb35d5dee75a8ffceb5b03f9f172cc575e9ab6c79943d91b15ce29ea2c2c"
+        },
+        {
+          "path": "logs/author-host-offline-final.txt",
+          "sha256": "1f5d1f30ac99bafc6ae4f3a6e3926d41bd64248d449ee315ab1b0c220f655234"
+        },
+        {
+          "path": "logs/author-source-modules-final.txt",
+          "sha256": "4005a83cb5676853e777fbd1a0cfc89bbde95cd5fd7bbbd8c7348d914dc0f938"
+        },
+        {
+          "path": "logs/author-graft.txt",
+          "sha256": "3527cb3cfecbd4155c5000f20f1ac6139e858473557f4bf3f2aa1a6ced97a5c1"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Remaining explicit design variants"
+      ],
+      "command": "No test launched for these variants in this round",
+      "fixture": "See the individual executed cases and gaps in TASK.md.",
+      "status": "NOT EXERCISED",
+      "reason": "Cross-process host-to-memory reply loss and binding replacement; held prejoin and calendar browse grant loss; pre-subscription event and revoked-target browser form; exact authorized Markdown/JSON digests and later-page search; held verifier and late event/child against scrub; native prior-purge replay and remaining foreign-resource and disabled-cleanup admission cases."
+    }
+  ]
+}

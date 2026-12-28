@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "round": "MB-P05-B1-R3",
+  "artifact": "a6b7366c96edcf70d2cea1ec0a5bdd2fdf2bef66b1b5b1114f4a506c5a82f380",
+  "checks": [
+    {
+      "criteria": [
+        "F03 deterministic two-operator overlap",
+        "F03 native DELETE and retained recovery in both orders",
+        "F03 exact receipt ownership, retained post-fence refusal and original provider settlement"
+      ],
+      "command": "cargo test --locked --offline --lib --no-run\nOPENBOT_MEETING_REDRIVE_CLI=\"$PWD/target/debug/open_bots\" RUST_MIN_STACK=16777216 \"$host_binary\" --exact \"${selected[@]}\" --test-threads=2 --nocapture",
+      "fixture": "Fresh PostgreSQL 18.6 mb08_p05_r3_exact with independent fixture connections. A shared table barrier and pg_blocking_pids establish the first holder and the real waiting contender. Native DELETE and deployment cleanup run against loopback provider fixtures. The deployment CLI uses the unchanged R2 production executable.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-r3-host-build.txt",
+          "sha256": "3867a2b95d1610ce8d236878e38db645fdef5740447ccfbde76c8ddd7a423e7a"
+        },
+        {
+          "path": "logs/author-r3-host-filters.txt",
+          "sha256": "d1ce8031cf12facc581c2032cbda990bd7fea8a61625d8129e9727e90fc401b5"
+        },
+        {
+          "path": "logs/author-r3-host-exact.txt",
+          "sha256": "2abaacee4eba4de0e65d3f837031db3edf65a44f0491e9f3bb3d29afb32fc54a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "05B fixture SQL and source inventory"
+      ],
+      "command": "SQLX_OFFLINE=false sqlx migrate run --database-url \"$schema_fixture\"\npsql -X -v ON_ERROR_STOP=1 -d mb08_p05_sqlx_r3 -f plan/08-meeting-bots/phases/p05/docs/logs/author-r3-server-prepare.sql\nDATABASE_URL=\"$schema_fixture\" SQLX_OFFLINE=false cargo sqlx prepare -- --all-targets --locked --offline\n\"$host_binary\" --list \"${prior_filters[@]}\"\ncargo fmt --all -- --check\ngit diff HEAD --check\ngraft build",
+      "fixture": "Fresh schema fixture mb08_p05_sqlx_r3. The server verifies the lock and new fixture query shapes. The SQLx all-target metadata check retains the host cache. The test inventory compares the exact R2 filter set on the current executable without executing it.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-r3-host-migration.txt",
+          "sha256": "9a723723ca9a1dbc31ec21d07977a88166b73be60442a7c25ab0953deb8be89e"
+        },
+        {
+          "path": "logs/author-r3-server-prepare.sql",
+          "sha256": "c6d1be89ba5bed42ae9cd4e3ab7de5ae803fb41a53c9036e7a6edbc2d1e64338"
+        },
+        {
+          "path": "logs/author-r3-server-prepare.txt",
+          "sha256": "e52cb462b01a125fd87862ba67642c7fc2cc9260954629243ba6c21c6c155ab7"
+        },
+        {
+          "path": "logs/author-r3-host-sqlx.txt",
+          "sha256": "f8512dadf3c80f94a1212f610c79036e689fdd2bbe43afdca0ece91869c1fbbf"
+        },
+        {
+          "path": "logs/author-r3-host-inventory.txt",
+          "sha256": "50b6ac50d4053822b529aa2918c4133acf176e7854552b001de2d842350d4a15"
+        },
+        {
+          "path": "logs/author-r3-inventory-delta.txt",
+          "sha256": "e46ef5ed84738b11fd36cdd88a9508c6e8886c96ff878711c343ce36e134ae0d"
+        },
+        {
+          "path": "logs/author-r3-format.txt",
+          "sha256": "547adf56f7f711f265ab7bc39174ab061bd07d1275e83c96394c701b127c09c1"
+        },
+        {
+          "path": "logs/author-r3-whitespace.txt",
+          "sha256": "0f67c06fbc7357b39c11111b4a487eb7b3c429be2cf4cb788bbf5b9b4fa83f0a"
+        },
+        {
+          "path": "logs/author-r3-graph.txt",
+          "sha256": "dcfe9b76b69eeab397abd368802f8cf1357d4985b00b90189e7e660ec2bf426a"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Unchanged R2 production contracts and verification"
+      ],
+      "command": "Reuse the verified selections recorded in MB-P05-B1-R2.evidence.json on unchanged production sources and callers.",
+      "fixture": "R2 source fdd5f2488f989b8322fa03174aab8c245b3df871130b3f1a38f570b2f298cbb6. R3 changes two test files for this contention proof. Reused evidence includes the 13-card focused matrix, real memory HTTP, startup composition, browser and sample paths, offline all-target checks, source discovery and affected transport, integration and workflow sample gates.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P05-B1-R2.evidence.json",
+          "sha256": "4ec9b99328da0886097fbedfeca799a1ab7b54860827e03959f8a661bf0c982f"
+        },
+        {
+          "path": "logs/MB-P05-B1-R2.evidence-check.txt",
+          "sha256": "5a192c3919f4a9a622e677706b68cff6f0b8c4d82335747365af623565fed991"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Earlier R3 test support import"
+      ],
+      "command": "cargo test --locked --offline --lib --no-run",
+      "fixture": "The first R3 compilation reported E0432 when the test imported an internal result name. The corrected test uses the inferred helper result fields. The final focused build and exact replay succeeded.",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/author-r3-host-build-first.txt",
+          "sha256": "4e6138b46923d088ac4e4eb1b1e70a25547ca7ba8929b19d6e4d66a5af141885"
+        }
+      ],
+      "reason": "An earlier test-only import error superseded by the corrected compiled replay."
+    }
+  ]
+}

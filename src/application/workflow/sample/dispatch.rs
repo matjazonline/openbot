@@ -64,9 +64,9 @@ impl Session {
             | "integration.request_secret" => {
                 validate_completion(bundle, activation, response.output, RouteSelection::Success)
             }
-            "context.history" | "memory.load" | "memory.save" | "learning.gather"
-            | "learning.apply" | "message.send" | "message.reply" | "message.ask"
-            | "http.request" | "mcp.call" | "tool.call" | "watch.skip_item" => {
+            "context.history" | "context.meeting" | "memory.load" | "memory.save"
+            | "learning.gather" | "learning.apply" | "message.send" | "message.reply"
+            | "message.ask" | "http.request" | "mcp.call" | "tool.call" | "watch.skip_item" => {
                 self.external_step(bundle, frame, activation, path, kind, response)
             }
             "local_agent.run" => {
@@ -160,7 +160,7 @@ impl Session {
             frame.input.get("thread_id"),
         )?;
         let effect_kind = match kind {
-            "context.history" | "memory.load" => SampleEffectKind::FixtureRead,
+            "context.history" | "context.meeting" | "memory.load" => SampleEffectKind::FixtureRead,
             "mcp.call" | "tool.call" => self
                 .step_tool(bundle, &activation.inputs)
                 .map(|tool| effect_kind(tool.policy.effect))
@@ -221,6 +221,12 @@ impl Session {
         model: ModelStep,
         response: ScriptedResponse,
     ) -> AppResult<PureCompletion> {
+        if activation.inputs["require_tool_free"] == true
+            && (!response.tools.is_empty()
+                || !self.model_agent(bundle, activation)?.tools.is_empty())
+        {
+            return Err(refused("This model step requires a tool-free agent"));
+        }
         self.charge_model_tokens(response.tokens)?;
         if !response.tools.is_empty() {
             if !model.uses_capabilities() {

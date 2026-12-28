@@ -83,6 +83,7 @@ fn values(name: &str) -> Value {
     let deadline = "2030-01-01T00:00:00Z";
     match name {
         "context.history" => json!({"max_tokens":1000}),
+        "context.meeting" => json!({}),
         "memory.load" => json!({"scope":{"unit":"root"},"query":"preferences","limit":10}),
         "memory.save" => {
             json!({"scope":{"unit":"root"},"facts":["Prefers concise replies"]})

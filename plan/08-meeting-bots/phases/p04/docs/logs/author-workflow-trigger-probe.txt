@@ -1,0 +1,14 @@
+BEGIN
+CREATE TABLE
+CREATE TRIGGER
+INSERT 0 1
+UPDATE 1
+UPDATE 1
+psql:/tmp/mb08.dZn2DnIO/p04-trigger-probe.sql:18: NOTICE:  ordinary activation and completion passed. Unowned erasure failed closed.
+DO
+CREATE TABLE
+CREATE TRIGGER
+INSERT 0 1
+psql:/tmp/mb08.dZn2DnIO/p04-trigger-probe.sql:33: NOTICE:  channel call trigger executed. Unowned erasure failed closed.
+DO
+ROLLBACK

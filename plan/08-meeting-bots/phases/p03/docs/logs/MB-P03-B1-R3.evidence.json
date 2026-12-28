@@ -1,0 +1,306 @@
+{
+  "version": 1,
+  "round": "MB-P03-B1-R3",
+  "artifact": "9f1cbabceaa6fac2dbccea044d0efe5ff85ed1028dbe8df580f0325d3a82c17d",
+  "checks": [
+    {
+      "criteria": [
+        "F12 exact old and new SQL replay"
+      ],
+      "command": "python3 MB-P03-B1-R3-lock-replay-code.txt mb08_p03_r3_lock_exact",
+      "fixture": "Isolated PostgreSQL 18.6, actual held job-row locks, retained R2 and current R3 company selectors, exact current job claim SQL.",
+      "files": [
+        {
+          "path": "logs/MB-P03-B1-R3-lock-replay-code.txt",
+          "sha256": "b6f8b52e3d20d2b95c9160b96794033756f75ec853bc67a04f9b48f0970ffa2f"
+        },
+        {
+          "path": "logs/MB-P03-B1-R3-lock-replay.txt",
+          "sha256": "f6a59bab8676b5d83e52e37d527c44f76ef2b52200792187d5ada2822b6cdf17"
+        }
+      ],
+      "status": "PASS"
+    },
+    {
+      "criteria": [
+        "F12 full locked page, recovery, fairness, and database concurrency"
+      ],
+      "command": "cargo test --locked --offline --lib --no-run\ncandidate=$(sed -n 's/^ *Executable unittests src\\/lib.rs (\\(.*\\))$/\\1/p' plan/08-meeting-bots/phases/p03/docs/logs/MB-P03-B1-R3-build.txt)\nTEST_DATABASE_URL=postgresql://mh@127.0.0.1:32768/mb08_p03_r3_tests RUST_MIN_STACK=16777216 \\\n    \"$candidate\" meeting_in_person_transcription_ meeting_transcript_store_ --test-threads=3",
+      "fixture": "Native recording routes seal all 33 companies' audio, the production worker polls against a full held page, and concurrent calls claim from the head on unlock. Other fixtures cover a single row lock, a live same-company lease, and direct competing database claimants.",
+      "files": [
+        {
+          "path": "logs/MB-P03-B1-R3-build.txt",
+          "sha256": "a4b334137035bc114c6ad0a7104304e3798f2f686bc030788e2449f84bebc3aa"
+        },
+        {
+          "path": "logs/MB-P03-B1-R3-targeted.txt",
+          "sha256": "2e0596655ea946820a7fb5298ba2c812d5f194bb4ee88e5a4fd49416c1ad7e34"
+        }
+      ],
+      "status": "PASS"
+    },
+    {
+      "criteria": [
+        "F19 absent sealed bytes, exact restoration, bounded permanent failure, and recovery"
+      ],
+      "command": "cargo test --locked --offline --lib --no-run\ncandidate=$(sed -n 's/^ *Executable unittests src\\/lib.rs (\\(.*\\))$/\\1/p' plan/08-meeting-bots/phases/p03/docs/logs/MB-P03-B1-R3-build.txt)\nTEST_DATABASE_URL=postgresql://mh@127.0.0.1:32768/mb08_p03_r3_tests RUST_MIN_STACK=16777216 \\\n    \"$candidate\" meeting_in_person_transcription_ meeting_transcript_store_ --test-threads=3",
+      "fixture": "Real capture, media, publication and audio recovery services on PostgreSQL 18.6. In-memory private storage withdraws only the exact attempted object. Counted loopback STT and a live native publication binding distinguish actual external and durable outcomes.",
+      "files": [
+        {
+          "path": "logs/MB-P03-B1-R3-build.txt",
+          "sha256": "a4b334137035bc114c6ad0a7104304e3798f2f686bc030788e2449f84bebc3aa"
+        },
+        {
+          "path": "logs/MB-P03-B1-R3-targeted.txt",
+          "sha256": "2e0596655ea946820a7fb5298ba2c812d5f194bb4ee88e5a4fd49416c1ad7e34"
+        }
+      ],
+      "status": "PASS"
+    },
+    {
+      "criteria": [
+        "F14 cleanup and F19 shared worker and custody controls"
+      ],
+      "command": "cargo test --locked --offline --lib --no-run\ncandidate=$(sed -n 's/^ *Executable unittests src\\/lib.rs (\\(.*\\))$/\\1/p' plan/08-meeting-bots/phases/p03/docs/logs/MB-P03-B1-R3-build.txt)\nTEST_DATABASE_URL=postgresql://mh@127.0.0.1:32768/mb08_p03_r3_tests RUST_MIN_STACK=16777216 \\\n    \"$candidate\" meeting_in_person_transcription_ meeting_transcript_store_ --test-threads=3",
+      "fixture": "Real shared media worker, policy port, concurrent lease loss and sweep, supervised stop, resumable storage stand-in and loopback STT.",
+      "files": [
+        {
+          "path": "logs/MB-P03-B1-R3-build.txt",
+          "sha256": "a4b334137035bc114c6ad0a7104304e3798f2f686bc030788e2449f84bebc3aa"
+        },
+        {
+          "path": "logs/MB-P03-B1-R3-targeted.txt",
+          "sha256": "2e0596655ea946820a7fb5298ba2c812d5f194bb4ee88e5a4fd49416c1ad7e34"
+        }
+      ],
+      "status": "PASS"
+    },
+    {
+      "criteria": [
+        "Current schema, SQLx cache, and dynamic SQL typing"
+      ],
+      "command": "cargo sqlx migrate run; SQLX_OFFLINE=false cargo sqlx prepare -- --all-targets --locked --offline; psql -X --set ON_ERROR_STOP=1 against dynamic inventory",
+      "fixture": "Fresh migrated PostgreSQL 18.6 preparation database, existing lockfile, all 22 macro cache entries.",
+      "files": [
+        {
+          "path": "logs/MB-P03-B1-R3-migration.txt",
+          "sha256": "58e7532673ad8d684b6a3a507db79e059104f116b202825423087867658523d8"
+        },
+        {
+          "path": "logs/MB-P03-B1-R3-sqlx.txt",
+          "sha256": "5d4233562406021aea9208da800fc4f6f838ceddae3a916392597864c7b22ee0"
+        },
+        {
+          "path": "logs/MB-P03-B1-R3-prepared-queries.txt",
+          "sha256": "5466238aa328368045da30fef5b5f28f118f523ecec4e5c372794e564ccf5967"
+        },
+        {
+          "path": "logs/MB-P03-B1-R3-cache.txt",
+          "sha256": "81ec2ed5836b87ecf2c7e9abd12bacf0eeb657a64cd24ca79090c815984fec95"
+        }
+      ],
+      "status": "PASS"
+    },
+    {
+      "criteria": [
+        "Compile, formatting, graph, and unchanged module and path gates"
+      ],
+      "command": "cargo check --locked --offline --all-targets; cargo fmt --all -- --check; git diff --check; graft build; unchanged R2 gate inputs",
+      "fixture": "Current all-target compile. Module placement, workflow sample, transport and integration inputs reuse their R2 runs.",
+      "files": [
+        {
+          "path": "logs/MB-P03-B1-R3-offline.txt",
+          "sha256": "122a792e0ad32ef66e3500c9b2a00ce1bd34fdc265a47517fc1b97ad0b42e465"
+        },
+        {
+          "path": "logs/MB-P03-B1-R3-formatter.txt",
+          "sha256": "2e91df8333450db80de6dc5bf932c4c7dca56fb29185f254eda08ccaa7a5b0b9"
+        },
+        {
+          "path": "logs/MB-P03-B1-R3-graft.txt",
+          "sha256": "31666f1bac9aae67a7ac8d74bc54b7f447aabd21af2ba574d8923c0987acb4f9"
+        },
+        {
+          "path": "logs/MB-P03-B1-R2-source-modules.txt",
+          "sha256": "ba4cb579e7f52a043f4201f67edd7def040d9f7e163455057b6b132634228614"
+        },
+        {
+          "path": "logs/MB-P03-B1-R2-path-gates.txt",
+          "sha256": "8dd7faf269b72f40075854aabb55c73e1f5296ff0b39f7dc6feeb7396ebce99d"
+        },
+        {
+          "path": "logs/MB-P03-B1-R2-browser.txt",
+          "sha256": "c19ab26f649e3889386660503551c9652541feb1739d6226aaa439290fae7c53"
+        }
+      ],
+      "status": "PASS"
+    },
+    {
+      "criteria": [
+        "F09 positional lineage and actor"
+      ],
+      "command": "psql -X --set ON_ERROR_STOP=1 against exact isolated selector replay",
+      "fixture": "Disposable PostgreSQL 18.6 database, minimal workflow projections and explicit publication reader fixture Retained R2 run for unchanged contract inputs.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P03-B1-R2-positional-query.txt",
+          "sha256": "50ad5d0bf0bb8e38be1d8abdb6b9633f50e79dcacca2ddb30a872143c0b2d2fa"
+        },
+        {
+          "path": "logs/MB-P03-B1-R2-positional.txt",
+          "sha256": "8e8b6567a1d032b3e7166f8ad88837a8773f397f40be755d22b9a0a1acc933d0"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F09 and F18 scoped native history selectors"
+      ],
+      "command": "psql -XAtq --set ON_ERROR_STOP=1 against exact native candidate, count and payload queries using mixed fixture rows",
+      "fixture": "Disposable PostgreSQL 18.6 database, real released selectors and synthetic independent ordinary and protected exchange rows Retained R2 run for unchanged contract inputs.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P03-B1-R2-native-history-query.txt",
+          "sha256": "9374b597df6d6ef2577ee1f493749afcf28e0bbe09ed6ac8ecf4e3ccc2f50421"
+        },
+        {
+          "path": "logs/MB-P03-B1-R2-native-history.txt",
+          "sha256": "2dee8500847875c9bf4a18f77d828bab692bdfb36b33659ce2941359a6e945f7"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F10 egress reopening authority"
+      ],
+      "command": "psql -XAtq --set ON_ERROR_STOP=1 against exact reopening liveness query",
+      "fixture": "Disposable PostgreSQL 18.6 database, binding replacement before run retirement and waiting ordinary control Retained R2 run for unchanged contract inputs.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P03-B1-R2-reopen-query.txt",
+          "sha256": "5afa0c9e7207cf1b489e6c0e7442b2a0363ac58b192d7ef0a9419bfe673c3d38"
+        },
+        {
+          "path": "logs/MB-P03-B1-R2-reopen.txt",
+          "sha256": "c982bd7db0fa3901384a2abd788a2f764c7d400e47f274100ad29602e0f180ec"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F09 ordinary workflow isolation",
+        "F11 ordinary history",
+        "F18 after-read tombstone and unrelated controls"
+      ],
+      "command": "#!/usr/bin/env bash\nset -euo pipefail\nPHASE=p03\nsource /tmp/mb08.dZn2DnIO/env\nexport TEST_DATABASE_URL=postgresql://mh@127.0.0.1:32768/mb08_p03_r2_verified_tests\nexport RUST_MIN_STACK=16777216\ncandidate=$(sed -n 's/^ *Executable unittests src\\/lib.rs (\\(.*\\))$/\\1/p' /tmp/mb08.dZn2DnIO/p03-r2-build-verified-tests.txt)\ntest -x \"$candidate\"\n\"$candidate\" \\\n  meeting_transcript_store_ meeting_in_person_transcription_ meeting_workflow_ \\\n  meeting_domain_and_schema_ meeting_calendar_sync_ meeting_manual_dispatch_ \\\n  meeting_in_person_capture_ meeting_provider_webhook_ meeting_stt_driver_ \\\n  test_context_only_quiet_mode_ingestion room_authorization_ingest_admits_the_roster_only \\\n  workflow_trigger_kind_and_external_enums_round_trip trigger_admission_spine_unit_ \\\n  workflow_fixtures_ workflow_storage_restores_all_frozen_fixtures_and_child_identity \\\n  vault_authoring_gmail_mcp_examples_use_reviewed_tools_and_stop_without_scripts \\\n  blueprint_binding_resources_ blueprint_procedure_optional_http_plan_preserves_or_removes_exact_named_resources \\\n  workflow_authoring_optional_http_resource_preview_and_binding_form_agree \\\n  workflow_http_real_publication_admission_receipt_restart_and_competitors \\\n  workflow_http_remote_failure_remains_unknown_without_second_entry \\\n  workflow_cutover_http_historical_evidence_never_authorizes_an_extra_effect \\\n  workflow_action_reconciliation_runtime_supported_positive_veto_then_genuine_valid_receipt \\\n  workflow_action_reconciliation_snapshot_binding_late_actual_receipt_same_coverage_revision \\\n  workflow_message_delivery_duplicate_callback_adds_no_event \\\n  workflow_message_delivery_reaper_locks_parents_and_marks_started_requests_unknown \\\n  workflow_message_reconcile_applied_on_a_live_run_resumes_after_every_destination \\\n  workflow_decision_timeout_error_route_successor_receives_null \\\n  workflow_decision_submit_competes_with_timeout \\\n  memory_capture_an_accepted_private_session_exchange_is_captured_for_its_creator \\\n  agent_history_level_history_reader_rechecks_demotion_and_inflight_raise_after_payload_fetch \\\n  adapters::protocols::email::egress::tests:: \\\n  workflow_authoring_optional_http_form_saves_only_the_required_connection \\\n  a_resource_that_is_not_ready_is_refused_as_such_on_create_configure_and_activate \\\n  unit_resource_selection_binding_form_shows_the_out_of_reach_refusal \\\n  workflow_publication_requires_matching_optional_http_slots_on_pinned_children \\\n  workflow_maintenance_discovers_all_active_states_and_future_jobs \\\n  workflow_maintenance_scope_and_predeadline_refuse_without_writes \\\n  workflow_maintenance_competes_with_expiry_completion_and_heartbeat \\\n  workflow_maintenance_wait_sweeper_competes_and_preserves_notification \\\n  workflow_maintenance_preserves_existing_ambiguous_attempt_truth \\\n  workflow_message_wait_cancel_supersedes_unsent_and_records_late_truth \\\n  workflow_action_reconciliation_late_truth_cancelled_retains_conflicting_actual_receipt \\\n  workflow_message_race_settle_racing_workflow_cancellation_supersedes \\\n  --test-threads=3",
+      "fixture": "Actual PostgreSQL meeting admission, ordinary manual admission, native context/history and checked delivery. Private resumable object and outbound mail stand-ins. Retained R2 run for unchanged contract inputs.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P03-B1-R2-targeted.txt",
+          "sha256": "8fd37c4e3240967fd6670f2f6d8103eac88eb2d0dcbad5d30825dae5f3006602"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F10 binding and trigger release",
+        "F16 literal expiry",
+        "F18 reviewed and queued release"
+      ],
+      "command": "#!/usr/bin/env bash\nset -euo pipefail\nPHASE=p03\nsource /tmp/mb08.dZn2DnIO/env\nexport TEST_DATABASE_URL=postgresql://mh@127.0.0.1:32768/mb08_p03_r2_verified_tests\nexport RUST_MIN_STACK=16777216\ncandidate=$(sed -n 's/^ *Executable unittests src\\/lib.rs (\\(.*\\))$/\\1/p' /tmp/mb08.dZn2DnIO/p03-r2-build-verified-tests.txt)\ntest -x \"$candidate\"\n\"$candidate\" \\\n  meeting_transcript_store_ meeting_in_person_transcription_ meeting_workflow_ \\\n  meeting_domain_and_schema_ meeting_calendar_sync_ meeting_manual_dispatch_ \\\n  meeting_in_person_capture_ meeting_provider_webhook_ meeting_stt_driver_ \\\n  test_context_only_quiet_mode_ingestion room_authorization_ingest_admits_the_roster_only \\\n  workflow_trigger_kind_and_external_enums_round_trip trigger_admission_spine_unit_ \\\n  workflow_fixtures_ workflow_storage_restores_all_frozen_fixtures_and_child_identity \\\n  vault_authoring_gmail_mcp_examples_use_reviewed_tools_and_stop_without_scripts \\\n  blueprint_binding_resources_ blueprint_procedure_optional_http_plan_preserves_or_removes_exact_named_resources \\\n  workflow_authoring_optional_http_resource_preview_and_binding_form_agree \\\n  workflow_http_real_publication_admission_receipt_restart_and_competitors \\\n  workflow_http_remote_failure_remains_unknown_without_second_entry \\\n  workflow_cutover_http_historical_evidence_never_authorizes_an_extra_effect \\\n  workflow_action_reconciliation_runtime_supported_positive_veto_then_genuine_valid_receipt \\\n  workflow_action_reconciliation_snapshot_binding_late_actual_receipt_same_coverage_revision \\\n  workflow_message_delivery_duplicate_callback_adds_no_event \\\n  workflow_message_delivery_reaper_locks_parents_and_marks_started_requests_unknown \\\n  workflow_message_reconcile_applied_on_a_live_run_resumes_after_every_destination \\\n  workflow_decision_timeout_error_route_successor_receives_null \\\n  workflow_decision_submit_competes_with_timeout \\\n  memory_capture_an_accepted_private_session_exchange_is_captured_for_its_creator \\\n  agent_history_level_history_reader_rechecks_demotion_and_inflight_raise_after_payload_fetch \\\n  adapters::protocols::email::egress::tests:: \\\n  workflow_authoring_optional_http_form_saves_only_the_required_connection \\\n  a_resource_that_is_not_ready_is_refused_as_such_on_create_configure_and_activate \\\n  unit_resource_selection_binding_form_shows_the_out_of_reach_refusal \\\n  workflow_publication_requires_matching_optional_http_slots_on_pinned_children \\\n  workflow_maintenance_discovers_all_active_states_and_future_jobs \\\n  workflow_maintenance_scope_and_predeadline_refuse_without_writes \\\n  workflow_maintenance_competes_with_expiry_completion_and_heartbeat \\\n  workflow_maintenance_wait_sweeper_competes_and_preserves_notification \\\n  workflow_maintenance_preserves_existing_ambiguous_attempt_truth \\\n  workflow_message_wait_cancel_supersedes_unsent_and_records_late_truth \\\n  workflow_action_reconciliation_late_truth_cancelled_retains_conflicting_actual_receipt \\\n  workflow_message_race_settle_racing_workflow_cancellation_supersedes \\\n  --test-threads=3",
+      "fixture": "Actual literal workflow engine, current trigger/configuration/activity changes, native review and mail delivery, verified synthetic external receipt and isolated model/CRM peers. Retained R2 run for unchanged contract inputs.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P03-B1-R2-targeted.txt",
+          "sha256": "8fd37c4e3240967fd6670f2f6d8103eac88eb2d0dcbad5d30825dae5f3006602"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F13 exhausted publication leases",
+        "F18 deletion before canonical commit"
+      ],
+      "command": "#!/usr/bin/env bash\nset -euo pipefail\nPHASE=p03\nsource /tmp/mb08.dZn2DnIO/env\nexport TEST_DATABASE_URL=postgresql://mh@127.0.0.1:32768/mb08_p03_r2_verified_tests\nexport RUST_MIN_STACK=16777216\ncandidate=$(sed -n 's/^ *Executable unittests src\\/lib.rs (\\(.*\\))$/\\1/p' /tmp/mb08.dZn2DnIO/p03-r2-build-verified-tests.txt)\ntest -x \"$candidate\"\n\"$candidate\" \\\n  meeting_transcript_store_ meeting_in_person_transcription_ meeting_workflow_ \\\n  meeting_domain_and_schema_ meeting_calendar_sync_ meeting_manual_dispatch_ \\\n  meeting_in_person_capture_ meeting_provider_webhook_ meeting_stt_driver_ \\\n  test_context_only_quiet_mode_ingestion room_authorization_ingest_admits_the_roster_only \\\n  workflow_trigger_kind_and_external_enums_round_trip trigger_admission_spine_unit_ \\\n  workflow_fixtures_ workflow_storage_restores_all_frozen_fixtures_and_child_identity \\\n  vault_authoring_gmail_mcp_examples_use_reviewed_tools_and_stop_without_scripts \\\n  blueprint_binding_resources_ blueprint_procedure_optional_http_plan_preserves_or_removes_exact_named_resources \\\n  workflow_authoring_optional_http_resource_preview_and_binding_form_agree \\\n  workflow_http_real_publication_admission_receipt_restart_and_competitors \\\n  workflow_http_remote_failure_remains_unknown_without_second_entry \\\n  workflow_cutover_http_historical_evidence_never_authorizes_an_extra_effect \\\n  workflow_action_reconciliation_runtime_supported_positive_veto_then_genuine_valid_receipt \\\n  workflow_action_reconciliation_snapshot_binding_late_actual_receipt_same_coverage_revision \\\n  workflow_message_delivery_duplicate_callback_adds_no_event \\\n  workflow_message_delivery_reaper_locks_parents_and_marks_started_requests_unknown \\\n  workflow_message_reconcile_applied_on_a_live_run_resumes_after_every_destination \\\n  workflow_decision_timeout_error_route_successor_receives_null \\\n  workflow_decision_submit_competes_with_timeout \\\n  memory_capture_an_accepted_private_session_exchange_is_captured_for_its_creator \\\n  agent_history_level_history_reader_rechecks_demotion_and_inflight_raise_after_payload_fetch \\\n  adapters::protocols::email::egress::tests:: \\\n  workflow_authoring_optional_http_form_saves_only_the_required_connection \\\n  a_resource_that_is_not_ready_is_refused_as_such_on_create_configure_and_activate \\\n  unit_resource_selection_binding_form_shows_the_out_of_reach_refusal \\\n  workflow_publication_requires_matching_optional_http_slots_on_pinned_children \\\n  workflow_maintenance_discovers_all_active_states_and_future_jobs \\\n  workflow_maintenance_scope_and_predeadline_refuse_without_writes \\\n  workflow_maintenance_competes_with_expiry_completion_and_heartbeat \\\n  workflow_maintenance_wait_sweeper_competes_and_preserves_notification \\\n  workflow_maintenance_preserves_existing_ambiguous_attempt_truth \\\n  workflow_message_wait_cancel_supersedes_unsent_and_records_late_truth \\\n  workflow_action_reconciliation_late_truth_cancelled_retains_conflicting_actual_receipt \\\n  workflow_message_race_settle_racing_workflow_cancellation_supersedes \\\n  --test-threads=3",
+      "fixture": "Actual publish worker and database claim. Scoped settlement/storage trigger faults exercise before canonical, after canonical and after admission. Tombstone before publisher starts. Retained R2 run for unchanged contract inputs.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P03-B1-R2-targeted.txt",
+          "sha256": "8fd37c4e3240967fd6670f2f6d8103eac88eb2d0dcbad5d30825dae5f3006602"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F15 BCP 47 structure",
+        "F17 exact provider normalization, limits and recovery acknowledgement"
+      ],
+      "command": "#!/usr/bin/env bash\nset -euo pipefail\nPHASE=p03\nsource /tmp/mb08.dZn2DnIO/env\nexport TEST_DATABASE_URL=postgresql://mh@127.0.0.1:32768/mb08_p03_r2_verified_tests\nexport RUST_MIN_STACK=16777216\ncandidate=$(sed -n 's/^ *Executable unittests src\\/lib.rs (\\(.*\\))$/\\1/p' /tmp/mb08.dZn2DnIO/p03-r2-build-verified-tests.txt)\ntest -x \"$candidate\"\n\"$candidate\" \\\n  meeting_transcript_store_ meeting_in_person_transcription_ meeting_workflow_ \\\n  meeting_domain_and_schema_ meeting_calendar_sync_ meeting_manual_dispatch_ \\\n  meeting_in_person_capture_ meeting_provider_webhook_ meeting_stt_driver_ \\\n  test_context_only_quiet_mode_ingestion room_authorization_ingest_admits_the_roster_only \\\n  workflow_trigger_kind_and_external_enums_round_trip trigger_admission_spine_unit_ \\\n  workflow_fixtures_ workflow_storage_restores_all_frozen_fixtures_and_child_identity \\\n  vault_authoring_gmail_mcp_examples_use_reviewed_tools_and_stop_without_scripts \\\n  blueprint_binding_resources_ blueprint_procedure_optional_http_plan_preserves_or_removes_exact_named_resources \\\n  workflow_authoring_optional_http_resource_preview_and_binding_form_agree \\\n  workflow_http_real_publication_admission_receipt_restart_and_competitors \\\n  workflow_http_remote_failure_remains_unknown_without_second_entry \\\n  workflow_cutover_http_historical_evidence_never_authorizes_an_extra_effect \\\n  workflow_action_reconciliation_runtime_supported_positive_veto_then_genuine_valid_receipt \\\n  workflow_action_reconciliation_snapshot_binding_late_actual_receipt_same_coverage_revision \\\n  workflow_message_delivery_duplicate_callback_adds_no_event \\\n  workflow_message_delivery_reaper_locks_parents_and_marks_started_requests_unknown \\\n  workflow_message_reconcile_applied_on_a_live_run_resumes_after_every_destination \\\n  workflow_decision_timeout_error_route_successor_receives_null \\\n  workflow_decision_submit_competes_with_timeout \\\n  memory_capture_an_accepted_private_session_exchange_is_captured_for_its_creator \\\n  agent_history_level_history_reader_rechecks_demotion_and_inflight_raise_after_payload_fetch \\\n  adapters::protocols::email::egress::tests:: \\\n  workflow_authoring_optional_http_form_saves_only_the_required_connection \\\n  a_resource_that_is_not_ready_is_refused_as_such_on_create_configure_and_activate \\\n  unit_resource_selection_binding_form_shows_the_out_of_reach_refusal \\\n  workflow_publication_requires_matching_optional_http_slots_on_pinned_children \\\n  workflow_maintenance_discovers_all_active_states_and_future_jobs \\\n  workflow_maintenance_scope_and_predeadline_refuse_without_writes \\\n  workflow_maintenance_competes_with_expiry_completion_and_heartbeat \\\n  workflow_maintenance_wait_sweeper_competes_and_preserves_notification \\\n  workflow_maintenance_preserves_existing_ambiguous_attempt_truth \\\n  workflow_message_wait_cancel_supersedes_unsent_and_records_late_truth \\\n  workflow_action_reconciliation_late_truth_cancelled_retains_conflicting_actual_receipt \\\n  workflow_message_race_settle_racing_workflow_cancellation_supersedes \\\n  --test-threads=3",
+      "fixture": "Actual HTTP provider drivers with loopback canned wire responses, common PostgreSQL media worker and resumable private storage. Real PostgreSQL commit response discarded after backend completion. Synthetic content only. Retained R2 run for unchanged contract inputs.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P03-B1-R2-targeted.txt",
+          "sha256": "8fd37c4e3240967fd6670f2f6d8103eac88eb2d0dcbad5d30825dae5f3006602"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F18 exact attachment and child release"
+      ],
+      "command": "#!/usr/bin/env bash\nset -euo pipefail\nPHASE=p03\nsource /tmp/mb08.dZn2DnIO/env\nexport TEST_DATABASE_URL=postgresql://mh@127.0.0.1:32768/mb08_p03_r2_verified_tests\nexport RUST_MIN_STACK=16777216\ncandidate=$(sed -n 's/^ *Executable unittests src\\/lib.rs (\\(.*\\))$/\\1/p' /tmp/mb08.dZn2DnIO/p03-r2-build-verified-tests.txt)\ntest -x \"$candidate\"\n\"$candidate\" \\\n  meeting_transcript_store_ meeting_in_person_transcription_ meeting_workflow_ \\\n  meeting_domain_and_schema_ meeting_calendar_sync_ meeting_manual_dispatch_ \\\n  meeting_in_person_capture_ meeting_provider_webhook_ meeting_stt_driver_ \\\n  test_context_only_quiet_mode_ingestion room_authorization_ingest_admits_the_roster_only \\\n  workflow_trigger_kind_and_external_enums_round_trip trigger_admission_spine_unit_ \\\n  workflow_fixtures_ workflow_storage_restores_all_frozen_fixtures_and_child_identity \\\n  vault_authoring_gmail_mcp_examples_use_reviewed_tools_and_stop_without_scripts \\\n  blueprint_binding_resources_ blueprint_procedure_optional_http_plan_preserves_or_removes_exact_named_resources \\\n  workflow_authoring_optional_http_resource_preview_and_binding_form_agree \\\n  workflow_http_real_publication_admission_receipt_restart_and_competitors \\\n  workflow_http_remote_failure_remains_unknown_without_second_entry \\\n  workflow_cutover_http_historical_evidence_never_authorizes_an_extra_effect \\\n  workflow_action_reconciliation_runtime_supported_positive_veto_then_genuine_valid_receipt \\\n  workflow_action_reconciliation_snapshot_binding_late_actual_receipt_same_coverage_revision \\\n  workflow_message_delivery_duplicate_callback_adds_no_event \\\n  workflow_message_delivery_reaper_locks_parents_and_marks_started_requests_unknown \\\n  workflow_message_reconcile_applied_on_a_live_run_resumes_after_every_destination \\\n  workflow_decision_timeout_error_route_successor_receives_null \\\n  workflow_decision_submit_competes_with_timeout \\\n  memory_capture_an_accepted_private_session_exchange_is_captured_for_its_creator \\\n  agent_history_level_history_reader_rechecks_demotion_and_inflight_raise_after_payload_fetch \\\n  adapters::protocols::email::egress::tests:: \\\n  workflow_authoring_optional_http_form_saves_only_the_required_connection \\\n  a_resource_that_is_not_ready_is_refused_as_such_on_create_configure_and_activate \\\n  unit_resource_selection_binding_form_shows_the_out_of_reach_refusal \\\n  workflow_publication_requires_matching_optional_http_slots_on_pinned_children \\\n  workflow_maintenance_discovers_all_active_states_and_future_jobs \\\n  workflow_maintenance_scope_and_predeadline_refuse_without_writes \\\n  workflow_maintenance_competes_with_expiry_completion_and_heartbeat \\\n  workflow_maintenance_wait_sweeper_competes_and_preserves_notification \\\n  workflow_maintenance_preserves_existing_ambiguous_attempt_truth \\\n  workflow_message_wait_cancel_supersedes_unsent_and_records_late_truth \\\n  workflow_action_reconciliation_late_truth_cancelled_retains_conflicting_actual_receipt \\\n  workflow_message_race_settle_racing_workflow_cancellation_supersedes \\\n  --test-threads=3",
+      "fixture": "Real attachment handler and guarded private storage reads, exact Markdown hash, wrong-scope canaries, roster and clearance changes, tombstone, and native child wait after parent input. Retained R2 run for unchanged contract inputs.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P03-B1-R2-targeted.txt",
+          "sha256": "8fd37c4e3240967fd6670f2f6d8103eac88eb2d0dcbad5d30825dae5f3006602"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F19 STT policy, requester access, competing work, recovery and stop"
+      ],
+      "command": "#!/usr/bin/env bash\nset -euo pipefail\nPHASE=p03\nsource /tmp/mb08.dZn2DnIO/env\nexport TEST_DATABASE_URL=postgresql://mh@127.0.0.1:32768/mb08_p03_r2_verified_tests\nexport RUST_MIN_STACK=16777216\ncandidate=$(sed -n 's/^ *Executable unittests src\\/lib.rs (\\(.*\\))$/\\1/p' /tmp/mb08.dZn2DnIO/p03-r2-build-verified-tests.txt)\ntest -x \"$candidate\"\n\"$candidate\" \\\n  meeting_transcript_store_ meeting_in_person_transcription_ meeting_workflow_ \\\n  meeting_domain_and_schema_ meeting_calendar_sync_ meeting_manual_dispatch_ \\\n  meeting_in_person_capture_ meeting_provider_webhook_ meeting_stt_driver_ \\\n  test_context_only_quiet_mode_ingestion room_authorization_ingest_admits_the_roster_only \\\n  workflow_trigger_kind_and_external_enums_round_trip trigger_admission_spine_unit_ \\\n  workflow_fixtures_ workflow_storage_restores_all_frozen_fixtures_and_child_identity \\\n  vault_authoring_gmail_mcp_examples_use_reviewed_tools_and_stop_without_scripts \\\n  blueprint_binding_resources_ blueprint_procedure_optional_http_plan_preserves_or_removes_exact_named_resources \\\n  workflow_authoring_optional_http_resource_preview_and_binding_form_agree \\\n  workflow_http_real_publication_admission_receipt_restart_and_competitors \\\n  workflow_http_remote_failure_remains_unknown_without_second_entry \\\n  workflow_cutover_http_historical_evidence_never_authorizes_an_extra_effect \\\n  workflow_action_reconciliation_runtime_supported_positive_veto_then_genuine_valid_receipt \\\n  workflow_action_reconciliation_snapshot_binding_late_actual_receipt_same_coverage_revision \\\n  workflow_message_delivery_duplicate_callback_adds_no_event \\\n  workflow_message_delivery_reaper_locks_parents_and_marks_started_requests_unknown \\\n  workflow_message_reconcile_applied_on_a_live_run_resumes_after_every_destination \\\n  workflow_decision_timeout_error_route_successor_receives_null \\\n  workflow_decision_submit_competes_with_timeout \\\n  memory_capture_an_accepted_private_session_exchange_is_captured_for_its_creator \\\n  agent_history_level_history_reader_rechecks_demotion_and_inflight_raise_after_payload_fetch \\\n  adapters::protocols::email::egress::tests:: \\\n  workflow_authoring_optional_http_form_saves_only_the_required_connection \\\n  a_resource_that_is_not_ready_is_refused_as_such_on_create_configure_and_activate \\\n  unit_resource_selection_binding_form_shows_the_out_of_reach_refusal \\\n  workflow_publication_requires_matching_optional_http_slots_on_pinned_children \\\n  workflow_maintenance_discovers_all_active_states_and_future_jobs \\\n  workflow_maintenance_scope_and_predeadline_refuse_without_writes \\\n  workflow_maintenance_competes_with_expiry_completion_and_heartbeat \\\n  workflow_maintenance_wait_sweeper_competes_and_preserves_notification \\\n  workflow_maintenance_preserves_existing_ambiguous_attempt_truth \\\n  workflow_message_wait_cancel_supersedes_unsent_and_records_late_truth \\\n  workflow_action_reconciliation_late_truth_cancelled_retains_conflicting_actual_receipt \\\n  workflow_message_race_settle_racing_workflow_cancellation_supersedes \\\n  --test-threads=3",
+      "fixture": "Native capture apps and common media, scheduler and recovery workers, counted loopback peer, held private byte result and scripted policy port. Existing native startup/inspection controls. Retained R2 run for unchanged contract inputs.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P03-B1-R2-targeted.txt",
+          "sha256": "8fd37c4e3240967fd6670f2f6d8103eac88eb2d0dcbad5d30825dae5f3006602"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F20 Blueprint portability and pinned child contracts"
+      ],
+      "command": "#!/usr/bin/env bash\nset -euo pipefail\nPHASE=p03\nsource /tmp/mb08.dZn2DnIO/env\nexport TEST_DATABASE_URL=postgresql://mh@127.0.0.1:32768/mb08_p03_r2_verified_tests\nexport RUST_MIN_STACK=16777216\ncandidate=$(sed -n 's/^ *Executable unittests src\\/lib.rs (\\(.*\\))$/\\1/p' /tmp/mb08.dZn2DnIO/p03-r2-build-verified-tests.txt)\ntest -x \"$candidate\"\n\"$candidate\" \\\n  meeting_transcript_store_ meeting_in_person_transcription_ meeting_workflow_ \\\n  meeting_domain_and_schema_ meeting_calendar_sync_ meeting_manual_dispatch_ \\\n  meeting_in_person_capture_ meeting_provider_webhook_ meeting_stt_driver_ \\\n  test_context_only_quiet_mode_ingestion room_authorization_ingest_admits_the_roster_only \\\n  workflow_trigger_kind_and_external_enums_round_trip trigger_admission_spine_unit_ \\\n  workflow_fixtures_ workflow_storage_restores_all_frozen_fixtures_and_child_identity \\\n  vault_authoring_gmail_mcp_examples_use_reviewed_tools_and_stop_without_scripts \\\n  blueprint_binding_resources_ blueprint_procedure_optional_http_plan_preserves_or_removes_exact_named_resources \\\n  workflow_authoring_optional_http_resource_preview_and_binding_form_agree \\\n  workflow_http_real_publication_admission_receipt_restart_and_competitors \\\n  workflow_http_remote_failure_remains_unknown_without_second_entry \\\n  workflow_cutover_http_historical_evidence_never_authorizes_an_extra_effect \\\n  workflow_action_reconciliation_runtime_supported_positive_veto_then_genuine_valid_receipt \\\n  workflow_action_reconciliation_snapshot_binding_late_actual_receipt_same_coverage_revision \\\n  workflow_message_delivery_duplicate_callback_adds_no_event \\\n  workflow_message_delivery_reaper_locks_parents_and_marks_started_requests_unknown \\\n  workflow_message_reconcile_applied_on_a_live_run_resumes_after_every_destination \\\n  workflow_decision_timeout_error_route_successor_receives_null \\\n  workflow_decision_submit_competes_with_timeout \\\n  memory_capture_an_accepted_private_session_exchange_is_captured_for_its_creator \\\n  agent_history_level_history_reader_rechecks_demotion_and_inflight_raise_after_payload_fetch \\\n  adapters::protocols::email::egress::tests:: \\\n  workflow_authoring_optional_http_form_saves_only_the_required_connection \\\n  a_resource_that_is_not_ready_is_refused_as_such_on_create_configure_and_activate \\\n  unit_resource_selection_binding_form_shows_the_out_of_reach_refusal \\\n  workflow_publication_requires_matching_optional_http_slots_on_pinned_children \\\n  workflow_maintenance_discovers_all_active_states_and_future_jobs \\\n  workflow_maintenance_scope_and_predeadline_refuse_without_writes \\\n  workflow_maintenance_competes_with_expiry_completion_and_heartbeat \\\n  workflow_maintenance_wait_sweeper_competes_and_preserves_notification \\\n  workflow_maintenance_preserves_existing_ambiguous_attempt_truth \\\n  workflow_message_wait_cancel_supersedes_unsent_and_records_late_truth \\\n  workflow_action_reconciliation_late_truth_cancelled_retains_conflicting_actual_receipt \\\n  workflow_message_race_settle_racing_workflow_cancellation_supersedes \\\n  --test-threads=3",
+      "fixture": "Real editor publication and carried Blueprint procedures, activated exact resource maps under current authority, baseline required-slot controls and frozen child compiler contracts. Retained R2 run for unchanged contract inputs.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P03-B1-R2-targeted.txt",
+          "sha256": "8fd37c4e3240967fd6670f2f6d8103eac88eb2d0dcbad5d30825dae5f3006602"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F19 active sandbox mode"
+      ],
+      "command": "Production policy implementation inspection",
+      "fixture": "LiveMeetingEgressPolicy Retained R2 run for unchanged contract inputs.",
+      "status": "NOT EXERCISED",
+      "reason": "The current production meeting policy supports live mode only and has no authoritative company sandbox mode. Native media and release boundaries were exercised with permitting, denying and unavailable policy port outcomes."
+    }
+  ]
+}

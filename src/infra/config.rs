@@ -71,6 +71,9 @@ fn parse_smtp_allow_plaintext_local(value: Option<&str>) -> bool {
 }
 
 pub struct AppConfig {
+    pub meeting_audio_inspection: bool,
+    pub meeting_stt: Option<crate::adapters::meetings::stt::SttConfig>,
+    pub meeting_capture_worker_base_url: Option<url::Url>,
     pub escalation_ack_hours: crate::application::workflow::binding::EscalationAckHours,
     pub knowledge_model_dir: std::path::PathBuf,
     pub knowledge_search_limit: crate::application::knowledge::search::KnowledgeSearchLimit,
@@ -334,6 +337,7 @@ impl IntegrationOAuthConfig {
     /// Supported first-party OAuth vendor prefixes matching `ConnectorManifest.oauth.env_prefix`.
     pub const VENDOR_PREFIXES: &'static [&'static str] = &[
         "GOOGLE_MCP",
+        "GOOGLE_CALENDAR",
         "MICROSOFT",
         "HUBSPOT",
         "LINEAR",
@@ -691,6 +695,67 @@ fn non_empty_var(name: &str) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
+fn meeting_endpoint_url(raw: &str, key: &str) -> Result<url::Url, String> {
+    // Reject empty userinfo too, since the URL parser would normalize it away.
+    if raw
+        .split_once("://")
+        .and_then(|(_, rest)| rest.split(['/', '?', '#']).next())
+        .is_some_and(|authority| authority.contains('@'))
+    {
+        return Err(format!("{key} must not carry credentials"));
+    }
+    let base = super::memory_config::parse_operator_base_url(raw, key)?;
+    url::Url::parse(&base).map_err(|_| format!("{key} is not a valid endpoint"))
+}
+
+pub(crate) fn meeting_stt_profile(
+    base: Option<String>,
+    api_key: Option<String>,
+    model: Option<String>,
+) -> Result<Option<crate::adapters::meetings::stt::SttConfig>, String> {
+    use crate::adapters::meetings::stt::SttConfig;
+    let (base, api_key, model) = match (base, api_key, model) {
+        (None, None, None) => return Ok(None),
+        (Some(base), Some(key), Some(model)) => (base, key, model),
+        _ => return Err(
+            "MEETING_STT_BASE_URL, MEETING_STT_API_KEY and MEETING_STT_MODEL must be set together"
+                .into(),
+        ),
+    };
+    let base = meeting_endpoint_url(&base, "MEETING_STT_BASE_URL")?;
+    if api_key.is_empty()
+        || api_key.len() > 1024
+        || !api_key.bytes().all(|byte| byte.is_ascii_graphic())
+    {
+        return Err("MEETING_STT_API_KEY must be a nonempty HTTP credential".into());
+    }
+    if model.is_empty()
+        || model.len() > 128
+        || !model.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':' | b'/')
+        })
+    {
+        return Err("MEETING_STT_MODEL is not a valid model identifier".into());
+    }
+    if base.host_str() == Some("api.openai.com")
+        && (base.path() != "/v1"
+            || !matches!(
+                model.as_str(),
+                "gpt-transcribe" | "gpt-4o-transcribe-diarize"
+            ))
+    {
+        return Err(
+            "MEETING_STT_BASE_URL and MEETING_STT_MODEL do not select a supported OpenAI profile"
+                .into(),
+        );
+    }
+    Ok(Some(SttConfig {
+        base,
+        api_key: secrecy::SecretString::from(api_key),
+        model,
+    }))
+}
+
 impl AppConfig {
     /// The absolute origin this deployment is reached at, e.g. `https://example.com`.
     ///
@@ -874,7 +939,30 @@ impl AppConfig {
 
         let gcs = GcsConfig::from_env(&app_domain_name);
 
+        let meeting_stt = meeting_stt_profile(
+            env::var("MEETING_STT_BASE_URL").ok(),
+            env::var("MEETING_STT_API_KEY").ok(),
+            env::var("MEETING_STT_MODEL").ok(),
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+        let meeting_capture_worker_base_url =
+            env::var("MEETING_CAPTURE_WORKER_BASE_URL")
+                .ok()
+                .map(|base| {
+                    let url = meeting_endpoint_url(&base, "MEETING_CAPTURE_WORKER_BASE_URL")
+                        .unwrap_or_else(|error| panic!("{error}"));
+                    assert!(
+                        url.scheme() == "https",
+                        "MEETING_CAPTURE_WORKER_BASE_URL must use https"
+                    );
+                    url
+                });
+
         Self {
+            meeting_audio_inspection: env::var("MEETING_STT_AUDIO_INSPECTION")
+                .is_ok_and(|value| value == "true"),
+            meeting_stt,
+            meeting_capture_worker_base_url,
             escalation_ack_hours: crate::application::workflow::binding::EscalationAckHours::parse(
                 env::var("ESCALATION_ACK_HOURS").ok().as_deref(),
             )
@@ -964,6 +1052,9 @@ impl AppConfig {
     /// twenty-seven-file change; `..AppConfig::for_test()` keeps the next one to this function.
     pub fn for_test() -> Self {
         Self {
+            meeting_audio_inspection: false,
+            meeting_stt: None,
+            meeting_capture_worker_base_url: None,
             escalation_ack_hours: Default::default(),
             knowledge_model_dir: std::path::PathBuf::from("/test/no-model-required"),
             knowledge_search_limit:
@@ -1180,6 +1271,50 @@ mod tests {
                 .is_err(),
                 "expected {bad_url} to fail validation"
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod meeting_stt_config_tests {
+    use super::meeting_stt_profile;
+
+    #[test]
+    fn meeting_stt_driver_config_disables_absence_and_refuses_partial_or_unsafe_profiles() {
+        assert!(meeting_stt_profile(None, None, None).unwrap().is_none());
+        assert!(
+            meeting_stt_profile(
+                Some("https://speech.example/v1".into()),
+                None,
+                Some("model".into())
+            )
+            .is_err()
+        );
+        let profile = |base: &str| {
+            meeting_stt_profile(
+                Some(base.into()),
+                Some("test-key".into()),
+                Some("gpt-transcribe".into()),
+            )
+        };
+        for invalid in [
+            "http://speech.example/v1",
+            "file:///tmp/v1",
+            "https://@speech.example/v1",
+            "https://user:pw@speech.example/v1",
+            "https://speech.example/v1?arg=1",
+            "https://speech.example/v1#part",
+            "https://api.openai.com/v2",
+        ] {
+            assert!(profile(invalid).is_err(), "{invalid}");
+        }
+        for valid in [
+            "https://api.openai.com/v1",
+            "https://stt.internal/v1",
+            "http://127.0.0.1:8123/v1",
+            "http://[::1]:8123/v1",
+        ] {
+            assert!(profile(valid).unwrap().is_some(), "{valid}");
         }
     }
 }

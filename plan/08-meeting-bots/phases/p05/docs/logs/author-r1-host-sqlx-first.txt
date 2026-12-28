@@ -1,0 +1,32 @@
+    Checking open_bots v0.1.0 (/home/mh/dev/openbot)
+error: implementation of `sqlx::Executor` is not general enough
+  --> src/infra/setup/workers.rs:86:13
+   |
+86 |             tokio::spawn(operations.run(stop.clone())),
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ implementation of `sqlx::Executor` is not general enough
+   |
+   = note: `sqlx::Executor<'_>` would have to be implemented for the type `&mut sqlx::PgConnection`
+   = note: ...but `sqlx::Executor<'0>` is actually implemented for the type `&'0 mut sqlx::PgConnection`, for some specific lifetime `'0`
+
+error: implementation of `std::marker::Send` is not general enough
+  --> src/infra/setup/workers.rs:86:13
+   |
+86 |               tokio::spawn(operations.run(stop.clone())),
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ implementation of `std::marker::Send` is not general enough
+   |
+  ::: src/infra/setup/meeting_operations.rs:41:60
+   |
+41 |       pub(super) async fn run(self, stop: CancellationToken) {
+   |  ____________________________________________________________-
+42 | |         let mut ticks = tokio::time::interval(self.interval);
+43 | |         ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
+44 | |         loop {
+...  |
+62 | |     }
+   | |_____- this async fn captures a value whose type is not `std::marker::Send`
+   |
+   = note: `std::marker::Send` would have to be implemented for the type `&tokio_util::sync::CancellationToken`
+   = note: ...but `std::marker::Send` is actually implemented for the type `&'0 tokio_util::sync::CancellationToken`, for some specific lifetime `'0`
+
+error: could not compile `open_bots` (lib) due to 2 previous errors
+error: `cargo check` failed with status: exit status: 101

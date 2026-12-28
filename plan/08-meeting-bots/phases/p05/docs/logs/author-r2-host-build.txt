@@ -1,0 +1,4 @@
+    Blocking waiting for file lock on build directory
+   Compiling open_bots v0.1.0 (/home/mh/dev/openbot)
+    Finished `test` profile [unoptimized] target(s) in 20m 17s
+  Executable unittests src/lib.rs (target/debug/deps/open_bots-f19da6bbfe8ce47d)

@@ -378,6 +378,25 @@ pub(super) async fn lock_event_ingress_on(
     Ok(())
 }
 
+pub(super) async fn event_custody_fenced_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+    run: RunId,
+) -> AppResult<bool> {
+    sqlx::query("SELECT id FROM workflow_runs WHERE (company_id,id)=($1,$2) FOR NO KEY UPDATE")
+        .bind(company.as_uuid())
+        .bind(run.as_uuid())
+        .execute(&mut *db)
+        .await?;
+    Ok(
+        sqlx::query_scalar("SELECT meeting_run_custody_fenced($1,$2)")
+            .bind(company.as_uuid())
+            .bind(run.as_uuid())
+            .fetch_one(db)
+            .await?,
+    )
+}
+
 async fn record_event_on(db: &mut PgConnection, event: WorkflowEvent) -> AppResult<EventIngress> {
     record_event_with_card_on(db, event, None).await
 }
@@ -409,6 +428,9 @@ async fn record_event_with_card_on(
     }
     sqlx::query("SELECT set_config('lock_timeout','1000ms',true),set_config('statement_timeout','1000ms',true)").execute(&mut *db).await?;
     lock_event_ingress_on(db, event.company, event.run).await?;
+    if event_custody_fenced_on(db, event.company, event.run).await? {
+        return Ok(EventIngress::Unmatched);
+    }
     let google_card: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM workflow_waits
          WHERE company_id=$1 AND run_id=$2 AND event_name=$3 AND correlation=$4

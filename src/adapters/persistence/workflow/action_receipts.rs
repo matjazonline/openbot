@@ -246,6 +246,13 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> PostgresActionDispatch<A, L> {
             provider.provider_key(),
         )
         .await?;
+        super::action_reconciliation::seal_meeting_effect_on(
+            tx,
+            action,
+            marker,
+            provider.provider_key(),
+        )
+        .await?;
         Ok(Some(marker))
     }
 

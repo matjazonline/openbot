@@ -1,0 +1,64 @@
+Settings-first: settlement waited and read the committed new epoch (1 -> 2).
+Settlement-first: settings disable waited for settlement; the committed disabled row returns no active epoch.
+BEGIN
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+Exhausted rule remains enabled + eligible before bounded retirement
+ enabled | eligible | attempts |  state  
+---------+----------+----------+---------
+ t       | t        |        0 | pending
+(1 row)
+
+PREPARE
+Dispatch claims only the eligible manual control
+                  id                  |              company_id              |             lease_owner              |           lease_execution            |       lease_expires_at        |          meeting_session_id          | generation 
+--------------------------------------+--------------------------------------+--------------------------------------+--------------------------------------+-------------------------------+--------------------------------------+------------
+ fa92a511-fd49-440b-bcf8-4d523b7eb8f0 | 4c734a39-6466-4c2c-984c-e27e50fdccb5 | 0f480492-5f7c-4e3b-b9d6-da7458ffe810 | 0e08b525-8ed8-4a12-987a-5d77c7430947 | 2026-12-27 04:27:07.368568+00 | d771e6e3-be72-4667-8b8c-8762fec893a2 |          1
+(1 row)
+
+UPDATE 1
+Manual dispatch control leased
+Immediate repeat does not claim still-eligible exhausted calendar work
+ id | company_id | lease_owner | lease_execution | lease_expires_at | meeting_session_id | generation 
+----+------------+-------------+-----------------+------------------+--------------------+------------
+(0 rows)
+
+UPDATE 0
+PREPARE
+PREPARE
+PREPARE
+Exact retirement, dependent release and occurrence park
+              company_id              |                  id                  
+--------------------------------------+--------------------------------------
+ 4c734a39-6466-4c2c-984c-e27e50fdccb5 | 25db598a-3639-4526-8770-546b1293bee9
+(1 row)
+
+UPDATE 1
+UPDATE 0
+UPDATE 1
+Observe matching retired and parked state, force due time and try twice
+UPDATE 1
+ id | company_id | lease_owner | lease_execution | lease_expires_at | meeting_session_id | generation 
+----+------------+-------------+-----------------+------------------+--------------------+------------
+(0 rows)
+
+UPDATE 0
+ id | company_id | lease_owner | lease_execution | lease_expires_at | meeting_session_id | generation 
+----+------------+-------------+-----------------+------------------+--------------------+------------
+(0 rows)
+
+UPDATE 0
+ enabled | eligible | attempts |  state  
+---------+----------+----------+---------
+ f       | f        |        0 | pending
+(1 row)
+
+Exhausted dispatch made zero claims before or after retirement
+ROLLBACK

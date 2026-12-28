@@ -64,6 +64,7 @@ mod layer_skills;
 mod layout;
 mod learning;
 mod mailbox;
+pub(crate) mod meetings;
 pub(crate) mod message_visibility;
 mod messaging_integrations;
 mod model_connection;

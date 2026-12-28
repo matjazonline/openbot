@@ -1247,6 +1247,14 @@ impl Store for PgStore {
     ) -> Result<SubjectPage, ServiceError> {
         with_retry(|| self.list_subject_once(actor, request)).await
     }
+    async fn erase_meeting(
+        &self,
+        actor: Actor,
+        request: &EraseMeetingRequest,
+    ) -> Result<EraseMeetingReceipt, ServiceError> {
+        with_retry(|| self.erase_meeting_once(actor, request)).await
+    }
+
     async fn delete_subject(
         &self,
         actor: Actor,
@@ -1528,3 +1536,6 @@ mod search_tests;
 mod storage_tests;
 #[cfg(test)]
 mod subject_tests;
+
+#[cfg(test)]
+mod meeting_source_tests;

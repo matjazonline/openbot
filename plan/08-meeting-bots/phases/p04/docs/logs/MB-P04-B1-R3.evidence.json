@@ -1,0 +1,184 @@
+{
+  "version": 1,
+  "round": "MB-P04-B1-R3",
+  "artifact": "95ca32820b6cb6a4b3f41cd881f2c8a84d933aa88598a0409baa25a4c010458f",
+  "checks": [
+    {
+      "criteria": [
+        "F15 restored visibility in both directions, retained level, missing selection and scoped consent",
+        "F15 silently restored account refusals for Save and Revoke",
+        "F16 and F17 mounted list reconciliation and recorder regressions"
+      ],
+      "command": "CHROME_PATH=/usr/bin/chromium node --test --test-reporter=tap scripts/tests/meetings-browser.mjs\nnode --input-type=module --eval with mounted browser harness lines 1\u2013262 and MB-P04-B1-R2-review-calendar.mjs",
+      "fixture": "Chromium mounts native authenticated Desk and Room HTML exported in R2 and loads current JavaScript. Calendar, media permission, SSE and related responses are fixture doubles. The browser test changes the live select value without firing change, verifies explicit consent and inspects every sent request.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-r2-browser-fixtures.txt",
+          "sha256": "87daf00962496e3fafd506862dd2711d33b0d727bca4badf641378e77c99f705"
+        },
+        {
+          "path": "logs/author-r3-browser-native.txt",
+          "sha256": "a4b9364472875e87c27399b534f8e1d5d5a55d3ba5a07b4ec7d4c8de3dd68241"
+        },
+        {
+          "path": "logs/MB-P04-B1-R2-review-calendar.mjs",
+          "sha256": "c8fe112aec108d57d2a3d73f06a25598876c67c154249b2efdb4a2ba0bbb3131"
+        },
+        {
+          "path": "logs/author-r3-review-calendar-replay.txt",
+          "sha256": "cad1970b0adff5b210e78870b5a6a3e1ef6d3ec8455cb7773f4871794e356ed3"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F18 real foreign account browse, valid foreign rule edit, create and revoke, foreign selection destination",
+        "F18 scoped private share and real foreign Desk and thread, unchanged provider, storage and database inventory",
+        "F14 authorized canonical calendar aliases and both provider grant rechecks",
+        "F18 simultaneous scoped claims on one rule ID"
+      ],
+      "command": "cargo test --locked --offline --lib --no-run\n\"$host_binary\" ui_meetings_calendar_mutations_hide_foreign_rules_accounts_and_destinations ui_meetings_share_denies_foreign_desk_and_thread_for_completed_private_meeting ui_meetings_authorization_rejects_valid_foreign_routes_before_side_effects meeting_calendar_sync_ meeting_deletion_cascade_suppresses_a_held_moved_occurrence_after_rule_revision --test-threads=2",
+      "fixture": "Fresh PostgreSQL 18.6, authenticated native Axum routes, real vault, grant, calendar and meeting workers. Deterministic provider and STT loopback peers and the private storage test double. A fixture INSERT creates the second company's exact thread. The affected production and test files compile through this locked offline libtest build.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-r3-host-build.txt",
+          "sha256": "0f365d3bc433f5385e8d7f3fe44bed1b9a2eb38dc296d74da02f1f2738de7781"
+        },
+        {
+          "path": "logs/author-r3-host-targeted.txt",
+          "sha256": "42f3279c29e74c1c07c0903d018217131b2ec7c19ef6156316daba04a223a2f5"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Current migration, SQLx offline cache and PostgreSQL parsing of changed dynamic statements"
+      ],
+      "command": "sqlx migrate run --database-url \"$r3_schema_database\"\nSQLX_OFFLINE=false cargo sqlx prepare -- --all-targets --locked --offline\npsql -X -v ON_ERROR_STOP=1 -d mb08_p04_r3_sqlx -f p04-r3-config-sql.sql",
+      "fixture": "Fresh isolated PostgreSQL 18.6. Dynamic statements extracted from calendar.rs and prepared on the migrated schema.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-r3-sqlx-schema.txt",
+          "sha256": "5e172df777084264356cbd8f2604fa26b2ce4d4367d2532cf8b613ab3c884298"
+        },
+        {
+          "path": "logs/author-r3-sqlx-prepare.txt",
+          "sha256": "4594ceafd541b3f0dc592187c1093de799a7dcf7d65bcee4bb0780060e0e7781"
+        },
+        {
+          "path": "logs/author-r3-server-prepare.txt",
+          "sha256": "7af72f80ab0967a66694f06302a9463316872837dda1fcead703c7ffd95a3ca7"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Formatting, CSS, transport and integration rules, module inventory"
+      ],
+      "command": "cargo fmt --all -- --check\ngit diff --check\nnpm run check:css\nscripts/transport-boundary-check.sh\nbash scripts/tests/transport-boundary.sh\npython3 scripts/integration-boundary.py\npython3 scripts/check-integration-docs.py\ntarget/debug/deps/source_modules-0a295cda010e3b32\ngraft build",
+      "fixture": "Current worktree. The unchanged source-discovery executable reads the current tree at runtime.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-r3-format.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "logs/author-r3-whitespace.txt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "path": "logs/author-r3-css.txt",
+          "sha256": "f86197f83a50c178e3104ac642b7735ad5d22c82529253f26e65d3ac39dd5fa9"
+        },
+        {
+          "path": "logs/author-r3-transport.txt",
+          "sha256": "c923ead8c556a6ed82fc4c192c87b3e0b8e00568630d34a849de155536ef1789"
+        },
+        {
+          "path": "logs/author-r3-transport-tests.txt",
+          "sha256": "480891f26caa8bd468e29fde86837c36980ab880981422add136e69cc813b7e0"
+        },
+        {
+          "path": "logs/author-r3-integration.txt",
+          "sha256": "62a6ec2d9bf075f1cac2d06b831711972bf1df29c82fde2a7a9d9fa6b3805e34"
+        },
+        {
+          "path": "logs/author-r3-modules.txt",
+          "sha256": "ec571b86c8b1e227bece704faa225ed287e54e0b81bc2263469829090957f932"
+        },
+        {
+          "path": "logs/author-r3-graph.txt",
+          "sha256": "2d0c7bfbeb502e4cebffa6f7d4388a433d85f9d4dc4c3148c00245e43f4e6633"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "04A and 04B scope across unchanged host, memory, workflow and lifecycle contracts"
+      ],
+      "command": "Reuse admitted R2 host, standalone service, native memory HTTP and exact late-channel-result replays.",
+      "fixture": "R3 changes only calendar save scope, the mounted calendar's visibility serialization and native test fixtures. The R2 manifest retains exact commands, fixture limits and correction history. R3 repeats the affected calendar and browser paths.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P04-B1-R2.evidence.json",
+          "sha256": "46aec7eb2a82313847d8117cc4c208acb830185c69843ba41e46b77897c1b5c8"
+        },
+        {
+          "path": "logs/author-r2-host-fixture-recheck.txt",
+          "sha256": "81355d4d534fcf5572e45e183980ece5d5af4d7f122806655c3f1ee34e1064df"
+        },
+        {
+          "path": "logs/author-r2-memory-native.txt",
+          "sha256": "386266f51e363e1563d2ebb20cf97410ecf9736f5745df2769636d563d01df0b"
+        },
+        {
+          "path": "logs/author-r2-host-memory.txt",
+          "sha256": "1bb00c9d00676d2e73087678597cd73d391eeee9dd97c66ea65ecc7b59762afb"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Earlier browser and integration check invocations"
+      ],
+      "command": "node --test --test-reporter=tap scripts/tests/meetings-browser.mjs\nscripts/integration-boundary.py",
+      "fixture": "The initial browser invocation set the singular fixture environment name. Integration scripts require the Python interpreter. The passing repeats supply the native fixture directory and call python3 explicitly.",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/author-r3-browser-env-attempt.txt",
+          "sha256": "5e73478e0f22c10d9bc088eda6c8e2130ca1dd6161ba74ef2193d5a25bd6c4b8"
+        },
+        {
+          "path": "logs/author-r3-integration-permission-attempt.txt",
+          "sha256": "2d3c15fe7f037b2a4da524f52978bf3b7f5781ac1e6cdc4307eeedcbe056cf35"
+        }
+      ],
+      "reason": "Invocation errors before running checks. Each check passed on its corrected invocation."
+    },
+    {
+      "criteria": [
+        "Earlier native replay and share fixture diagnosis"
+      ],
+      "command": "cargo test --locked --offline --lib --no-run followed by the same selected libtest filters",
+      "fixture": "The first native replay passed ten cases, including all calendar authority and canonicalization cases. The foreign-share test stopped before share at the local recording's terminal-state assertion. Its scripted STT peer supplied the managed remote segment shape. The corrected test uses plain text and runs on a fresh database.",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/author-r3-host-build-first.txt",
+          "sha256": "350e392d8cedac45bd2501ee53cc949e204807ea527533322ff85e33afbcdc2b"
+        },
+        {
+          "path": "logs/author-r3-host-targeted-first.txt",
+          "sha256": "58d0a2ff15ffe836f2ae21860283c0ac5a6509c24d3d1a72b5db82bfc0318bc0"
+        }
+      ],
+      "reason": "Share fixture used the wrong local STT response shape. The final replay exercises the actual share cases."
+    }
+  ]
+}

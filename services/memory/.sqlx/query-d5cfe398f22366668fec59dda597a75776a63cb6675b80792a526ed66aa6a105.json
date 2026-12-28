@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE observations AS o SET index_lease_until = now() + make_interval(secs => $4) FROM UNNEST($1::uuid[], $2::uuid[], $3::bigint[]) AS h(tenant_id, id, fence) WHERE (o.tenant_id, o.id, o.index_fence) = (h.tenant_id, h.id, h.fence) AND o.index_lease_until IS NOT NULL AND meeting_observation_available(o.tenant_id,o.id) RETURNING o.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray",
+        "Int8Array",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d5cfe398f22366668fec59dda597a75776a63cb6675b80792a526ed66aa6a105"
+}

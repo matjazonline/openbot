@@ -23,6 +23,7 @@ use super::{
     egress::{decode_whatsapp_button_id, decode_whatsapp_opaque_data},
     media::{InboundWhatsAppMediaRef, WhatsAppMediaError, bridge_inbound_whatsapp_media},
 };
+use crate::application::meetings::dispatch::{MeetingChatCommand, join_command};
 use crate::application::ports::participant::ParticipantIdentityLinker;
 use crate::application::transport::chat_kit::identity_link::{ChatConversation, screen_link_codes};
 use crate::{
@@ -262,6 +263,18 @@ impl WhatsAppInboundDecoder {
                 Ok(keys) => keys,
                 Err(error) => return terminal_invalid(&error.to_string()),
             };
+
+        if msg_type == "text"
+            && let Some(join) = join_command(&body_text)
+        {
+            return InboundEventDecodeOutcome::MeetingCommand(Box::new(MeetingChatCommand {
+                binding: binding.clone(),
+                author,
+                thread: thread_key,
+                message: message_key,
+                join,
+            }));
+        }
 
         let direct_parent_message_key = msg
             .pointer("/context/id")

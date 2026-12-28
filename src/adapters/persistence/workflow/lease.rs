@@ -387,7 +387,7 @@ pub(super) async fn live_window(
     fence: WorkflowFence,
     started: Instant,
 ) -> AppResult<Option<LeaseWindow>> {
-    if !sqlx::query_scalar::<_, bool>("SELECT COALESCE(public.native_mcp_run_live($1,$2),false)")
+    if !sqlx::query_scalar::<_, bool>("SELECT COALESCE(public.native_mcp_run_live($1,$2),false) AND meeting_run_publications_live($1,$2)")
         .bind(fence.scope.company.as_uuid())
         .bind(fence.scope.run.as_uuid())
         .fetch_one(&mut *db)
@@ -533,7 +533,7 @@ pub(super) async fn renew_owned(
     fence: WorkflowFence,
     policy: LeasePolicy,
 ) -> AppResult<bool> {
-    let changed = sqlx::query("UPDATE background_tasks SET lock_expires_at = LEAST(clock_timestamp() + make_interval(secs => $2), (SELECT deadline FROM workflow_runs WHERE company_id=$3 AND id=$4)) WHERE id=$1 AND company_id=$3 AND workflow_execution_id=$5  AND status='processing' AND execution_generation=$6 AND worker_id=$7 AND attempt_ordinal=$8 AND lock_expires_at > clock_timestamp() AND EXISTS (SELECT 1 FROM workflow_runs AS run WHERE run.company_id=$3 AND run.id=$4 AND run.deadline > clock_timestamp())")
+    let changed = sqlx::query("UPDATE background_tasks SET lock_expires_at = LEAST(clock_timestamp() + make_interval(secs => $2), (SELECT deadline FROM workflow_runs WHERE company_id=$3 AND id=$4)) WHERE id=$1 AND company_id=$3 AND workflow_execution_id=$5  AND status='processing' AND execution_generation=$6 AND worker_id=$7 AND attempt_ordinal=$8 AND lock_expires_at > clock_timestamp() AND EXISTS (SELECT 1 FROM workflow_runs AS run WHERE run.company_id=$3 AND run.id=$4 AND run.deadline > clock_timestamp() AND meeting_run_publications_live(run.company_id,run.id))")
         .bind(fence.scope.job.0).bind(policy.duration().as_secs_f64())
         .bind(fence.scope.company.as_uuid()).bind(fence.scope.run.as_uuid())
         .bind(fence.scope.execution.as_uuid()).bind(fence.generation.0).bind(fence.worker.0)

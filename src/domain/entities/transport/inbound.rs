@@ -87,6 +87,7 @@ stored_enum! {
         /// A direct message to the app in a conversation no binding covers: nothing could
         /// answer it there, so it admits no run (fix-review 2.5).
         UnboundDirectMessage => "unbound_direct_message",
+        MeetingCommandRefused => "meeting_command_refused",
     }
 }
 

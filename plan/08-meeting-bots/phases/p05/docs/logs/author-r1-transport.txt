@@ -1,0 +1,3 @@
+/usr/lib/openai-codex/codex-path/rg
+transport boundary check passed
+runtime boundary gate regression tests passed

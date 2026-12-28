@@ -45,6 +45,22 @@
   "path_policies": [
     {
       "methods": ["GET"],
+      "path_prefix": "/v1.0/me/calendar",
+      "exact": true,
+      "required_capabilities": ["outlook.calendar.read"]
+    },
+    {
+      "methods": ["GET"],
+      "path_prefix": "/v1.0/me/calendar/",
+      "required_capabilities": ["outlook.calendar.read"]
+    },
+    {
+      "methods": ["GET"],
+      "path_prefix": "/v1.0/me/calendars/",
+      "required_capabilities": ["outlook.calendar.read"]
+    },
+    {
+      "methods": ["GET"],
       "path_prefix": "/v1.0/me/messages",
       "exact": true,
       "required_capabilities": ["outlook.mail.read"]
@@ -91,9 +107,59 @@
   ],
   "capability_bundles": {
     "read_only": ["outlook.mail.read", "outlook.calendar.read"],
+    "meeting_calendar": ["outlook.calendar.read"],
     "send_and_write": ["outlook.mail.read", "outlook.mail.send", "outlook.calendar.read", "outlook.calendar.write"]
   },
   "presets": [
+    {
+      "name": "meeting.calendar.primary_id",
+      "description": "Bind an authorized calendar selector to the authenticated primary calendar identity.",
+      "method": "GET",
+      "path_template": "/v1.0/me/calendar",
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "required_capabilities": ["outlook.calendar.read"],
+      "read_only_operation": true,
+      "requires_approval_default": false
+    },
+    {
+      "name": "meeting.calendar.list",
+      "description": "Read a bounded calendar view for an authorized meeting rule.",
+      "method": "GET",
+      "path_template": "/v1.0/me/calendars/{calendar_id}/calendarView",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "calendar_id": { "type": "string", "minLength": 1, "maxLength": 1024 }
+        },
+        "required": ["calendar_id"],
+        "additionalProperties": false
+      },
+      "required_capabilities": ["outlook.calendar.read"],
+      "read_only_operation": true,
+      "requires_approval_default": false
+    },
+    {
+      "name": "meeting.calendar.get",
+      "description": "Revalidate one Outlook occurrence for an authorized meeting rule.",
+      "method": "GET",
+      "path_template": "/v1.0/me/calendars/{calendar_id}/events/{event_id}",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "calendar_id": { "type": "string", "minLength": 1, "maxLength": 1024 },
+          "event_id": { "type": "string", "minLength": 1, "maxLength": 1024 }
+        },
+        "required": ["calendar_id", "event_id"],
+        "additionalProperties": false
+      },
+      "required_capabilities": ["outlook.calendar.read"],
+      "read_only_operation": true,
+      "requires_approval_default": false
+    },
     {
       "name": "microsoft_outlook.list_messages",
       "description": "List messages in the connected Outlook mailbox.",

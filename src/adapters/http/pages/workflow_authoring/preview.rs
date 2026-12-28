@@ -318,15 +318,16 @@ pub fn workflow_preview(view: &PreviewView<'_>) -> String {
             .iter()
             .map(|resource| {
                 format!(
-                    r#"<tr><td class="font-mono">{slot}</td><td class="font-mono">{kind}</td><td class="font-mono">{contract}</td></tr>"#,
+                    r#"<tr><td class="font-mono">{slot}</td><td class="font-mono">{kind}</td><td class="font-mono">{contract}</td><td>{required}</td></tr>"#,
                     slot = escape_html_text(resource.slot.as_str()),
                     kind = escape_html_text(resource.kind.as_str()),
                     contract = escape_html_text(resource.contract.as_ref().map(|c| c.as_str()).unwrap_or("-")),
+                    required = if resource.optional { "Optional" } else { "Required" },
                 )
             })
             .collect();
         format!(
-            r#"<table class="table table-xs"><thead class="text-base-content"><tr><th>Slot</th><th>Kind</th><th>Contract</th></tr></thead><tbody>{rows}</tbody></table><p class="text-xs opacity-70">Each binding selects a company resource for every slot before it can be activated.</p>"#
+            r#"<table class="table table-xs"><thead class="text-base-content"><tr><th>Slot</th><th>Kind</th><th>Contract</th><th>Requirement</th></tr></thead><tbody>{rows}</tbody></table><p class="text-xs opacity-70">Choose a company resource for each required slot before activating the binding.</p>"#
         )
     };
     let disappearing_html = if view.disappearing.groups.is_empty() {

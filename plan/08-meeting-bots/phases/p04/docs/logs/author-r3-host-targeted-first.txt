@@ -1,0 +1,30 @@
+
+running 11 tests
+test adapters::integrations::meeting_calendar::tests::meeting_calendar_sync_owned_match_requires_authenticated_primary_mailbox ... ok
+test adapters::integrations::meeting_calendar::tests::meeting_calendar_sync_preserves_recurring_identity_when_dst_changes_current_start ... ok
+test adapters::integrations::meeting_calendar::tests::meeting_calendar_sync_refuses_foreign_and_mismatched_graph_page_lineage ... ok
+test adapters::persistence::meetings::tests::calendar_sync::meeting_calendar_sync_both_scoped_vault_providers_suspend_and_resume_one_occurrence ... ok
+test adapters::persistence::meetings::tests::calendar_sync::meeting_calendar_sync_exhaustion_parks_due_dispatches_until_fresh_confirmation ... ok
+test adapters::persistence::meetings::tests::calendar_sync::meeting_calendar_sync_rule_edit_revocation_policy_and_competing_dispatch_for_both_providers ... ok
+test adapters::persistence::meetings::tests::calendar_sync::meeting_calendar_sync_revoked_grant_discards_held_browse_and_primary_id ... ok
+test adapters::persistence::meetings::tests::calendar_sync::ui_meetings_calendar_mutations_hide_foreign_rules_accounts_and_destinations ... ok
+test adapters::persistence::meetings::tests::calendar_sync::meeting_deletion_cascade_suppresses_a_held_moved_occurrence_after_rule_revision ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_rejects_valid_foreign_routes_before_side_effects ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_share_denies_foreign_desk_and_thread_for_completed_private_meeting ... FAILED
+
+failures:
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_share_denies_foreign_desk_and_thread_for_completed_private_meeting stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_share_denies_foreign_desk_and_thread_for_completed_private_meeting' (669325) panicked at src/adapters/persistence/meetings/phase_four_tests.rs:90:5:
+assertion `left == right` failed
+  left: ("failed", "private_requester", None, None, 0, 0)
+ right: ("completed", "private_requester", None, None, 0, 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_share_denies_foreign_desk_and_thread_for_completed_private_meeting
+
+test result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 6611 filtered out; finished in 20.79s
+

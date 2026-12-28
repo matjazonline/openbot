@@ -127,7 +127,10 @@ impl EndpointPolicy {
         builder.build().map_err(|_| denied())
     }
 }
-fn pinned_client_builder(host: &str, addresses: &[SocketAddr]) -> reqwest::ClientBuilder {
+pub(crate) fn pinned_client_builder(
+    host: &str,
+    addresses: &[SocketAddr],
+) -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())

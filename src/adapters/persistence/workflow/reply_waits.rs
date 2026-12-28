@@ -83,6 +83,9 @@ async fn deliver_on(
     // The producer lock `record_event` takes, so the one-response check below is exact.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('workflow_wait_events:' || $1::text || ':' || $2::text, 0))")
         .bind(delivery.company.as_uuid()).bind(run.as_uuid()).execute(&mut **tx).await?;
+    if super::waits::event_custody_fenced_on(tx, delivery.company, run).await? {
+        return Ok(ReplyIngress::Unmatched);
+    }
     // Producer identity first: a reprocessed intent whose event was recorded is a duplicate,
     // never a second answer (p08 F004).
     let saved: Option<(Uuid, String, String, Value)> = sqlx::query_as(

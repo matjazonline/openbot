@@ -15,6 +15,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use super::{cards::TeamsActionData, config::canonical_teams_tenant_id};
+use crate::application::meetings::dispatch::{MeetingChatCommand, join_command};
 use crate::application::transport::chat_kit::identity_link::{
     ChatConversation, burn_seen_link_codes, screen_link_codes,
 };
@@ -270,6 +271,21 @@ impl TeamsInboundDecoder {
             Ok(found) => found.filter(|b| b.company_id == event.company_id),
             Err(error) => return retry_storage(&error.to_string()),
         };
+
+        if let Some(join) = join_command(&normalized_text) {
+            let Some(binding) = active_binding else {
+                return InboundEventDecodeOutcome::Ignore(
+                    InboundEventIgnoreReason::MeetingCommandRefused,
+                );
+            };
+            return InboundEventDecodeOutcome::MeetingCommand(Box::new(MeetingChatCommand {
+                binding,
+                author,
+                thread: thread_key,
+                message: message_key,
+                join,
+            }));
+        }
 
         if let Some(binding) = active_binding {
             let draft = InboundDraft {

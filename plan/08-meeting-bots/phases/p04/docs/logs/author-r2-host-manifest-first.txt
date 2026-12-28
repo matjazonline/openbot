@@ -1,0 +1,188 @@
+
+running 51 tests
+test adapters::http::routes::ui::stream_tests::knowledge_views::knowledge_view_attachment_denial_precedes_storage_and_filename_access ... ok
+test adapters::integrations::meeting_calendar::tests::meeting_calendar_sync_owned_match_requires_authenticated_primary_mailbox ... ok
+test adapters::integrations::meeting_calendar::tests::meeting_calendar_sync_preserves_recurring_identity_when_dst_changes_current_start ... ok
+test adapters::integrations::meeting_calendar::tests::meeting_calendar_sync_refuses_foreign_and_mismatched_graph_page_lineage ... ok
+test adapters::meetings::tests::meeting_provider_webhook_recall_ambiguous_dispatch_is_not_reported_as_retryable_create ... ok
+test adapters::meetings::tests::meeting_provider_webhook_recall_driver_conforms_to_published_api ... ok
+test adapters::meetings::tests::meeting_provider_webhook_self_hosted_driver_preserves_operation_and_auth ... ok
+test adapters::http::routes::ui::stream_tests::direct_tests::meeting_manual_dispatch_mailbox_and_room_command_canary_avoids_canonical_posts ... FAILED
+test adapters::persistence::meetings::tests::calendar_sync::meeting_calendar_sync_both_scoped_vault_providers_suspend_and_resume_one_occurrence ... FAILED
+test adapters::persistence::meetings::tests::calendar_sync::meeting_calendar_sync_exhaustion_parks_due_dispatches_until_fresh_confirmation ... FAILED
+test adapters::persistence::meetings::tests::calendar_sync::meeting_calendar_sync_rule_edit_revocation_policy_and_competing_dispatch_for_both_providers ... FAILED
+test adapters::persistence::meetings::tests::calendar_sync::meeting_deletion_cascade_suppresses_a_held_moved_occurrence_after_rule_revision ... FAILED
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_ambiguous_recall_cleanup_keeps_quota_and_purge_outstanding ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_duration_cap_leaves_then_waits_for_confirmed_transcript ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_poison_batch_preserves_obligations_and_does_not_skip_cleanup ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_policy_is_rechecked_before_network_and_does_not_block_known_purge ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_prequeued_dispatch_is_fenced_and_reconciles_lost_ack_once ... ok
+test adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_status_poll_recovers_a_missing_readiness_event ... ok
+test adapters::persistence::meetings::tests::leases::meeting_provider_webhook_delayed_poll_cannot_overwrite_signed_readiness_and_stale_terminal_keeps_polling ... ok
+test adapters::persistence::meetings::tests::leases::meeting_provider_webhook_same_owner_takeover_drops_blocked_io_and_precall_policy ... ok
+test adapters::persistence::meetings::tests::leases::meeting_provider_webhook_supervised_shutdown_drops_inflight_work_and_reclaims_the_lease ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_armed_unknown_waits_for_exact_late_handle_and_departure ... FAILED
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_erases_private_exports_and_replays_receipt ... FAILED
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_failed_key_page_allows_later_objects_and_reclaims_absent_key ... FAILED
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_fences_live_writer_replays_start_and_preserves_a_second_capture ... FAILED
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_holds_capacity_until_departure_then_redrives_exact_failed_purge ... FAILED
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_overdue_capture_reaper_races_the_native_delete_receipt ... FAILED
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_prefenced_parent_and_empty_owned_company_keep_teardown_barriers ... FAILED
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_real_memory_receipt_survives_loss_and_rejects_replaced_provisioner ... ignored, Requires the isolated memory-service HTTP fixture
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_purges_failed_and_transcribing_capture ... FAILED
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_scheduled_unarmed_releases_its_only_slot_without_provider_work ... FAILED
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_older_cursor_survives_first_live_reconciliation_and_reconnect ... FAILED
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_private_export_revoked_after_storage ... FAILED
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_shared_room_admin_can_erase_without_export_access ... FAILED
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::child_publication::meeting_workflow_handoff_child_inherits_guard_through_native_event_wait ... FAILED
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_deletion_cascade_retains_evidence_of_accepted_crm_and_mail_without_recovery ... FAILED
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::meeting_deletion_cascade_resumes_derivative_pages_and_preserves_ordinary_sibling ... FAILED
+test adapters::persistence::meetings::tests::phase_two::media_completion::remote_media::meeting_transcript_store_partial_and_lost_commit_recover_through_real_workers ... FAILED
+test adapters::persistence::meetings::tests::receipts::meeting_provider_webhook_host_denial_and_empty_call_registry_close_capture ... ok
+test adapters::persistence::meetings::tests::receipts::meeting_provider_webhook_signed_early_replay_conflict_and_competing_fences ... ok
+test adapters::persistence::meetings::tests::receipts::meeting_provider_webhook_signed_foreign_account_and_late_success_cannot_schedule_retrieval ... ok
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_audit_refuses_direct_dml_and_rolls_back_with_transition ... ok
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_drained_meeting_releases_parent_teardown_with_historical_audit ... ok
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_meeting_custody_rotates_scoped_secrets_and_guards_parent_deletion ... ok
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_rejects_nonwinning_manifest_and_unverified_optional_audio ... ok
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_rejects_null_combinations_cross_scope_and_invalid_edges ... ok
+test adapters::persistence::meetings::tests::receipts::meeting_provider_webhook_slow_bodies_are_isolated_by_account_and_release_on_timeout ... ok
+test adapters::storage::gcs::meeting_deletion_tests::meeting_domain_and_schema_gcs_private_delete_distinguishes_confirmed_absence_and_failure ... ok
+test domain::entities::meeting::state_matrix_tests::meeting_domain_and_schema_state_graph_is_monotone_and_source_specific ... ok
+test domain::entities::meeting::tests::meeting_domain_and_schema_url_targets_and_redacted_round_trip ... ok
+test adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_sibling_thread_and_unverified_object_cannot_be_committed ... ok
+
+failures:
+
+---- adapters::http::routes::ui::stream_tests::direct_tests::meeting_manual_dispatch_mailbox_and_room_command_canary_avoids_canonical_posts stdout ----
+
+thread 'adapters::http::routes::ui::stream_tests::direct_tests::meeting_manual_dispatch_mailbox_and_room_command_canary_avoids_canonical_posts' (592234) panicked at src/adapters/http/routes/ui_direct_tests.rs:752:6:
+called `Result::unwrap()` on an `Err` value: Invalid integration value
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::meetings::tests::calendar_sync::meeting_calendar_sync_both_scoped_vault_providers_suspend_and_resume_one_occurrence stdout ----
+
+thread 'adapters::persistence::meetings::tests::calendar_sync::meeting_calendar_sync_both_scoped_vault_providers_suspend_and_resume_one_occurrence' (592293) panicked at src/adapters/persistence/meetings/calendar_tests.rs:133:10:
+called `Result::unwrap()` on an `Err` value: Invalid integration value
+
+---- adapters::persistence::meetings::tests::calendar_sync::meeting_calendar_sync_exhaustion_parks_due_dispatches_until_fresh_confirmation stdout ----
+
+thread 'adapters::persistence::meetings::tests::calendar_sync::meeting_calendar_sync_exhaustion_parks_due_dispatches_until_fresh_confirmation' (592306) panicked at src/adapters/persistence/meetings/calendar_tests.rs:133:10:
+called `Result::unwrap()` on an `Err` value: Invalid integration value
+
+---- adapters::persistence::meetings::tests::calendar_sync::meeting_calendar_sync_rule_edit_revocation_policy_and_competing_dispatch_for_both_providers stdout ----
+
+thread 'adapters::persistence::meetings::tests::calendar_sync::meeting_calendar_sync_rule_edit_revocation_policy_and_competing_dispatch_for_both_providers' (592317) panicked at src/adapters/persistence/meetings/calendar_tests.rs:133:10:
+called `Result::unwrap()` on an `Err` value: Invalid integration value
+
+---- adapters::persistence::meetings::tests::calendar_sync::meeting_deletion_cascade_suppresses_a_held_moved_occurrence_after_rule_revision stdout ----
+
+thread 'adapters::persistence::meetings::tests::calendar_sync::meeting_deletion_cascade_suppresses_a_held_moved_occurrence_after_rule_revision' (592327) panicked at src/adapters/persistence/meetings/calendar_tests.rs:133:10:
+called `Result::unwrap()` on an `Err` value: Invalid integration value
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_armed_unknown_waits_for_exact_late_handle_and_departure stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_armed_unknown_waits_for_exact_late_handle_and_departure' (592514) panicked at src/adapters/persistence/meetings/phase_two_tests.rs:77:10:
+called `Result::unwrap()` on an `Err` value: Invalid integration value
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_erases_private_exports_and_replays_receipt stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_erases_private_exports_and_replays_receipt' (592519) panicked at src/adapters/persistence/meetings/phase_two_tests.rs:77:10:
+called `Result::unwrap()` on an `Err` value: Invalid integration value
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_failed_key_page_allows_later_objects_and_reclaims_absent_key stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_failed_key_page_allows_later_objects_and_reclaims_absent_key' (592558) panicked at src/adapters/persistence/meetings/phase_two_tests.rs:77:10:
+called `Result::unwrap()` on an `Err` value: Invalid integration value
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_fences_live_writer_replays_start_and_preserves_a_second_capture stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_fences_live_writer_replays_start_and_preserves_a_second_capture' (592615) panicked at src/adapters/persistence/meetings/phase_two_tests.rs:77:10:
+called `Result::unwrap()` on an `Err` value: Invalid integration value
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_holds_capacity_until_departure_then_redrives_exact_failed_purge stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_holds_capacity_until_departure_then_redrives_exact_failed_purge' (592624) panicked at src/adapters/persistence/meetings/phase_two_tests.rs:77:10:
+called `Result::unwrap()` on an `Err` value: Invalid integration value
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_overdue_capture_reaper_races_the_native_delete_receipt stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_overdue_capture_reaper_races_the_native_delete_receipt' (592635) panicked at src/adapters/persistence/meetings/phase_two_tests.rs:77:10:
+called `Result::unwrap()` on an `Err` value: Invalid integration value
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_prefenced_parent_and_empty_owned_company_keep_teardown_barriers stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_prefenced_parent_and_empty_owned_company_keep_teardown_barriers' (592645) panicked at src/adapters/persistence/meetings/phase_two_tests.rs:77:10:
+called `Result::unwrap()` on an `Err` value: Invalid integration value
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_purges_failed_and_transcribing_capture stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_purges_failed_and_transcribing_capture' (592699) panicked at src/adapters/persistence/meetings/phase_two_tests.rs:77:10:
+called `Result::unwrap()` on an `Err` value: Invalid integration value
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_scheduled_unarmed_releases_its_only_slot_without_provider_work stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_scheduled_unarmed_releases_its_only_slot_without_provider_work' (592709) panicked at src/adapters/persistence/meetings/phase_two_tests.rs:77:10:
+called `Result::unwrap()` on an `Err` value: Invalid integration value
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_older_cursor_survives_first_live_reconciliation_and_reconnect stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_older_cursor_survives_first_live_reconciliation_and_reconnect' (592719) panicked at src/adapters/persistence/meetings/phase_two_tests.rs:77:10:
+called `Result::unwrap()` on an `Err` value: Invalid integration value
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_private_export_revoked_after_storage stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_private_export_revoked_after_storage' (592728) panicked at src/adapters/persistence/meetings/phase_two_tests.rs:77:10:
+called `Result::unwrap()` on an `Err` value: Invalid integration value
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_shared_room_admin_can_erase_without_export_access stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_shared_room_admin_can_erase_without_export_access' (592746) panicked at src/adapters/persistence/meetings/phase_two_tests.rs:77:10:
+called `Result::unwrap()` on an `Err` value: Invalid integration value
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::child_publication::meeting_workflow_handoff_child_inherits_guard_through_native_event_wait stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::child_publication::meeting_workflow_handoff_child_inherits_guard_through_native_event_wait' (592768) panicked at src/adapters/persistence/meetings/phase_two_tests.rs:77:10:
+called `Result::unwrap()` on an `Err` value: Invalid integration value
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_deletion_cascade_retains_evidence_of_accepted_crm_and_mail_without_recovery stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_deletion_cascade_retains_evidence_of_accepted_crm_and_mail_without_recovery' (592779) panicked at src/adapters/persistence/meetings/phase_two_tests.rs:77:10:
+called `Result::unwrap()` on an `Err` value: Invalid integration value
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::meeting_deletion_cascade_resumes_derivative_pages_and_preserves_ordinary_sibling stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::meeting_deletion_cascade_resumes_derivative_pages_and_preserves_ordinary_sibling' (592789) panicked at src/adapters/persistence/meetings/phase_two_tests.rs:77:10:
+called `Result::unwrap()` on an `Err` value: Invalid integration value
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::remote_media::meeting_transcript_store_partial_and_lost_commit_recover_through_real_workers stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::remote_media::meeting_transcript_store_partial_and_lost_commit_recover_through_real_workers' (592831) panicked at src/adapters/persistence/meetings/phase_two_tests.rs:77:10:
+called `Result::unwrap()` on an `Err` value: Invalid integration value
+
+
+failures:
+    adapters::http::routes::ui::stream_tests::direct_tests::meeting_manual_dispatch_mailbox_and_room_command_canary_avoids_canonical_posts
+    adapters::persistence::meetings::tests::calendar_sync::meeting_calendar_sync_both_scoped_vault_providers_suspend_and_resume_one_occurrence
+    adapters::persistence::meetings::tests::calendar_sync::meeting_calendar_sync_exhaustion_parks_due_dispatches_until_fresh_confirmation
+    adapters::persistence::meetings::tests::calendar_sync::meeting_calendar_sync_rule_edit_revocation_policy_and_competing_dispatch_for_both_providers
+    adapters::persistence::meetings::tests::calendar_sync::meeting_deletion_cascade_suppresses_a_held_moved_occurrence_after_rule_revision
+    adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_armed_unknown_waits_for_exact_late_handle_and_departure
+    adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_erases_private_exports_and_replays_receipt
+    adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_failed_key_page_allows_later_objects_and_reclaims_absent_key
+    adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_fences_live_writer_replays_start_and_preserves_a_second_capture
+    adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_holds_capacity_until_departure_then_redrives_exact_failed_purge
+    adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_overdue_capture_reaper_races_the_native_delete_receipt
+    adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_prefenced_parent_and_empty_owned_company_keep_teardown_barriers
+    adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_purges_failed_and_transcribing_capture
+    adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_scheduled_unarmed_releases_its_only_slot_without_provider_work
+    adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_older_cursor_survives_first_live_reconciliation_and_reconnect
+    adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_private_export_revoked_after_storage
+    adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_shared_room_admin_can_erase_without_export_access
+    adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::child_publication::meeting_workflow_handoff_child_inherits_guard_through_native_event_wait
+    adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_deletion_cascade_retains_evidence_of_accepted_crm_and_mail_without_recovery
+    adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::meeting_deletion_cascade_resumes_derivative_pages_and_preserves_ordinary_sibling
+    adapters::persistence::meetings::tests::phase_two::media_completion::remote_media::meeting_transcript_store_partial_and_lost_commit_recover_through_real_workers
+
+test result: FAILED. 29 passed; 21 failed; 1 ignored; 0 measured; 6564 filtered out; finished in 61.32s
+

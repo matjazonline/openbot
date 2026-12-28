@@ -1,0 +1,87 @@
+BEGIN;
+CREATE TABLE public.workflow_runs(company_id uuid,id uuid,actor_id uuid,lineage_root_run_id uuid);
+CREATE TABLE public.workflow_run_meetings(company_id uuid,run_id uuid,meeting_session_id uuid,publication_generation bigint,publication_run_id uuid);
+CREATE TABLE public.workflow_bindings(company_id uuid,id uuid,active bool,configuration_revision bigint,state_revision bigint);
+CREATE TABLE public.workflow_meeting_triggers(company_id uuid,binding_id uuid,enabled bool,revision bigint);
+CREATE TABLE public.meeting_publication_bindings(company_id uuid,meeting_session_id uuid,generation bigint,run_id uuid,binding_id uuid,binding_revision bigint,binding_state_revision bigint,trigger_revision bigint);
+CREATE TABLE public.fixture_read_access(company_id uuid,meeting_id uuid,generation bigint,viewer uuid);
+CREATE FUNCTION public.meeting_publication_reader(uuid,uuid,bigint,uuid) RETURNS boolean LANGUAGE sql AS
+  'SELECT EXISTS(SELECT 1 FROM public.fixture_read_access WHERE (company_id,meeting_id,generation,viewer)=($1,$2,$3,$4))';
+CREATE FUNCTION public.meeting_run_has_publication(tenant uuid, run_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+    SELECT EXISTS(
+        SELECT 1 FROM public.workflow_runs AS run
+        JOIN public.workflow_run_meetings AS witness ON witness.company_id=run.company_id
+          AND witness.run_id IN (run.id,run.lineage_root_run_id)
+        WHERE (run.company_id,run.id)=($1,$2)
+    )
+$$;
+
+CREATE FUNCTION public.meeting_run_publications_live(tenant uuid, run_id uuid, viewer uuid DEFAULT NULL)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+    SELECT NOT EXISTS(
+        SELECT 1 FROM public.workflow_runs AS run
+        JOIN public.workflow_run_meetings AS witness ON witness.company_id=run.company_id
+          AND witness.run_id IN (run.id,run.lineage_root_run_id)
+        WHERE (run.company_id,run.id)=($1,$2)
+          AND (
+            NOT public.meeting_publication_reader(witness.company_id,witness.meeting_session_id,witness.publication_generation,
+                 COALESCE($3,run.actor_id))
+            OR EXISTS (
+              SELECT 1 FROM public.meeting_publication_bindings AS selected
+              LEFT JOIN public.workflow_bindings AS binding
+                ON (binding.company_id,binding.id)=(selected.company_id,selected.binding_id)
+              LEFT JOIN public.workflow_meeting_triggers AS trigger
+                ON (trigger.company_id,trigger.binding_id)=(selected.company_id,selected.binding_id)
+              WHERE (selected.company_id,selected.meeting_session_id,selected.generation,selected.run_id)=
+                    (witness.company_id,witness.meeting_session_id,witness.publication_generation,witness.publication_run_id)
+                AND NOT COALESCE(binding.active AND trigger.enabled
+                    AND binding.configuration_revision=selected.binding_revision
+                    AND binding.state_revision=selected.binding_state_revision
+                    AND trigger.revision=selected.trigger_revision,false)
+            )
+          )
+    )
+$$;
+
+
+SELECT gen_random_uuid() AS tenant,gen_random_uuid() AS actor,gen_random_uuid() AS unauthorised,
+    gen_random_uuid() AS affected,gen_random_uuid() AS sibling,gen_random_uuid() AS child,
+    gen_random_uuid() AS protected_sibling,gen_random_uuid() AS meeting,gen_random_uuid() AS other_meeting,
+    gen_random_uuid() AS binding \gset
+INSERT INTO workflow_runs VALUES
+  (:'tenant',:'affected',:'actor',:'affected'),
+  (:'tenant',:'sibling',:'actor',:'sibling'),
+  (:'tenant',:'child',:'unauthorised',:'affected'),
+  (:'tenant',:'protected_sibling',:'actor',:'protected_sibling');
+INSERT INTO workflow_run_meetings VALUES
+  (:'tenant',:'affected',:'meeting',1,:'affected'),
+  (:'tenant',:'protected_sibling',:'other_meeting',1,:'protected_sibling');
+INSERT INTO fixture_read_access VALUES
+  (:'tenant',:'meeting',1,:'actor'),
+  (:'tenant',:'other_meeting',1,:'actor');
+INSERT INTO workflow_bindings VALUES (:'tenant',:'binding',true,1,1);
+INSERT INTO workflow_meeting_triggers VALUES (:'tenant',:'binding',true,1);
+INSERT INTO meeting_publication_bindings VALUES (:'tenant',:'meeting',1,:'affected',:'binding',1,1,1);
+CREATE TEMPORARY VIEW comparisons AS
+SELECT CASE r.id WHEN :'affected' THEN 'root' WHEN :'sibling' THEN 'ordinary'
+ WHEN :'protected_sibling' THEN 'other_meeting' ELSE 'child' END AS requested,
+ meeting_run_has_publication(r.company_id,r.id) AS has_publication,
+ meeting_run_publications_live(r.company_id,r.id) AS is_live
+ FROM workflow_runs AS r ORDER BY requested;
+TABLE comparisons;
+SELECT meeting_run_publications_live(:'tenant',:'child',:'actor') AS delegated_viewer_control;
+DO $$BEGIN
+ IF (SELECT jsonb_object_agg(requested,jsonb_build_array(has_publication,is_live)) FROM comparisons)
+    IS DISTINCT FROM '{"root":[true,true],"child":[true,false],"ordinary":[false,true],"other_meeting":[true,true]}'::jsonb
+ THEN RAISE EXCEPTION 'wrong run and actor isolation before revocation'; END IF;
+END$$;
+UPDATE workflow_meeting_triggers SET enabled=false,revision=2;
+UPDATE workflow_meeting_triggers SET enabled=true,revision=3;
+TABLE comparisons;
+DO $$BEGIN
+ IF (SELECT jsonb_object_agg(requested,jsonb_build_array(has_publication,is_live)) FROM comparisons)
+    IS DISTINCT FROM '{"root":[true,false],"child":[true,false],"ordinary":[false,true],"other_meeting":[true,true]}'::jsonb
+ THEN RAISE EXCEPTION 'wrong run or revision isolation after revocation'; END IF;
+END$$;
+ROLLBACK;

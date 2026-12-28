@@ -755,6 +755,11 @@ CREATE FUNCTION public.immutable_workflow_wait_event() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
+    IF NEW.payload='{}'::jsonb AND NEW.event_name='meeting.erased'
+        AND NEW.correlation=OLD.id::text AND public.meeting_erasure_run(OLD.company_id,OLD.run_id)
+        AND (to_jsonb(NEW)-ARRAY['payload','event_name','correlation']) IS NOT DISTINCT FROM
+            (to_jsonb(OLD)-ARRAY['payload','event_name','correlation'])
+    THEN RETURN NEW; END IF;
     IF (NEW.company_id, NEW.run_id, NEW.id, NEW.event_name, NEW.correlation, NEW.payload, NEW.created_at)
             IS DISTINCT FROM (OLD.company_id, OLD.run_id, OLD.id, OLD.event_name, OLD.correlation, OLD.payload, OLD.created_at)
         OR (OLD.consumed_execution_id IS NOT NULL AND NEW.consumed_execution_id IS DISTINCT FROM OLD.consumed_execution_id)
@@ -1408,6 +1413,12 @@ CREATE FUNCTION public.preserve_workflow_execution_facts() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
+    IF NEW.frozen_inputs IS NOT DISTINCT FROM (CASE WHEN OLD.activated_at IS NULL THEN NULL ELSE '{}'::jsonb END)
+       AND NEW.committed_output IS NOT DISTINCT FROM (CASE WHEN OLD.committed_output IS NULL THEN NULL ELSE '{}'::jsonb END)
+       AND (to_jsonb(NEW)-ARRAY['frozen_inputs','committed_output']) IS NOT DISTINCT FROM
+           (to_jsonb(OLD)-ARRAY['frozen_inputs','committed_output'])
+       AND public.meeting_erasure_run(OLD.company_id,OLD.run_id)
+    THEN RETURN NEW; END IF;
     IF OLD.activated_at IS NOT NULL AND
        (NEW.activated_at, NEW.frozen_inputs) IS DISTINCT FROM
        (OLD.activated_at, OLD.frozen_inputs) THEN
@@ -1680,6 +1691,19 @@ $$;
 -- A native checkpoint keeps its owner and prepared inputs, and writes only under a live workflow fence.
 CREATE FUNCTION public.require_harness_owner() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+    IF NEW.meeting_erased_at IS NOT NULL THEN
+        IF TG_OP='UPDATE' AND OLD.meeting_erased_at IS NULL
+            AND NEW.meeting_erased_at>=OLD.created_at
+            AND NEW.meeting_erased_at<=clock_timestamp()
+            AND (to_jsonb(NEW)-ARRAY['checkpoint','workflow_prepared','meeting_erased_at'])
+                IS NOT DISTINCT FROM (to_jsonb(OLD)-ARRAY['checkpoint','workflow_prepared','meeting_erased_at'])
+            AND public.meeting_erasure_run(OLD.company_id,OLD.workflow_run_id)
+        THEN RETURN NEW; END IF;
+        RAISE EXCEPTION 'checkpoint retirement requires its meeting erasure claim' USING ERRCODE='23514';
+    END IF;
+    IF TG_OP='UPDATE' AND OLD.meeting_erased_at IS NOT NULL THEN
+        RAISE EXCEPTION 'retired checkpoint cannot reopen' USING ERRCODE='23514';
+    END IF;
     IF TG_OP = 'UPDATE' AND
         ROW(NEW.id,NEW.company_id,NEW.task_id,NEW.agent_id,NEW.workflow_run_id,
             NEW.workflow_execution_id,NEW.workflow_prepared)
@@ -1726,6 +1750,7 @@ $$;
 -- Model ownership is separate from the most recent checkpoint writer.
 CREATE FUNCTION public.guard_harness_model_owner() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+    IF NEW.meeting_erased_at IS NOT NULL THEN RETURN NEW; END IF;
     IF TG_OP='INSERT' AND (jsonb_array_length(NEW.checkpoint->'reservations')<>0
         OR jsonb_array_length(NEW.checkpoint->'turns')<>0 OR NEW.model_request_id IS NOT NULL) THEN
         RAISE EXCEPTION 'native checkpoint must begin without model work' USING ERRCODE='23514';
@@ -1899,7 +1924,7 @@ CREATE FUNCTION public.valid_inbound_event_error_class(class text) RETURNS boole
 
 CREATE FUNCTION public.valid_inbound_event_ignore_reason(reason text) RETURNS boolean
     LANGUAGE sql IMMUTABLE
-    RETURN (reason = ANY (ARRAY['not_message'::text, 'unsupported_event'::text, 'unsupported_subtype'::text, 'automated_sender'::text, 'empty_content'::text, 'inactive_binding'::text, 'delivery_confirmation'::text, 'identity_linked'::text, 'identity_link_refused'::text, 'modal_opened'::text, 'unbound_direct_message'::text]));
+    RETURN (reason = ANY (ARRAY['not_message'::text, 'unsupported_event'::text, 'unsupported_subtype'::text, 'automated_sender'::text, 'empty_content'::text, 'inactive_binding'::text, 'delivery_confirmation'::text, 'identity_linked'::text, 'identity_link_refused'::text, 'modal_opened'::text, 'unbound_direct_message'::text, 'meeting_command_refused'::text]));
 
 
 --
@@ -2619,6 +2644,27 @@ CREATE FUNCTION public.workflow_action_fact_immutable() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
+    IF TG_OP='UPDATE' AND TG_TABLE_NAME='workflow_message_destinations' THEN
+        IF NEW.recipient_address IS NULL AND OLD.recipient_address IS NOT NULL
+           AND NEW.erased_recipient_sha256=encode(sha256(convert_to(OLD.recipient_address,'UTF8')),'hex')
+           AND (to_jsonb(NEW)-ARRAY['recipient_address','erased_recipient_sha256','destination_id','in_app'])
+             IS NOT DISTINCT FROM (to_jsonb(OLD)-ARRAY['recipient_address','erased_recipient_sha256','destination_id','in_app'])
+           AND public.meeting_erasure_run(OLD.company_id,OLD.run_id)
+        THEN RETURN NEW; END IF;
+    END IF;
+    IF TG_OP='UPDATE' AND TG_TABLE_NAME='workflow_action_receipts' THEN
+        IF to_jsonb(NEW)->'result'='{"meeting_erased":true}'::jsonb
+           AND (to_jsonb(NEW)-'result') IS NOT DISTINCT FROM (to_jsonb(OLD)-'result')
+           AND public.meeting_erasure_run(OLD.company_id,OLD.run_id)
+        THEN RETURN NEW; END IF;
+    END IF;
+    IF TG_OP='UPDATE' AND TG_TABLE_NAME='workflow_action_dispatches' THEN
+        IF NEW.current_policy='{}'::jsonb AND NEW.replay_subject IS NULL
+            AND (to_jsonb(NEW)-ARRAY['current_policy','replay_subject'])
+                IS NOT DISTINCT FROM (to_jsonb(OLD)-ARRAY['current_policy','replay_subject'])
+            AND public.meeting_erasure_run(OLD.company_id,OLD.run_id)
+        THEN RETURN NEW; END IF;
+    END IF;
     -- MVCC exposes only committed foreign witnesses. This transaction's proof remains protected.
     IF TG_OP='DELETE' AND TG_TABLE_NAME IN ('workflow_action_state_witnesses','workflow_action_schedule_witnesses')
         AND (to_jsonb(OLD)->>'transaction_id')::xid8 <> pg_current_xact_id()
@@ -2650,6 +2696,13 @@ CREATE FUNCTION public.workflow_action_intent_immutable() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
+    IF TG_TABLE_NAME='workflow_action_intents' THEN
+        IF NEW.operation=jsonb_build_object('meeting_erased',true,'context',
+                jsonb_build_object('origin',OLD.operation->'context'->'origin'))
+            AND (to_jsonb(NEW)-'operation') IS NOT DISTINCT FROM (to_jsonb(OLD)-'operation')
+            AND public.meeting_erasure_run(OLD.company_id,OLD.run_id)
+        THEN RETURN NEW; END IF;
+    END IF;
     IF NEW IS DISTINCT FROM OLD THEN
         RAISE EXCEPTION 'workflow action intent is immutable' USING CONSTRAINT='workflow_guard:workflow_action_intent_immutable';
     END IF;
@@ -3122,6 +3175,12 @@ CREATE FUNCTION public.workflow_decision_fact_immutable() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
+    IF TG_TABLE_NAME='workflow_decision_comments' AND to_jsonb(NEW)->>'body'='[Meeting transcript deleted]'
+       AND (to_jsonb(NEW)-'body') IS NOT DISTINCT FROM (to_jsonb(OLD)-'body')
+       AND EXISTS(SELECT 1 FROM public.workflow_decisions AS decision
+          WHERE (decision.company_id,decision.id)=(OLD.company_id,OLD.decision_id)
+             AND public.meeting_erasure_run(decision.company_id,decision.run_id))
+    THEN RETURN NEW; END IF;
     RAISE EXCEPTION 'workflow decision facts are immutable' USING ERRCODE='23514', CONSTRAINT='workflow_guard:workflow_decision_fact_immutable';
 END $$;
 
@@ -3134,6 +3193,11 @@ CREATE FUNCTION public.workflow_decision_immutable() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
+    IF OLD.submitted_at IS NOT NULL AND NEW.feedback='' AND NEW.data='{}'::jsonb
+        AND (to_jsonb(NEW)-ARRAY['feedback','data']) IS NOT DISTINCT FROM
+           (to_jsonb(OLD)-ARRAY['feedback','data'])
+        AND public.meeting_erasure_run(OLD.company_id,OLD.run_id)
+    THEN RETURN NEW; END IF;
     -- The only transition: one submission recorded once, bumping the revision (05-D2 §5.1).
     IF OLD.submitted_at IS NULL AND NEW.submitted_at IS NOT NULL AND NEW.revision = OLD.revision + 1
         AND (to_jsonb(NEW)-ARRAY['submitted_at','submitted_by','submitted_xact','command_key','command_fingerprint','choice','feedback','data','revision'])
@@ -4727,8 +4791,11 @@ CREATE TABLE public.task_harness_runs (
     revision bigint NOT NULL,
     state text NOT NULL,
     checkpoint jsonb NOT NULL,
+    meeting_erased_at timestamptz,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT task_harness_runs_erased_payload CHECK (meeting_erased_at IS NULL OR
+        (workflow_prepared='{}'::jsonb AND checkpoint='{}'::jsonb)),
     CONSTRAINT task_harness_runs_model_owner_shape CHECK (
         num_nonnulls(model_request_id,model_generation,model_worker_id,model_attempt)=0
         OR (num_nonnulls(model_request_id,model_generation,model_worker_id,model_attempt)=4
@@ -4744,9 +4811,9 @@ CREATE TABLE public.task_harness_runs (
     CONSTRAINT task_harness_runs_checkpoint_check CHECK (((jsonb_typeof(checkpoint) = 'object'::text) AND (octet_length((checkpoint)::text) <= 2097152))),
     CONSTRAINT task_harness_runs_checkpoint_check1 CHECK ((jsonb_array_length((checkpoint -> 'reservations'::text)) <= 16)),
     CONSTRAINT task_harness_runs_checkpoint_check2 CHECK ((jsonb_array_length((checkpoint -> 'invocations'::text)) <= 64)),
-    CONSTRAINT task_harness_runs_invalid_output CHECK (((state <> 'invalid_output'::text) OR COALESCE((((checkpoint -> 'final_output'::text) = 'null'::jsonb) AND (((checkpoint -> 'identity'::text) -> 'response_contract'::text) <> 'null'::jsonb) AND (jsonb_array_length(jsonb_path_query_array(checkpoint, '$."reservations"[*]?(@."repair" != null)."repair"'::jsonpath)) = 2) AND ((((checkpoint -> 'turns'::text) -> '-1'::integer) ->> 'invalid_response'::text) = ANY (ARRAY['malformed_json'::text, 'schema_mismatch'::text, 'output_limit'::text, 'tool_call'::text]))), false))),
-    CONSTRAINT task_harness_runs_required_checkpoint_fields CHECK (COALESCE(((checkpoint ?& ARRAY['schema_version'::text, 'run_id'::text, 'identity'::text, 'revision'::text, 'state'::text, 'policy'::text, 'messages'::text, 'reservations'::text, 'turns'::text, 'invocations'::text, 'executions'::text]) AND (((checkpoint -> 'identity'::text) ->> 'harness'::text) = 'rig'::text) AND (jsonb_typeof((checkpoint -> 'messages'::text)) = 'array'::text) AND ((jsonb_array_length((checkpoint -> 'messages'::text)) >= 1) AND (jsonb_array_length((checkpoint -> 'messages'::text)) <= 81)) AND (jsonb_typeof((checkpoint -> 'turns'::text)) = 'array'::text) AND (jsonb_array_length((checkpoint -> 'turns'::text)) <= 16) AND (jsonb_typeof((checkpoint -> 'executions'::text)) = 'array'::text) AND (jsonb_array_length((checkpoint -> 'executions'::text)) <= 64)), false)),
-    CONSTRAINT task_harness_runs_response_contract CHECK (COALESCE((((checkpoint -> 'identity'::text) ? 'response_contract'::text) AND (checkpoint ? 'contract_fingerprint'::text) AND
+    CONSTRAINT task_harness_runs_invalid_output CHECK (meeting_erased_at IS NOT NULL OR ((state <> 'invalid_output'::text) OR COALESCE((((checkpoint -> 'final_output'::text) = 'null'::jsonb) AND (((checkpoint -> 'identity'::text) -> 'response_contract'::text) <> 'null'::jsonb) AND (jsonb_array_length(jsonb_path_query_array(checkpoint, '$."reservations"[*]?(@."repair" != null)."repair"'::jsonpath)) = 2) AND ((((checkpoint -> 'turns'::text) -> '-1'::integer) ->> 'invalid_response'::text) = ANY (ARRAY['malformed_json'::text, 'schema_mismatch'::text, 'output_limit'::text, 'tool_call'::text]))), false))),
+    CONSTRAINT task_harness_runs_required_checkpoint_fields CHECK (meeting_erased_at IS NOT NULL OR COALESCE(((checkpoint ?& ARRAY['schema_version'::text, 'run_id'::text, 'identity'::text, 'revision'::text, 'state'::text, 'policy'::text, 'messages'::text, 'reservations'::text, 'turns'::text, 'invocations'::text, 'executions'::text]) AND (((checkpoint -> 'identity'::text) ->> 'harness'::text) = 'rig'::text) AND (jsonb_typeof((checkpoint -> 'messages'::text)) = 'array'::text) AND ((jsonb_array_length((checkpoint -> 'messages'::text)) >= 1) AND (jsonb_array_length((checkpoint -> 'messages'::text)) <= 81)) AND (jsonb_typeof((checkpoint -> 'turns'::text)) = 'array'::text) AND (jsonb_array_length((checkpoint -> 'turns'::text)) <= 16) AND (jsonb_typeof((checkpoint -> 'executions'::text)) = 'array'::text) AND (jsonb_array_length((checkpoint -> 'executions'::text)) <= 64)), false)),
+    CONSTRAINT task_harness_runs_response_contract CHECK (meeting_erased_at IS NOT NULL OR COALESCE((((checkpoint -> 'identity'::text) ? 'response_contract'::text) AND (checkpoint ? 'contract_fingerprint'::text) AND
 CASE
     WHEN (((checkpoint -> 'identity'::text) -> 'response_contract'::text) = 'null'::jsonb) THEN ((checkpoint -> 'contract_fingerprint'::text) = 'null'::jsonb)
     ELSE (((((checkpoint -> 'identity'::text) -> 'response_contract'::text) ->> 'version'::text) = '1'::text) AND ((((checkpoint -> 'identity'::text) -> 'response_contract'::text) ->> 'format'::text) = 'json_schema'::text) AND (length((checkpoint ->> 'contract_fingerprint'::text)) = 64) AND
@@ -4806,6 +4873,7 @@ CREATE TABLE public.threads (
     channel_id uuid,
     principal_id uuid,
     subject text NOT NULL,
+    workflow_producer_run_id uuid,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     CONSTRAINT threads_address_target_check CHECK (num_nonnulls(channel_id, principal_id) = 1)
@@ -5965,10 +6033,14 @@ CREATE TABLE public.workflow_message_destinations (
     delivery_id uuid,
     principal_id uuid,
     recipient_address text,
+    erased_recipient_sha256 text CHECK (erased_recipient_sha256 ~ '^[0-9a-f]{64}$'),
+    CONSTRAINT workflow_message_destinations_erased_recipient_check CHECK (erased_recipient_sha256 IS NULL OR
+      (delivery_id IS NOT NULL AND (recipient_address IS NULL OR
+          erased_recipient_sha256=encode(sha256(convert_to(recipient_address,'UTF8')),'hex')))),
     created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     in_app boolean GENERATED ALWAYS AS ((delivery_id IS NULL)) STORED,
     CONSTRAINT workflow_message_destinations_address_target_check CHECK (num_nonnulls(channel_id, target_principal_id) = 1),
-    CONSTRAINT workflow_message_destinations_check CHECK ((((kind = 'channel'::text) AND (delivery_id IS NULL) AND (principal_id IS NULL) AND (recipient_address IS NULL)) OR ((kind = 'user'::text) AND (principal_id IS NOT NULL) AND ((delivery_id IS NULL) = (recipient_address IS NULL))) OR ((kind = 'reply'::text) AND (principal_id IS NULL) AND ((recipient_address IS NULL) OR (delivery_id IS NOT NULL))))),
+    CONSTRAINT workflow_message_destinations_check CHECK ((((kind = 'channel'::text) AND (delivery_id IS NULL) AND (principal_id IS NULL) AND (recipient_address IS NULL)) OR ((kind = 'user'::text) AND (principal_id IS NOT NULL) AND ((delivery_id IS NULL) = (recipient_address IS NULL AND erased_recipient_sha256 IS NULL))) OR ((kind = 'reply'::text) AND (principal_id IS NULL) AND ((recipient_address IS NULL) OR (delivery_id IS NOT NULL))))),
     CONSTRAINT workflow_message_destinations_kind_check CHECK ((kind = ANY (ARRAY['channel'::text, 'user'::text, 'reply'::text]))),
     CONSTRAINT workflow_message_destinations_ordinal_check CHECK (((ordinal >= 0) AND (ordinal <= 19))),
     CONSTRAINT workflow_message_destinations_target_check CHECK ((((kind = 'channel'::text) AND (destination_channel_id = channel_id) AND (destination_user_id IS NULL) AND (replied_message_id IS NULL)) OR ((kind = 'user'::text) AND (destination_user_id IS NOT NULL) AND (destination_channel_id IS NULL) AND (replied_message_id IS NULL)) OR ((kind = 'reply'::text) AND (replied_message_id IS NOT NULL) AND (destination_channel_id IS NULL) AND (destination_user_id IS NULL)))),
@@ -12223,6 +12295,7 @@ CREATE TRIGGER guard_workflow_token_proposal BEFORE INSERT ON public.workflow_de
 CREATE FUNCTION public.guard_harness_token_pause() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE prior public.workflow_decisions%ROWTYPE; next_decision public.workflow_decisions%ROWTYPE;
 BEGIN
+    IF NEW.meeting_erased_at IS NOT NULL THEN RETURN NEW; END IF;
     IF TG_OP='INSERT' THEN
         IF NEW.model_blocked_decision IS NOT NULL THEN
             RAISE EXCEPTION 'new checkpoint cannot inherit token approval' USING ERRCODE='23514';
@@ -12322,6 +12395,7 @@ CREATE TRIGGER guard_harness_token_admission BEFORE UPDATE OF model_request_id O
 CREATE FUNCTION public.guard_harness_workflow_progression() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE progresses boolean;
 BEGIN
+    IF NEW.meeting_erased_at IS NOT NULL THEN RETURN NEW; END IF;
     progresses = jsonb_array_length(NEW.checkpoint->'invocations')>jsonb_array_length(OLD.checkpoint->'invocations')
         OR NEW.checkpoint->'final_output' IS DISTINCT FROM OLD.checkpoint->'final_output'
         OR NEW.checkpoint->'tool_catalogue_fingerprint' IS DISTINCT FROM OLD.checkpoint->'tool_catalogue_fingerprint';
@@ -12372,6 +12446,11 @@ CREATE TABLE public.workflow_history_snapshots (
 
 CREATE FUNCTION public.guard_workflow_run_snapshot() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+    IF NEW.input='{}'::jsonb AND NEW.params='{}'::jsonb
+       AND (to_jsonb(NEW)-ARRAY['input','params','revision']) IS NOT DISTINCT FROM
+           (to_jsonb(OLD)-ARRAY['input','params','revision'])
+       AND public.meeting_erasure_run(OLD.company_id,OLD.id)
+    THEN RETURN NEW; END IF;
     IF (to_jsonb(NEW) - ARRAY['state','waiting_reason','terminal_execution_id',
         'terminal_wakeup_sequence','revision','finished_at','content_level','content_exact']) IS DISTINCT FROM
        (to_jsonb(OLD) - ARRAY['state','waiting_reason','terminal_execution_id',
@@ -14332,6 +14411,11 @@ BEGIN
         WHERE owner.delivery_id IS DISTINCT FROM NEW.id)
     THEN RAISE EXCEPTION 'channel canonical message requires its exact delivery receipt' USING ERRCODE='23514'; END IF;
     IF TG_OP='INSERT' THEN RETURN NEW; END IF;
+    IF NEW.external_destination IS NULL AND NEW.last_error_detail IS NULL
+        AND (to_jsonb(NEW)-ARRAY['external_destination','last_error_detail'])
+            IS NOT DISTINCT FROM (to_jsonb(OLD)-ARRAY['external_destination','last_error_detail'])
+        AND public.meeting_erasure_delivery(OLD.company_id,OLD.id)
+    THEN RETURN NEW; END IF;
     IF public.workflow_delivery_origin(OLD.company_id,OLD.id) IS NOT NULL THEN
         IF (to_jsonb(NEW)-ARRAY['status','attempt_count','max_attempts','available_at','last_error_class','last_error_detail','execution_id',
             'owner_worker_id','locked_at','lock_expires_at','delivered_at','updated_at','cancellation_requested_at','cancellation_reason',
@@ -14350,6 +14434,12 @@ CREATE TRIGGER workflow_owned_delivery_intent BEFORE INSERT OR UPDATE OR DELETE 
 CREATE FUNCTION public.guard_owned_delivery_part() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE owned boolean;
 BEGIN
+    IF TG_OP='UPDATE' THEN
+        IF NEW.payload=jsonb_build_object('transport',OLD.payload->'transport','version',OLD.payload->'version')
+            AND (to_jsonb(NEW)-'payload') IS NOT DISTINCT FROM (to_jsonb(OLD)-'payload')
+            AND public.meeting_erasure_delivery(OLD.company_id,OLD.delivery_id)
+        THEN RETURN NEW; END IF;
+    END IF;
     IF TG_OP='INSERT' THEN
         PERFORM public.lock_delivery_publication_boundary(NULL,NULL,NEW.company_id,NEW.delivery_id);
         IF public.workflow_delivery_origin(NEW.company_id,NEW.delivery_id) IS NOT NULL THEN
@@ -14384,6 +14474,13 @@ CREATE TRIGGER workflow_owned_delivery_part BEFORE INSERT OR UPDATE OR DELETE ON
 
 CREATE FUNCTION public.guard_channel_reply_message() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+    IF NEW.subject='' AND NEW.clean_text_body='[Meeting transcript deleted]'
+       AND NEW.attachments IS NULL AND NEW.structured_response IS NULL AND NEW.interactive_prompt IS NULL
+       AND (to_jsonb(NEW)-ARRAY['subject','clean_text_body','attachments','structured_response','interactive_prompt'])
+        IS NOT DISTINCT FROM
+           (to_jsonb(OLD)-ARRAY['subject','clean_text_body','attachments','structured_response','interactive_prompt'])
+       AND public.meeting_erasure_message(OLD.company_id,OLD.id)
+    THEN RETURN NEW; END IF;
     IF NEW IS DISTINCT FROM OLD AND EXISTS(SELECT 1 FROM public.workflow_channel_message_owner(OLD.company_id,OLD.id))
     THEN RAISE EXCEPTION 'published channel message content is immutable' USING ERRCODE='23514'; END IF;
     RETURN NEW;
@@ -14397,6 +14494,16 @@ BEGIN
     IF TG_OP<>'INSERT' THEN original_company:=OLD.company_id; original_message:=OLD.message_id; END IF;
     IF TG_OP<>'DELETE' THEN replacement_company:=NEW.company_id; replacement_message:=NEW.message_id; END IF;
     PERFORM public.lock_message_publication_boundary(original_company,original_message,replacement_company,replacement_message);
+    IF TG_TABLE_NAME='email_message_metadata' AND TG_OP='UPDATE' THEN
+        IF NEW.raw_text_body IS NULL AND NEW.raw_html_body IS NULL
+            AND (to_jsonb(NEW)-ARRAY['raw_text_body','raw_html_body'])
+                IS NOT DISTINCT FROM (to_jsonb(OLD)-ARRAY['raw_text_body','raw_html_body'])
+            AND public.meeting_erasure_message(original_company,original_message)
+        THEN RETURN NEW; END IF;
+    END IF;
+    IF TG_TABLE_NAME='message_participants' AND TG_OP='DELETE'
+        AND public.meeting_erasure_message(original_company,original_message)
+    THEN RETURN OLD; END IF;
     IF EXISTS(SELECT 1 FROM public.workflow_channel_message_owner(original_company,original_message))
         OR EXISTS(SELECT 1 FROM public.workflow_channel_message_owner(replacement_company,replacement_message))
     THEN RAISE EXCEPTION 'published channel message association and metadata are immutable' USING ERRCODE='23514'; END IF;
@@ -15407,6 +15514,9 @@ $$;
 CREATE FUNCTION public.agent_history_expiry_allowed(exchange public.agent_history_exchanges)
 RETURNS boolean LANGUAGE plpgsql VOLATILE AS $$
 BEGIN
+    IF exchange.state IN ('completed','failed','cancelled')
+       AND public.meeting_erasure_run(exchange.company_id,exchange.run_id)
+    THEN RETURN true; END IF;
     -- A direct UPDATE already owns the exchange tuple; never wait in reverse lock order.
     PERFORM 1 FROM public.companies WHERE id=exchange.company_id FOR NO KEY UPDATE NOWAIT;
     PERFORM 1 FROM public.workflow_runs WHERE company_id=exchange.company_id AND id=exchange.run_id FOR SHARE NOWAIT;
@@ -15519,6 +15629,10 @@ RETURNS boolean LANGUAGE sql VOLATILE AS $$
         WHERE checkpoint.company_id=exchange.company_id AND checkpoint.id=exchange.checkpoint_id
             AND checkpoint.task_id=exchange.job_id AND checkpoint.workflow_run_id=exchange.run_id
             AND checkpoint.workflow_execution_id=exchange.execution_id AND checkpoint.agent_id=exchange.agent_id
+            AND (checkpoint.state='completed')=(exchange.state='completed')
+            AND (checkpoint.state<>'invalid_output' OR exchange.state IN ('failed','cancelled'))
+            AND ((checkpoint.meeting_erased_at IS NOT NULL AND NOT exchange.payload_retained)
+              OR (checkpoint.meeting_erased_at IS NULL
             AND checkpoint.workflow_prepared->>'version'='13'
             AND ((exchange.payload_retained AND checkpoint.workflow_prepared=exchange.frozen_preparation)
                 OR (NOT exchange.payload_retained AND exchange.preparation_digest=sha256(convert_to(checkpoint.workflow_prepared::text,'UTF8'))))
@@ -15532,12 +15646,10 @@ RETURNS boolean LANGUAGE sql VOLATILE AS $$
             AND checkpoint.checkpoint->'identity'->'response_contract'=exchange.provenance->'output_contract'
             AND checkpoint.checkpoint->'identity'->>'provider'=exchange.provenance->'model'->>'provider'
             AND checkpoint.checkpoint->'identity'->>'model'=exchange.provenance->'model'->>'model'
-            AND (checkpoint.state='completed')=(exchange.state='completed')
-            AND (checkpoint.state<>'invalid_output' OR exchange.state IN ('failed','cancelled'))
             AND (exchange.state<>'completed' OR (
                 checkpoint.checkpoint->'final_output'->'structured'->'contract'=exchange.provenance->'output_contract'
                 AND ((exchange.payload_retained AND exchange.output=(checkpoint.checkpoint->'final_output'->'structured'->>'body')::jsonb)
-                    OR (NOT exchange.payload_retained AND exchange.output_digest=sha256(convert_to(((checkpoint.checkpoint->'final_output'->'structured'->>'body')::jsonb)::text,'UTF8'))))))
+                    OR (NOT exchange.payload_retained AND exchange.output_digest=sha256(convert_to(((checkpoint.checkpoint->'final_output'->'structured'->>'body')::jsonb)::text,'UTF8'))))))))
     ) END
 $$;
 
@@ -15892,6 +16004,15 @@ DECLARE related public.agent_history_exchanges;
         proof text;
 BEGIN
     IF TG_TABLE_NAME='task_harness_runs' THEN
+        IF NEW.meeting_erased_at IS NOT NULL THEN
+            IF EXISTS (
+                SELECT 1 FROM public.agent_history_exchanges AS exchange
+                WHERE (exchange.company_id,exchange.checkpoint_id)=(NEW.company_id,NEW.id)
+                    AND NOT public.agent_history_checkpoint_matches(exchange)
+            ) THEN RAISE EXCEPTION 'checkpoint retirement requires retired exchange payload'
+                USING ERRCODE='23514'; END IF;
+            RETURN NULL;
+        END IF;
         proof:=NEW.workflow_prepared->>'history_exchange';
         IF proof IS NULL THEN
             IF NEW.checkpoint->'seed' IS DISTINCT FROM '[]'::jsonb THEN
@@ -23086,6 +23207,10 @@ CREATE TABLE public.workflow_channel_call_results (
 );
 CREATE FUNCTION public.guard_workflow_channel_call_result() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+    IF NEW.result=(CASE WHEN OLD.closure='error' THEN '{"error":"meeting_erased"}'::jsonb ELSE '{}'::jsonb END)
+        AND (to_jsonb(NEW)-'result') IS NOT DISTINCT FROM (to_jsonb(OLD)-'result')
+        AND public.meeting_erasure_run(OLD.company_id,OLD.run_id)
+    THEN RETURN NEW; END IF;
     RAISE EXCEPTION 'a disclosed channel call result is immutable' USING ERRCODE='23514',
         CONSTRAINT='workflow_channel_call_result_immutable';
 END $$;
@@ -25287,3 +25412,1163 @@ END $$;
 CREATE TRIGGER layer_skills_guard_write
     BEFORE INSERT OR UPDATE ON public.layer_skills
     FOR EACH ROW EXECUTE FUNCTION public.guard_layer_skill_write();
+
+-- Meeting capture. Session rows fence processing; jobs, provider keys and private-object
+-- reservations live until reconciliation has settled every effect for that session.
+CREATE TABLE public.company_meeting_settings (
+    company_id uuid PRIMARY KEY REFERENCES public.companies(id) ON DELETE CASCADE,
+    enabled boolean NOT NULL DEFAULT false,
+    remote_enabled boolean NOT NULL DEFAULT false,
+    in_person_enabled boolean NOT NULL DEFAULT false,
+    remote_capture_epoch bigint NOT NULL DEFAULT 1 CHECK (remote_capture_epoch>0),
+    in_person_capture_epoch bigint NOT NULL DEFAULT 1 CHECK (in_person_capture_epoch>0),
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    provider_account_id uuid UNIQUE,
+    provider_kind text CHECK (provider_kind IN ('recall', 'self_hosted')),
+    encrypted_provider_api_key text,
+    encrypted_webhook_secret text,
+    default_bot_display_name text NOT NULL DEFAULT 'Meeting Recorder (OpenBots)',
+    max_concurrent_meetings integer NOT NULL DEFAULT 1 CHECK (max_concurrent_meetings BETWEEN 1 AND 100),
+    max_meeting_duration_minutes integer NOT NULL DEFAULT 60 CHECK (max_meeting_duration_minutes BETWEEN 1 AND 240),
+    transcript_retention_days integer NOT NULL DEFAULT 90 CHECK (transcript_retention_days BETWEEN 1 AND 3650),
+    last_media_claim_at timestamptz,
+    encrypted_calendar_replay_key text CHECK (encrypted_calendar_replay_key LIKE 'enc:v2:%'),
+    allow_audio_retention boolean NOT NULL DEFAULT false,
+    CONSTRAINT meeting_settings_sources_check CHECK (enabled OR NOT (remote_enabled OR in_person_enabled)),
+    CONSTRAINT meeting_settings_account_key UNIQUE (company_id, provider_account_id),
+    CONSTRAINT meeting_settings_visible_name CHECK (length(btrim(default_bot_display_name)) BETWEEN 1 AND 100),
+    CONSTRAINT meeting_settings_provider_slots CHECK (
+        (provider_account_id IS NULL AND provider_kind IS NULL AND encrypted_provider_api_key IS NULL
+            AND encrypted_webhook_secret IS NULL AND NOT remote_enabled)
+        OR (provider_account_id IS NOT NULL AND provider_kind IS NOT NULL
+            AND encrypted_provider_api_key IS NOT NULL AND encrypted_webhook_secret IS NOT NULL)
+    )
+);
+
+CREATE TABLE public.meeting_sessions (
+    id uuid PRIMARY KEY,
+    company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
+    requested_by_user_id uuid REFERENCES public.users(id),
+    source text NOT NULL,
+    meeting_title text,
+    consent_confirmed_at timestamptz NOT NULL,
+    consent_confirmed_by_user_id uuid REFERENCES public.users(id),
+    visibility text NOT NULL,
+    access_level smallint NOT NULL CHECK (access_level BETWEEN 0 AND 9),
+    channel_id uuid,
+    thread_id uuid,
+    platform text CHECK (platform IN ('zoom', 'google_meet', 'microsoft_teams')),
+    encrypted_join_url text,
+    scheduled_start_at timestamptz,
+    provider_account_id uuid,
+    provider_request_id uuid,
+    provider_session_id uuid,
+    provider_event_at timestamptz,
+    provider_capture_ended_at timestamptz,
+    provider_noncreation_at timestamptz,
+    provider_dispatched_at timestamptz,
+    capture_deadline_at timestamptz,
+    capture_reserved_at timestamptz,
+    capture_source_epoch bigint NOT NULL DEFAULT 1 CHECK (capture_source_epoch>0),
+    status text NOT NULL,
+    generation bigint NOT NULL DEFAULT 1 CHECK (generation > 0),
+    duration_seconds integer CHECK (duration_seconds >= 0),
+    failure_reason text CHECK (failure_reason ~ '^[a-z0-9_]{1,64}$'),
+    manifest_id uuid,
+    erasure_reap_after timestamptz,
+    deletion_requested_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    terminal_at timestamptz,
+    CONSTRAINT meeting_sessions_scope_key UNIQUE (company_id, id),
+    CONSTRAINT meeting_sessions_source_key UNIQUE (company_id, id, source),
+    CONSTRAINT meeting_sessions_channel_fk FOREIGN KEY (company_id, channel_id)
+        REFERENCES public.channels(company_id, id) DEFERRABLE INITIALLY DEFERRED,
+    CONSTRAINT meeting_sessions_thread_fk FOREIGN KEY (company_id, channel_id, thread_id)
+        REFERENCES public.threads(company_id, channel_id, id) DEFERRABLE INITIALLY DEFERRED,
+    CONSTRAINT meeting_sessions_provider_fk FOREIGN KEY (company_id, provider_account_id)
+        REFERENCES public.company_meeting_settings(company_id, provider_account_id) DEFERRABLE INITIALLY DEFERRED,
+    CONSTRAINT meeting_sessions_scope_check CHECK (
+        (visibility = 'private_requester' AND channel_id IS NULL AND thread_id IS NULL)
+        OR (visibility = 'channel_shared' AND channel_id IS NOT NULL)
+    ),
+    CONSTRAINT meeting_sessions_consent_check CHECK (
+        (status = 'deleted' AND requested_by_user_id IS NULL AND consent_confirmed_by_user_id IS NULL
+            AND meeting_title IS NULL)
+        OR (status <> 'deleted' AND requested_by_user_id IS NOT NULL
+            AND consent_confirmed_by_user_id IS NOT NULL AND meeting_title IS NOT NULL
+            AND length(btrim(meeting_title)) BETWEEN 1 AND 512 AND consent_confirmed_at <= created_at)
+    ),
+    CONSTRAINT meeting_sessions_source_check CHECK (
+        (source = 'remote_bot' AND platform IS NOT NULL AND
+            ((status = 'deleted' AND encrypted_join_url IS NULL)
+                OR (status <> 'deleted' AND encrypted_join_url IS NOT NULL)))
+        OR (source = 'in_person' AND platform IS NULL AND encrypted_join_url IS NULL
+            AND scheduled_start_at IS NULL AND provider_session_id IS NULL
+            AND provider_account_id IS NULL AND provider_request_id IS NULL
+            AND provider_dispatched_at IS NULL AND provider_event_at IS NULL)
+    ),
+    CONSTRAINT meeting_sessions_provider_binding_check CHECK (
+        ((provider_account_id IS NULL AND provider_request_id IS NULL
+             AND provider_session_id IS NULL AND provider_dispatched_at IS NULL)
+         OR (provider_account_id IS NOT NULL AND provider_request_id IS NOT NULL
+             AND provider_dispatched_at IS NOT NULL))
+        AND (source <> 'remote_bot' OR status NOT IN
+            ('dispatching', 'waiting_room', 'in_call', 'transcribing', 'completed', 'denied_permission')
+            OR provider_request_id IS NOT NULL)
+        AND (source <> 'remote_bot' OR status NOT IN
+            ('waiting_room', 'in_call', 'transcribing', 'completed', 'denied_permission')
+            OR provider_session_id IS NOT NULL)
+    ),
+    CONSTRAINT meeting_sessions_noncreation_check CHECK (provider_noncreation_at IS NULL OR
+        (provider_session_id IS NULL AND capture_reserved_at IS NULL
+            AND (status = 'deleted' OR (provider_request_id IS NOT NULL
+                AND (status IN ('failed','cancelled') OR deletion_requested_at IS NOT NULL))))),
+    CONSTRAINT meeting_sessions_status_check CHECK (
+        status IN ('transcribing', 'completed', 'cancelled', 'failed', 'deleted')
+        OR (source = 'remote_bot' AND status IN
+            ('scheduled', 'dispatching', 'waiting_room', 'in_call', 'denied_permission'))
+        OR (source = 'in_person' AND status = 'recording')
+    ),
+    CONSTRAINT meeting_sessions_terminal_time_check CHECK (
+        (status IN ('completed','denied_permission','cancelled','failed','deleted')) = (terminal_at IS NOT NULL)
+    ),
+    CONSTRAINT meeting_sessions_manifest_check CHECK ((status = 'completed') = (manifest_id IS NOT NULL)),
+    CONSTRAINT meeting_sessions_deleted_fence_check CHECK (
+        status <> 'deleted' OR (deletion_requested_at IS NOT NULL AND capture_reserved_at IS NULL
+            AND provider_account_id IS NULL AND channel_id IS NULL AND thread_id IS NULL)
+    )
+);
+
+CREATE UNIQUE INDEX meeting_sessions_provider_handle_uidx ON public.meeting_sessions (provider_account_id, provider_session_id)
+    WHERE provider_session_id IS NOT NULL;
+CREATE UNIQUE INDEX meeting_sessions_provider_request_uidx ON public.meeting_sessions (provider_account_id, provider_request_id)
+    WHERE provider_request_id IS NOT NULL;
+CREATE INDEX meeting_sessions_browser_idx ON public.meeting_sessions (company_id,updated_at DESC,id DESC)
+    WHERE deletion_requested_at IS NULL;
+
+CREATE INDEX meeting_sessions_due_idx ON public.meeting_sessions (scheduled_start_at, id)
+    WHERE status = 'scheduled' AND deletion_requested_at IS NULL;
+CREATE INDEX meeting_sessions_provider_reconcile_idx ON public.meeting_sessions (capture_deadline_at, id)
+    WHERE status IN ('dispatching','waiting_room','in_call') AND deletion_requested_at IS NULL;
+CREATE INDEX meeting_sessions_requester_idx ON public.meeting_sessions (requested_by_user_id) WHERE requested_by_user_id IS NOT NULL;
+CREATE INDEX meeting_sessions_consent_user_idx ON public.meeting_sessions (consent_confirmed_by_user_id) WHERE consent_confirmed_by_user_id IS NOT NULL;
+
+CREATE TABLE public.meeting_objects (
+    id uuid PRIMARY KEY,
+    company_id uuid NOT NULL,
+    meeting_session_id uuid NOT NULL,
+    generation bigint NOT NULL CHECK (generation > 0),
+    object_key text NOT NULL CHECK (length(object_key) BETWEEN 1 AND 512),
+    kind text NOT NULL CHECK (kind IN ('audio_chunk','transcript_json','transcript_markdown','retained_audio')),
+    byte_len bigint NOT NULL CHECK (byte_len > 0),
+    sha256 bytea NOT NULL CHECK (octet_length(sha256) = 32),
+    write_attempt uuid NOT NULL,
+    write_deadline_at timestamptz NOT NULL,
+    write_settled_at timestamptz,
+    encrypted_upload_session text,
+    export_manifest_id uuid,
+    content_type text CHECK (octet_length(content_type) BETWEEN 1 AND 100),
+    CHECK (export_manifest_id IS NULL OR (kind<>'audio_chunk' AND content_type IS NOT NULL)),
+    CHECK (encrypted_upload_session IS NULL OR
+        ((kind='audio_chunk' OR export_manifest_id IS NOT NULL) AND state='reserved' AND write_settled_at IS NULL)),
+    state text NOT NULL DEFAULT 'reserved' CHECK (state IN ('reserved','verified','purge_due','purged')),
+    erasure_attempts integer NOT NULL DEFAULT 0 CHECK (erasure_attempts BETWEEN 0 AND 16),
+    erasure_available_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    CONSTRAINT meeting_objects_key_scope CHECK (
+        starts_with(object_key, 'meetings/' || company_id || '/' || meeting_session_id || '/')
+    ),
+    CONSTRAINT meeting_objects_session_fk FOREIGN KEY (company_id, meeting_session_id)
+        REFERENCES public.meeting_sessions(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT meeting_objects_attempt_key UNIQUE (company_id, meeting_session_id, object_key, write_attempt),
+    CONSTRAINT meeting_objects_scope_key UNIQUE (company_id, meeting_session_id, id)
+);
+CREATE INDEX meeting_objects_unsettled_idx ON public.meeting_objects (company_id, meeting_session_id, write_deadline_at, id)
+    WHERE state <> 'purged';
+
+CREATE TABLE public.meeting_audio_chunks (
+    meeting_session_id uuid NOT NULL,
+    seq integer NOT NULL CHECK (seq >= 0 AND seq < 4096),
+    company_id uuid NOT NULL,
+    source text NOT NULL DEFAULT 'in_person' CHECK (source = 'in_person'),
+    sha256 bytea NOT NULL CHECK (octet_length(sha256) = 32),
+    byte_len integer NOT NULL CHECK (byte_len BETWEEN 1 AND 1048576),
+    write_state text NOT NULL CHECK (write_state IN ('reserved','verified','purge_due','purged')),
+    object_attempt_id uuid,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (meeting_session_id, seq),
+    CONSTRAINT meeting_audio_chunk_session_fk FOREIGN KEY (company_id, meeting_session_id, source)
+        REFERENCES public.meeting_sessions(company_id, id, source) ON DELETE CASCADE,
+    CONSTRAINT meeting_audio_chunk_attempt_fk FOREIGN KEY (company_id, meeting_session_id, object_attempt_id)
+        REFERENCES public.meeting_objects(company_id, meeting_session_id, id) DEFERRABLE INITIALLY DEFERRED
+);
+
+CREATE TABLE public.meeting_manifests (
+    id uuid PRIMARY KEY,
+    company_id uuid NOT NULL,
+    meeting_session_id uuid NOT NULL,
+    generation bigint NOT NULL CHECK (generation > 0),
+    summary jsonb CHECK (jsonb_typeof(summary)='object' AND octet_length(summary::text)<=131072),
+    export_execution uuid,
+    export_state text NOT NULL DEFAULT 'committed' CHECK (export_state IN ('candidate','superseded','committed')),
+    CHECK (export_state='committed' OR (summary IS NOT NULL AND export_execution IS NOT NULL)),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    CONSTRAINT meeting_manifests_session_fk FOREIGN KEY (company_id, meeting_session_id)
+        REFERENCES public.meeting_sessions(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT meeting_manifests_scope_key UNIQUE (company_id, meeting_session_id, id)
+);
+
+CREATE UNIQUE INDEX meeting_manifest_candidate ON public.meeting_manifests(company_id,meeting_session_id,generation)
+    WHERE export_state='candidate';
+ALTER TABLE public.meeting_objects ADD CONSTRAINT meeting_object_export_manifest_fk
+    FOREIGN KEY (company_id,meeting_session_id,export_manifest_id)
+    REFERENCES public.meeting_manifests(company_id,meeting_session_id,id) DEFERRABLE INITIALLY DEFERRED;
+
+CREATE TABLE public.meeting_manifest_entries (
+    company_id uuid NOT NULL,
+    meeting_session_id uuid NOT NULL,
+    manifest_id uuid NOT NULL,
+    object_attempt_id uuid NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('transcript_json','transcript_markdown','retained_audio')),
+    PRIMARY KEY (manifest_id, kind),
+    FOREIGN KEY (company_id, meeting_session_id, manifest_id)
+        REFERENCES public.meeting_manifests(company_id, meeting_session_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (company_id, meeting_session_id, object_attempt_id)
+        REFERENCES public.meeting_objects(company_id, meeting_session_id, id) DEFERRABLE INITIALLY DEFERRED
+);
+
+ALTER TABLE public.meeting_sessions ADD CONSTRAINT meeting_sessions_manifest_fk
+    FOREIGN KEY (company_id, id, manifest_id)
+    REFERENCES public.meeting_manifests(company_id, meeting_session_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+-- Request keys are scoped to a requester. The source and consent fields live on its session.
+CREATE TABLE public.meeting_admission_receipts (
+    company_id uuid NOT NULL,
+    requester uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+    operation_key uuid NOT NULL,
+    request_sha256 bytea NOT NULL CHECK (octet_length(request_sha256)=32),
+    meeting_session_id uuid NOT NULL,
+    PRIMARY KEY (company_id, requester, operation_key),
+    FOREIGN KEY (company_id, meeting_session_id)
+        REFERENCES public.meeting_sessions(company_id, id) ON DELETE CASCADE
+);
+
+CREATE TABLE public.meeting_join_confirmations (
+    id uuid PRIMARY KEY,
+    company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
+    actor_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+    operation_key uuid NOT NULL,
+    channel_id uuid,
+    thread_id uuid,
+    access_level smallint NOT NULL CHECK (access_level BETWEEN 0 AND 9),
+    request_sha256 bytea NOT NULL CHECK (octet_length(request_sha256)=32),
+    encrypted_join_url text,
+    consumed_at timestamptz,
+    expires_at timestamptz NOT NULL,
+    UNIQUE (company_id, actor_id, operation_key),
+    FOREIGN KEY (company_id, channel_id) REFERENCES public.channels(company_id,id) ON DELETE CASCADE,
+    FOREIGN KEY (company_id, channel_id, thread_id) REFERENCES public.threads(company_id,channel_id,id) ON DELETE CASCADE,
+    CHECK (thread_id IS NULL OR channel_id IS NOT NULL),
+    CHECK (consumed_at IS NULL OR encrypted_join_url IS NULL)
+);
+CREATE INDEX meeting_join_confirmations_expiry_idx ON public.meeting_join_confirmations(expires_at,id)
+    WHERE encrypted_join_url IS NOT NULL;
+
+CREATE TABLE public.meeting_recordings (
+    company_id uuid NOT NULL,
+    meeting_session_id uuid NOT NULL,
+    source text NOT NULL DEFAULT 'in_person' CHECK (source='in_person'),
+    mode text NOT NULL CHECK (mode IN ('microphone','file')),
+    expected_file_bytes bigint CHECK (expected_file_bytes BETWEEN 1 AND 24900000),
+    verified_bytes bigint NOT NULL DEFAULT 0 CHECK (verified_bytes BETWEEN 0 AND 24900000),
+    next_seq integer NOT NULL DEFAULT 0 CHECK (next_seq BETWEEN 0 AND 4096),
+    started_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    last_verified_at timestamptz,
+    mime text CHECK (mime IN ('audio/webm','audio/mp4','audio/mpeg','audio/wav','audio/ogg')),
+    partial boolean NOT NULL DEFAULT false,
+    finish_requested_at timestamptz,
+    capture_sha256 bytea CHECK (octet_length(capture_sha256)=32),
+    inspected_duration_ms bigint CHECK (inspected_duration_ms > 0),
+    stt_destination_sha256 bytea CHECK (octet_length(stt_destination_sha256)=32),
+    sealed_at timestamptz,
+    PRIMARY KEY (company_id,meeting_session_id),
+    FOREIGN KEY (company_id,meeting_session_id,source)
+        REFERENCES public.meeting_sessions(company_id,id,source) ON DELETE CASCADE,
+    CHECK ((mode='file')=(expected_file_bytes IS NOT NULL)),
+    CHECK (expected_file_bytes IS NULL OR verified_bytes <= expected_file_bytes),
+    CHECK ((next_seq=0)=(verified_bytes=0)),
+    CHECK ((finish_requested_at IS NULL)=(capture_sha256 IS NULL)),
+    CHECK (sealed_at IS NULL OR
+        (finish_requested_at IS NOT NULL AND next_seq > 0 AND mime IS NOT NULL
+            AND (mode='microphone' OR
+                (verified_bytes=expected_file_bytes AND inspected_duration_ms IS NOT NULL AND stt_destination_sha256 IS NOT NULL))))
+);
+CREATE INDEX meeting_recordings_sweep_idx ON public.meeting_recordings(COALESCE(last_verified_at,started_at),meeting_session_id)
+    WHERE finish_requested_at IS NULL;
+
+CREATE FUNCTION public.meeting_capture_digest(company uuid, session uuid) RETURNS bytea
+LANGUAGE sql STABLE SET search_path = pg_catalog, public AS $$
+    SELECT sha256(convert_to(string_agg(chunk.seq || ':' || chunk.object_attempt_id || ':'
+        || chunk.byte_len || ':' || encode(chunk.sha256,'hex'), ',' ORDER BY chunk.seq),'UTF8'))
+    FROM public.meeting_audio_chunks AS chunk
+    WHERE (chunk.company_id,chunk.meeting_session_id)=(company,session)
+$$;
+
+CREATE FUNCTION public.guard_meeting_capture_facts() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+DECLARE
+    allow_purge boolean;
+BEGIN
+    IF OLD.finish_requested_at IS NULL THEN
+        IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+        RETURN NEW;
+    END IF;
+    SELECT session.deletion_requested_at IS NOT NULL OR session.status='deleted' INTO allow_purge
+        FROM public.meeting_sessions AS session
+        WHERE (session.company_id,session.id)=(OLD.company_id,OLD.meeting_session_id);
+    IF TG_OP='DELETE' AND coalesce(allow_purge,true) THEN RETURN OLD; END IF;
+    IF TG_OP='UPDATE' AND (
+        (NEW.company_id,NEW.meeting_session_id,NEW.source,NEW.mode,NEW.expected_file_bytes,NEW.verified_bytes,
+         NEW.next_seq,NEW.started_at,NEW.last_verified_at,NEW.mime,NEW.partial,NEW.finish_requested_at,NEW.capture_sha256)
+        IS NOT DISTINCT FROM
+        (OLD.company_id,OLD.meeting_session_id,OLD.source,OLD.mode,OLD.expected_file_bytes,OLD.verified_bytes,
+         OLD.next_seq,OLD.started_at,OLD.last_verified_at,OLD.mime,OLD.partial,OLD.finish_requested_at,OLD.capture_sha256)
+        AND (OLD.sealed_at IS NULL OR (NEW.sealed_at,NEW.inspected_duration_ms,NEW.stt_destination_sha256)
+            IS NOT DISTINCT FROM (OLD.sealed_at,OLD.inspected_duration_ms,OLD.stt_destination_sha256))
+        AND (OLD.stt_destination_sha256 IS NULL OR NEW.stt_destination_sha256 IS NOT DISTINCT FROM OLD.stt_destination_sha256)
+        AND (OLD.inspected_duration_ms IS NULL OR NEW.inspected_duration_ms IS NOT DISTINCT FROM OLD.inspected_duration_ms)
+    ) THEN RETURN NEW; END IF;
+    RAISE EXCEPTION 'meeting capture facts are immutable' USING ERRCODE='23514',CONSTRAINT='meeting_capture_facts_immutable';
+END $$;
+CREATE TRIGGER meeting_capture_facts_immutable BEFORE UPDATE OR DELETE ON public.meeting_recordings
+    FOR EACH ROW EXECUTE FUNCTION public.guard_meeting_capture_facts();
+
+CREATE FUNCTION public.guard_meeting_capture_ledger() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+DECLARE
+    company uuid;
+    meeting uuid;
+    protected boolean;
+    allow_purge boolean;
+BEGIN
+    IF TG_OP='INSERT' THEN
+        company := NEW.company_id;
+        meeting := NEW.meeting_session_id;
+    ELSE
+        company := OLD.company_id;
+        meeting := OLD.meeting_session_id;
+    END IF;
+    IF TG_OP='UPDATE' AND (OLD.company_id,OLD.meeting_session_id) IS DISTINCT FROM (NEW.company_id,NEW.meeting_session_id) THEN
+        RAISE EXCEPTION 'meeting capture ledger scope is immutable' USING ERRCODE='23514',CONSTRAINT='meeting_capture_ledger_immutable';
+    END IF;
+    SELECT session.deletion_requested_at IS NOT NULL OR session.status IN ('completed','cancelled','deleted'),
+        EXISTS(SELECT 1 FROM public.meeting_recordings AS capture
+            WHERE (capture.company_id,capture.meeting_session_id)=(company,meeting)
+                AND capture.finish_requested_at IS NOT NULL)
+        INTO allow_purge,protected FROM public.meeting_sessions AS session
+        WHERE (session.company_id,session.id)=(company,meeting) FOR UPDATE OF session;
+    IF TG_TABLE_NAME='meeting_objects' AND TG_OP<>'INSERT' THEN
+        protected := protected AND EXISTS(SELECT 1 FROM public.meeting_audio_chunks AS chunk
+            WHERE (chunk.company_id,chunk.meeting_session_id,chunk.object_attempt_id)=(company,meeting,OLD.id));
+    END IF;
+    IF NOT coalesce(protected,false) OR (TG_TABLE_NAME='meeting_objects' AND TG_OP='INSERT') THEN
+        IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+        RETURN NEW;
+    END IF;
+    IF TG_OP='DELETE' AND TG_TABLE_NAME='meeting_audio_chunks' THEN
+        IF EXISTS (
+            SELECT 1 FROM public.meeting_objects AS object
+            WHERE (object.company_id,object.meeting_session_id,object.id)=(company,meeting,OLD.object_attempt_id)
+              AND object.state='purged' AND object.write_settled_at IS NOT NULL
+              AND (allow_purge OR EXISTS (SELECT 1 FROM public.meeting_capture_retirement AS retirement
+                          WHERE (retirement.company_id,retirement.meeting_session_id)=(company,meeting)))
+        ) THEN RETURN OLD; END IF;
+    END IF;
+    IF TG_TABLE_NAME='meeting_objects' AND TG_OP='UPDATE' THEN
+        IF EXISTS (SELECT 1 FROM public.meeting_capture_retirement AS retirement
+            WHERE (retirement.company_id,retirement.meeting_session_id)=(company,meeting))
+            AND NEW.state IN ('purge_due','purged') AND (to_jsonb(NEW)-'state')=(to_jsonb(OLD)-'state')
+        THEN RETURN NEW; END IF;
+    END IF;
+    IF allow_purge AND TG_TABLE_NAME='meeting_objects' THEN
+        IF TG_OP='DELETE' AND OLD.state='purged' AND OLD.write_settled_at IS NOT NULL THEN RETURN OLD; END IF;
+        IF TG_OP='UPDATE' THEN
+            IF NEW.state IN ('purge_due','purged') AND (to_jsonb(NEW)-'state')=(to_jsonb(OLD)-'state') THEN
+                RETURN NEW;
+            END IF;
+        END IF;
+    END IF;
+    RAISE EXCEPTION 'meeting capture ledger is immutable' USING ERRCODE='23514',CONSTRAINT='meeting_capture_ledger_immutable';
+END $$;
+CREATE TRIGGER meeting_audio_ledger_immutable BEFORE INSERT OR UPDATE OR DELETE ON public.meeting_audio_chunks
+    FOR EACH ROW EXECUTE FUNCTION public.guard_meeting_capture_ledger();
+CREATE TRIGGER meeting_audio_attempt_immutable
+    BEFORE UPDATE OF id,company_id,meeting_session_id,generation,object_key,kind,byte_len,sha256,write_attempt,write_deadline_at,state
+        OR DELETE ON public.meeting_objects
+    FOR EACH ROW EXECUTE FUNCTION public.guard_meeting_capture_ledger();
+
+CREATE TABLE public.meeting_calendar_rules (
+    id uuid PRIMARY KEY,
+    company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
+    user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+    integration_account_id uuid NOT NULL,
+    use_grant_id uuid,
+    account_authorization bigint CHECK (account_authorization>0),
+    grant_revision bigint CHECK (grant_revision>0),
+    rule_revision bigint NOT NULL DEFAULT 1 CHECK (rule_revision>0),
+    configuration_revision bigint DEFAULT 1 CHECK (configuration_revision=rule_revision),
+    calendar_provider text NOT NULL CHECK (calendar_provider IN ('google_calendar','microsoft_outlook')),
+    calendar_id text NOT NULL CHECK (octet_length(calendar_id) BETWEEN 1 AND 1024),
+    target_channel_id uuid,
+    access_level smallint NOT NULL CHECK (access_level BETWEEN 0 AND 9),
+    join_mode text NOT NULL DEFAULT 'selected_events_only' CHECK (join_mode IN
+        ('selected_events_only','matching_title_prefix','all_owned_meetings_with_link')),
+    title_filter text CHECK (octet_length(title_filter) BETWEEN 1 AND 128),
+    default_visibility text NOT NULL CHECK (default_visibility IN ('private_requester','channel_shared')),
+    consent_confirmed_at timestamptz NOT NULL,
+    enabled boolean NOT NULL DEFAULT false,
+    last_synced_at timestamptz,
+    next_sync_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    attempts integer NOT NULL DEFAULT 0 CHECK (attempts>=0),
+    lease_owner uuid,
+    lease_execution uuid,
+    lease_expires_at timestamptz,
+    UNIQUE (company_id,id),
+    FOREIGN KEY (company_id,target_channel_id) REFERENCES public.channels(company_id,id) ON DELETE CASCADE,
+    CHECK ((join_mode='matching_title_prefix')=(title_filter IS NOT NULL)),
+    CHECK ((default_visibility='channel_shared')=(target_channel_id IS NOT NULL)),
+    CHECK (num_nonnulls(use_grant_id,account_authorization,grant_revision) IN (0,3)),
+    CHECK (NOT enabled OR use_grant_id IS NOT NULL),
+    CHECK (num_nonnulls(lease_owner,lease_execution,lease_expires_at) IN (0,3))
+);
+CREATE INDEX meeting_calendar_rules_due_idx ON public.meeting_calendar_rules(next_sync_at,id) WHERE enabled;
+
+CREATE TABLE public.meeting_calendar_previews (
+    id uuid PRIMARY KEY,
+    company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
+    user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+    account_id uuid NOT NULL REFERENCES public.integration_accounts(id) ON DELETE CASCADE,
+    account_authorization bigint NOT NULL CHECK (account_authorization>0),
+    provider text NOT NULL CHECK (provider IN ('google_calendar','microsoft_outlook')),
+    expires_at timestamptz NOT NULL,
+    UNIQUE (company_id,user_id,account_id)
+);
+
+CREATE TABLE public.meeting_calendar_selections (
+    company_id uuid NOT NULL,
+    rule_id uuid NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('event','series','exclude_occurrence')),
+    selection_key text NOT NULL CHECK (octet_length(selection_key) BETWEEN 1 AND 1200),
+    PRIMARY KEY (company_id,rule_id,kind,selection_key),
+    FOREIGN KEY (company_id,rule_id) REFERENCES public.meeting_calendar_rules(company_id,id) ON DELETE CASCADE
+);
+
+CREATE TABLE public.meeting_calendar_occurrences (
+    company_id uuid NOT NULL,
+    rule_id uuid NOT NULL,
+    calendar_id text NOT NULL CHECK (octet_length(calendar_id) BETWEEN 1 AND 1024),
+    occurrence_key text NOT NULL CHECK (octet_length(occurrence_key) BETWEEN 1 AND 1200),
+    replay_digest bytea NOT NULL CHECK (octet_length(replay_digest)=32),
+    event_id text NOT NULL CHECK (octet_length(event_id) BETWEEN 1 AND 1024),
+    meeting_session_id uuid NOT NULL,
+    rule_revision bigint NOT NULL CHECK (rule_revision>0),
+    schedule_revision bigint NOT NULL DEFAULT 1 CHECK (schedule_revision>0),
+    observed_start_at timestamptz NOT NULL,
+    eligible boolean NOT NULL,
+    PRIMARY KEY (company_id,rule_id,calendar_id,occurrence_key),
+    UNIQUE (company_id,meeting_session_id),
+    FOREIGN KEY (company_id,rule_id) REFERENCES public.meeting_calendar_rules(company_id,id) ON DELETE CASCADE,
+    FOREIGN KEY (company_id,meeting_session_id) REFERENCES public.meeting_sessions(company_id,id) ON DELETE CASCADE
+);
+CREATE INDEX meeting_calendar_occurrences_by_event_idx
+    ON public.meeting_calendar_occurrences(company_id,rule_id,calendar_id,event_id);
+
+CREATE TABLE public.meeting_calendar_suppressions (
+    company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
+    replay_digest bytea NOT NULL CHECK (octet_length(replay_digest)=32),
+    PRIMARY KEY (company_id,replay_digest)
+);
+
+CREATE TABLE public.meeting_webhook_receipts (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    company_id uuid NOT NULL,
+    provider_account_id uuid NOT NULL,
+    event_id text NOT NULL CHECK (event_id ~ '^[a-zA-Z0-9_-]{1,128}$'),
+    payload_sha256 bytea NOT NULL CHECK (octet_length(payload_sha256) = 32),
+    provider_session_id uuid NOT NULL,
+    provider_request_id uuid,
+    event_at timestamptz NOT NULL,
+    capture_ended boolean NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('waiting','joined','status','completion_hint','ready','denied','failed','left')),
+    received_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    available_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    expires_at timestamptz NOT NULL,
+    attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','leased','applied','ignored','quarantined','failed')),
+    lease_owner uuid,
+    lease_execution uuid,
+    lease_expires_at timestamptz,
+    CONSTRAINT meeting_webhook_receipts_event_key UNIQUE (company_id, provider_account_id, event_id),
+    CONSTRAINT meeting_webhook_receipts_company_fk FOREIGN KEY (company_id)
+        REFERENCES public.companies(id) ON DELETE CASCADE,
+    CONSTRAINT meeting_webhook_receipts_lease_check CHECK (
+        (state = 'leased' AND lease_owner IS NOT NULL AND lease_execution IS NOT NULL AND lease_expires_at IS NOT NULL)
+        OR (state <> 'leased' AND lease_owner IS NULL AND lease_execution IS NULL AND lease_expires_at IS NULL)
+    )
+);
+
+CREATE INDEX meeting_receipts_due_idx ON public.meeting_webhook_receipts (available_at, id) WHERE state = 'pending';
+CREATE INDEX meeting_receipts_lease_idx ON public.meeting_webhook_receipts (lease_expires_at, id) WHERE state = 'leased';
+
+CREATE TABLE public.meeting_webhook_conflicts (
+    receipt_id uuid NOT NULL REFERENCES public.meeting_webhook_receipts(id) ON DELETE CASCADE,
+    conflicting_sha256 bytea NOT NULL CHECK (octet_length(conflicting_sha256) = 32),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (receipt_id, conflicting_sha256)
+);
+
+CREATE TABLE public.meeting_jobs (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    company_id uuid NOT NULL,
+    meeting_session_id uuid NOT NULL,
+    generation bigint NOT NULL CHECK (generation > 0),
+    action text NOT NULL CHECK (action IN ('dispatch','poll_provider','retrieve_transcript','transcribe_audio',
+        'leave_provider','purge_provider','purge_objects','inspect_audio','fence_capture_uploads','retire_exports','publish','erase')),
+    available_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','leased','done','failed','outcome_unknown','cancelled')),
+    failure_code text CHECK (failure_code ~ '^[a-z0-9_]{1,64}$'),
+    lease_owner uuid,
+    lease_execution uuid,
+    lease_expires_at timestamptz,
+    CONSTRAINT meeting_jobs_operation_key UNIQUE (company_id, meeting_session_id, action, generation),
+    CONSTRAINT meeting_jobs_session_fk FOREIGN KEY (company_id, meeting_session_id)
+        REFERENCES public.meeting_sessions(company_id, id) ON DELETE CASCADE,
+    CONSTRAINT meeting_jobs_lease_check CHECK (
+        (state = 'leased' AND lease_owner IS NOT NULL AND lease_execution IS NOT NULL AND lease_expires_at IS NOT NULL)
+        OR (state <> 'leased' AND lease_owner IS NULL AND lease_execution IS NULL AND lease_expires_at IS NULL)
+    )
+);
+CREATE INDEX meeting_jobs_due_idx ON public.meeting_jobs (action, available_at, id)
+    WHERE state IN ('pending','outcome_unknown');
+CREATE INDEX meeting_jobs_lease_idx ON public.meeting_jobs (action, lease_expires_at, id) WHERE state = 'leased';
+CREATE INDEX meeting_heavy_job_lease ON public.meeting_jobs(company_id,lease_expires_at)
+    WHERE action IN ('retrieve_transcript','transcribe_audio') AND state='leased';
+
+CREATE TABLE public.meeting_company_teardowns (
+    company_id uuid PRIMARY KEY REFERENCES public.companies(id) ON DELETE CASCADE,
+    requested_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE TABLE public.meeting_account_teardowns (
+    user_id uuid PRIMARY KEY REFERENCES public.users(id) ON DELETE CASCADE,
+    requested_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+
+CREATE TABLE public.meeting_erasure_operations (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    company_id uuid NOT NULL,
+    meeting_session_id uuid NOT NULL,
+    requester uuid NOT NULL,
+    access_level smallint NOT NULL CHECK (access_level BETWEEN 0 AND 9),
+    was_shared boolean NOT NULL,
+    generation bigint NOT NULL CHECK (generation > 1),
+    memory_tenant uuid,
+    memory_provisioner uuid,
+    memory_job_id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
+    memory_attempts integer NOT NULL DEFAULT 0 CHECK (memory_attempts BETWEEN 0 AND 16),
+    memory_available_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    derivative_after uuid,
+    memory_erased_at timestamptz,
+    derivatives_erased_at timestamptz,
+    finished_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    UNIQUE (company_id,meeting_session_id),
+    CHECK ((memory_tenant IS NULL)=(memory_provisioner IS NULL)),
+    CHECK (memory_erased_at IS NULL OR memory_tenant IS NOT NULL),
+    CHECK (finished_at IS NULL OR (derivatives_erased_at IS NOT NULL
+          AND (memory_tenant IS NULL OR memory_erased_at IS NOT NULL))),
+    FOREIGN KEY (company_id,meeting_session_id)
+        REFERENCES public.meeting_sessions(company_id,id) ON DELETE CASCADE
+);
+
+CREATE TABLE public.meeting_transcription_pins (
+    company_id uuid NOT NULL,
+    meeting_session_id uuid NOT NULL,
+    generation bigint NOT NULL,
+    action text NOT NULL DEFAULT 'transcribe_audio' CHECK (action='transcribe_audio'),
+    execution uuid NOT NULL,
+    capture_sha256 bytea NOT NULL CHECK (octet_length(capture_sha256)=32),
+    destination_sha256 bytea NOT NULL CHECK (octet_length(destination_sha256)=32),
+    PRIMARY KEY (company_id,meeting_session_id,generation),
+    FOREIGN KEY (company_id,meeting_session_id,action,generation)
+        REFERENCES public.meeting_jobs(company_id,meeting_session_id,action,generation) ON DELETE CASCADE
+);
+
+CREATE FUNCTION public.guard_meeting_transcription_pin() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
+BEGIN
+    IF TG_OP='INSERT' AND EXISTS (
+        SELECT 1 FROM public.meeting_jobs AS job
+        JOIN public.meeting_sessions AS session ON (session.company_id,session.id,session.generation)=
+            (job.company_id,job.meeting_session_id,job.generation)
+        JOIN public.meeting_recordings AS capture ON (capture.company_id,capture.meeting_session_id)=
+            (session.company_id,session.id)
+        WHERE (job.company_id,job.meeting_session_id,job.action,job.generation)=
+            (NEW.company_id,NEW.meeting_session_id,NEW.action,NEW.generation)
+          AND job.state='leased' AND job.lease_execution=NEW.execution AND job.lease_expires_at>clock_timestamp()
+          AND session.status='transcribing' AND session.deletion_requested_at IS NULL
+          AND capture.mode='microphone' AND capture.sealed_at IS NOT NULL AND capture.capture_sha256=NEW.capture_sha256
+    ) THEN RETURN NEW; END IF;
+    IF TG_OP='DELETE' AND NOT EXISTS (
+        SELECT 1 FROM public.meeting_sessions WHERE (company_id,id)=(OLD.company_id,OLD.meeting_session_id)
+            AND deletion_requested_at IS NULL
+    ) THEN RETURN OLD; END IF;
+    RAISE EXCEPTION 'meeting transcription pin is immutable' USING ERRCODE='23514',CONSTRAINT='meeting_transcription_pin_immutable';
+END $$;
+CREATE TRIGGER meeting_transcription_pin_immutable BEFORE INSERT OR UPDATE OR DELETE ON public.meeting_transcription_pins
+    FOR EACH ROW EXECUTE FUNCTION public.guard_meeting_transcription_pin();
+
+CREATE TABLE public.meeting_stt_attempts (
+    company_id uuid NOT NULL,
+    meeting_session_id uuid NOT NULL,
+    generation bigint NOT NULL,
+    action text NOT NULL DEFAULT 'transcribe_audio' CHECK (action='transcribe_audio'),
+    execution uuid NOT NULL,
+    armed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    outcome text NOT NULL DEFAULT 'unknown' CHECK (outcome IN ('unknown','observed')),
+    PRIMARY KEY (company_id,meeting_session_id,generation,execution),
+    FOREIGN KEY (company_id,meeting_session_id,action,generation)
+        REFERENCES public.meeting_jobs(company_id,meeting_session_id,action,generation) ON DELETE CASCADE
+);
+
+CREATE TABLE public.meeting_capture_retirement (
+    company_id uuid NOT NULL,
+    meeting_session_id uuid NOT NULL,
+    generation bigint NOT NULL,
+    armed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (company_id,meeting_session_id),
+    FOREIGN KEY (company_id,meeting_session_id) REFERENCES public.meeting_sessions(company_id,id) ON DELETE CASCADE
+);
+
+CREATE TABLE public.workflow_meeting_triggers (
+    company_id uuid NOT NULL,
+    binding_id uuid NOT NULL,
+    revision bigint NOT NULL CHECK (revision>0),
+    enabled boolean NOT NULL,
+    PRIMARY KEY (company_id,binding_id),
+    FOREIGN KEY (company_id,binding_id) REFERENCES public.workflow_bindings(company_id,id) ON DELETE CASCADE
+);
+
+CREATE TABLE public.meeting_publications (
+    company_id uuid NOT NULL,
+    meeting_session_id uuid NOT NULL,
+    generation bigint NOT NULL,
+    manifest_id uuid,
+    channel_id uuid NOT NULL,
+    target_thread_id uuid,
+    thread_id uuid NOT NULL,
+    message_id uuid NOT NULL,
+    attachment_attempt_id uuid,
+    erased_at timestamptz,
+    access_level smallint NOT NULL CHECK (access_level BETWEEN 0 AND 9),
+    intent_sha256 bytea NOT NULL CHECK (octet_length(intent_sha256)=32),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (company_id,meeting_session_id,generation),
+    UNIQUE (company_id,message_id),
+    CHECK (CASE WHEN erased_at IS NULL THEN num_nonnulls(manifest_id,attachment_attempt_id)=2
+        ELSE num_nonnulls(manifest_id,attachment_attempt_id)=0 END),
+    FOREIGN KEY (company_id,meeting_session_id,manifest_id) REFERENCES public.meeting_manifests(company_id,meeting_session_id,id),
+    FOREIGN KEY (company_id,meeting_session_id,attachment_attempt_id) REFERENCES public.meeting_objects(company_id,meeting_session_id,id),
+    FOREIGN KEY (company_id,channel_id,thread_id) REFERENCES public.threads(company_id,channel_id,id),
+    FOREIGN KEY (company_id,message_id) REFERENCES public.messages(company_id,id)
+);
+
+CREATE TABLE public.meeting_publication_bindings (
+    company_id uuid NOT NULL,
+    meeting_session_id uuid NOT NULL,
+    generation bigint NOT NULL,
+    binding_id uuid NOT NULL,
+    binding_revision bigint NOT NULL CHECK (binding_revision>0),
+    binding_state_revision bigint NOT NULL CHECK (binding_state_revision>0),
+    trigger_revision bigint NOT NULL CHECK (trigger_revision>0),
+    run_as_user_id uuid NOT NULL,
+    state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','refused','admitted')),
+    reason text CHECK (reason ~ '^[a-z0-9_]{1,64}$'),
+    run_id uuid,
+    PRIMARY KEY (company_id,meeting_session_id,binding_id),
+    CHECK ((state='admitted')=(run_id IS NOT NULL)),
+    FOREIGN KEY (company_id,meeting_session_id,generation) REFERENCES public.meeting_publications(company_id,meeting_session_id,generation),
+    FOREIGN KEY (company_id,run_id) REFERENCES public.workflow_runs(company_id,id)
+);
+CREATE UNIQUE INDEX meeting_publication_bindings_admitted_run ON public.meeting_publication_bindings(company_id,run_id)
+    WHERE run_id IS NOT NULL;
+
+CREATE TABLE public.workflow_erased_effect_operations (
+    company_id uuid NOT NULL,
+    run_id uuid NOT NULL,
+    dispatch_id uuid NOT NULL,
+    binding jsonb NOT NULL CHECK (jsonb_typeof(binding)='object' AND octet_length(binding::text)<=8192),
+    PRIMARY KEY (company_id,dispatch_id),
+    FOREIGN KEY (company_id,run_id) REFERENCES public.workflow_runs(company_id,id) ON DELETE CASCADE
+);
+
+CREATE TABLE public.workflow_run_meetings (
+    company_id uuid NOT NULL,
+    run_id uuid NOT NULL,
+    meeting_session_id uuid NOT NULL,
+    publication_generation bigint NOT NULL,
+    -- Preserve the origin when a different run consumes a protected derivative.
+    publication_run_id uuid NOT NULL,
+    PRIMARY KEY (company_id,run_id,meeting_session_id,publication_run_id),
+    FOREIGN KEY (company_id,run_id) REFERENCES public.workflow_runs(company_id,id) ON DELETE CASCADE,
+    FOREIGN KEY (company_id,meeting_session_id,publication_generation)
+        REFERENCES public.meeting_publications(company_id,meeting_session_id,generation)
+);
+CREATE INDEX workflow_run_meetings_by_meeting ON public.workflow_run_meetings(company_id,meeting_session_id,run_id);
+
+-- Current authorization for a meeting target. Publication adds the exact
+-- committed session, manifest and generation to this shared reader predicate.
+CREATE FUNCTION public.meeting_target_reader(tenant uuid, target uuid, level smallint, viewer uuid)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+    SELECT EXISTS(
+        SELECT 1 FROM public.membership_of(viewer,tenant) AS member
+        JOIN public.users AS account ON account.id=viewer
+        JOIN public.channels AS channel ON (channel.company_id,channel.id)=(tenant,target)
+        WHERE channel.enabled AND NOT public.department_is_archived(tenant,channel.department_id)
+          AND member.access_level>=level
+          AND ((channel.kind='desk' AND (member.role='owner' OR channel.access_mode='public')) OR EXISTS(
+              SELECT 1 FROM public.channel_principal_grants AS grant_row
+              WHERE (grant_row.company_id,grant_row.channel_id,grant_row.principal_id)=(tenant,target,member.principal_id)
+                AND grant_row.capability='view'
+                AND (channel.kind<>'room' OR grant_row.provenance='room_membership')
+                AND (grant_row.provenance IN ('department_membership','room_membership') OR account.email_verified_at IS NOT NULL)))
+    )
+$$;
+
+CREATE FUNCTION public.meeting_session_reader(tenant uuid, meeting uuid, viewer uuid)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+    SELECT EXISTS(
+        SELECT 1 FROM public.meeting_sessions AS session
+        WHERE (session.company_id,session.id)=(tenant,meeting)
+          AND session.deletion_requested_at IS NULL AND session.status<>'deleted'
+          AND CASE session.visibility WHEN 'private_requester' THEN
+              session.requested_by_user_id=viewer AND EXISTS(
+                  SELECT 1 FROM public.membership_of(viewer,tenant) AS member
+                  WHERE member.access_level>=session.access_level)
+          ELSE public.meeting_target_reader(tenant,session.channel_id,session.access_level,viewer) END
+    )
+$$;
+
+CREATE FUNCTION public.meeting_publication_reader(tenant uuid, meeting uuid, version bigint, viewer uuid)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+    SELECT EXISTS(
+        SELECT 1 FROM public.meeting_publications AS publication
+        JOIN public.meeting_sessions AS session ON (session.company_id,session.id,session.generation)=
+          (publication.company_id,publication.meeting_session_id,publication.generation)
+        WHERE (publication.company_id,publication.meeting_session_id,publication.generation)=(tenant,meeting,version)
+          AND session.status='completed' AND session.deletion_requested_at IS NULL AND session.visibility='channel_shared'
+          AND session.manifest_id=publication.manifest_id AND session.channel_id=publication.channel_id
+          AND public.meeting_target_reader(tenant,publication.channel_id,
+              GREATEST(publication.access_level,session.access_level),viewer)
+    )
+$$;
+
+CREATE FUNCTION public.meeting_erasure_scope(candidate uuid) RETURNS uuid
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+    SELECT session.id FROM public.meeting_sessions AS session
+    JOIN public.meeting_jobs AS job ON (job.company_id,job.meeting_session_id,job.generation)=
+      (session.company_id,session.id,session.generation)
+    WHERE session.company_id=candidate
+      AND session.id=nullif(current_setting('openbot.meeting_erasure_session',true),'')::uuid
+      AND session.deletion_requested_at IS NOT NULL AND session.status<>'deleted'
+      AND job.action='erase' AND job.state='leased' AND job.lease_expires_at>clock_timestamp()
+      AND job.lease_execution=nullif(current_setting('openbot.meeting_erasure_execution',true),'')::uuid
+$$;
+
+CREATE FUNCTION public.meeting_erasure_run(tenant uuid, target uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+    SELECT EXISTS(
+        SELECT 1 FROM public.workflow_runs AS run JOIN public.workflow_run_meetings AS witness
+          ON witness.company_id=run.company_id AND witness.run_id IN (run.id,run.lineage_root_run_id)
+        WHERE (run.company_id,run.id)=(tenant,target)
+          AND run.state IN ('succeeded','failed','cancelled')
+          AND witness.meeting_session_id=public.meeting_erasure_scope(tenant)
+    )
+$$;
+
+CREATE FUNCTION public.meeting_erasure_delivery(tenant uuid, target uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+    SELECT EXISTS(SELECT 1 FROM public.workflow_message_destinations AS destination
+        WHERE (destination.company_id,destination.delivery_id)=(tenant,target)
+          AND public.meeting_erasure_run(tenant,destination.run_id))
+       OR EXISTS(SELECT 1 FROM public.channel_reply_decisions AS final
+        WHERE (final.company_id,final.delivery_id)=(tenant,target)
+          AND public.meeting_erasure_run(tenant,final.run_id))
+$$;
+
+CREATE FUNCTION public.meeting_erasure_message(tenant uuid, target uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+    SELECT EXISTS(SELECT 1 FROM public.meeting_publications AS publication
+        WHERE (publication.company_id,publication.message_id)=(tenant,target)
+          AND publication.meeting_session_id=public.meeting_erasure_scope(tenant))
+       OR EXISTS(SELECT 1 FROM public.workflow_message_producer_seals AS producer
+        WHERE (producer.company_id,producer.message_id)=(tenant,target)
+          AND public.meeting_erasure_run(tenant,producer.producer_run_id))
+$$;
+
+CREATE INDEX threads_workflow_producer ON public.threads(company_id,workflow_producer_run_id)
+    WHERE workflow_producer_run_id IS NOT NULL;
+
+CREATE FUNCTION public.guard_workflow_thread_producer() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='UPDATE' AND NEW.workflow_producer_run_id IS DISTINCT FROM OLD.workflow_producer_run_id THEN
+        RAISE EXCEPTION 'workflow thread producer is immutable' USING ERRCODE='23514';
+    END IF;
+    IF TG_OP='INSERT' AND NEW.workflow_producer_run_id IS NOT NULL
+        AND (NOT EXISTS(SELECT 1 FROM public.workflow_runs
+                WHERE (company_id,id)=(NEW.company_id,NEW.workflow_producer_run_id))
+            OR public.meeting_run_custody_fenced(NEW.company_id,NEW.workflow_producer_run_id))
+    THEN RAISE EXCEPTION 'workflow thread producer must have current source custody' USING ERRCODE='23514'; END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER workflow_thread_producer_guard
+    BEFORE INSERT OR UPDATE OF workflow_producer_run_id ON public.threads
+    FOR EACH ROW EXECUTE FUNCTION public.guard_workflow_thread_producer();
+
+CREATE FUNCTION public.meeting_run_custody_fenced(tenant uuid, target uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+    SELECT EXISTS(
+        SELECT 1 FROM public.workflow_runs AS run JOIN public.workflow_run_meetings AS witness
+          ON witness.company_id=run.company_id AND witness.run_id IN (run.id,run.lineage_root_run_id)
+        JOIN public.meeting_sessions AS session
+          ON (session.company_id,session.id)=(witness.company_id,witness.meeting_session_id)
+        WHERE (run.company_id,run.id)=(tenant,target) AND session.deletion_requested_at IS NOT NULL
+    )
+$$;
+
+CREATE FUNCTION public.meeting_run_has_publication(tenant uuid, run_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+    SELECT EXISTS(
+        SELECT 1 FROM public.workflow_runs AS run
+        JOIN public.workflow_run_meetings AS witness ON witness.company_id=run.company_id
+          AND witness.run_id IN (run.id,run.lineage_root_run_id)
+        WHERE (run.company_id,run.id)=($1,$2)
+    )
+$$;
+
+-- Every event producer shares the run lock used by derivative retirement.
+CREATE FUNCTION public.guard_meeting_workflow_event_ingress() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM id FROM public.workflow_runs WHERE (company_id,id)=(NEW.company_id,NEW.run_id) FOR NO KEY UPDATE;
+    IF public.meeting_run_custody_fenced(NEW.company_id,NEW.run_id) THEN
+        RAISE EXCEPTION 'event source has been erased' USING ERRCODE='23514',
+            CONSTRAINT='meeting_workflow_event_ingress';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER meeting_workflow_event_ingress BEFORE INSERT ON public.workflow_wait_events
+    FOR EACH ROW EXECUTE FUNCTION public.guard_meeting_workflow_event_ingress();
+
+CREATE FUNCTION public.meeting_run_publications_live(tenant uuid, run_id uuid, viewer uuid DEFAULT NULL)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+    SELECT NOT EXISTS(
+        SELECT 1 FROM public.workflow_runs AS run
+        JOIN public.workflow_run_meetings AS witness ON witness.company_id=run.company_id
+          AND witness.run_id IN (run.id,run.lineage_root_run_id)
+        WHERE (run.company_id,run.id)=($1,$2)
+          AND (
+            NOT public.meeting_publication_reader(witness.company_id,witness.meeting_session_id,witness.publication_generation,
+                 COALESCE($3,run.actor_id))
+            OR EXISTS (
+              SELECT 1 FROM public.meeting_publication_bindings AS selected
+              LEFT JOIN public.workflow_bindings AS binding
+                ON (binding.company_id,binding.id)=(selected.company_id,selected.binding_id)
+              LEFT JOIN public.workflow_meeting_triggers AS trigger
+                ON (trigger.company_id,trigger.binding_id)=(selected.company_id,selected.binding_id)
+              WHERE (selected.company_id,selected.meeting_session_id,selected.generation,selected.run_id)=
+                    (witness.company_id,witness.meeting_session_id,witness.publication_generation,witness.publication_run_id)
+                AND NOT COALESCE(binding.active AND trigger.enabled
+                    AND binding.configuration_revision=selected.binding_revision
+                    AND binding.state_revision=selected.binding_state_revision
+                    AND trigger.revision=selected.trigger_revision,false)
+            )
+          )
+    )
+$$;
+
+CREATE FUNCTION public.meeting_publication_header(tenant uuid, canonical uuid) RETURNS text
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+    SELECT left(concat_ws(E'\n',session.meeting_title,
+        CASE WHEN manifest.summary->>'duration_seconds' IS NULL THEN 'Duration unavailable'
+             ELSE 'Duration: '||(manifest.summary->>'duration_seconds')||' seconds' END,
+        'Speakers: '||(SELECT string_agg(coalesce(speaker->>'label','Unattributed'),', ')
+            FROM jsonb_array_elements(manifest.summary->'speakers') AS speaker),
+        'Transcript attached'),16384)
+      FROM public.meeting_publications AS publication JOIN public.meeting_sessions AS session
+        ON (session.company_id,session.id,session.generation)=(publication.company_id,publication.meeting_session_id,publication.generation)
+      JOIN public.meeting_manifests AS manifest ON (manifest.company_id,manifest.meeting_session_id,manifest.id)=
+          (publication.company_id,publication.meeting_session_id,publication.manifest_id)
+      WHERE (publication.company_id,publication.message_id)=(tenant,canonical)
+        AND session.status='completed' AND session.deletion_requested_at IS NULL
+        AND session.manifest_id=publication.manifest_id
+$$;
+
+-- Audit IDs are historical references. There is deliberately no cascading user/company/session FK.
+CREATE TABLE public.meeting_audit (
+    company_id uuid NOT NULL,
+    meeting_session_id uuid NOT NULL,
+    action text NOT NULL,
+    operation_key text NOT NULL,
+    actor_id uuid,
+    actor_kind text NOT NULL CHECK (actor_kind IN ('user','worker','database')),
+    CONSTRAINT meeting_audit_actor_check CHECK ((actor_kind = 'database') = (actor_id IS NULL)),
+    occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    outcome text NOT NULL CHECK (outcome IN ('committed','done','failed','cancelled')),
+    PRIMARY KEY (company_id, meeting_session_id, action, operation_key)
+);
+
+CREATE FUNCTION public.guard_meeting_audit() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+    IF TG_OP = 'INSERT' AND pg_trigger_depth() = 2 THEN
+        RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'meeting audit is transition-owned and append-only'
+        USING ERRCODE = '23514', CONSTRAINT = 'meeting_audit_append_only';
+END $$;
+CREATE TRIGGER meeting_audit_guard_row BEFORE INSERT OR UPDATE OR DELETE ON public.meeting_audit
+    FOR EACH ROW EXECUTE FUNCTION public.guard_meeting_audit();
+CREATE TRIGGER meeting_audit_guard_truncate BEFORE TRUNCATE ON public.meeting_audit
+    FOR EACH STATEMENT EXECUTE FUNCTION public.guard_meeting_audit();
+
+CREATE FUNCTION public.guard_meeting_transition() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+DECLARE
+    valid boolean;
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        IF EXISTS(SELECT 1 FROM public.meeting_company_teardowns WHERE company_id=NEW.company_id)
+           OR EXISTS(SELECT 1 FROM public.meeting_account_teardowns WHERE user_id=NEW.requested_by_user_id)
+        THEN RAISE EXCEPTION 'meeting parent cleanup is pending'
+             USING ERRCODE='23514',CONSTRAINT='meeting_company_cleanup_pending'; END IF;
+        NEW.capture_source_epoch := coalesce((SELECT CASE WHEN NEW.source='remote_bot' THEN settings.remote_capture_epoch
+                ELSE settings.in_person_capture_epoch END
+            FROM public.company_meeting_settings AS settings WHERE settings.company_id=NEW.company_id FOR SHARE), 1);
+        valid := NEW.generation = 1 AND NEW.deletion_requested_at IS NULL AND NEW.provider_request_id IS NULL
+            AND ((NEW.source = 'remote_bot' AND NEW.status = 'scheduled')
+              OR (NEW.source = 'in_person' AND NEW.status = 'recording'));
+    ELSIF NEW.company_id <> OLD.company_id OR NEW.id <> OLD.id OR NEW.source <> OLD.source
+            OR NEW.consent_confirmed_at <> OLD.consent_confirmed_at OR NEW.created_at <> OLD.created_at
+            OR NEW.capture_source_epoch <> OLD.capture_source_epoch
+            OR (NEW.status <> 'deleted' AND
+                 (NEW.requested_by_user_id IS DISTINCT FROM OLD.requested_by_user_id
+                   OR NEW.consent_confirmed_by_user_id IS DISTINCT FROM OLD.consent_confirmed_by_user_id))
+            OR (OLD.status = 'deleted' AND NEW IS DISTINCT FROM OLD)
+            OR (OLD.visibility = 'channel_shared' AND NEW.status <> 'deleted' AND
+                 (NEW.visibility <> OLD.visibility OR NEW.channel_id IS DISTINCT FROM OLD.channel_id
+                   OR NEW.thread_id IS DISTINCT FROM OLD.thread_id))
+            OR (OLD.visibility = 'private_requester' AND NEW.visibility = 'channel_shared'
+                 AND (OLD.status <> 'completed' OR NEW.status <> 'completed'
+                     OR NEW.deletion_requested_at IS NOT NULL OR NEW.generation <> OLD.generation))
+            OR NEW.access_level < OLD.access_level
+            OR (OLD.provider_request_id IS NOT NULL AND NEW.status <> 'deleted' AND
+                 (NEW.provider_request_id IS DISTINCT FROM OLD.provider_request_id
+                   OR NEW.provider_account_id IS DISTINCT FROM OLD.provider_account_id))
+            OR (OLD.provider_session_id IS NOT NULL AND NEW.status <> 'deleted'
+                 AND NEW.provider_session_id IS DISTINCT FROM OLD.provider_session_id)
+            OR (OLD.provider_noncreation_at IS NOT NULL AND NEW.status <> 'deleted'
+                 AND NEW.provider_noncreation_at IS DISTINCT FROM OLD.provider_noncreation_at)
+            OR (OLD.manifest_id IS NOT NULL AND NEW.status <> 'deleted' AND NEW.manifest_id IS DISTINCT FROM OLD.manifest_id) THEN
+        valid := false;
+    ELSIF OLD.deletion_requested_at IS NULL AND NEW.deletion_requested_at IS NOT NULL THEN
+        valid := NEW.generation = OLD.generation + 1 AND NEW.status = OLD.status;
+    ELSIF NEW.generation <> OLD.generation OR NEW.deletion_requested_at IS DISTINCT FROM OLD.deletion_requested_at THEN
+        valid := false;
+    ELSIF NEW.status = 'deleted' AND OLD.status <> 'deleted' THEN
+        valid := OLD.deletion_requested_at IS NOT NULL AND EXISTS (
+            SELECT 1 FROM public.meeting_erasure_operations AS operation
+            WHERE (operation.company_id,operation.meeting_session_id,operation.generation)=(OLD.company_id,OLD.id,OLD.generation)
+              AND operation.finished_at IS NOT NULL
+        ) AND NOT EXISTS (
+            SELECT 1 FROM public.meeting_objects AS object
+            WHERE (object.company_id,object.meeting_session_id)=(OLD.company_id,OLD.id)
+              AND (object.state <> 'purged' OR object.write_settled_at IS NULL OR object.encrypted_upload_session IS NOT NULL)
+        ) AND NOT EXISTS (
+            SELECT 1 FROM public.meeting_jobs AS job
+            WHERE job.company_id = OLD.company_id AND job.meeting_session_id = OLD.id
+                AND job.action IN ('dispatch','leave_provider','purge_provider','purge_objects')
+                AND job.state NOT IN ('done','cancelled')
+        ) AND (OLD.provider_request_id IS NULL OR OLD.provider_noncreation_at IS NOT NULL OR (
+            OLD.provider_capture_ended_at IS NOT NULL AND EXISTS (
+                SELECT 1 FROM public.meeting_jobs AS purge
+                WHERE (purge.company_id,purge.meeting_session_id)=(OLD.company_id,OLD.id)
+                   AND purge.action='purge_provider' AND purge.state='done'
+            )
+        ));
+    ELSIF NEW.status = OLD.status THEN
+        valid := true;
+    ELSIF OLD.deletion_requested_at IS NOT NULL THEN
+        valid := false;
+    ELSE
+        valid := CASE OLD.status
+            WHEN 'scheduled' THEN NEW.status IN ('dispatching','cancelled','failed')
+            WHEN 'dispatching' THEN NEW.status IN ('waiting_room','in_call','transcribing','denied_permission','cancelled','failed')
+            WHEN 'waiting_room' THEN NEW.status IN ('in_call','transcribing','denied_permission','cancelled','failed')
+            WHEN 'in_call' THEN NEW.status IN ('transcribing','denied_permission','cancelled','failed')
+            WHEN 'recording' THEN NEW.status IN ('transcribing','cancelled','failed')
+            WHEN 'transcribing' THEN NEW.status IN ('completed','cancelled','failed')
+            ELSE false
+        END;
+        IF NEW.status = 'transcribing' AND NEW.source = 'in_person' THEN
+            valid := valid AND EXISTS(SELECT 1 FROM public.meeting_recordings AS capture
+                WHERE (capture.company_id,capture.meeting_session_id)=(NEW.company_id,NEW.id)
+                    AND capture.sealed_at IS NOT NULL
+                    AND capture.capture_sha256=public.meeting_capture_digest(NEW.company_id,NEW.id)
+                    AND capture.next_seq=(SELECT count(*) FROM public.meeting_audio_chunks AS chunk
+                        WHERE (chunk.company_id,chunk.meeting_session_id)=(NEW.company_id,NEW.id))
+                    AND capture.verified_bytes=(SELECT sum(chunk.byte_len) FROM public.meeting_audio_chunks AS chunk
+                        WHERE (chunk.company_id,chunk.meeting_session_id)=(NEW.company_id,NEW.id)))
+                AND coalesce((
+                SELECT min(chunk.seq) = 0 AND max(chunk.seq) = count(*) - 1
+                    AND bool_and(chunk.write_state = 'verified' AND object.id IS NOT NULL
+                        AND object.state = 'verified' AND object.generation = NEW.generation
+                        AND object.kind = 'audio_chunk' AND chunk.sha256 = object.sha256
+                        AND chunk.byte_len = object.byte_len
+                        AND object.object_key = 'meetings/' || chunk.company_id || '/' || chunk.meeting_session_id
+                            || '/capture/' || chunk.seq || '/' || encode(chunk.sha256,'hex'))
+                FROM public.meeting_audio_chunks AS chunk
+                LEFT JOIN public.meeting_objects AS object ON
+                    (object.company_id, object.meeting_session_id, object.id) =
+                    (chunk.company_id, chunk.meeting_session_id, chunk.object_attempt_id)
+                WHERE (chunk.company_id, chunk.meeting_session_id) = (NEW.company_id, NEW.id)
+            ), false);
+        END IF;
+        IF NEW.status = 'completed' THEN
+            valid := valid AND EXISTS (
+                SELECT 1 FROM public.meeting_manifests AS manifest
+                WHERE (manifest.company_id, manifest.meeting_session_id, manifest.id, manifest.generation) =
+                    (NEW.company_id, NEW.id, NEW.manifest_id, NEW.generation)
+                  AND manifest.export_state='committed'
+            ) AND coalesce((
+                SELECT count(*) FILTER (WHERE entry.kind IN ('transcript_json','transcript_markdown')) = 2
+                    AND bool_and(object.id IS NOT NULL AND entry.kind = object.kind
+                        AND object.state = 'verified' AND object.generation = NEW.generation)
+                FROM public.meeting_manifest_entries AS entry
+                LEFT JOIN public.meeting_objects AS object ON
+                    (object.company_id, object.meeting_session_id, object.id) =
+                    (entry.company_id, entry.meeting_session_id, entry.object_attempt_id)
+                WHERE (entry.company_id, entry.meeting_session_id, entry.manifest_id) = (NEW.company_id, NEW.id, NEW.manifest_id)
+            ), false);
+        END IF;
+    END IF;
+    IF NOT valid THEN
+        RAISE EXCEPTION 'invalid meeting session transition'
+            USING ERRCODE = '23514', CONSTRAINT = 'meeting_sessions_transition_guard';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER meeting_sessions_transition_guard BEFORE INSERT OR UPDATE ON public.meeting_sessions
+    FOR EACH ROW EXECUTE FUNCTION public.guard_meeting_transition();
+
+CREATE FUNCTION public.audit_meeting_session_transition() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+DECLARE
+    action_name text;
+    actor uuid := nullif(current_setting('openbot.meeting_audit_actor',true),'')::uuid;
+    actor_kind text := CASE WHEN actor IS NULL THEN 'database'
+        ELSE current_setting('openbot.meeting_audit_actor_kind',true) END;
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        action_name := CASE NEW.source WHEN 'remote_bot' THEN 'meeting.scheduled' ELSE 'meeting.recording' END;
+        actor := coalesce(actor,NEW.requested_by_user_id);
+        actor_kind := CASE WHEN actor IS NOT NULL AND actor_kind = 'database' THEN 'user' ELSE actor_kind END;
+    ELSIF NEW.deletion_requested_at IS DISTINCT FROM OLD.deletion_requested_at THEN
+        action_name := 'meeting.deletion_requested';
+    ELSIF NEW.status IS DISTINCT FROM OLD.status THEN
+        action_name := 'meeting.' || NEW.status;
+    ELSIF NEW.visibility IS DISTINCT FROM OLD.visibility AND NEW.status <> 'deleted' THEN
+        action_name := 'meeting.shared';
+    ELSE
+        RETURN NEW;
+    END IF;
+    INSERT INTO public.meeting_audit (company_id, meeting_session_id, action, operation_key, actor_id, actor_kind, outcome)
+        VALUES (NEW.company_id, NEW.id, action_name, NEW.generation::text, actor, actor_kind, 'committed')
+        ON CONFLICT DO NOTHING;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER meeting_sessions_audit AFTER INSERT OR UPDATE ON public.meeting_sessions
+    FOR EACH ROW EXECUTE FUNCTION public.audit_meeting_session_transition();
+
+CREATE FUNCTION public.audit_meeting_job_transition() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+    IF NEW.state IN ('done','failed','cancelled') AND NEW.state IS DISTINCT FROM OLD.state THEN
+        INSERT INTO public.meeting_audit (company_id, meeting_session_id, action, operation_key, actor_id, actor_kind, outcome)
+            VALUES (NEW.company_id, NEW.meeting_session_id, 'meeting.' || NEW.action,
+                NEW.id::text, OLD.lease_owner,
+                CASE WHEN OLD.lease_owner IS NULL THEN 'database' ELSE 'worker' END, NEW.state)
+            ON CONFLICT DO NOTHING;
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER meeting_jobs_audit AFTER UPDATE OF state ON public.meeting_jobs
+    FOR EACH ROW EXECUTE FUNCTION public.audit_meeting_job_transition();
+
+CREATE FUNCTION public.guard_meeting_company_delete() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM public.meeting_sessions AS session
+            WHERE session.company_id = OLD.id AND session.status <> 'deleted') THEN
+        RAISE EXCEPTION 'meeting cleanup must finish before deleting a company'
+            USING ERRCODE = '23514', CONSTRAINT = 'meeting_company_cleanup_pending';
+    END IF;
+    RETURN OLD;
+END $$;
+CREATE TRIGGER meeting_company_cleanup_pending BEFORE DELETE ON public.companies
+    FOR EACH ROW EXECUTE FUNCTION public.guard_meeting_company_delete();
+
+CREATE FUNCTION public.guard_meeting_session_delete() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+    IF OLD.status <> 'deleted' THEN
+        RAISE EXCEPTION 'meeting cleanup must finish before removing the session'
+            USING ERRCODE = '23514', CONSTRAINT = 'meeting_session_cleanup_pending';
+    END IF;
+    RETURN OLD;
+END $$;
+CREATE TRIGGER meeting_session_cleanup_pending BEFORE DELETE ON public.meeting_sessions
+    FOR EACH ROW EXECUTE FUNCTION public.guard_meeting_session_delete();
+
+CREATE FUNCTION public.guard_meeting_provider_account() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+    IF OLD.provider_account_id IS NOT NULL
+        AND (TG_OP = 'DELETE' OR NEW.provider_account_id IS DISTINCT FROM OLD.provider_account_id
+            OR NEW.provider_kind IS DISTINCT FROM OLD.provider_kind)
+        AND EXISTS (SELECT 1 FROM public.meeting_sessions AS session
+            WHERE session.company_id = OLD.company_id AND session.provider_account_id = OLD.provider_account_id
+                AND session.status <> 'deleted') THEN
+        RAISE EXCEPTION 'meeting cleanup must finish before replacing the provider account'
+            USING ERRCODE = '23514', CONSTRAINT = 'meeting_provider_cleanup_pending';
+    END IF;
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER meeting_provider_cleanup_pending BEFORE UPDATE OR DELETE ON public.company_meeting_settings
+    FOR EACH ROW EXECUTE FUNCTION public.guard_meeting_provider_account();
+
+CREATE FUNCTION public.fence_disabled_meeting_sources() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+    NEW.remote_capture_epoch := OLD.remote_capture_epoch + (OLD.remote_enabled AND NOT NEW.remote_enabled)::integer;
+    NEW.in_person_capture_epoch := OLD.in_person_capture_epoch + (OLD.in_person_enabled AND NOT NEW.in_person_enabled)::integer;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER meeting_settings_disable_fence BEFORE UPDATE ON public.company_meeting_settings
+    FOR EACH ROW EXECUTE FUNCTION public.fence_disabled_meeting_sources();
+
+CREATE FUNCTION public.notify_meeting_changed() RETURNS trigger
+LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
+BEGIN
+    PERFORM pg_notify('meeting_changed',to_jsonb(NEW.company_id)::text);
+    RETURN NULL;
+END $$;
+CREATE TRIGGER notify_meeting_session AFTER INSERT OR UPDATE OF status,generation,scheduled_start_at,visibility
+    ON public.meeting_sessions FOR EACH ROW EXECUTE FUNCTION public.notify_meeting_changed();
+CREATE TRIGGER notify_meeting_publication AFTER INSERT OR UPDATE OF erased_at
+    ON public.meeting_publications FOR EACH ROW EXECUTE FUNCTION public.notify_meeting_changed();
+CREATE TRIGGER notify_meeting_settings AFTER UPDATE OF remote_enabled,in_person_enabled
+    ON public.company_meeting_settings FOR EACH ROW EXECUTE FUNCTION public.notify_meeting_changed();

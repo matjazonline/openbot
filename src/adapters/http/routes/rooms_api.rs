@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{DefaultBodyLimit, FromRef, FromRequestParts, Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
@@ -14,6 +14,10 @@ use uuid::Uuid;
 
 use crate::adapters::http::auth::AuthenticatedUser;
 use crate::app_error::{AppError, AppResult};
+use crate::application::meetings::{
+    MeetingRuntime,
+    dispatch::{MeetingActor, MeetingTarget, join_command},
+};
 use crate::application::ports::channel::{ChannelWrite, RoomCreate, RoomRosterChange};
 use crate::entities::channel::{Channel, MAX_ROOM_MEMBERS, RoomDiscussion, RoomMember};
 use crate::entities::department::DepartmentId;
@@ -283,7 +287,9 @@ struct PostedMessage {
 /// The addressed-message operation: the composer's ingest, kept in-app, with a required
 /// `Idempotency-Key`. First acceptance answers 201; a repeat of it answers 200 with the same ids.
 async fn post_message(
+    State(channels): State<Arc<ChannelUseCases>>,
     State(threads): State<Arc<ThreadUseCases>>,
+    meetings: Option<Extension<Arc<MeetingRuntime>>>,
     viewer: Viewer,
     Path((company_id, room_id)): Path<(Uuid, Uuid)>,
     headers: HeaderMap,
@@ -292,8 +298,51 @@ async fn post_message(
     let key = headers
         .get("idempotency-key")
         .and_then(|value| value.to_str().ok())
-        .ok_or_else(|| AppError::BadRequest("Idempotency-Key is required.".into()))?
-        .to_owned();
+        .ok_or_else(|| AppError::BadRequest("Idempotency-Key is required.".into()));
+    if let Some(join) = join_command(&body.text_body) {
+        let result = async {
+            let key = key?;
+            let room = channels
+                .get_readable_channel(&viewer, company_id, room_id)
+                .await
+                .map_err(hidden)?
+                .filter(Channel::is_room)
+                .ok_or_else(room_not_found)?;
+            if key.is_empty()
+                || key.len() > crate::use_cases::thread::MAX_ROOM_API_KEY_BYTES
+                || !key.bytes().all(|byte| byte.is_ascii_graphic())
+            {
+                return Err(AppError::BadRequest(
+                    "Idempotency-Key must be 1 to 128 visible ASCII characters.".into(),
+                ));
+            }
+            let actor = MeetingActor {
+                company: crate::domain::workflow::CompanyId::new(company_id),
+                user: viewer.user_id,
+            };
+            let target = MeetingTarget {
+                channel_id: Some(room.id),
+                thread_id: body.thread_id,
+                access_level: crate::entities::access_level::AccessLevel::PUBLIC,
+            };
+            super::meetings::propose_command(
+                meetings.as_ref().map(|Extension(value)| value.as_ref()),
+                actor,
+                target,
+                crate::use_cases::thread::room_api_nonce(company_id, room_id, viewer.user_id, &key),
+                join,
+            )
+            .await
+        }
+        .await;
+        return Ok(match result {
+            Ok(confirmation) => {
+                super::meetings::private((StatusCode::ACCEPTED, Json(confirmation)))
+            }
+            Err(error) => super::meetings::private(error),
+        });
+    }
+    let key = key?.to_owned();
     let post = RoomApiPost {
         thread_id: body.thread_id,
         subject: body.subject,

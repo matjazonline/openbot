@@ -11,6 +11,12 @@ impl HostAccountDeletion for PostgresPersistence {
     async fn delete_user_account(&self, user: Uuid) -> AppResult<()> {
         let mut tx = self.pool().begin().await.map_err(AppError::from)?;
         let locks = lock_account_on(&mut tx, user).await?;
+        if super::meetings::deletion::stage_account_teardown_on(&mut tx, user).await? {
+            tx.commit().await?;
+            return Err(AppError::Conflict(
+                "Meeting cleanup is pending for this account.".into(),
+            ));
+        }
         finish_account_deletion_on(&mut tx, user, locks).await?;
         tx.commit().await.map_err(AppError::from)?;
         Ok(())
@@ -40,7 +46,8 @@ pub(in crate::adapters::persistence) async fn lock_account_on(
     let touched: Vec<(Uuid, bool)> = sqlx::query_as(
         "SELECT company.id, company.user_id = $1 FROM companies AS company \
          WHERE company.user_id = $1 OR EXISTS (SELECT 1 FROM membership_of($1, company.id) AS member \
-           WHERE member.role <> 'owner') \
+           WHERE member.role <> 'owner') OR EXISTS(SELECT 1 FROM meeting_sessions AS session \
+             WHERE session.company_id=company.id AND (session.requested_by_user_id=$1 OR session.consent_confirmed_by_user_id=$1)) \
          ORDER BY company.id",
     )
     .bind(user)
@@ -104,7 +111,7 @@ pub(in crate::adapters::persistence) async fn finish_account_deletion_on(
             .bind(user)
             .execute(&mut **tx)
             .await
-            .map_err(AppError::from)?;
+            .map_err(super::meetings::teardown_error)?;
     }
     // Cards in companies the user only belongs to fail now; the pin rows cascade with the user.
     super::workflow::fail_recipient_card_waits_on(tx, user).await?;
@@ -123,6 +130,6 @@ pub(in crate::adapters::persistence) async fn finish_account_deletion_on(
         .bind(user)
         .execute(&mut **tx)
         .await
-        .map_err(AppError::from)?;
+        .map_err(super::meetings::teardown_error)?;
     Ok(())
 }

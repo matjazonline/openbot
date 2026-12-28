@@ -163,6 +163,30 @@ impl WorkflowServices {
         })
     }
 
+    pub async fn meeting_trigger_configuration(
+        &self,
+        company: crate::domain::workflow::CompanyId,
+        actor: crate::application::workflow::WorkflowActor,
+        binding: crate::domain::workflow::WorkflowBindingId,
+    ) -> crate::app_error::AppResult<(i64, bool)> {
+        self.persistence
+            .meeting_trigger_configuration(company, actor, binding)
+            .await
+    }
+
+    pub async fn set_meeting_trigger(
+        &self,
+        company: crate::domain::workflow::CompanyId,
+        actor: crate::application::workflow::WorkflowActor,
+        binding: crate::domain::workflow::WorkflowBindingId,
+        expected: i64,
+        enabled: bool,
+    ) -> crate::app_error::AppResult<(i64, bool)> {
+        self.persistence
+            .set_meeting_trigger(company, actor, binding, expected, enabled)
+            .await
+    }
+
     pub fn trigger_admission(
         &self,
     ) -> crate::application::workflow::trigger_admission::TriggerAdmissionService<

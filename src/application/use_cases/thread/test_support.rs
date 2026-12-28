@@ -381,6 +381,16 @@ fn identity_id_for(identity: &QualifiedIdentity) -> ParticipantIdentityId {
 
 #[async_trait]
 impl ThreadPersistence for InMemoryThreads {
+    async fn meeting_publication_headers(
+        &self,
+        _company: Uuid,
+        _thread: Uuid,
+        _viewer: Uuid,
+        _messages: &[Uuid],
+    ) -> AppResult<std::collections::HashMap<Uuid, Option<String>>> {
+        Ok(std::collections::HashMap::new())
+    }
+
     async fn thread_access_levels(
         &self,
         company_id: Uuid,

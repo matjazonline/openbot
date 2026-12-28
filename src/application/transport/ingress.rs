@@ -611,6 +611,7 @@ pub enum InboundOrigin {
     Internal(crate::transport::InternalRelayProof),
     /// Posted by a signed-in member through the application.
     Application,
+    Meeting(crate::application::meetings::publication::CanonicalPublication),
 }
 
 impl InboundOrigin {
@@ -618,14 +619,14 @@ impl InboundOrigin {
         match self {
             Self::External => "external",
             Self::Internal(_) => "internal",
-            Self::Application => "application",
+            Self::Application | Self::Meeting(_) => "application",
         }
     }
 
     pub const fn relay_proof(self) -> Option<crate::transport::InternalRelayProof> {
         match self {
             Self::Internal(proof) => Some(proof),
-            Self::External | Self::Application => None,
+            Self::External | Self::Application | Self::Meeting(_) => None,
         }
     }
 }

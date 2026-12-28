@@ -296,6 +296,15 @@ impl App {
                 }
                 encode(store.delete_subject(actor, &request).await?)
             }
+            "admin.sources.meeting.erase" => {
+                let request: EraseMeetingRequest = decode(input)?;
+                if request.tenant.is_nil() || request.meeting.is_nil() {
+                    return Err(ServiceError::invalid(
+                        "An exact tenant and meeting are required",
+                    ));
+                }
+                encode(store.erase_meeting(actor, &request).await?)
+            }
             "admin.tenants.create" => {
                 let request: TenantCreateRequest = decode(input)?;
                 external_id(&request.external_id)?;

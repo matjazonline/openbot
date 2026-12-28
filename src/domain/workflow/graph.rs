@@ -503,6 +503,7 @@ mod tests {
         graph.resources.push(ResourceRequirement {
             slot: ResourceName::parse("reviewer").unwrap(),
             kind: TypeName::parse("agent").unwrap(),
+            optional: false,
             contract: Some(TypeName::parse("review.v1").unwrap()),
             spreadsheets: std::collections::BTreeMap::new(),
         });

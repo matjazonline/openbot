@@ -891,3 +891,47 @@ pub(super) async fn retry_command(
         RetryResult::NotFound => Err(AppError::NotFound("Workflow run not found".into()).into()),
     }
 }
+
+pub async fn read_meeting_trigger(
+    State(engine): State<Engine>,
+    user: AuthenticatedUser,
+    Path((company_id, binding)): Path<(Uuid, Uuid)>,
+) -> WorkflowResult<Json<Value>> {
+    let (revision, enabled) = engine
+        .meeting_trigger_configuration(
+            company(company_id),
+            actor(&user)?,
+            WorkflowBindingId::new(binding),
+        )
+        .await?;
+    Ok(ok(
+        json!({"trigger_kind":"meeting.completed","revision":revision,"enabled":enabled}),
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MeetingTriggerBody {
+    expected_revision: i64,
+    enabled: bool,
+}
+
+pub async fn set_meeting_trigger(
+    State(engine): State<Engine>,
+    user: AuthenticatedUser,
+    Path((company_id, binding)): Path<(Uuid, Uuid)>,
+    axum::Json(body): axum::Json<MeetingTriggerBody>,
+) -> WorkflowResult<Json<Value>> {
+    let (revision, enabled) = engine
+        .set_meeting_trigger(
+            company(company_id),
+            actor(&user)?,
+            WorkflowBindingId::new(binding),
+            body.expected_revision,
+            body.enabled,
+        )
+        .await?;
+    Ok(ok(
+        json!({"trigger_kind":"meeting.completed","revision":revision,"enabled":enabled}),
+    ))
+}

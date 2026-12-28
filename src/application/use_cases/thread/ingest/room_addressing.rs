@@ -26,7 +26,7 @@ impl ThreadUseCases {
         too_many: impl FnOnce() -> IngestRejection,
     ) -> AppResult<Result<RoomAddressing, IngestRejection>> {
         let product = match sender.origin {
-            IngressOrigin::Internal { .. } => {
+            IngressOrigin::Internal { .. } | IngressOrigin::Meeting(_) => {
                 refuse_structured(draft)?;
                 return Ok(Ok(RoomAddressing::none()));
             }

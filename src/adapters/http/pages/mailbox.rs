@@ -1230,7 +1230,7 @@ pub fn mailbox_page(page: &MailboxPage<'_>) -> String {
     };
 
     let content = format!(
-        "{sidebar}<div class=\"ui-pane-list flex min-h-0 w-96 shrink-0 flex-col\">{compact_header}{thread_column_html}</div>{detail_html}",
+        "{sidebar}<div class=\"ui-pane-list flex min-h-0 w-96 shrink-0 flex-col\">{compact_header}<script defer src=\"/assets/meetings.js\"></script>{thread_column_html}</div>{detail_html}",
         sidebar = channel_sidebar(page),
         compact_header = compact_mailbox_header(page),
         detail_html = page.detail_html,
@@ -2239,6 +2239,7 @@ pub fn thread_column(column: &ThreadColumn<'_>) -> String {
                         hx-target="#thread-column" hx-swap="outerHTML" hx-sync="#thread-column:replace">{reload_glyph}</button>
                 </div>
             </div>
+            {meetings}
             {list_open}
                 {list_html}
             </div>
@@ -2257,6 +2258,10 @@ pub fn thread_column(column: &ThreadColumn<'_>) -> String {
         after = after,
         list_open = thread_list_open_tag(FragmentSwap::Inline),
         compose_button = compose_button(column.company_id, column.inbox),
+        meetings = super::meetings::launcher(
+            column.company_id,
+            column.inbox.desk().map(|channel| channel.id)
+        ),
         list_html = thread_list_fragment(column, FragmentSwap::Inline),
     )
 }
@@ -2644,9 +2649,10 @@ fn thread_composer(pane: &MessagePane<'_>) -> String {
     format!(
         r##"
             <form id="thread-composer-form" class="border-t border-base-300 px-4 py-3 sm:px-6"
-                hx-post="/ui/reply" data-reply-action="/ui/reply" data-note-action="/ui/internal-notes"
+                hx-history="false" hx-post="/ui/reply" data-reply-action="/ui/reply" data-note-action="/ui/internal-notes"
                 hx-target="#detail-pane" hx-swap="outerHTML"{room_form}>
-                <input type="hidden" name="company_id" value="{company_id}">
+                <input type="hidden" name="meeting_request_id" value="{meeting_request_id}">
+                    <input type="hidden" name="company_id" value="{company_id}">
                 {target_input}
                 <input type="hidden" name="thread_id" value="{thread_id}">
                 <input type="hidden" name="command_id" value="{command_id}" disabled data-note-command>
@@ -2696,6 +2702,7 @@ fn thread_composer(pane: &MessagePane<'_>) -> String {
         composer_extras = composer
             .as_ref()
             .map_or_else(String::new, |composer| composer.extras()),
+        meeting_request_id = uuid::Uuid::new_v4(),
     )
 }
 
@@ -3042,6 +3049,21 @@ fn attachment_chip(
         size = escape_html_text(&file_size(attachment.size_bytes)),
     );
 
+    if attachment.filename == "transcript.md"
+        && attachment.content_type == "text/markdown"
+        && attachment
+            .storage_key
+            .as_ref()
+            .is_some_and(|key| key.as_str().starts_with("meetings/"))
+    {
+        return format!(
+            r#"<a class="btn btn-xs btn-ghost"
+                href="/ui/threads/{thread_id}/attachments/{sha256}?company_id={company_id}&{target_query}&amp;view=true">View transcript</a>"#,
+            sha256 = escape_html_text(&attachment.sha256_hash),
+            company_id = scope.company_id,
+            target_query = inbox_target_query(scope.target),
+        );
+    }
     match attachment.storage_key.is_some() {
         true => format!(
             r##"<a class="btn btn-xs btn-ghost gap-1 normal-case"
@@ -3138,7 +3160,8 @@ pub fn compose_pane(pane: &ComposePane<'_>) -> String {
             </div>
             <div class="flex-1 overflow-y-auto px-4 py-4 sm:px-6">
                 {error_html}
-                <form hx-post="/ui/compose" hx-target="#detail-pane" hx-swap="outerHTML" class="space-y-4"{room_form}>
+                <form hx-history="false" hx-post="/ui/compose" hx-target="#detail-pane" hx-swap="outerHTML" class="space-y-4"{room_form}>
+                    <input type="hidden" name="meeting_request_id" value="{meeting_request_id}">
                     <input type="hidden" name="company_id" value="{company_id}">
                     {target_input}
                     {to_field}
@@ -3189,6 +3212,7 @@ pub fn compose_pane(pane: &ComposePane<'_>) -> String {
                 target_query = inbox_target_query(pane.inbox.target()),
             ),
         ),
+        meeting_request_id = uuid::Uuid::new_v4(),
     )
 }
 
@@ -3207,7 +3231,8 @@ pub fn reply_pane(pane: &ReplyPane<'_>) -> String {
             </div>
             <div class="flex-1 overflow-y-auto px-4 py-4 sm:px-6">
                 {error_html}
-                <form hx-post="/ui/reply" hx-target="#detail-pane" hx-swap="outerHTML" class="space-y-4"{room_form}>
+                <form hx-history="false" hx-post="/ui/reply" hx-target="#detail-pane" hx-swap="outerHTML" class="space-y-4"{room_form}>
+                    <input type="hidden" name="meeting_request_id" value="{meeting_request_id}">
                     <input type="hidden" name="company_id" value="{company_id}">
                     {target_input}
                     <input type="hidden" name="thread_id" value="{thread_id}">
@@ -3257,6 +3282,7 @@ pub fn reply_pane(pane: &ReplyPane<'_>) -> String {
                 thread_id = pane.thread.id,
             ),
         ),
+        meeting_request_id = uuid::Uuid::new_v4(),
     )
 }
 

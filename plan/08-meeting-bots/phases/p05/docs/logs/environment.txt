@@ -1,0 +1,14 @@
+e1c8c8e87a8610fba2ec2aa9710a1ff2b1847418
+rustc 1.99.0 (b940084d7 2026-09-28)
+cargo 1.99.0 (5f94df478 2026-08-27)
+sqlx-cli-sqlx 0.8.6
+PostgreSQL 18.6 disposable instance mb08-pg-01a2b3f1 (loopback only)
+sha256:afc7e2d441324c0388fa80c3d24f733b4194a4eb7f47dd8ee2b08eb1a24a647c
+PostgreSQL 18.6 (Debian 18.6-1.pgdg12+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit
+cargo metadata --offline --locked --format-version 1 exited 0
+test and dev debug 0, build jobs 3
+trail CLI absent. graft available in mise node@26.8.2.
+For this phase set CARGO_INCREMENTAL=0 and CARGO_BUILD_JOBS=1 to stay within available memory.
+For this phase set CARGO_INCREMENTAL=0 and CARGO_BUILD_JOBS=1 to stay within available memory.
+For this phase set CARGO_INCREMENTAL=0 and CARGO_BUILD_JOBS=1 to stay within available memory.
+For this phase set CARGO_INCREMENTAL=0 and CARGO_BUILD_JOBS=1 to stay within available memory.

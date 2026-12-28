@@ -1,0 +1,34 @@
+
+running 4 tests
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::meeting_workflow_handoff_room_is_quiet_and_roster_removal_revokes_header' (404768) panicked at src/adapters/persistence/meetings/phase_three_publication_tests.rs:1040:5:
+assertion `left == right` failed
+  left: 3
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::meeting_workflow_handoff_room_is_quiet_and_roster_removal_revokes_header ... FAILED
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_workflow_handoff_literal_run_deadline_and_late_approval' (404767) panicked at src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:947:68:
+called `Result::unwrap()` on an `Err` value: Database(PgDatabaseError { severity: Error, code: "23514", message: "workflow run snapshot is immutable", detail: None, hint: None, position: None, where: Some("PL/pgSQL function guard_workflow_run_snapshot() line 7 at RAISE"), schema: None, table: None, column: None, data_type: None, constraint: Some("workflow_guard:guard_workflow_run_snapshot"), file: Some("pl_exec.c"), line: Some(3909), routine: Some("exec_stmt_raise") })
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_workflow_handoff_literal_run_deadline_and_late_approval ... FAILED
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::meeting_workflow_handoff_share_replay_frozen_selection_and_real_context_reads' (404827) panicked at src/adapters/persistence/meetings/phase_three_publication_tests.rs:187:10:
+called `Result::unwrap()` on an `Err` value: Application(BadRequest("Missing required field resources"))
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::meeting_workflow_handoff_share_replay_frozen_selection_and_real_context_reads ... FAILED
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_workflow_handoff_literal_revokes_current_authority_at_each_release_boundary' (404766) panicked at src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:1154:9:
+assertion `left == right` failed
+  left: (1, 1)
+ right: (1, 0)
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_workflow_handoff_literal_revokes_current_authority_at_each_release_boundary ... FAILED
+
+failures:
+
+failures:
+    adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_workflow_handoff_literal_revokes_current_authority_at_each_release_boundary
+    adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_workflow_handoff_literal_run_deadline_and_late_approval
+    adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::meeting_workflow_handoff_room_is_quiet_and_roster_removal_revokes_header
+    adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::meeting_workflow_handoff_share_replay_frozen_selection_and_real_context_reads
+
+test result: FAILED. 0 passed; 4 failed; 0 ignored; 0 measured; 6589 filtered out; finished in 36.21s
+

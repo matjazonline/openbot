@@ -196,6 +196,28 @@ pub(in crate::adapters::persistence) async fn authorize_run_with_locks(
     actor: WorkflowActor,
     locks: row_locks::RowLocks,
 ) -> AppResult<crate::entities::access_level::LevelActor> {
+    let level = authorize_run_scope_with_locks(db, company, run, actor, locks).await?;
+    if !sqlx::query_scalar::<_, bool>("SELECT meeting_run_publications_live($1,$2,$3)")
+        .bind(company.as_uuid())
+        .bind(run.as_uuid())
+        .bind(actor.user_id())
+        .fetch_one(db)
+        .await?
+    {
+        return Err(missing());
+    }
+    Ok(level)
+}
+
+/// Reconciliation can verify a past effect under current association authority after
+/// the publication loses its right to release content or arm another effect.
+pub(super) async fn authorize_run_scope_with_locks(
+    db: &mut PgConnection,
+    company: CompanyId,
+    run: RunId,
+    actor: WorkflowActor,
+    locks: row_locks::RowLocks,
+) -> AppResult<crate::entities::access_level::LevelActor> {
     // The existing caller has taken its sorted account prefix. Company ownership must
     // precede reading the immutable run association, including native NOWAIT paths.
     authority::authorize_person_with_locks(db, company, actor, locks).await?;

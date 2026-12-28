@@ -475,3 +475,131 @@ BEGIN
 END $$;
 CREATE TRIGGER audit_retained BEFORE DELETE ON audit_events
     FOR EACH ROW EXECUTE FUNCTION audit_is_retained();
+
+-- Protected source attribution outlives mutable provenance links. It names
+-- the protected source directly, so correcting or deleting an ancestor does
+-- not sever any surviving copy's link to its erasure.
+CREATE TABLE meeting_source_tombstones (
+    tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    source_ref text NOT NULL,
+    finished_at timestamptz,
+    PRIMARY KEY (tenant_id,source_ref)
+);
+
+CREATE TABLE meeting_observation_sources (
+    tenant_id uuid NOT NULL,
+    observation_id uuid NOT NULL,
+    source_ref text NOT NULL,
+    PRIMARY KEY (tenant_id,observation_id,source_ref),
+    FOREIGN KEY (tenant_id,observation_id) REFERENCES observations(tenant_id,id) ON DELETE CASCADE
+);
+CREATE INDEX meeting_observation_sources_by_source
+    ON meeting_observation_sources(tenant_id,source_ref,observation_id);
+
+CREATE FUNCTION meeting_source_available(tenant uuid, identity text) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+    SELECT NOT EXISTS(SELECT 1 FROM meeting_source_tombstones AS tombstone
+        WHERE (tombstone.tenant_id,tombstone.source_ref)=(tenant,identity))
+$$;
+
+CREATE FUNCTION meeting_observation_available(tenant uuid, observation uuid) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+    SELECT NOT EXISTS(SELECT 1 FROM meeting_observation_sources AS attribution
+        JOIN meeting_source_tombstones AS tombstone
+          ON (tombstone.tenant_id,tombstone.source_ref)=(attribution.tenant_id,attribution.source_ref)
+        WHERE (attribution.tenant_id,attribution.observation_id)=(tenant,observation))
+$$;
+
+CREATE FUNCTION assert_meeting_source_live(tenant uuid, identity text) RETURNS void
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF identity LIKE 'openbots.meeting:%' THEN
+        IF identity !~ '^openbots[.]meeting:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$' THEN
+            RAISE EXCEPTION 'invalid protected source identity' USING ERRCODE='23514';
+        END IF;
+        IF NOT meeting_source_available(tenant,identity) THEN
+            RAISE EXCEPTION 'protected source is unavailable' USING ERRCODE='23514',CONSTRAINT='protected_source_erased';
+        END IF;
+    END IF;
+END $$;
+
+-- Only service-controlled provisioning can designate a producer of this reserved namespace.
+-- The client API has no path to create these grants.
+CREATE TABLE meeting_source_producers (
+    tenant_id uuid NOT NULL,
+    namespace_id uuid NOT NULL,
+    credential_id uuid NOT NULL,
+    source_ref text NOT NULL CHECK (source_ref ~ '^openbots[.]meeting:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$'),
+    PRIMARY KEY (tenant_id,namespace_id,credential_id,source_ref),
+    FOREIGN KEY (tenant_id,namespace_id) REFERENCES namespaces(tenant_id,id) ON DELETE CASCADE,
+    FOREIGN KEY (tenant_id,credential_id) REFERENCES credentials(tenant_id,id) ON DELETE CASCADE
+);
+
+CREATE FUNCTION meeting_source_record_allowed(tenant uuid, namespace uuid, credential uuid, identity text)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+    SELECT lower(identity) NOT LIKE 'openbots.meeting:%' OR (
+        meeting_source_available(tenant,identity)
+        AND EXISTS(SELECT 1 FROM meeting_source_producers AS producer
+            WHERE (producer.tenant_id,producer.namespace_id,producer.credential_id,producer.source_ref)
+                =(tenant,namespace,credential,identity))
+    )
+$$;
+
+CREATE FUNCTION guard_meeting_source_record() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NOT meeting_source_record_allowed(NEW.tenant_id,NEW.namespace_id,NEW.recorded_by,NEW.external_ref) THEN
+        RAISE EXCEPTION 'protected source is unavailable' USING ERRCODE='23514',
+            CONSTRAINT='protected_source_unavailable';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER meeting_source_record_guard BEFORE INSERT ON sources
+    FOR EACH ROW EXECUTE FUNCTION guard_meeting_source_record();
+
+CREATE FUNCTION attribute_meeting_observation_link() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE identity text;
+BEGIN
+    FOR identity IN
+        SELECT source.external_ref FROM sources AS source
+          WHERE (source.tenant_id,source.id)=(NEW.tenant_id,NEW.source_id)
+            AND source.external_ref LIKE 'openbots.meeting:%'
+        UNION
+        SELECT ancestor.source_ref FROM meeting_observation_sources AS ancestor
+          WHERE (ancestor.tenant_id,ancestor.observation_id)=(NEW.tenant_id,NEW.parent_observation_id)
+    LOOP
+        PERFORM assert_meeting_source_live(NEW.tenant_id,identity);
+        INSERT INTO meeting_observation_sources VALUES(NEW.tenant_id,NEW.observation_id,identity)
+            ON CONFLICT DO NOTHING;
+    END LOOP;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER meeting_observation_link AFTER INSERT ON observation_links
+    FOR EACH ROW EXECUTE FUNCTION attribute_meeting_observation_link();
+
+CREATE FUNCTION attribute_meeting_generation() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE identity text;
+BEGIN
+    FOR identity IN
+        SELECT DISTINCT source.external_ref FROM generation_operation_sources AS input
+        JOIN sources AS source ON (source.tenant_id,source.id)=(input.tenant_id,input.source_id)
+        WHERE (input.tenant_id,input.operation_id)=(NEW.tenant_id,NEW.generation_operation_id)
+          AND source.external_ref LIKE 'openbots.meeting:%'
+    LOOP
+        PERFORM assert_meeting_source_live(NEW.tenant_id,identity);
+        INSERT INTO meeting_observation_sources VALUES(NEW.tenant_id,NEW.id,identity)
+            ON CONFLICT DO NOTHING;
+    END LOOP;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER meeting_generation_attribution AFTER INSERT ON observations
+    FOR EACH ROW WHEN (NEW.generation_operation_id IS NOT NULL)
+    EXECUTE FUNCTION attribute_meeting_generation();
+
+CREATE FUNCTION guard_meeting_generation_source() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM assert_meeting_source_live(NEW.tenant_id,source.external_ref)
+    FROM sources AS source WHERE (source.tenant_id,source.id)=(NEW.tenant_id,NEW.source_id);
+    RETURN NEW;
+END $$;
+CREATE TRIGGER meeting_generation_source_guard BEFORE INSERT ON generation_operation_sources
+    FOR EACH ROW EXECUTE FUNCTION guard_meeting_generation_source();

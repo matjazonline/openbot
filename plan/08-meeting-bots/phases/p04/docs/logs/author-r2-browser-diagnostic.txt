@@ -1,0 +1,112 @@
+TAP version 13
+# Subtest: meetings native Desk and Room pages reconcile live state in both themes
+ok 1 - meetings native Desk and Room pages reconcile live state in both themes
+  ---
+  duration_ms: 1820.586355
+  type: 'test'
+  ...
+# Subtest: recorder stops the device and drains the final event in sequence before finishing
+ok 2 - recorder stops the device and drains the final event in sequence before finishing
+  ---
+  duration_ms: 1157.040709
+  type: 'test'
+  ...
+# Subtest: recorder releases a stalled microphone at the deadline
+ok 3 - recorder releases a stalled microphone at the deadline
+  ---
+  duration_ms: 3476.582882
+  type: 'test'
+  ...
+# Subtest: permission failure makes no capture requests
+ok 4 - permission failure makes no capture requests
+  ---
+  duration_ms: 973.618773
+  type: 'test'
+  ...
+# Subtest: native transcript renders hostile text literally and filters current turns
+ok 5 - native transcript renders hostile text literally and filters current turns
+  ---
+  duration_ms: 1002.814326
+  type: 'test'
+  ...
+# Subtest: recorder stops the device at its byte cap during a stalled upload
+ok 6 - recorder stops the device at its byte cap during a stalled upload
+  ---
+  duration_ms: 1380.94952
+  type: 'test'
+  ...
+# Subtest: navigation while permission is pending releases the late device and never creates capture
+ok 7 - navigation while permission is pending releases the late device and never creates capture
+  ---
+  duration_ms: 1138.103652
+  type: 'test'
+  ...
+# Subtest: unsupported recording format refuses capture and file upload uses no microphone
+ok 8 - unsupported recording format refuses capture and file upload uses no microphone
+  ---
+  duration_ms: 1179.75143
+  type: 'test'
+  ...
+# Subtest: the latest authorized panel wins when two stream refreshes complete out of order
+ok 9 - the latest authorized panel wins when two stream refreshes complete out of order
+  ---
+  duration_ms: 882.442589
+  type: 'test'
+  ...
+# Subtest: native Room Mailbox loads its meeting workspace and subscribes inside the thread column
+ok 10 - native Room Mailbox loads its meeting workspace and subscribes inside the thread column
+  ---
+  duration_ms: 1094.985284
+  type: 'test'
+  ...
+# Subtest: join retries the same target once and requires fresh consent for a changed target
+ok 11 - join retries the same target once and requires fresh consent for a changed target
+  ---
+  duration_ms: 1240.077583
+  type: 'test'
+  ...
+# Subtest: calendar selection saves a series and occurrence exclusion with current revision and retains off-page rules
+ok 12 - calendar selection saves a series and occurrence exclusion with current revision and retains off-page rules
+  ---
+  duration_ms: 1228.980856
+  type: 'test'
+  ...
+# Subtest: acknowledged recorder start failure and a no-audio cancellation require fresh consent and keys
+ok 13 - acknowledged recorder start failure and a no-audio cancellation require fresh consent and keys
+  ---
+  duration_ms: 1344.987746
+  type: 'test'
+  ...
+# Subtest: restoring a recorder after navigation during PUT starts a fresh capture
+ok 14 - restoring a recorder after navigation during PUT starts a fresh capture
+  ---
+  duration_ms: 1329.432017
+  type: 'test'
+  ...
+# Subtest: an accepted join response from a detached workspace does not navigate
+ok 15 - an accepted join response from a detached workspace does not navigate
+  ---
+  duration_ms: 1201.147511
+  type: 'test'
+  ...
+# Subtest: switching calendar accounts discards a late save and requires an explicit current target
+ok 16 - switching calendar accounts discards a late save and requires an explicit current target
+  ---
+  duration_ms: 1791.141932
+  type: 'test'
+  ...
+# Subtest: the mounted older page keeps its cursor through first reconciliation, reconnect and access loss
+ok 17 - the mounted older page keeps its cursor through first reconciliation, reconnect and access loss
+  ---
+  duration_ms: 900.283077
+  type: 'test'
+  ...
+1..17
+# tests 17
+# suites 0
+# pass 17
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 23961.731242

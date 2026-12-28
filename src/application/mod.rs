@@ -9,6 +9,7 @@ pub mod integrations;
 pub mod knowledge;
 pub mod learning;
 pub mod local_agents;
+pub mod meetings;
 pub mod memory;
 pub mod message_outcomes;
 pub mod model_providers;

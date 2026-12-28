@@ -149,6 +149,15 @@ pub trait ActionEvidenceVerifier: Send + Sync {
         reference: &EvidenceRecordReference,
         cancellation: &CancellationToken,
     ) -> AppResult<EvidenceAttestation>;
+    /// A verifier which needs the original arguments cannot establish erased acceptance.
+    async fn verify_erased(
+        &self,
+        _: &super::ErasedEffectSnapshot,
+        _: &EvidenceRecordReference,
+        _: &CancellationToken,
+    ) -> AppResult<Option<EvidenceAttestation>> {
+        Ok(None)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -283,6 +292,67 @@ impl VerifiedEvidence {
             diagnostic,
             recovered_result,
             applied_request,
+        })
+    }
+
+    pub(super) fn unresolved_erased(
+        command: &ReconcileActionCommand,
+        snapshot: &super::ErasedEffectSnapshot,
+    ) -> AppResult<Self> {
+        Ok(Self {
+            request_digest: command.request_digest()?,
+            coverage_digest: snapshot.coverage()?,
+            registration: None,
+            reference: None,
+            disposition: EffectiveEvidenceDisposition::Unknown,
+            observed_at: snapshot.database_now,
+            verified_at: snapshot.database_now,
+            valid_until: snapshot.database_now,
+            diagnostic: json!({"version":1,"erased":true}),
+            recovered_result: None,
+            applied_request: None,
+        })
+    }
+
+    pub(super) fn issue_erased(
+        command: &ReconcileActionCommand,
+        snapshot: &super::ErasedEffectSnapshot,
+        registration: &EvidenceVerifierRegistration,
+        attestation: EvidenceAttestation,
+        verified_at: DateTime<Utc>,
+    ) -> AppResult<Self> {
+        use super::erased::{erased_attribution_valid, matches_erased};
+        let verified_at = verified_at.max(attestation.observed_at);
+        if !matches_erased(registration, snapshot)
+            || verified_at > snapshot.database_now + chrono::Duration::seconds(5)
+            || attestation.observed_at < snapshot.marker_created_at
+            || snapshot
+                .entries
+                .iter()
+                .any(|entry| entry.1 > attestation.observed_at)
+            || attestation.valid_until <= verified_at
+            || attestation.valid_until > verified_at + chrono::Duration::hours(24)
+        {
+            return Err(invalid());
+        }
+        let VerifiedDisposition::Applied { request, .. } = attestation.disposition else {
+            return Self::unresolved_erased(command, snapshot);
+        };
+        if !erased_attribution_valid(snapshot, request, attestation.observed_at) {
+            return Err(invalid());
+        }
+        Ok(Self {
+            request_digest: command.request_digest()?,
+            coverage_digest: snapshot.coverage()?,
+            registration: Some(registration.clone()),
+            reference: Some(attestation.authoritative_reference),
+            disposition: EffectiveEvidenceDisposition::Applied,
+            observed_at: attestation.observed_at,
+            verified_at,
+            valid_until: attestation.valid_until,
+            diagnostic: json!({"version":1,"erased":true,"provider":registration.provider,"diagnostic":attestation.diagnostic}),
+            recovered_result: None,
+            applied_request: Some(request),
         })
     }
 

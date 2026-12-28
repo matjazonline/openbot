@@ -387,6 +387,7 @@ async fn last_accounted_tool_error_on(
         "SELECT harness.workflow_prepared, harness.checkpoint \
            FROM task_harness_runs AS harness \
           WHERE harness.company_id = $1 \
+            AND harness.meeting_erased_at IS NULL \
             AND harness.workflow_run_id = $2 \
             AND harness.workflow_execution_id = $3 \
           ORDER BY harness.updated_at DESC, harness.id DESC \

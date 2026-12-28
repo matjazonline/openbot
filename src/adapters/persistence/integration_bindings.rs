@@ -514,6 +514,13 @@ impl BindingAuthority for PostgresIntegrationBindings {
         c: OwnerConfirmation,
         writer: &dyn GrantWriter,
     ) -> IntegrationResult<UseGrant> {
+        if c.host_authority.as_str().starts_with("meeting-calendar/")
+            || c.host_authority
+                .as_str()
+                .starts_with("meeting-calendar-browse/")
+        {
+            return super::meetings::confirm_calendar_rule(&self.persistence, c, writer).await;
+        }
         let mut tx = self
             .persistence
             .pool()

@@ -1,0 +1,1 @@
+Formatter and Git whitespace exit 0

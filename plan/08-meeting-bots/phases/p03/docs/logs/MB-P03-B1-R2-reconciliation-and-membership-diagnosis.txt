@@ -1,0 +1,21 @@
+
+running 2 tests
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::recording_worker::meeting_in_person_transcription_checks_stt_and_requester_before_read_and_send' (419728) panicked at src/adapters/persistence/meetings/phase_three_recording_worker_tests.rs:164:18:
+called `Result::unwrap()` on an `Err` value: Database(PgDatabaseError { severity: Error, code: "23503", message: "update or delete on table \"department_members\" violates foreign key constraint \"principals_company_user_fk\" on table \"principals\"", detail: Some("Key (company_id, root_user_id)=(67b17d02-d581-4edb-8e7d-44d0a6ec1465, 5093a3c3-f7c2-425f-9615-792cbc2f3e03) is still referenced from table \"principals\"."), hint: None, position: None, where: None, schema: Some("public"), table: Some("principals"), column: None, data_type: None, constraint: Some("principals_company_user_fk"), file: Some("ri_triggers.c"), line: Some(2799), routine: Some("ri_ReportViolation") })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test adapters::persistence::meetings::tests::phase_two::media_completion::recording_worker::meeting_in_person_transcription_checks_stt_and_requester_before_read_and_send ... FAILED
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_workflow_handoff_literal_live_distinguishes_crm_and_mail_receipt_loss has been running for over 60 seconds
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_workflow_handoff_literal_live_distinguishes_crm_and_mail_receipt_loss' (419727) panicked at src/adapters/persistence/meetings/phase_three_sample_reconciliation.rs:215:46:
+called `Result::unwrap()` on an `Err` value: NotFound("Workflow resource")
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_workflow_handoff_literal_live_distinguishes_crm_and_mail_receipt_loss ... FAILED
+
+failures:
+
+failures:
+    adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_workflow_handoff_literal_live_distinguishes_crm_and_mail_receipt_loss
+    adapters::persistence::meetings::tests::phase_two::media_completion::recording_worker::meeting_in_person_transcription_checks_stt_and_requester_before_read_and_send
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 6594 filtered out; finished in 62.11s
+

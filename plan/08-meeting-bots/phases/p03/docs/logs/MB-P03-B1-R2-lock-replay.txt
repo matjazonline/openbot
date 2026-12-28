@@ -1,0 +1,3 @@
+tick 1: first tenant selected but locked, second tenant eligible and claimed
+tick 2: first tenant selected but locked, second tenant eligible and claimed
+released first tenant: same eligible job now claims under its company lock

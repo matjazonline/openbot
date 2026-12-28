@@ -1,0 +1,11 @@
+✔ sample progress, failed request recovery and late navigation response use the requesting form (1500.404542ms)
+✔ actual sample textarea template preserves leading newlines for every raw JSON field (567.048065ms)
+✔ Sample editor submits the sealed scripts and keeps the optional Calendar guard editable (620.456242ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3556.603362

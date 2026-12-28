@@ -1,0 +1,32 @@
+
+running 9 tests
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_erases_private_exports_and_replays_receipt ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_fences_live_writer_replays_start_and_preserves_a_second_capture ... ok
+test adapters::persistence::meetings::tests::calendar_sync::meeting_deletion_cascade_suppresses_a_held_moved_occurrence_after_rule_revision ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_holds_capacity_until_departure_then_redrives_exact_failed_purge ... FAILED
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_overdue_capture_reaper_races_the_native_delete_receipt ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_private_export_revoked_after_storage ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_purges_failed_and_transcribing_capture ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_shared_room_admin_can_erase_without_export_access ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_deletion_cascade_retains_evidence_of_accepted_crm_and_mail_without_recovery ... FAILED
+
+failures:
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_holds_capacity_until_departure_then_redrives_exact_failed_purge stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_holds_capacity_until_departure_then_redrives_exact_failed_purge' (533578) panicked at src/adapters/persistence/meetings/phase_four_tests.rs:382:5:
+assertion failed: provider.step().await.unwrap()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_deletion_cascade_retains_evidence_of_accepted_crm_and_mail_without_recovery stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_deletion_cascade_retains_evidence_of_accepted_crm_and_mail_without_recovery' (533661) panicked at src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:902:63:
+called `Result::unwrap()` on an `Err` value: Database(PgDatabaseError { severity: Error, code: "42725", message: "operator is not unique: unknown - unknown", detail: None, hint: Some("Could not choose a best candidate operator. You might need to add explicit type casts."), position: Some(Original(535)), where: None, schema: None, table: None, column: None, data_type: None, constraint: None, file: Some("parse_oper.c"), line: Some(627), routine: Some("op_error") })
+
+
+failures:
+    adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_holds_capacity_until_departure_then_redrives_exact_failed_purge
+    adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_deletion_cascade_retains_evidence_of_accepted_crm_and_mail_without_recovery
+
+test result: FAILED. 7 passed; 2 failed; 0 ignored; 0 measured; 6599 filtered out; finished in 28.84s
+

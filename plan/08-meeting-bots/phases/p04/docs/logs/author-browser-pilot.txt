@@ -1,0 +1,58 @@
+TAP version 13
+# Subtest: meetings native Desk and Room pages reconcile live state in both themes
+ok 1 - meetings native Desk and Room pages reconcile live state in both themes
+  ---
+  duration_ms: 812.352355
+  type: 'test'
+  ...
+# Subtest: recorder stops the device and drains the final event in sequence before finishing
+ok 2 - recorder stops the device and drains the final event in sequence before finishing
+  ---
+  duration_ms: 758.490972
+  type: 'test'
+  ...
+# Subtest: recorder releases a stalled microphone at the deadline
+ok 3 - recorder releases a stalled microphone at the deadline
+  ---
+  duration_ms: 2559.872189
+  type: 'test'
+  ...
+# Subtest: permission failure makes no capture requests
+ok 4 - permission failure makes no capture requests
+  ---
+  duration_ms: 574.378544
+  type: 'test'
+  ...
+# Subtest: native transcript renders hostile text literally and filters current turns
+ok 5 - native transcript renders hostile text literally and filters current turns
+  ---
+  duration_ms: 568.290942
+  type: 'test'
+  ...
+# Subtest: recorder stops the device at its byte cap during a stalled upload
+ok 6 - recorder stops the device at its byte cap during a stalled upload
+  ---
+  duration_ms: 881.365468
+  type: 'test'
+  ...
+# Subtest: navigation while permission is pending releases the late device and never creates capture
+ok 7 - navigation while permission is pending releases the late device and never creates capture
+  ---
+  duration_ms: 711.482935
+  type: 'test'
+  ...
+# Subtest: the latest authorized panel wins when two stream refreshes complete out of order
+ok 8 - the latest authorized panel wins when two stream refreshes complete out of order
+  ---
+  duration_ms: 806.111789
+  type: 'test'
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 8099.646973

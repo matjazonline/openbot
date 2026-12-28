@@ -205,6 +205,8 @@ pub struct PreparedAgent {
     step: ModelStep,
     #[serde(serialize_with = "serialize_selection")]
     selection: ResolvedAgent,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    require_tool_free: bool,
     tools: Vec<PreparedTool>,
     preamble: String,
     department: Option<DepartmentContext>,
@@ -278,6 +280,11 @@ impl PreparedAgent {
         {
             return Err(invalid("Agent tool targets are incomplete"));
         }
+        let require_tool_free = match inputs.get("require_tool_free") {
+            None => false,
+            Some(Value::Bool(value)) if kind == ModelStep::AgentRun => *value,
+            Some(_) => return Err(invalid("Invalid tool-free agent requirement")),
+        };
         let context = inputs
             .get("context")
             .ok_or_else(|| invalid("Model step requires context"))?;
@@ -299,6 +306,7 @@ impl PreparedAgent {
         if kind == ModelStep::AgentRun && skills.mode == SkillRenderMode::OnDemand {
             tools.push(read_skill_prepared_tool()?);
         }
+        require_empty_tool_list(require_tool_free, &tools)?;
         let preamble = preamble(&selection, None, &practices, &skills, None);
         let context = AgentLogicalInput::new(context.clone())?;
         let mcp_error_policy = McpErrorPolicy::from_inputs(inputs)?;
@@ -309,6 +317,7 @@ impl PreparedAgent {
             version: PREPARED_AGENT_VERSION,
             step: kind,
             selection,
+            require_tool_free,
             tools,
             preamble,
             department: None,
@@ -467,6 +476,7 @@ impl PreparedAgent {
         if self.step == ModelStep::AgentRun && skills.mode == SkillRenderMode::OnDemand {
             self.tools.push(read_skill_prepared_tool()?);
         }
+        require_empty_tool_list(self.require_tool_free, &self.tools)?;
         self.preamble = preamble(
             &self.selection,
             self.department.as_ref(),
@@ -824,6 +834,13 @@ fn preamble(
         text.push_str(memory::MEMORY_USAGE);
     }
     text
+}
+
+fn require_empty_tool_list(required: bool, tools: &[PreparedTool]) -> AppResult<()> {
+    if required && !tools.is_empty() {
+        return Err(invalid("This model step requires a tool-free agent"));
+    }
+    Ok(())
 }
 
 fn schema_input(inputs: &Value, name: &str) -> AppResult<Value> {

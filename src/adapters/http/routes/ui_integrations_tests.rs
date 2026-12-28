@@ -129,6 +129,7 @@ impl TestEnv {
         let engine = WorkflowEngine::new(
             p.clone(),
             WorkflowEngineSetup {
+                meeting_storage: None,
                 integrations: integrations.clone(),
                 config: &config,
                 composer: DeliveryComposer::new(

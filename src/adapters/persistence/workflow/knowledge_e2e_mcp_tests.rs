@@ -27,6 +27,7 @@ fn install_client(j: &mut SalesJourney, server: &mcp_fixture::McpServer) {
     let engine = WorkflowEngine::new(
         p.clone(),
         WorkflowEngineSetup {
+            meeting_storage: None,
             integrations: Arc::new(
                 crate::application::integrations::unavailable::UnavailableIntegrations,
             ),

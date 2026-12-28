@@ -5,6 +5,7 @@
 
 pub mod hint_responder;
 pub mod http;
+pub(crate) mod meeting_reply;
 
 use hmac::{Hmac, Mac};
 use sha2::Sha256;

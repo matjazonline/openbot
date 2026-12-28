@@ -1,0 +1,15 @@
+                                                          version                                                           
+----------------------------------------------------------------------------------------------------------------------------
+ PostgreSQL 18.6 (Debian 18.6-1.pgdg12+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit
+(1 row)
+
+    version     | description | success 
+----------------+-------------+---------
+ 20260817000000 | init schema | t
+(1 row)
+
+    Checking open_bots v0.1.0 (/home/mh/dev/openbot)
+    Finished `dev` profile [unoptimized] target(s) in 9m 20s
+query data written to .sqlx in the current directory; please check this into version control
+SQLx preparation completed.
+SQLx cache has no tracked or untracked changes.

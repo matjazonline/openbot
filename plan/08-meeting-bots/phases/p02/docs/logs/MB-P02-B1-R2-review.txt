@@ -1,0 +1,66 @@
+BEGIN
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+UPDATE 1
+UPDATE 1
+UPDATE 1
+UPDATE 1
+ drain_candidates_before_ready 
+-------------------------------
+                             1
+(1 row)
+
+   provider_capture_ended_at   
+-------------------------------
+ 2026-12-27 03:42:31.478884+00
+(1 row)
+
+UPDATE 1
+UPDATE 1
+INSERT 0 1
+ drain_candidates_after_ready 
+------------------------------
+                            0
+(1 row)
+
+    status    | capture_source_epoch | remote_capture_epoch |       action        |  state  
+--------------+----------------------+----------------------+---------------------+---------
+ transcribing |                    1 |                    2 | retrieve_transcript | pending
+(1 row)
+
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+ id | company_id | lease_owner | lease_execution | lease_expires_at | rule_revision | starts_at 
+----+------------+-------------+-----------------+------------------+---------------+-----------
+(0 rows)
+
+UPDATE 0
+                  id                  |              company_id              |             lease_owner              |           lease_execution            |       lease_expires_at        |          meeting_session_id          | generation 
+--------------------------------------+--------------------------------------+--------------------------------------+--------------------------------------+-------------------------------+--------------------------------------+------------
+ 0823dbb2-e73c-4e16-97d2-a8b2be65f12f | f99f50fb-08e6-401d-8bf3-b90cbcf30e89 | d1a73c2e-5e01-4d67-87e9-4deae3696681 | c33a9cbd-2d07-4294-8eb5-2279bb080eb4 | 2026-12-27 03:43:31.488235+00 | 7259c2bb-250b-43c6-a72c-07ef556b3e9e |          1
+(1 row)
+
+UPDATE 1
+ enabled | eligible | attempts | state  
+---------+----------+----------+--------
+ f       | t        |        1 | leased
+(1 row)
+
+UPDATE 1
+                  id                  |              company_id              |             lease_owner              |           lease_execution            |       lease_expires_at        |          meeting_session_id          | generation 
+--------------------------------------+--------------------------------------+--------------------------------------+--------------------------------------+-------------------------------+--------------------------------------+------------
+ 0823dbb2-e73c-4e16-97d2-a8b2be65f12f | f99f50fb-08e6-401d-8bf3-b90cbcf30e89 | 118bf572-59ac-48bc-b0d1-a6321136dc92 | 985d2e12-7a9d-4005-8822-841bfdbe8650 | 2026-12-27 03:43:31.490584+00 | 7259c2bb-250b-43c6-a72c-07ef556b3e9e |          1
+(1 row)
+
+UPDATE 1
+ enabled | eligible | attempts | state  
+---------+----------+----------+--------
+ f       | t        |        2 | leased
+(1 row)
+
+UPDATE 1
+ROLLBACK

@@ -88,6 +88,33 @@ pub(crate) async fn client(
     resolve_client(policy, origin).await.map_err(|_| failed())
 }
 
+/// For deployment-owned targets only. Unlike a tenant connection, a fixed operator origin
+/// may resolve to private addresses. Plain HTTP still needs an all-loopback address set.
+pub(crate) async fn operator_client(origin: &HttpOrigin) -> AppResult<PinnedClient> {
+    let url = parse_url(origin.as_str())?;
+    let host = url.host_str().ok_or_else(failed)?.trim_matches(['[', ']']);
+    let port = url.port_or_known_default().ok_or_else(failed)?;
+    let addresses: Vec<_> = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        tokio::net::lookup_host((host, port)),
+    )
+    .await
+    .map_err(|_| failed())?
+    .map_err(|_| failed())?
+    .take(17)
+    .collect();
+    if addresses.is_empty()
+        || addresses.len() > 16
+        || (url.scheme() != "https" && !addresses.iter().all(|address| address.ip().is_loopback()))
+    {
+        return Err(failed());
+    }
+    let client = crate::adapters::mcp::policy::pinned_client_builder(host, &addresses)
+        .build()
+        .map_err(|_| failed())?;
+    PinnedClient::new(client, origin).ok_or_else(failed)
+}
+
 /// Why no client could be built for an origin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ClientRefusal {
@@ -243,6 +270,7 @@ pub(crate) struct GuardedWatcherHttpResponse {
     pub status: u16,
     pub headers: BTreeMap<&'static str, String>,
     pub body: Value,
+    pub body_bytes: usize,
     pub retry_after_secs: Option<u64>,
 }
 
@@ -339,6 +367,7 @@ pub(crate) async fn send_bounded(
             status,
             headers,
             body: Value::Null,
+            body_bytes: 0,
             retry_after_secs,
         });
     }
@@ -367,6 +396,7 @@ pub(crate) async fn send_bounded(
         status,
         headers,
         body,
+        body_bytes: bytes.len(),
         retry_after_secs,
     })
 }

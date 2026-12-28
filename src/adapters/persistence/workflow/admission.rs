@@ -211,6 +211,7 @@ pub(super) async fn claim_holds(
             ).bind(claim.company.as_uuid()).bind(claim.occurrence).bind(claim.worker.0)
                 .bind(claim.generation).fetch_optional(&mut **tx).await?.is_some())
         }
+        AdmissionClaim::Meeting(selection) => meeting_claim_holds(tx, command, selection).await,
         AdmissionClaim::ExternalTrigger(claim) => {
             if claim.company != command.company_id() {
                 return Ok(false);
@@ -358,6 +359,28 @@ async fn settle_claim(
             )
             .bind(claim.company.as_uuid())
             .bind(claim.occurrence)
+            .execute(&mut **tx)
+            .await?;
+            Ok(true)
+        }
+        Some(AdmissionClaim::Meeting(selection)) => {
+            let company = command.company_id().as_uuid();
+            let meeting = selection.claim.meeting.session.as_uuid();
+            let changed=sqlx::query("UPDATE meeting_publication_bindings SET state='admitted',reason=NULL,run_id=$4
+                WHERE (company_id,meeting_session_id,binding_id)=($1,$2,$3) AND (state='pending' OR (state='admitted' AND run_id=$4))")
+                .bind(company).bind(meeting).bind(selection.binding.as_uuid()).bind(run.as_uuid()).execute(&mut **tx).await?.rows_affected();
+            if changed != 1 {
+                return Ok(false);
+            }
+            sqlx::query(
+                "INSERT INTO workflow_run_meetings
+               (company_id,run_id,meeting_session_id,publication_generation,publication_run_id)
+               VALUES($1,$2,$3,$4,$2) ON CONFLICT DO NOTHING",
+            )
+            .bind(company)
+            .bind(run.as_uuid())
+            .bind(meeting)
+            .bind(selection.claim.generation)
             .execute(&mut **tx)
             .await?;
             Ok(true)
@@ -516,4 +539,41 @@ pub(super) async fn refuse_archived_desk_on(
         .await?
         .ok_or_else(missing)?;
     crate::adapters::persistence::department::require_active_desk_on(db, company, desk).await
+}
+
+async fn meeting_claim_holds(
+    tx: &mut Transaction<'_, Postgres>,
+    command: &PreparedAdmission,
+    selection: &crate::application::meetings::publication::BindingSelection,
+) -> AppResult<bool> {
+    let claim = selection.claim;
+    if claim.meeting.company != command.company_id()
+        || selection.binding != command.binding().id()
+        || selection.revision != command.binding().revision()
+        || selection.run_as != command.actor().user_id()
+        || selection.run_as != command.binding().run_as().user_id()
+        || !matches!(command.trigger().source(),TriggerSource::MeetingCompleted{meeting_id,generation,message_id}
+            if (*meeting_id,*generation,message_id.as_uuid())==(claim.meeting.session,claim.generation,selection.message))
+        || !matches!(command.association(),RelatedAssociation::Thread{target,thread_id}
+            if (target.desk_id(),thread_id.as_uuid())==(Some(selection.channel),selection.thread))
+    {
+        return Ok(false);
+    }
+    let owned:Option<i32>=sqlx::query_scalar("SELECT 1 FROM meeting_publication_bindings AS selected
+        JOIN meeting_publications AS publication USING(company_id,meeting_session_id,generation)
+        JOIN meeting_sessions AS session ON (session.company_id,session.id,session.generation)=(publication.company_id,publication.meeting_session_id,publication.generation)
+        JOIN workflow_bindings AS binding ON (binding.company_id,binding.id)=(selected.company_id,selected.binding_id)
+        JOIN workflow_meeting_triggers AS trigger ON (trigger.company_id,trigger.binding_id)=(binding.company_id,binding.id)
+        JOIN meeting_jobs AS job ON (job.company_id,job.meeting_session_id,job.generation)=(publication.company_id,publication.meeting_session_id,publication.generation)
+        WHERE (selected.company_id,selected.meeting_session_id,selected.generation,selected.binding_id)=($1,$2,$3,$4)
+          AND (publication.channel_id,publication.thread_id,publication.manifest_id,publication.message_id)=($5,$6,$7,$8)
+          AND (job.id,job.lease_owner,job.lease_execution)=($9,$10,$11) AND job.action='publish'
+          AND job.state='leased' AND job.lease_expires_at>clock_timestamp() AND session.status='completed' AND session.deletion_requested_at IS NULL
+          AND (binding.active AND binding.configuration_revision=selected.binding_revision AND binding.state_revision=selected.binding_state_revision)
+          AND selected.state IN ('pending','admitted') AND trigger.enabled AND trigger.revision=selected.trigger_revision
+        FOR SHARE OF session,publication,binding,trigger FOR UPDATE OF selected,job")
+        .bind(claim.meeting.company.as_uuid()).bind(claim.meeting.session.as_uuid()).bind(claim.generation).bind(selection.binding.as_uuid())
+        .bind(selection.channel).bind(selection.thread).bind(selection.manifest).bind(selection.message)
+        .bind(claim.lease.row.as_uuid()).bind(claim.lease.owner.as_uuid()).bind(claim.lease.execution.as_uuid()).fetch_optional(&mut **tx).await?;
+    Ok(owned.is_some())
 }

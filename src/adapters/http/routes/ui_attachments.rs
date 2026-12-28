@@ -23,6 +23,7 @@ use axum::{
     routing::get,
 };
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use tracing::instrument;
 use uuid::Uuid;
 
@@ -53,6 +54,8 @@ pub fn router() -> Router<AppState> {
 #[derive(Debug, Clone, Deserialize)]
 pub struct AttachmentQuery {
     pub company_id: Uuid,
+    #[serde(default)]
+    pub view: bool,
     #[serde(flatten)]
     pub inbox: super::ui::InboxSelection,
 }
@@ -103,7 +106,32 @@ pub(super) async fn download_attachment(
     let storage = storage
         .ok_or_else(|| AppError::Internal("No file storage is configured on this server".into()))?;
 
-    let object = storage.read_object(BucketKind::Private, &key).await?;
+    let transcript = key.as_str().starts_with("meetings/")
+        && attachment.content_type == "text/markdown"
+        && attachment.filename == "transcript.md";
+    if query.view && !transcript {
+        return Err(missing());
+    }
+    let object = if transcript {
+        let cap = crate::application::meetings::ports::MAX_TRANSCRIPT_BYTES;
+        if !(1..=cap).contains(&attachment.size_bytes) {
+            return Err(missing());
+        }
+        let object = storage
+            .read_object_bounded(BucketKind::Private, &key, attachment.size_bytes)
+            .await
+            .map_err(|_| missing())?;
+        if object.content_type.split(';').next() != Some("text/markdown")
+            || object.bytes.len() != attachment.size_bytes
+            || format!("{:x}", Sha256::digest(&object.bytes)) != attachment.sha256_hash
+            || std::str::from_utf8(&object.bytes).is_err()
+        {
+            return Err(missing());
+        }
+        object
+    } else {
+        storage.read_object(BucketKind::Private, &key).await?
+    };
     // Storage is external I/O. Check again after its bytes load, before returning any bytes/headers.
     let current = thread_use_cases
         .get_thread_message_view(
@@ -118,11 +146,56 @@ pub(super) async fn download_attachment(
         return Err(missing());
     }
 
+    if query.view {
+        return Ok((
+            [
+                (CONTENT_TYPE.as_str(), "text/plain; charset=utf-8"),
+                (CACHE_CONTROL.as_str(), PRIVATE_NO_STORE),
+                NO_SNIFF,
+            ],
+            Body::from(object.bytes),
+        )
+            .into_response());
+    }
     Ok(attachment_response(
         &attachment,
         object.content_type,
         object.bytes,
     ))
+}
+
+#[cfg(test)]
+pub(crate) async fn download_attachment_for_test(
+    store: Arc<crate::adapters::persistence::PostgresPersistence>,
+    threads: Arc<ThreadUseCases>,
+    storage: Arc<dyn FileStorage>,
+    viewer: Viewer,
+    path: (Uuid, String),
+    inbox: (Uuid, Uuid),
+) -> AppResult<Response> {
+    let (company_id, channel_id) = inbox;
+    download_attachment(
+        State(Arc::new(CompanyUseCases::new(store.clone()))),
+        State(Arc::new(ChannelUseCases::new(
+            store.clone(),
+            store.clone(),
+            store,
+            crate::application::use_cases::agent::SpamScanning::Available,
+        ))),
+        State(threads),
+        State(Some(storage)),
+        viewer,
+        Path(path),
+        Query(AttachmentQuery {
+            company_id,
+            view: false,
+            inbox: super::ui::InboxSelection {
+                channel_id: Some(channel_id),
+                principal_id: None,
+            },
+        }),
+    )
+    .await
 }
 
 /// The selected object retains its owning message for the final post-I/O authorization.

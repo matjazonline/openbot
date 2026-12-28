@@ -58,8 +58,9 @@ pub const MAX_IDENTIFIER: usize = 128;
 pub const MAX_PATH: usize = 2048;
 pub const MAX_DEADLINE: usize = 64;
 pub const MAX_CORRELATION: usize = 256;
-pub const TYPES: [&str; 31] = [
+pub const TYPES: [&str; 32] = [
     "context.history",
+    "context.meeting",
     "memory.load",
     "memory.save",
     "learning.gather",

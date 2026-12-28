@@ -48,6 +48,14 @@ pub(super) async fn settle<A: SqlReconciliationResources>(
         head.association,
     )
     .await?;
+    if super::erased::has_fenced_custody(&mut tx, command).await? {
+        return Ok(refusal_result(
+            ReconciliationOutcome::Blocked {
+                reason: ReconciliationBlockedReason::StaleSnapshot,
+            },
+            head.revision,
+        ));
+    }
     let frozen = restore_on(&mut tx, command).await?;
     let resource = adapter
         .resources
@@ -209,6 +217,11 @@ async fn continue_on(
     if head.state != RunState::Waiting(WaitingReason::Reconciliation) {
         return Ok((outcome, None));
     }
+    if !super::super::maintenance::meeting_live_on(tx, command.scope.company, command.scope.run)
+        .await?
+    {
+        return Ok((outcome, None));
+    }
     let job: Option<Uuid> = sqlx::query_scalar("SELECT id FROM background_tasks WHERE company_id=$1 AND workflow_execution_id=$2  AND status='failed'")
         .bind(command.scope.company.as_uuid()).bind(command.scope.execution.as_uuid()).fetch_optional(&mut **tx).await?;
     let Some(job) = job else {
@@ -243,7 +256,7 @@ async fn continue_on(
     Ok((ReconciliationOutcome::Scheduled { receipt_only }, Some(job)))
 }
 
-fn state_name(state: RunState) -> &'static str {
+pub(super) fn state_name(state: RunState) -> &'static str {
     match state {
         RunState::Queued => "queued",
         RunState::Running => "running",
@@ -254,7 +267,7 @@ fn state_name(state: RunState) -> &'static str {
     }
 }
 
-fn waiting_reason(state: RunState) -> Option<&'static str> {
+pub(super) fn waiting_reason(state: RunState) -> Option<&'static str> {
     match state {
         RunState::Waiting(reason) => Some(match reason {
             WaitingReason::Decision => "decision",

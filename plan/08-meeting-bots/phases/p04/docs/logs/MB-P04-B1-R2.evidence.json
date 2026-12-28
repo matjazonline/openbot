@@ -1,0 +1,215 @@
+{
+  "version": 1,
+  "round": "MB-P04-B1-R2",
+  "artifact": "d590ba056bd3cf2ff5e890d4bc466d5a0ebb13e89693379f572b3e426fd13d6e",
+  "checks": [
+    {
+      "criteria": [
+        "F07 exact parent teardown barriers",
+        "F08 independent writer/object/reaper and lease recovery",
+        "F09 bounded production derivative retirement",
+        "F10 native late event and verifier custody",
+        "F14 alias, held prejoin and calendar reauthorization",
+        "F16 native older scope",
+        "F18 current native authority",
+        "F19 native remote and local lifecycle outcomes"
+      ],
+      "command": "cargo test --locked --offline --lib --no-run\nRUST_MIN_STACK=16777216 \"$host_binary\" ui_meetings_authorization_ meeting_deletion_cascade_ meeting_provider_webhook_ meeting_calendar_sync_ meeting_domain_and_schema_ meeting_workflow_handoff_child_inherits_guard_through_native_event_wait meeting_transcript_store_partial_and_lost_commit_recover_through_real_workers meeting_manual_dispatch_mailbox_and_room_command_canary_avoids_canonical_posts meeting_manual_dispatch_signed_slack_keeps_exact_ingress_and_redacts_replies knowledge_view_attachment_denial_precedes_storage_and_filename_access --test-threads=2",
+      "fixture": "Fresh PostgreSQL 18.6, native authenticated host routes, scheduler and workers. Loopback provider, OAuth, mail, CRM, STT and model peers with exact deterministic responses. Bounded private storage double.",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/author-r2-host-build.txt",
+          "sha256": "81716ca09207f9aa9f2ca4b373dc69c2cbb8c11112b947b3efa3c97cbd514700"
+        },
+        {
+          "path": "logs/author-r2-host-native-first.txt",
+          "sha256": "f1df811222b8f7bd0e0f4f1afb2e08e3bff77fa11f1a816439073ee8e46e8ab2"
+        }
+      ],
+      "reason": "54 cases passed. Three fixtures failed at their calendar request count, the file sealing helper's source-specific state assertion, and raw membership removal's foreign-key constraint. The real host-to-service case ran separately."
+    },
+    {
+      "criteria": [
+        "F10 native late channel result",
+        "F14 held scan and prejoin across primary alias confirmation",
+        "F18 current membership and valid foreign resources",
+        "F19 native file inspection, cancellation and retention modes"
+      ],
+      "command": "cargo test --locked --offline --lib --no-run\n\"$host_binary\" meeting_deletion_cascade_suppresses_a_held_moved_occurrence_after_rule_revision meeting_deletion_cascade_covers_local_cancellation_inspection_and_both_audio_policies ui_meetings_authorization_rejects_valid_foreign_routes_before_side_effects channel_call_integration_meeting_deletion_fences_the_late_result --test-threads=2",
+      "fixture": "Fresh PostgreSQL and the same production source as the first host run. The corrected fixtures use both held provider GETs, the native file Finish state, and the actual owner membership removal entry point. The channel-call case attaches the exact attribution in fixture SQL after genuine meeting publication and then drives native deletion and late result release.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-r2-host-fixture-recheck-build.txt",
+          "sha256": "874b8cde5982ef43dd278a6c2fe672857d953c6724d306f088e8a97662002c90"
+        },
+        {
+          "path": "logs/author-r2-host-fixture-recheck.txt",
+          "sha256": "81355d4d534fcf5572e45e183980ece5d5af4d7f122806655c3f1ee34e1064df"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F08 healthy 2,200-observation cleanup pagination",
+        "F13 exact host-to-memory receipt, outage and binding"
+      ],
+      "command": "\"$service_binary\" --ignored serve_meeting_erasure_http_fixture --test-threads=1\n\"$host_binary\" --ignored meeting_deletion_cascade_real_memory_receipt_survives_loss_and_rejects_replaced_provisioner --test-threads=1",
+      "fixture": "Native private host DELETE and concrete MemoryServiceHttp over a loopback reply-control proxy. Actual standalone service HTTP app, scoped admin token and PostgreSQL 18.7 with vector. Disposable setup seeds 2,200 synthetic attributed observations and an ordinary sibling through test fixture SQL.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-r2-host-memory.txt",
+          "sha256": "1bb00c9d00676d2e73087678597cd73d391eeee9dd97c66ea65ecc7b59762afb"
+        },
+        {
+          "path": "logs/author-r2-memory-fixture.txt",
+          "sha256": "fc3c302d0ed0680f2f5bdc3eaf25b9ed1b6ee8e80f42777be9c40c5bc1a814cf"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F11 generation claim and dispatch after a partial tombstone",
+        "F12 reserved source writer authority and unrelated data"
+      ],
+      "command": "\"$service_binary\" meeting_source_erasure_ memory_generation_retention_is_bounded_spares_live_inputs_and_backs_off memory_generation_worker_saves_labelled_output_once_and_indexes_it memory_contract_ memory_context_pack_is_deterministic memory_context_validate_and_valid_until memory_storage_fetch_filters --test-threads=2",
+      "fixture": "Standalone memory app and PostgreSQL 18.7 with vector. Genuine operation acceptance, worker claim and dispatch, source recording and generated/indexed reads. Counted provider plus test-only exact authenticated grant setup.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-r2-memory-build.txt",
+          "sha256": "de315786d7437dabc018e724313b9811657bd964c769e8ccc9af81208d68ad7c"
+        },
+        {
+          "path": "logs/author-r2-memory-native.txt",
+          "sha256": "386266f51e363e1563d2ebb20cf97410ecf9736f5745df2769636d563d01df0b"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "F15 retained consent scope and two-account reply reversal",
+        "F16 mounted older cursor and live revoke",
+        "F17 recorder restart and stale action responses",
+        "F18 later authorized transcript search"
+      ],
+      "command": "\"$host_binary\" --ignored dump_meetings_browser_fixtures dump_room_browser_fixtures --test-threads=2\nCHROME_PATH=/usr/bin/chromium node --test --test-reporter=tap scripts/tests/meetings-browser.mjs",
+      "fixture": "Authenticated production host route exports from PostgreSQL, native Desk/Room Mailbox and private recorder UI in Chromium with light/dark preferences. Browser device and specified API/SSE responses are doubles.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-r2-browser-fixtures.txt",
+          "sha256": "87daf00962496e3fafd506862dd2711d33b0d727bca4badf641378e77c99f705"
+        },
+        {
+          "path": "logs/author-r2-browser-native.txt",
+          "sha256": "7ed4bd47ca7710e2da6c7b6f960912aa6a4e9a9886e36b58c516aabb1a280f20"
+        },
+        {
+          "path": "logs/meetings-r2-mobile-light.png",
+          "sha256": "3e4907f468109bce92828bb63005323d8b4554d11f83e18715796a62baf5e5cd"
+        },
+        {
+          "path": "logs/meetings-r2-mobile-dark.png",
+          "sha256": "ff728d21871b35557e8775d231ddbaceb20e23724ae921b92eb2dcb554c29975"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Fresh init migrations, instrumented SQL shape and offline compile for both packages"
+      ],
+      "command": "cargo sqlx migrate run\nSQLX_OFFLINE=false cargo sqlx prepare -- --all-targets --locked --offline\nSQLX_OFFLINE=false cargo +stable sqlx prepare -- --all-targets --locked --offline\ncargo check --locked --offline --all-targets\ncargo +stable check --locked --offline --all-targets\npython3 p04-r2-prepare-current.py | psql -X -v ON_ERROR_STOP=1",
+      "fixture": "Fresh PostgreSQL 18.6 host and PostgreSQL 18.7 vector service databases. Enumerated fixed SQL and the three assembled custody scrub statements on the current migrated host schema.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-r2-host-migration.txt",
+          "sha256": "4559b88df3cce6e71fe2e211ac1de6b9eba58bbfbb0ed6f86940fe0bf3059330"
+        },
+        {
+          "path": "logs/author-r2-host-sqlx.txt",
+          "sha256": "5993b7033ddfddab40cf13fe5aad51bdabadcbee7484be6a3ce999fedc6b3e0c"
+        },
+        {
+          "path": "logs/author-r2-host-offline.txt",
+          "sha256": "324c2a45e2d1253694c99bbd4b2dbcf691a3cd1b53c0ad53a2f86c5d57ea68c1"
+        },
+        {
+          "path": "logs/author-r2-host-server-prepare.txt",
+          "sha256": "a682815851952cee6a14b2af410d74205952ed3cff5e4b0845ee3fe098b55e3b"
+        },
+        {
+          "path": "logs/author-r2-memory-migration.txt",
+          "sha256": "cf59e1feecac1c33d53bb7be6726316ea435ee21fd3e10077b36beb267182458"
+        },
+        {
+          "path": "logs/author-r2-memory-sqlx.txt",
+          "sha256": "4d5e68bde74016294b9f8b1baf29cf43fa2e3e2b79a0c2d828f2b34f0df8c26c"
+        },
+        {
+          "path": "logs/author-r2-memory-offline.txt",
+          "sha256": "1b06c206522a9ad6653edd56b1bb9e19254f4cd592480fbc8b10cbddc2b994e9"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Formatting, generated CSS, transport and integration rules, workflow sample boundaries, standalone service boundaries and module inventory"
+      ],
+      "command": "cargo fmt --all -- --check\ncargo +stable fmt --manifest-path services/memory/Cargo.toml --all -- --check\ngit diff --check\nnpm run check:css\nscripts/transport-boundary-check.sh\nbash scripts/tests/transport-boundary.sh\npython3 scripts/integration-boundary.py\npython3 scripts/check-integration-docs.py\npython3 scripts/workflow-sample-boundary.py\nservices/memory/scripts/boundary-check.sh\ntarget/debug/deps/source_modules-0a295cda010e3b32\ngraft build",
+      "fixture": "Current source plus the unchanged source-discovery test executable built by cargo for R1. Its source inventory comes from the current worktree at runtime.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/author-r2-path-gates.txt",
+          "sha256": "722587c4dbbecac3e941f8afeaa0ee228b12ef5fef61dec3746de03f18427984"
+        },
+        {
+          "path": "logs/author-r2-source-modules.txt",
+          "sha256": "c2535b14b04931f8503e519dfd28b3a5ca4ef9ae4e75b12f5d0b6398bd91968d"
+        },
+        {
+          "path": "logs/author-r2-graft.txt",
+          "sha256": "b9efaa5cf054a0687000e0b0e631d5af8528998b8903c4666229d6e655097d9e"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Earlier implementation diagnostics"
+      ],
+      "command": "cargo test --locked --offline --lib --no-run\n\"$service_binary\" meeting_source_erasure_ memory_contract_openapi_is_current --test-threads=2",
+      "fixture": "Earlier R2 host tests failed to compile because StreamExt had two implementations in scope and a handler test trait import was missing. The first generation test expected all remaining cancellations in one fair worker pass. Current independent rechecks provide the final results.",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/author-r2-host-build-first-failed.txt",
+          "sha256": "ec9a69747269e8c31cd2966fca4a3f4355e0ace73554ec6b5ea34766fcc75c86"
+        },
+        {
+          "path": "logs/author-r2-host-build-coercion-failed.txt",
+          "sha256": "9605a7a4500b690b0f30e7234868e961a05a39b168e7f1e5e83c278242983c50"
+        },
+        {
+          "path": "logs/author-r2-memory-first-failed.txt",
+          "sha256": "da372cdfd12d1bb87bc5f04a91950caf4e62d054a4e0261f2641c4b8091146fe"
+        },
+        {
+          "path": "logs/author-r2-host-manifest-first.txt",
+          "sha256": "072cfdaa216f8af4ca3dbcb5b8eeec6f17695ae4c55176ad44cabef0c911977b"
+        },
+        {
+          "path": "logs/author-r2-host-diagnostic.txt",
+          "sha256": "ff23a6ccd3875a896b0e0bb4ffdccac6398c7f95b82e9c4ccdbdd43d75a580c7"
+        },
+        {
+          "path": "logs/author-r2-memory-sqlx-first-failed.txt",
+          "sha256": "496c6aa0ec54480668a7353ef14775de116a266ded2be6cf841d6b6b8993b33e"
+        }
+      ]
+    }
+  ]
+}

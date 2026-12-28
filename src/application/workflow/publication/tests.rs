@@ -308,6 +308,36 @@ fn workflow_publication_children_pin_content_schemas_and_transitive_hashes() {
 }
 
 #[test]
+fn workflow_publication_requires_matching_optional_http_slots_on_pinned_children() {
+    let optional = json!([{"slot":"crm","kind":"http","optional":true}]);
+    let required = json!([{"slot":"crm","kind":"http"}]);
+    let mut child_definition = child_source();
+    child_definition["resources"] = optional.clone();
+    let pinned = child(&child_definition);
+    let mut caller = source("workflow.call");
+    caller["resources"] = required.clone();
+    assert_eq!(
+        parent(&caller, vec![pinned.clone()]).err().unwrap().code,
+        "registry.child_resources"
+    );
+    caller["resources"] = optional;
+    assert!(parent(&caller, vec![pinned]).is_ok());
+    child_definition["resources"] = required;
+    assert_eq!(
+        parent(&caller, vec![child(&child_definition)])
+            .err()
+            .unwrap()
+            .code,
+        "registry.child_resources"
+    );
+    child_definition["resources"] = json!([{"slot":"crm","kind":"mcp","optional":true}]);
+    assert_eq!(
+        parent(&child_definition, vec![]).err().unwrap().code,
+        "resource.optional_http"
+    );
+}
+
+#[test]
 fn workflow_publication_rejects_missing_duplicate_foreign_recursive_and_wrong_child_versions() {
     let source = source("workflow.call");
     let child = child(&child_source());

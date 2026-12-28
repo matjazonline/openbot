@@ -35,12 +35,15 @@ pub fn create_app(app_state: AppState) -> Router {
         .allow_credentials(true);
 
     let security_config = app_state.config.clone();
-    Router::new()
+    let meetings = app_state.meetings.runtime.clone();
+    let events = app_state.events.clone();
+    let router = Router::new()
         .merge(adapters::http::routes::router(app_state.sessions.clone()))
         .merge(adapters::http::attribution::router(
             app_state.attribution.clone(),
         ))
         .with_state(app_state)
+        .layer(axum::Extension(events))
         .layer(middleware::from_fn_with_state(
             auth_admission,
             adapters::http::auth_admission::admit,
@@ -54,7 +57,11 @@ pub fn create_app(app_state: AppState) -> Router {
             TraceLayer::new_for_http()
                 .make_span_with(request_span)
                 .on_response(request_finished),
-        )
+        );
+    match meetings {
+        Some(runtime) => router.layer(axum::Extension(runtime)),
+        None => router,
+    }
 }
 
 fn request_span<B>(request: &http::Request<B>) -> tracing::Span {

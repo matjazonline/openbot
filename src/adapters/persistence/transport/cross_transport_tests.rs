@@ -2890,3 +2890,509 @@ async fn workplace_messaging_provider_clients_respect_guarded_http_egress_wall()
 
     server.abort();
 }
+
+#[tokio::test]
+async fn meeting_manual_dispatch_signed_slack_keeps_exact_ingress_and_redacts_replies() {
+    let db = own_database().await.expect("PostgreSQL fixture");
+    let p = test_persistence(db.pool.clone());
+    let mock = UnifiedMockState::new();
+    let (base, server) = start_unified_mock(mock.clone()).await;
+    let (company, owner) = setup_company(&p, "meeting-chat").await;
+    let desk = create_channel(
+        &p,
+        company,
+        ChannelWrite {
+            name: "Meeting chat".into(),
+            slug: "meeting-chat".into(),
+            participant_emails: Some(vec!["@public".into()]),
+            enabled: true,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let signing = "meeting-chat-signing-fixture";
+    let config = slack_config_for(&base, Some(signing));
+    let (api, install) = make_slack_service(&p, chat_http_for(&base), config.clone());
+    let installation = install_slack_fixture(&p, company, "T_MEETING_CHAT", owner).await;
+    mock.register_private_slack_channel("G_MEETING_CHAT", "meeting-chat")
+        .await;
+    install
+        .link_conversation(SlackBindingRequest {
+            company_id: company,
+            installation_id: installation.id,
+            target: AddressTarget::Desk(desk.id),
+            target_is_public_desk: true,
+            caller_is_company_admin: true,
+            slack_channel_id: "G_MEETING_CHAT".into(),
+            access_policy: BindingAccessPolicy::ConversationMembersReadAndParticipate,
+            delivery_policy: BindingDeliveryPolicy::ReplyAndInitiate,
+            consent_confirmed: true,
+            explicit_public_opt_in: false,
+            granted_by_user_id: owner,
+            actor: CreationProvenance::user(owner),
+        })
+        .await
+        .unwrap();
+    link_chat_account(
+        p.as_ref(),
+        company,
+        owner,
+        installation.id,
+        "U_MEETING_OWNER",
+    )
+    .await
+    .unwrap();
+    let teams_cfg = teams_config_for(&base);
+    let (_, teams_install) = make_teams_service(&p, chat_http_for(&base), teams_cfg.clone());
+    let tenant = "66666666-6666-6666-6666-666666666666";
+    let teams = connect_teams_fixture(
+        &teams_install,
+        company,
+        tenant,
+        &base,
+        "Meeting Teams",
+        owner,
+    )
+    .await;
+    teams_install
+        .bind_conversation(TeamsBindingRequest {
+            company_id: company,
+            installation_id: teams.id,
+            target: AddressTarget::Desk(desk.id),
+            conversation_id: "19:meeting-chat@thread.tacv2".into(),
+            team_id: None,
+            service_url: Some(base.clone()),
+            display_label: "Meeting Teams".into(),
+            conversation_kind: ExternalConversationKind::PrivateChannel,
+            observed_member_count: 2,
+            access_policy: BindingAccessPolicy::ConversationMembersReadAndParticipate,
+            delivery_policy: BindingDeliveryPolicy::ReplyAndInitiate,
+            consent_confirmed: true,
+            granted_by_user_id: owner,
+            actor: CreationProvenance::user(owner),
+        })
+        .await
+        .unwrap();
+    let teams_verifier = TeamsWebhookVerifier::new(
+        teams_cfg.clone(),
+        TeamsJwtVerifier::new(chat_http_for(&base), teams_cfg),
+        p.clone(),
+        p.clone(),
+    );
+    let wa_secret = "meeting-command-wa-secret";
+    let wa_cfg = wa_config_for(&base, Some(wa_secret));
+    let wa_client = WhatsAppCloudClient::new(chat_http_for(&base), wa_cfg.clone());
+    let wa_install = WhatsAppInstallationService::new(
+        wa_cfg.clone(),
+        wa_client.clone(),
+        p.clone(),
+        p.clone(),
+        p.clone(),
+    );
+    let wa = wa_install
+        .connect_installation(ConnectWhatsAppInstallationRequest {
+            company_id: company,
+            waba_id: "6001001001".into(),
+            phone_number_id: "6001001002".into(),
+            display_phone_number: Some("+14155550400".into()),
+            display_name: "Meeting WhatsApp".into(),
+            access_token: SecretString::from("meeting-whatsapp-token"),
+            app_secret: SecretString::from(wa_secret),
+            verify_token: SecretString::from("meeting-wa-verification"),
+            actor: CreationProvenance::user(owner),
+        })
+        .await
+        .unwrap();
+    wa_install
+        .bind_phone_number(WhatsAppBindingRequest {
+            company_id: company,
+            installation_id: wa.id,
+            target: AddressTarget::Desk(desk.id),
+            phone_number_id: "6001001002".into(),
+            display_label: "Meeting WhatsApp".into(),
+            access_policy: BindingAccessPolicy::ConversationMembersReadAndParticipate,
+            delivery_policy: BindingDeliveryPolicy::ReplyAndInitiate,
+            templates: WhatsAppBindingTemplates::default(),
+            consent_confirmed: true,
+            granted_by_user_id: owner,
+            actor: CreationProvenance::user(owner),
+        })
+        .await
+        .unwrap();
+    let wa_verifier = WhatsAppWebhookVerifier::new(wa_cfg, p.clone(), p.clone());
+    let wakeups = InboundEventWakeups::new();
+    let verify = SlackWebhookVerifier::new(SlackWebhookEndpoint::Events, config, p.clone());
+    let guard =
+        WebhookAdmissionGuard::new(p.clone(), wakeups.clone(), Arc::new(InMemoryMonitor::new()));
+    let decoders = Arc::new(
+        InboundEventDecoderRegistry::new()
+            .register(Arc::new(SlackInboundDecoder::new(
+                api,
+                p.clone(),
+                p.clone(),
+                p.clone(),
+                p.clone(),
+                build_thread_use_cases(&p),
+            )))
+            .unwrap()
+            .register(Arc::new(TeamsInboundDecoder::new(
+                p.clone(),
+                p.clone(),
+                p.clone(),
+                build_thread_use_cases(&p),
+            )))
+            .unwrap()
+            .register(Arc::new(WhatsAppInboundDecoder::new(
+                wa_client,
+                p.clone(),
+                p.clone(),
+                p.clone(),
+                p.clone(),
+                p.clone(),
+                None,
+                build_thread_use_cases(&p),
+            )))
+            .unwrap(),
+    );
+    p.store_meeting_provider_credentials(
+        CompanyId::new(company),
+        &MeetingProviderCredentials {
+            id: MeetingProviderAccountId::random(),
+            kind: MeetingProviderKind::Recall,
+            api_key: SecretString::from("linked-test-key"),
+            webhook_secret: SecretString::from("linked-test-webhook"),
+        },
+    )
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE company_meeting_settings SET enabled=true,remote_enabled=true WHERE company_id=$1",
+    )
+    .bind(company)
+    .execute(p.pool())
+    .await
+    .unwrap();
+    let worker = Arc::new(
+        InboundEventWorker::new(p.clone(), p.clone(), decoders, wakeups).with_meeting_commands(
+            Arc::new(
+                crate::adapters::persistence::meetings::PostgresMeetingChat {
+                    persistence: p.as_ref().clone(),
+                    public_origin: url::Url::parse("https://openbot.example.test/").unwrap(),
+                    readiness: MeetingReadiness {
+                        managed_provider: true,
+                        remote_consumer: true,
+                        ..Default::default()
+                    },
+                },
+            ),
+        ),
+    );
+
+    let canary = "signed-slack-pending-canary-f2";
+    let now = Utc::now();
+    let make_raw = |event, user, timestamp| {
+        serde_json::to_vec(&json!({
+        "type":"event_callback","team_id":"T_MEETING_CHAT","event_id":event,
+        "event":{"type":"message","channel":"G_MEETING_CHAT","channel_type":"group",
+            "user":user,"text":format!("/join-meeting <https://zoom.us/j/987?pwd={canary}>"),"ts":timestamp},
+    })).unwrap()
+    };
+    let linked = make_raw("Ev_MEET_LINKED", "U_MEETING_OWNER", "1735000100.000100");
+    let outsider = make_raw(
+        "Ev_MEET_UNLINKED",
+        "U_MEETING_OUTSIDER",
+        "1735000100.000200",
+    );
+    for raw in [&linked, &linked, &outsider] {
+        assert_eq!(
+            guard
+                .admit_at(
+                    &verify,
+                    &slack_signed_headers(signing, now.timestamp(), raw, "application/json"),
+                    Body::from(raw.clone()),
+                    now
+                )
+                .await
+                .status(),
+            StatusCode::OK
+        );
+    }
+    let teams_canary = "signed-teams-refused-canary";
+    let teams_body=serde_json::to_vec(&json!({"type":"message","id":"teams-meeting-1","serviceUrl":base,
+        "channelId":"msteams","channelData":{"tenant":{"id":tenant}},
+        "conversation":{"id":"19:meeting-chat@thread.tacv2","tenantId":tenant},"from":{"id":"29:unlinked","name":"Unlinked","role":"user","aadObjectId":"cccccccc-0000-4000-8000-000000000001"},
+        "recipient":{"id":format!("28:{TEST_TEAMS_APP_ID}")},"text":format!("/join-meeting https://zoom.us/j/987?pwd={teams_canary}")
+    })).unwrap();
+    assert_eq!(
+        guard
+            .admit_at(
+                &teams_verifier,
+                &teams_auth_headers(&base),
+                Body::from(teams_body.clone()),
+                now
+            )
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    let wa_canary = "signed-whatsapp-refused-canary";
+    let wa_body=serde_json::to_vec(&json!({"object":"whatsapp_business_account","entry":[{"id":"6001001001",
+        "changes":[{"field":"messages","value":{"messaging_product":"whatsapp","metadata":{"phone_number_id":"6001001002"},
+        "messages":[{"id":"wamid.MEETING_1","from":"14155550444","type":"text",
+            "text":{"body":format!("/join-meeting https://zoom.us/j/987?pwd={wa_canary}")}}]}}]}]})).unwrap();
+    assert_eq!(
+        guard
+            .admit_at(
+                &wa_verifier,
+                &wa_signed_headers(wa_secret, &wa_body),
+                Body::from(wa_body.clone()),
+                now
+            )
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    let (_shutdown, receiver) = broadcast::channel(1);
+    while worker.drain_once(receiver.resubscribe()).await.unwrap() > 0 {}
+
+    let rows: Vec<(Vec<u8>, Vec<u8>, String, Option<String>)> = sqlx::query_as(
+        "SELECT raw_payload,content_hash,status,ignore_reason FROM inbound_events WHERE company_id=$1 AND transport='slack' ORDER BY external_event_key",
+    ).bind(company).fetch_all(p.pool()).await.unwrap();
+    assert_eq!(rows.len(), 2);
+    use sha2::Digest;
+    assert_eq!(
+        rows[0],
+        (
+            linked.clone(),
+            sha2::Sha256::digest(&linked).to_vec(),
+            "completed".into(),
+            None
+        )
+    );
+    assert_eq!(
+        rows[1],
+        (
+            outsider.clone(),
+            sha2::Sha256::digest(&outsider).to_vec(),
+            "ignored".into(),
+            Some("meeting_command_refused".into())
+        )
+    );
+    for raw in [teams_body, wa_body] {
+        let recorded:(String,Option<String>)=sqlx::query_as("SELECT status,ignore_reason FROM inbound_events WHERE company_id=$1 AND raw_payload=$2")
+            .bind(company).bind(raw).fetch_one(p.pool()).await.unwrap();
+        assert_eq!(
+            recorded,
+            ("ignored".into(), Some("meeting_command_refused".into()))
+        );
+    }
+    let ciphertext: String = sqlx::query_scalar(
+        "SELECT encrypted_join_url FROM meeting_join_confirmations WHERE company_id=$1",
+    )
+    .bind(company)
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    assert!(!ciphertext.contains(canary));
+    let parts: Vec<String> =
+        sqlx::query_scalar("SELECT payload::text FROM message_delivery_parts WHERE company_id=$1")
+            .bind(company)
+            .fetch_all(p.pool())
+            .await
+            .unwrap();
+    assert_eq!(parts.len(), 1);
+    assert!(parts[0].contains("/ui/meetings/"));
+    for secret in [canary, teams_canary, wa_canary] {
+        assert!(!parts[0].contains(secret));
+    }
+    for relation in [
+        "messages",
+        "workflow_message_intents",
+        "meeting_sessions",
+        "meeting_jobs",
+        "meeting_audit",
+    ] {
+        let count: i64 = sqlx::query_scalar(&format!(
+            "SELECT count(*) FROM {relation} WHERE company_id=$1"
+        ))
+        .bind(company)
+        .fetch_one(p.pool())
+        .await
+        .unwrap();
+        assert_eq!(count, 0, "{relation}");
+    }
+    use crate::{
+        adapters::{
+            http::{auth, session::SessionAuthority},
+            integrations::oauth_engine::OAuthHttpClient,
+            mcp::{HttpMcpClient, policy::EndpointPolicy},
+            meetings::{ManagedMeetingApiDriver, MeetingDrivers, tests::Server},
+            persistence::meetings::MeetingProviderCredentials,
+        },
+        application::meetings::{
+            dispatch::MeetingReadiness, ports::MeetingProviderKind,
+            webhook::LiveMeetingEgressPolicy,
+        },
+        domain::workflow::CompanyId,
+        entities::meeting::MeetingProviderAccountId,
+        infra::{
+            config::{AppConfig, IntegrationOAuthConfig},
+            integrations::services_with_scripted_oauth,
+            setup::{compose_meeting_runtime, compose_meeting_services},
+        },
+    };
+    use tower::ServiceExt;
+    sqlx::query("INSERT INTO memory_tenants(company_id,state,revision,disable_epoch,provisioner_credential_id,
+        changed_by,changed_at) VALUES($1,'disabled',1,0,gen_random_uuid(),$2,clock_timestamp())")
+        .bind(company).bind(owner).execute(p.pool()).await.unwrap();
+    let cleanup_unavailable = make_raw(
+        "Ev_MEET_CLEANUP_UNAVAILABLE",
+        "U_MEETING_OWNER",
+        "1735000100.000300",
+    );
+    assert_eq!(
+        guard
+            .admit_at(
+                &verify,
+                &slack_signed_headers(
+                    signing,
+                    now.timestamp(),
+                    &cleanup_unavailable,
+                    "application/json"
+                ),
+                Body::from(cleanup_unavailable.clone()),
+                now
+            )
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    while worker.drain_once(receiver.resubscribe()).await.unwrap() > 0 {}
+    let refused: (String, Option<String>) = sqlx::query_as(
+        "SELECT status,ignore_reason FROM inbound_events WHERE company_id=$1 AND raw_payload=$2",
+    )
+    .bind(company)
+    .bind(cleanup_unavailable)
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        refused,
+        ("ignored".into(), Some("meeting_command_refused".into()))
+    );
+    let after: (i64, i64) = sqlx::query_as(
+        "SELECT
+        (SELECT count(*) FROM meeting_join_confirmations WHERE company_id=$1),
+        (SELECT count(*) FROM message_delivery_parts WHERE company_id=$1)",
+    )
+    .bind(company)
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    assert_eq!(after, (1, 1));
+    let provider = Server::start([]).await;
+    let config = Arc::new(AppConfig::for_test());
+    let gateway = services_with_scripted_oauth(
+        &p,
+        &config,
+        &IntegrationOAuthConfig::default(),
+        Arc::new(OAuthHttpClient::new(Default::default())),
+        Arc::new(HttpMcpClient::new(EndpointPolicy::new([]).unwrap())),
+    )
+    .unwrap()
+    .gateway;
+    let mut services = compose_meeting_services(
+        Arc::new(MeetingDrivers {
+            managed: ManagedMeetingApiDriver::scripted(&provider.base, &provider.base),
+            self_hosted: None,
+        }),
+        None,
+        None,
+        Arc::new(LiveMeetingEgressPolicy),
+    )
+    .unwrap();
+    let runtime = compose_meeting_runtime(
+        p.as_ref().clone(),
+        &services,
+        gateway,
+        url::Url::parse("https://openbot.example.test/").unwrap(),
+        MeetingReadiness {
+            managed_provider: true,
+            remote_consumer: true,
+            ..Default::default()
+        },
+        None,
+    );
+    Arc::get_mut(&mut services).unwrap().runtime = Some(runtime);
+    let sessions = Arc::new(SessionAuthority::for_test(&config));
+    let cookie = sessions.cookie_for_test(owner).await;
+    let app = crate::adapters::http::routes::meetings::router()
+        .with_state(services)
+        .route_layer(axum::middleware::from_fn_with_state(
+            sessions,
+            auth::require_auth,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            config.clone(),
+            crate::adapters::http::security::browser_security,
+        ));
+    let pending: Uuid =
+        sqlx::query_scalar("SELECT id FROM meeting_join_confirmations WHERE company_id=$1")
+            .bind(company)
+            .fetch_one(p.pool())
+            .await
+            .unwrap();
+    let action = format!("/ui/meetings/{company}/confirmations/{pending}");
+    assert!(parts[0].contains(&action));
+    let origin = config.public_base_url();
+    let parsed = url::Url::parse(&origin).unwrap();
+    for attempt in 0..3 {
+        let form = axum::http::Request::post(&action)
+            .header(
+                "host",
+                &parsed[url::Position::BeforeHost..url::Position::AfterPort],
+            )
+            .header("origin", origin.as_str())
+            .header("cookie", format!("{}={}", cookie.name(), cookie.value()))
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(Body::from("consent_confirmed=true"))
+            .unwrap();
+        let reply = app.clone().oneshot(form).await.unwrap();
+        if attempt == 0 {
+            assert_eq!(reply.status(), StatusCode::CONFLICT);
+            let calls: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM meeting_sessions WHERE company_id=$1")
+                    .bind(company)
+                    .fetch_one(p.pool())
+                    .await
+                    .unwrap();
+            assert_eq!(calls, 0);
+            sqlx::query("DELETE FROM memory_tenants WHERE company_id=$1")
+                .bind(company)
+                .execute(p.pool())
+                .await
+                .unwrap();
+        } else {
+            assert_eq!(reply.status(), StatusCode::ACCEPTED);
+        }
+        assert!(
+            !String::from_utf8_lossy(&axum::body::to_bytes(reply.into_body(), 8192).await.unwrap())
+                .contains(canary)
+        );
+    }
+    assert!(provider.calls().is_empty());
+    let facts: (i64, i64, bool) = sqlx::query_as(
+        "SELECT
+        (SELECT count(*) FROM meeting_sessions WHERE company_id=$1),
+        (SELECT count(*) FROM meeting_jobs WHERE company_id=$1 AND action='dispatch'),
+        (SELECT encrypted_join_url IS NULL FROM meeting_join_confirmations WHERE id=$2)",
+    )
+    .bind(company)
+    .bind(pending)
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    assert_eq!(facts, (1, 1, true));
+    server.abort();
+}

@@ -38,6 +38,7 @@ pub fn is_io_kind(kind: &str) -> bool {
     matches!(
         kind,
         "context.history"
+            | "context.meeting"
             | "memory.load"
             | "memory.save"
             | "learning.gather"

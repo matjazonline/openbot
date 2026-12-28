@@ -223,6 +223,7 @@ impl Journey {
         let engine = WorkflowEngine::new(
             env.persistence.as_ref().clone(),
             WorkflowEngineSetup {
+                meeting_storage: None,
                 integrations: worker_integrations,
                 config: &env.config,
                 composer: DeliveryComposer::new(

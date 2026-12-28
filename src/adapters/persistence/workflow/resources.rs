@@ -289,11 +289,17 @@ pub(super) async fn check_readiness(
             }
             ToolKind::Slot(slot) => slot,
         };
-        let id = configuration
-            .resources
-            .get(slot)
-            .ok_or_else(missing)?
-            .as_uuid();
+        let id = match configuration.resources.get(slot) {
+            Some(id) => id.as_uuid(),
+            None if definition
+                .resources
+                .iter()
+                .any(|resource| &resource.slot == slot && resource.optional) =>
+            {
+                continue;
+            }
+            None => return Err(missing()),
+        };
         match slot_kind(definition, slot) {
             Some("http") => {
                 let connection = http::connection_on(tx, company, id)
@@ -318,10 +324,11 @@ pub(super) async fn check_readiness(
         .definition()
         .resources
     {
-        let id = *configuration
-            .resources
-            .get(&requirement.slot)
-            .ok_or_else(missing)?;
+        let id = match configuration.resources.get(&requirement.slot) {
+            Some(id) => *id,
+            None if requirement.optional => continue,
+            None => return Err(missing()),
+        };
         check_connection_unit_on(tx, &configuration, &requirement.slot, id.as_uuid()).await?;
         let status = inspect_on(tx, configuration.company, id)
             .await?

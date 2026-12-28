@@ -14,6 +14,8 @@ mod channel_reply_terminal_tests;
 mod gmail_tests;
 #[path = "history_tests.rs"]
 mod history_tests;
+#[path = "meeting_tests.rs"]
+mod meeting_tests;
 #[path = "tools_tests.rs"]
 mod tools_tests;
 fn company() -> CompanyId {

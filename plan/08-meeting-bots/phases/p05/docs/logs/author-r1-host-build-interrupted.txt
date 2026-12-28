@@ -1,0 +1,2 @@
+   Compiling open_bots v0.1.0 (/home/mh/dev/openbot)
+The sequential test build returned exit 143 during the offline libtest compilation and emitted no compiler diagnostic.

@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "round": "MB-P02-B1-R1",
+  "artifact": "e53f7180b86949cf48cc27cdce2a7059f8f8a5457c1174952c2abcdccaf9d538",
+  "checks": [
+    {
+      "criteria": [
+        "02A shared admission and lease claims",
+        "MB-P02-B1-F02 refusal and stale settlement",
+        "MB-P02-B1-F05 peer/admin stop denial"
+      ],
+      "command": "CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 cargo test --locked --offline --lib -- meeting_ knowledge_scope_upload_http_requires_first_unit_and_rejects_before_collecting_file_body knowledge_view_attachment_denial_precedes_storage_and_filename_access integration_contract_unknown_registry_and_method_schema_mismatch_fail_closed bounded_sends_stay_on_the_pinned_origin_and_type_an_oversized_body workplace_messaging_multi_transport_mirroring_without_echo_loops --test-threads=2",
+      "fixture": "PostgreSQL 18.6 mb08_p02_migration_c root with per-test migrated clones. Authenticated API, competing workers, and counted scripted provider HTTP.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R1-targeted.txt",
+          "sha256": "399620f15afc1ca5ff75ecbe384379df4cb4ae6060aa36c2cf1e28d701973fd7"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "02B occurrence identity and complete/incomplete scans",
+        "MB-P02-B1-F03"
+      ],
+      "command": "CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 cargo test --locked --offline --lib -- meeting_ knowledge_scope_upload_http_requires_first_unit_and_rejects_before_collecting_file_body knowledge_view_attachment_denial_precedes_storage_and_filename_access integration_contract_unknown_registry_and_method_schema_mismatch_fail_closed bounded_sends_stay_on_the_pinned_origin_and_type_an_oversized_body workplace_messaging_multi_transport_mirroring_without_echo_loops --test-threads=2",
+      "fixture": "Independent PostgreSQL fixtures per calendar provider. Registry-validated synthetic OAuth accounts, real grant gateway and scheduler, and approved HTTPS metadata mapped to a counted loopback test peer.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R1-targeted.txt",
+          "sha256": "399620f15afc1ca5ff75ecbe384379df4cb4ae6060aa36c2cf1e28d701973fd7"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "02C audio custody and duration",
+        "MB-P02-B1-F01 same approved destination inspection and seal",
+        "Existing knowledge authority gates"
+      ],
+      "command": "CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 cargo test --locked --offline --lib -- meeting_ knowledge_scope_upload_http_requires_first_unit_and_rejects_before_collecting_file_body knowledge_view_attachment_denial_precedes_storage_and_filename_access integration_contract_unknown_registry_and_method_schema_mismatch_fail_closed bounded_sends_stay_on_the_pinned_origin_and_type_an_oversized_body workplace_messaging_multi_transport_mirroring_without_echo_loops --test-threads=2",
+      "fixture": "PostgreSQL test fixtures, authenticated router, instrumented private storage, controlled bounded HTTP inspection, and unpolled unauthorized body.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R1-targeted.txt",
+          "sha256": "399620f15afc1ca5ff75ecbe384379df4cb4ae6060aa36c2cf1e28d701973fd7"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "MB-P02-B1-F04 protected browser and signed Slack commands; exact inbox and confirmation rotation"
+      ],
+      "command": "CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 cargo test --locked --offline --lib -- meeting_ knowledge_scope_upload_http_requires_first_unit_and_rejects_before_collecting_file_body knowledge_view_attachment_denial_precedes_storage_and_filename_access integration_contract_unknown_registry_and_method_schema_mismatch_fail_closed bounded_sends_stay_on_the_pinned_origin_and_type_an_oversized_body workplace_messaging_multi_transport_mirroring_without_echo_loops --test-threads=2",
+      "fixture": "Actual Mailbox compose/reply and Room routers with test sessions, authenticated Slack verifier and worker, plus PostgreSQL-backed ciphertext rotation and competing consume.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R1-targeted.txt",
+          "sha256": "399620f15afc1ca5ff75ecbe384379df4cb4ae6060aa36c2cf1e28d701973fd7"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Init schema and dynamic SQL",
+        "SQLx metadata",
+        "Offline all-target compile"
+      ],
+      "command": "sqlx migrate run; psql -X -v ON_ERROR_STOP=1 against prepared query inventory; cargo sqlx prepare -- --all-targets; cargo check --locked --offline --all-targets --jobs 1",
+      "fixture": "Clean disposable PostgreSQL 18.6 schema and controlled offline Cargo dependency cache.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R1-migration.txt",
+          "sha256": "e385f555887a988da869f5c17f06d9c622c2bfeed957eb7f1765057d3430ea01"
+        },
+        {
+          "path": "logs/MB-P02-B1-R1-prepared-queries.txt",
+          "sha256": "22ec1f0918711a99f5721ed2ae95f7d15bd8f5a3f76b393707b30da43bef16b8"
+        },
+        {
+          "path": "logs/MB-P02-B1-R1-sqlx.txt",
+          "sha256": "dd495f6a5418ef2e96fd3b4a41ba5ab8fe4604fa7273007fa9713fb2f980364e"
+        },
+        {
+          "path": "logs/MB-P02-B1-R1-all-targets.txt",
+          "sha256": "e874e286e7f8c2109506dbcadffbbf201cd65b1b880290ad440d89950f9c91e2"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Changed transport and integration gates",
+        "Source module connectivity",
+        "Formatting"
+      ],
+      "command": "cargo fmt --all -- --check; git diff HEAD --check; scripts/transport-boundary-check.sh; scripts/tests/transport-boundary.sh; python3 scripts/integration-boundary.py; python3 scripts/check-integration-docs.py; cargo test --locked --offline --test source_modules",
+      "fixture": "Current worktree and checked-in gate commands.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R1-path-gates.txt",
+          "sha256": "a2df46a1bb095187d49d711d150789fe4711fbf3b9ee0b2363f4def85cc7bb9e"
+        },
+        {
+          "path": "logs/MB-P02-B1-R1-source-modules.txt",
+          "sha256": "8224fb854d757705ab5d426b93fca7d1e515ec27b5c70b51bced28f4ffc46fee"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Exact targeted replay",
+        "P01 and P02 current test inventory"
+      ],
+      "command": "Run the freshly compiled P02 libtest binary with the six exact meeting family prefixes and the five named neighboring regression filters. Compare its listed meeting tests with the accepted P01 inventory.",
+      "fixture": "Same source snapshot and disposable PostgreSQL 18.6 session with caller-specific fixtures.",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R1-targeted-exact.txt",
+          "sha256": "f987f2551b3f5705733371c9ee2b93a4f487e34dfc9cd393b77b49ee58360043"
+        },
+        {
+          "path": "logs/MB-P02-B1-R1-test-inventory.txt",
+          "sha256": "92d334691f11a626a456eaeacead02cf58332ff6bc7f9285fe5e7e1b7a87e206"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Initial 02B native rule confirmation and F04 rotation fixture"
+      ],
+      "command": "cargo test --locked --offline --lib -- meeting_ with the two knowledge and one integration regression filters",
+      "fixture": "First complete P02 build against PostgreSQL 18.6 mb08_p02_migration_c using isolated DB fixtures",
+      "status": "FAIL",
+      "files": [
+        {
+          "path": "logs/MB-P02-B1-R1-targeted-initial.txt",
+          "sha256": "68eb55c315da7edb6ef0a268e6971c57c8c73bce57c1b9e84cf1924e05d9dacc"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "P03C subsequent STT destination change gate",
+        "Live vendor attendance"
+      ],
+      "command": "End-to-end STT pipeline after source activation or live provisioned vendor meeting",
+      "fixture": "Future transcript consumer and production provider workspaces",
+      "status": "NOT EXERCISED",
+      "reason": "P02 tests pin the approved inspection destination on the seal. P03C owns the later sender and its destination recheck. Provider peers in P02 are owned loopback fixtures."
+    },
+    {
+      "criteria": [
+        "Additional 02A and F04 channel variants"
+      ],
+      "command": "Replay identical canaries through Teams and WhatsApp and advance an owned inbox retention clock",
+      "fixture": "Existing signed ingress and retention pipeline",
+      "status": "NOT EXERCISED",
+      "reason": "Canary replay exercises signed Slack and production browser routes. The raw inbox disposition and exact bytes are checked without advancing the retention clock."
+    },
+    {
+      "criteria": [
+        "Additional 02C recording boundaries and interrupted storage variants"
+      ],
+      "command": "Exercise every container signature, exact count/byte/duration boundary, and competing recovery state",
+      "fixture": "Authorized production upload route and private object custody",
+      "status": "NOT EXERCISED",
+      "reason": "The batch exercises microphone sealing, upload authorization before polling, chunk byte cap, digest replay, and authenticated duration proof. Additional recovery and boundary variants are not represented by these fixtures."
+    },
+    {
+      "criteria": [
+        "F05 separate system drain of an active in-call session and revoked requester"
+      ],
+      "command": "Run an admin-only source disable against an active capture, then probe with a formerly authorized requester",
+      "fixture": "Owner, requester and authorized posting peer fixtures",
+      "status": "NOT EXERCISED",
+      "reason": "The test exercises source disable and requester cancellation racing an already-observed provider result plus distinct admin and peer denials. It does not isolate a separate active in-call drain or a post-revocation requester."
+    }
+  ]
+}

@@ -20,6 +20,9 @@ pub(super) async fn resume_on(
     if maintenance::expire_on(db, scope).await? {
         return Ok(WaitProgress::Expired(CommitDisposition::Committed));
     }
+    if maintenance::revoke_meeting_on(db, scope).await? {
+        return Ok(WaitProgress::Refused);
+    }
     let Some(run) = waits::lock(db, scope, waits::LockPurpose::Transition).await? else {
         return Ok(WaitProgress::Refused);
     };

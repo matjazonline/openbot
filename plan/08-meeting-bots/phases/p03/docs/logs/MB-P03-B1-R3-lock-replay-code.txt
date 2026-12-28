@@ -1,0 +1,118 @@
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+source = Path("src/adapters/persistence/meetings/media.rs").read_text()
+old_query = """SELECT settings.company_id FROM company_meeting_settings AS settings
+             WHERE NOT (settings.company_id=ANY($2))
+             AND NOT EXISTS (SELECT 1 FROM meeting_jobs AS job WHERE job.company_id=settings.company_id
+                 AND job.action IN ('retrieve_transcript','transcribe_audio') AND job.state='leased'
+                 AND job.lease_expires_at>clock_timestamp())
+             AND EXISTS (SELECT 1 FROM meeting_jobs AS job JOIN meeting_sessions AS session
+                 ON (session.company_id,session.id,session.generation)=(job.company_id,job.meeting_session_id,job.generation)
+                 WHERE job.company_id=settings.company_id AND job.action IN ('retrieve_transcript','transcribe_audio')
+                   AND session.status='transcribing' AND session.deletion_requested_at IS NULL
+                   AND job.attempts<$1 AND job.created_at+interval '10 minutes'>clock_timestamp()
+                   AND ((job.state='pending' AND job.available_at<=clock_timestamp())
+                        OR (job.state='leased' AND job.lease_expires_at<=clock_timestamp())))
+             ORDER BY settings.last_media_claim_at NULLS FIRST,settings.company_id
+             LIMIT 1 FOR UPDATE OF settings SKIP LOCKED"""
+new_query = re.search(
+    r'"(SELECT settings.company_id,settings.last_media_claim_at.*?LIMIT 1 FOR UPDATE OF settings SKIP LOCKED)"',
+    source, re.S,
+)[1]
+claim = re.search(
+    r'"(WITH candidate AS \(.*?job.meeting_session_id,job.generation,job.action)"', source, re.S,
+)[1]
+bound = int(re.search(r"const MAX_MEDIA_COMPANY_SCAN: usize = (\d+);", source)[1])
+assert bound == 32
+db = sys.argv[1]
+assert db.startswith("mb08_p03_r3_")
+psql = ["psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-d", db]
+
+def sql(query):
+    return subprocess.check_output(psql + ["-c", query], text=True).strip()
+
+def attempt(selection, target):
+    output = sql(f"""BEGIN;
+      {selection}
+      PREPARE job(uuid,uuid,int) AS {claim};
+      EXECUTE job('{target}','00000000-0000-0000-0000-000000000099',6);
+      ROLLBACK;""").splitlines()
+    assert output and output[0].split("|")[0] == target, output
+    return output
+
+sql(f"""
+CREATE TABLE meeting_sessions(company_id uuid,id uuid,generation bigint,status text,deletion_requested_at timestamptz);
+CREATE TABLE company_meeting_settings(company_id uuid,last_media_claim_at timestamptz);
+CREATE TABLE meeting_jobs(company_id uuid,id uuid,meeting_session_id uuid,generation bigint,
+    action text,attempts int,state text,created_at timestamptz DEFAULT now(),available_at timestamptz DEFAULT now(),
+    lease_owner uuid,lease_execution uuid,lease_expires_at timestamptz);
+INSERT INTO company_meeting_settings
+    SELECT lpad(i::text,32,'0')::uuid,NULL
+    FROM generate_series(1,{bound+1}) i;
+INSERT INTO meeting_sessions SELECT company_id,company_id,1,'transcribing',NULL FROM company_meeting_settings;
+INSERT INTO meeting_jobs SELECT company_id,company_id,company_id,1,'transcribe_audio',0,'pending' FROM company_meeting_settings;
+""")
+holder = subprocess.Popen(psql, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+try:
+    holder.stdin.write(f"BEGIN; SELECT id FROM meeting_jobs ORDER BY id LIMIT {bound} FOR UPDATE;\n")
+    holder.stdin.flush()
+    locked = [holder.stdout.readline().strip() for _ in range(bound)]
+    assert len(set(locked)) == bound and all(locked)
+    healthy = sql("SELECT id FROM meeting_jobs ORDER BY id DESC LIMIT 1")
+
+    for tick in range(1, 3):
+        excluded = []
+        for target in locked:
+            ids = "'{" + ",".join(excluded) + "}'::uuid[]"
+            output = attempt(
+                f"PREPARE company(int,uuid[]) AS {old_query}; EXECUTE company(6,{ids});",
+                target,
+            )
+            assert len(output) == 1
+            excluded.append(target)
+        print(f"R2 tick {tick}: returned to the same {bound} locked jobs without a claim")
+
+    def current(target, after, admitted_at=None):
+        uuid = f"'{after}'" if after is not None else "NULL"
+        timestamp = f"'{admitted_at}'" if admitted_at is not None else "NULL"
+        return attempt(
+            f"PREPARE company(int,uuid,timestamptz) AS {new_query}; EXECUTE company(6,{uuid},{timestamp});",
+            target,
+        )
+
+    after = None
+    for target in locked:
+        output = current(target, after)
+        assert output == [target + "|"], output
+        after = target
+    print(f"R3 tick 1: held the ordered position after the {bound}-job page")
+    output = current(healthy, after)
+    assert len(output) == 2 and output[1].split("|")[0] == healthy, output
+    print("R3 tick 2: tenant 33 claimed while all earlier rows were still locked")
+finally:
+    holder.communicate("ROLLBACK;\n")
+
+output = current(locked[0], None)
+assert len(output) == 2 and output[1].split("|")[0] == locked[0], output
+print("R3 after unlock: the head tenant claimed after resetting the position")
+
+old_time = "2026-01-01 00:00:00+00"
+sql(f"UPDATE company_meeting_settings SET last_media_claim_at=CASE WHEN company_id='{healthy}' THEN clock_timestamp() ELSE '{old_time}' END")
+holder = subprocess.Popen(psql, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+try:
+    holder.stdin.write(f"BEGIN; SELECT id FROM meeting_jobs ORDER BY id LIMIT {bound} FOR UPDATE;\n")
+    holder.stdin.flush()
+    assert [holder.stdout.readline().strip() for _ in range(bound)] == locked
+    after = None
+    for target in locked:
+        output = current(target, after, old_time if after is not None else None)
+        assert output == [target + "|" + old_time], output
+        after = target
+    output = current(healthy, after, old_time)
+    assert len(output) == 2 and output[1].split("|")[0] == healthy, output
+    print("R3 populated timestamp control: company UUID breaks ties and tenant 33 still claims beyond the held page")
+finally:
+    holder.communicate("ROLLBACK;\n")

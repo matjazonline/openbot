@@ -1,0 +1,50 @@
+worker
+feed811c-d761-4c90-b194-f2954f54a46e|b7800000-0000-0000-0000-000000000001
+feed811c-d761-4c90-b194-f2954f54a46e|2|completed|2|leased|t|t
+1 [UPDATE, task_harness_runs]
+2 [UPDATE, workflow_runs]
+3 [UPDATE, workflow_executions]
+4 [UPDATE, workflow_wait_events]
+5 [UPDATE, workflow_waits]
+6 [UPDATE, workflow_decision_comments]
+7 [UPDATE, workflow_channel_call_results]
+8 [UPDATE, workflow_decisions]
+9 [UPDATE, workflow_message_destinations]
+10 [UPDATE, workflow_action_intents]
+11 [UPDATE, workflow_action_dispatches]
+12 [UPDATE, workflow_action_receipts]
+13 [UPDATE, agent_history_exchanges]
+14 [UPDATE, message_deliveries]
+15 [UPDATE, message_delivery_parts]
+16 [UPDATE, messages]
+17 [UPDATE, email_message_metadata]
+18 [DELETE, FROM]
+19 [UPDATE, meeting_publication_bindings]
+20 [UPDATE, meeting_publications]
+retired checkpoints|1
+redacted submitted decisions|1
+remaining workflow recipient associations|0
+remaining replay bytes|0
+expired exchanges|1
+workflow_runs|0
+workflow_executions|0
+task_harness_runs|0
+agent_history_exchanges|0
+workflow_decisions|0
+workflow_action_intents|0
+workflow_action_dispatches|0
+threads|0
+workflow_message_destinations|0
+messages|0
+message_deliveries|0
+message_delivery_parts|0
+email_message_metadata|0
+NOTICE:  expected denial: wrong checkpoint erasure scope [checkpoint retirement requires its meeting erasure claim]
+NOTICE:  expected denial: wrong decision erasure scope [workflow decision facts are immutable]
+NOTICE:  expected denial: retired checkpoint restore [new model reservation requires fresh active ownership]
+NOTICE:  expected denial: retired checkpoint metadata mutation [checkpoint retirement requires its meeting erasure claim]
+NOTICE:  expected denial: retired checkpoint payload write [checkpoint retirement requires its meeting erasure claim]
+NOTICE:  expected denial: expired exchange restore [expired agent payload cannot reopen]
+NOTICE:  remaining matching payload rows: participant_identities [1]
+NOTICE:  remaining matching payload rows: workflow_binding_revisions [1]
+NOTICE:  remaining matching payload rows: workflow_http_operations [1]

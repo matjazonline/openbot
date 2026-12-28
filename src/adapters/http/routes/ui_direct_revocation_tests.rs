@@ -82,6 +82,7 @@ fn request(
                     Path((thread_id, association)),
                     Query(
                         crate::adapters::http::routes::ui_attachments::AttachmentQuery {
+                            view: false,
                             company_id,
                             inbox,
                         },
@@ -130,8 +131,10 @@ fn request(
                     State(activity),
                     State(account),
                     State(config),
+                    None,
                     actor,
                     Form(ReplyForm {
+                        meeting_request_id: None,
                         mentions: None,
                         company_id,
                         inbox,

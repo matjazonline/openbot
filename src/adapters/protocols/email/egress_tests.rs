@@ -612,7 +612,13 @@ fn a_delivery_key_separates_purpose_source_and_destination() {
     };
 
     let base = key(DeliveryPurpose::WorkflowReply, "task:1", "a@example.com");
-    assert_eq!(base, "workflow_reply:task:1:email:a@example.com");
+    let digest = base.strip_prefix("workflow_reply:sha256:").unwrap();
+    assert_eq!(digest.len(), 64);
+    assert!(digest.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    assert_eq!(
+        base,
+        key(DeliveryPurpose::WorkflowReply, "task:1", "a@example.com")
+    );
     assert_ne!(
         base,
         key(DeliveryPurpose::WorkflowSend, "task:1", "a@example.com")

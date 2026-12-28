@@ -1,0 +1,25 @@
+BEGIN
+INSERT 0 1
+INSERT 0 1
+INSERT 0 2
+INSERT 0 2
+INSERT 0 258
+INSERT 0 258
+UPDATE 1
+UPDATE 1
+UPDATE 1
+    status    | sealed | altered_after_seal 
+--------------+--------+--------------------
+ transcribing | t      | t
+(1 row)
+
+UPDATE 1
+INSERT 0 1
+psql:plan/08-meeting-bots/phases/p02/docs/logs/MB-P02-B1-R1-review.sql:54: NOTICE:  No lease at iteration 17
+DO
+ state  | attempts | remaining 
+--------+----------+-----------
+ failed |       16 |         1
+(1 row)
+
+ROLLBACK

@@ -41,7 +41,14 @@ check_query_statistics() (
 check_conformance_inventory() (
   set -e
   local family
-  for family in integration_portability_ integration_service_contract_ vault_google_e2e_; do
+  local families=(
+    integration_portability_ integration_service_contract_ vault_google_e2e_
+    meeting_domain_and_schema_ meeting_provider_webhook_ meeting_stt_driver_
+    meeting_manual_dispatch_ meeting_calendar_sync_ meeting_in_person_capture_
+    meeting_transcript_store_ meeting_workflow_handoff_ meeting_in_person_transcription_
+    ui_meetings_authorization_ meeting_deletion_cascade_ meeting_journey_ meeting_setup_
+  )
+  for family in "${families[@]}"; do
     cargo test --locked --offline --lib "$family" -- --list > "$CHECK_WORK/conformance-list"
     grep -Eq ': test$' "$CHECK_WORK/conformance-list"
   done
@@ -57,7 +64,7 @@ check_browser_fixtures() (
     dump_memory_settings_browser_fixtures dump_autonomous_agent_authoring_browser_fixtures
     dump_cloudroom_management_browser_fixtures dump_skill_bundle_browser_fixtures
     dump_autonomous_workflow_agent_picker_browser_fixtures dump_session_revocation_browser_fixtures
-    dump_room_browser_fixtures
+    dump_room_browser_fixtures dump_meetings_browser_fixtures
     department_workspace_export_browser_fixtures
     department_workspace_export_browser_fixtures_live
     dump_learning_browser_fixtures dump_learning_publish_browser_fixtures

@@ -1,0 +1,16 @@
+Card | Family | Listed | Passed in selected host run
+01A | meeting_domain_and_schema_ | 9 | 9
+01B | meeting_provider_webhook_ | 16 | 16
+01C | meeting_stt_driver_ | 5 | 5
+02A | meeting_manual_dispatch_ | 11 | 11
+02B | meeting_calendar_sync_ | 7 | 7
+02C | meeting_in_person_capture_ | 13 | 13
+03A | meeting_transcript_store_ | 7 | 7
+03B | meeting_workflow_handoff_ | 15 | 15
+03C | meeting_in_person_transcription_ | 14 | 14
+04A | ui_meetings_authorization_ | 4 | 4
+04B | meeting_deletion_cascade_ | 15 | 14
+05A | meeting_journey_ | 7 | 7
+05B | meeting_setup_ | 12 | 12
+Selected unique inventory: 164
+Selected unique explicit passes: 163

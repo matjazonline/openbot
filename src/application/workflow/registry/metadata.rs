@@ -57,7 +57,7 @@ pub(super) fn constraints(name: &str) -> ExecutionConstraints {
     use EffectClass::*;
     let (effect, capabilities) = match name {
         kind if super::super::batch::is_pure_kind(kind) => (Pure, vec![]),
-        "context.history" => (BoundedRead, vec![ContextRead]),
+        "context.history" | "context.meeting" => (BoundedRead, vec![ContextRead]),
         "memory.load" => (BoundedRead, vec![MemoryRead]),
         "memory.save" => (DurableWrite, vec![MemoryWrite]),
         "learning.gather" => (DurableWrite, vec![LearningRead]),

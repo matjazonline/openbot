@@ -64,7 +64,7 @@ async fn load_rows(
              FROM observations AS o
              JOIN namespaces AS n ON (n.tenant_id, n.id) = (o.tenant_id, o.namespace_id)
             WHERE o.tenant_id = $1 AND o.id = ANY($2) AND o.namespace_id = ANY($3)
-              AND o.access_level <= $4::smallint AND n.state = 'active'
+              AND o.access_level <= $4::smallint AND n.state = 'active' AND meeting_observation_available(o.tenant_id,o.id)
               AND (o.expires_at IS NULL OR o.expires_at > now())"#,
         read.tenant_id,
         ids,
@@ -164,7 +164,7 @@ impl PgStore {
             "SELECT o.occurred_at, o.session_id FROM observations AS o \
                JOIN namespaces AS n ON (n.tenant_id, n.id) = (o.tenant_id, o.namespace_id) \
               WHERE o.tenant_id = $1 AND o.id = $2 AND o.namespace_id = ANY($3) \
-                AND o.access_level <= $4::smallint AND n.state = 'active' \
+                AND o.access_level <= $4::smallint AND n.state = 'active' AND meeting_observation_available(o.tenant_id,o.id) \
                 AND (o.expires_at IS NULL OR o.expires_at > now())",
             read.tenant_id,
             query.anchor,
@@ -182,7 +182,7 @@ impl PgStore {
             r#"(SELECT o.id FROM observations AS o
                   JOIN namespaces AS n ON (n.tenant_id, n.id) = (o.tenant_id, o.namespace_id)
                  WHERE o.tenant_id = $1 AND o.namespace_id = ANY($2)
-                   AND o.access_level <= $3::smallint AND n.state = 'active'
+                   AND o.access_level <= $3::smallint AND n.state = 'active' AND meeting_observation_available(o.tenant_id,o.id)
                    AND (o.expires_at IS NULL OR o.expires_at > now())
                    AND (o.occurred_at, o.id) < ($4, $5)
                    AND (NOT $8::bool OR o.session_id = $9)
@@ -191,7 +191,7 @@ impl PgStore {
                (SELECT o.id FROM observations AS o
                   JOIN namespaces AS n ON (n.tenant_id, n.id) = (o.tenant_id, o.namespace_id)
                  WHERE o.tenant_id = $1 AND o.namespace_id = ANY($2)
-                   AND o.access_level <= $3::smallint AND n.state = 'active'
+                   AND o.access_level <= $3::smallint AND n.state = 'active' AND meeting_observation_available(o.tenant_id,o.id)
                    AND (o.expires_at IS NULL OR o.expires_at > now())
                    AND (o.occurred_at, o.id) > ($4, $5)
                    AND (NOT $8::bool OR o.session_id = $9)
@@ -232,7 +232,7 @@ impl PgStore {
             "SELECT o.id FROM observations AS o \
                JOIN namespaces AS n ON (n.tenant_id, n.id) = (o.tenant_id, o.namespace_id) \
               WHERE o.tenant_id = $1 AND o.namespace_id = ANY($2) \
-                AND o.access_level <= $3::smallint AND n.state = 'active' \
+                AND o.access_level <= $3::smallint AND n.state = 'active' AND meeting_observation_available(o.tenant_id,o.id) \
                 AND (o.expires_at IS NULL OR o.expires_at > now()) \
               ORDER BY o.occurred_at DESC, o.id LIMIT $4",
             read.tenant_id,
@@ -272,7 +272,7 @@ impl PgStore {
                  JOIN UNNEST($2::uuid[], $5::bigint[]) AS r(id, revision)
                    ON r.id = o.id AND r.revision = o.revision
                 WHERE o.tenant_id = $1 AND o.namespace_id = ANY($3)
-                  AND o.access_level <= $4::smallint AND n.state = 'active'
+                  AND o.access_level <= $4::smallint AND n.state = 'active' AND meeting_observation_available(o.tenant_id,o.id)
                   AND (o.expires_at IS NULL OR o.expires_at > now())"#,
             read.tenant_id,
             &ids,
@@ -301,7 +301,7 @@ impl PgStore {
                  FROM observations AS o
                  JOIN namespaces AS n ON (n.tenant_id, n.id) = (o.tenant_id, o.namespace_id)
                 WHERE o.tenant_id = $1 AND o.id = ANY($2) AND o.namespace_id = ANY($3)
-                  AND o.access_level <= $4::smallint AND n.state = 'active'"#,
+                  AND o.access_level <= $4::smallint AND n.state = 'active' AND meeting_observation_available(o.tenant_id,o.id)"#,
             read.tenant_id,
             &ids,
             &read.namespace_ids,

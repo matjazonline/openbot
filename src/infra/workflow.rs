@@ -147,6 +147,8 @@ pub struct ProductionHandler {
     mcp: Arc<McpRuntime>,
     message: Arc<MessageRuntime>,
     history: WorkflowHistoryRuntime<PostgresPersistence>,
+    meeting_context:
+        crate::application::workflow::meeting_context::MeetingContextRuntime<PostgresPersistence>,
     watch_skip: WatchSkipRuntime<PostgresPersistence>,
     learning_steps: LearningStepsRuntime<PostgresPersistence>,
     /// Present only while the memory service is configured.
@@ -164,12 +166,13 @@ impl ProductionHandler {
         if let Some(memory) = self.memory.as_ref().filter(|memory| memory.supports(kind)) {
             return Some(memory);
         }
-        let handlers: [&dyn WorkflowHandler; 8] = [
+        let handlers: [&dyn WorkflowHandler; 9] = [
             &self.agent,
             self.http.as_ref(),
             self.mcp.as_ref(),
             self.message.as_ref(),
             &self.history,
+            &self.meeting_context,
             &self.watch_skip,
             &self.learning_steps,
             &self.local_agent,
@@ -229,6 +232,7 @@ pub struct WorkflowEngineSetup<'a> {
     pub knowledge: Arc<crate::application::knowledge::KnowledgeLibrary>,
     pub http_destinations: HttpDestinationPolicy,
     pub delivery_wakeups: Option<Arc<Notify>>,
+    pub meeting_storage: Option<Arc<dyn crate::application::meetings::ports::MeetingObjectStorage>>,
     pub card_app_catalog:
         Option<Arc<dyn crate::application::workflow::decisions::IntegrationCardAppCatalog>>,
 }
@@ -333,7 +337,12 @@ fn compose_handler(
         http: tools.http,
         mcp: tools.mcp,
         message: tools.message,
-        history: WorkflowHistoryRuntime::new(persistence.clone()),
+        history: WorkflowHistoryRuntime::new(persistence.clone())
+            .with_meeting_storage(setup.meeting_storage.clone()),
+        meeting_context: crate::application::workflow::meeting_context::MeetingContextRuntime {
+            store: persistence.clone(),
+            storage: setup.meeting_storage.clone(),
+        },
         watch_skip: WatchSkipRuntime::new(persistence.clone()),
         learning_steps: LearningStepsRuntime::new(persistence.clone()),
         memory: None,
@@ -814,6 +823,7 @@ impl WorkflowEngine {
         Self::new(
             persistence,
             WorkflowEngineSetup {
+                meeting_storage: None,
                 integrations,
                 config: &config,
                 composer,

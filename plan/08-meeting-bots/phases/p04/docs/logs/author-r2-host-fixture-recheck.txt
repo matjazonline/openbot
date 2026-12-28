@@ -1,0 +1,9 @@
+
+running 4 tests
+test adapters::persistence::meetings::tests::calendar_sync::meeting_deletion_cascade_suppresses_a_held_moved_occurrence_after_rule_revision ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_rejects_valid_foreign_routes_before_side_effects ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_covers_local_cancellation_inspection_and_both_audio_policies ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_integration_tests::channel_call_integration_meeting_deletion_fences_the_late_result ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 6616 filtered out; finished in 19.18s
+

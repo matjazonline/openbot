@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM observations WHERE tenant_id = $1 AND generation_operation_id = $2 AND access_level <= $3::smallint AND (expires_at IS NULL OR expires_at > now()) AND meeting_observation_available(tenant_id,id) ORDER BY output_ordinal",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int2"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c1a19022d51c7da73b5e47a43c4677321123f9d110289b766e6956154eb51e05"
+}

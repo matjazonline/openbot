@@ -562,6 +562,114 @@ fn an_archived_workflows_binding_can_still_be_paused_but_not_activated_or_config
     assert!(!paused.contains("<button"), "{paused}");
 }
 
+#[tokio::test]
+async fn workflow_authoring_optional_http_form_saves_only_the_required_connection() {
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let workflow = Uuid::new_v4();
+    let mut source = example("http.request", workflow);
+    source["resources"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"slot":"crm","kind":"http","optional":true}));
+    let version = f
+        .published(workflow, "Optional HTTP", &source.to_string())
+        .await
+        .to_string();
+    let root: Uuid =
+        sqlx::query_scalar("SELECT id FROM departments WHERE company_id=$1 AND is_root")
+            .bind(f.company)
+            .fetch_one(f.persistence.pool())
+            .await
+            .unwrap();
+    let billing = f.persistence.test_unit(f.company, "billing").await;
+    let required = Uuid::new_v4();
+    let outside = Uuid::new_v4();
+    for (id, unit) in [(required, root), (outside, billing)] {
+        sqlx::query(
+            "INSERT INTO workflow_http_connections
+             (company_id,id,slug,origin,enabled,bearer,unit_id) VALUES ($1,$2,$3,$4,true,false,$5)",
+        )
+        .bind(f.company)
+        .bind(id)
+        .bind(format!("h{}", id.simple()))
+        .bind("https://crm.example.test")
+        .bind(unit)
+        .execute(f.persistence.pool())
+        .await
+        .unwrap();
+    }
+    let pane = f.pane(f.owner, workflow, "bindings").await.unwrap();
+    assert!(pane.contains("Slot service (http, required)"));
+    assert!(pane.contains("Slot crm (http, optional)"));
+    let key = field_value(&pane, "form_key");
+    let required_id = required.to_string();
+    let outside_id = outside.to_string();
+    for (service, field, selected, refusal) in [
+        ("", "resource:crm", "", "must select resource slot service"),
+        (
+            required_id.as_str(),
+            "resource:extra",
+            required_id.as_str(),
+            "does not declare resource slot extra",
+        ),
+        (
+            required_id.as_str(),
+            "resource:crm",
+            outside_id.as_str(),
+            "outside the reach",
+        ),
+    ] {
+        let response = f
+            .save_binding(
+                f.owner,
+                workflow,
+                &[
+                    ("form_key", &key),
+                    ("version_id", &version),
+                    ("association", "company"),
+                    ("resource:service", service),
+                    (field, selected),
+                ],
+            )
+            .await;
+        assert!(response.contains(refusal), "{response}");
+        assert!(f.usage(workflow).await.is_empty());
+    }
+    let response = f
+        .save_binding(
+            f.owner,
+            workflow,
+            &[
+                ("form_key", &key),
+                ("version_id", &version),
+                ("association", "company"),
+                ("resource:service", &required_id),
+                ("resource:crm", ""),
+            ],
+        )
+        .await;
+    assert!(response.contains("Saved binding"), "{response}");
+    let binding = f.usage(workflow).await.remove(0);
+    assert_eq!(
+        binding.resources,
+        std::collections::BTreeMap::from([(String::from("service"), required)])
+    );
+    let activated = f
+        .activity(
+            f.owner,
+            workflow,
+            binding.binding.binding.as_uuid(),
+            binding.binding.state_revision,
+            true,
+        )
+        .await
+        .unwrap();
+    assert!(activated.contains("Activated binding"), "{activated}");
+    assert!(f.usage(workflow).await[0].binding.active);
+}
+
 /// The binding command answers `Conflict` for a resource slot that is not ready too; that is
 /// said as the refusal it is, with every choice kept, not as a duplicate or a concurrent edit
 /// (F019).

@@ -1,0 +1,75 @@
+1 credentials.rs INSERT
+PREPARE
+2 credentials.rs SELECT
+PREPARE
+3 credentials.rs SELECT
+PREPARE
+4 credentials.rs SELECT
+PREPARE
+5 jobs.rs WITH
+PREPARE
+6 jobs.rs SELECT
+PREPARE
+7 jobs.rs SELECT
+PREPARE
+8 jobs.rs UPDATE
+PREPARE
+9 leases.rs SELECT
+PREPARE
+10 leases.rs SELECT
+PREPARE
+11 objects.rs SELECT
+PREPARE
+12 objects.rs INSERT
+PREPARE
+13 objects.rs SELECT
+PREPARE
+14 objects.rs UPDATE
+PREPARE
+15 receipts.rs UPDATE
+PREPARE
+16 receipts.rs INSERT
+PREPARE
+17 receipts.rs SELECT
+PREPARE
+18 receipts.rs INSERT
+PREPARE
+19 receipts.rs WITH
+PREPARE
+20 receipts.rs SELECT
+PREPARE
+21 receipts.rs UPDATE
+PREPARE
+22 receipts.rs SELECT
+PREPARE
+23 receipts.rs SELECT
+PREPARE
+24 transitions.rs SELECT
+PREPARE
+25 transitions.rs WITH
+PREPARE
+26 transitions.rs SELECT
+PREPARE
+27 transitions.rs UPDATE
+PREPARE
+28 transitions.rs UPDATE
+PREPARE
+29 transitions.rs SELECT
+PREPARE
+30 transitions.rs UPDATE
+PREPARE
+31 transitions.rs UPDATE
+PREPARE
+32 transitions.rs INSERT
+PREPARE
+33 transitions.rs UPDATE
+PREPARE
+34 transitions.rs UPDATE
+PREPARE
+35 transitions.rs UPDATE
+PREPARE
+36 transitions.rs UPDATE
+PREPARE
+37 transitions.rs UPDATE
+PREPARE
+Prepared 37 meeting-store queries on the revised schema.

@@ -1,0 +1,6 @@
+tick 1: first tenant selected but locked, second tenant eligible and claimed
+tick 2: first tenant selected but locked, second tenant eligible and claimed
+released first tenant: same eligible job now claims under its company lock
+tick 1 covered the same 32 locked jobs, no claim at the scan bound
+tick 2 covered the same 32 locked jobs, no claim at the scan bound
+eligible and claimable behind the locked page 00000000-0000-0000-0000-000000000033

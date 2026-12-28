@@ -735,3 +735,36 @@ impl CredentialDispatchGate for CurrentGate<'_> {
         Ok(())
     }
 }
+
+impl PostgresVault {
+    pub(crate) async fn meeting_calendar_grant_on(
+        tx: &mut PgConnection,
+        owner: &AccountOwner,
+        host_scope: &HostBinding,
+        host_binding: &HostBinding,
+        origin: &ApprovedDestination,
+        reference: &IntegrationReference,
+    ) -> IntegrationResult<Option<UseGrant>> {
+        let eligible: Option<Uuid> = sqlx::query_scalar(
+            "SELECT consent.id FROM integration_use_grants AS consent
+             JOIN integration_accounts AS account ON (account.owner_namespace,account.owner_subject,account.id)
+               =(consent.owner_namespace,consent.owner_subject,consent.account_id)
+             JOIN integration_owner_states AS owner ON (owner.owner_namespace,owner.owner_subject)
+               =(account.owner_namespace,account.owner_subject)
+             WHERE (consent.owner_namespace,consent.owner_subject,consent.id,consent.account_id)=($1,$2,$3,$4)
+                 AND (consent.host_scope,consent.host_binding,consent.destination)=($5,$6,$7)
+                 AND consent.purpose='http' AND consent.revision=$8 AND consent.account_authorization=$9
+                 AND account.authorization_revision=$9 AND account.status='ready'
+                 AND consent.enabled AND NOT owner.retired
+             FOR SHARE OF account,consent,owner",
+        ).bind(owner.namespace.as_str()).bind(owner.subject.as_str())
+            .bind(reference.grant.as_uuid()).bind(reference.account.as_uuid())
+            .bind(host_scope.as_str()).bind(host_binding.as_str()).bind(origin.as_str())
+            .bind(reference.grant_revision.get()).bind(reference.authorization.get())
+            .fetch_optional(&mut *tx).await.map_err(storage_error)?;
+        match eligible {
+            Some(id) => grant_on(tx, UseGrantId::new(id)).await.map(Some),
+            None => Ok(None),
+        }
+    }
+}

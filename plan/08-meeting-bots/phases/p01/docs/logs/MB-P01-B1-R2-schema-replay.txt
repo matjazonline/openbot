@@ -1,0 +1,30 @@
+PREPARE
+BEGIN
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+              set_config              | set_config 
+--------------------------------------+------------
+ 00000000-0000-4000-8000-000000000005 | worker
+(1 row)
+
+UPDATE 1
+                  id                  
+--------------------------------------
+ 2a632946-7728-4bbb-8a74-e4d80d52ea7b
+(1 row)
+
+INSERT 0 1
+DO
+COMMIT
+BEGIN
+INSERT 0 1
+INSERT 0 1
+INSERT 0 2
+psql:plan/08-meeting-bots/phases/p01/docs/logs/MB-P01-B1-R1-B-probe.sql:9: ERROR:  invalid meeting session transition
+CONTEXT:  PL/pgSQL function guard_meeting_transition() line 90 at RAISE

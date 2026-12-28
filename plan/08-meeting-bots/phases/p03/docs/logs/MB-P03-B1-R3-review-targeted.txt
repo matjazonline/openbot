@@ -1,0 +1,7 @@
+
+running 2 tests
+test adapters::persistence::meetings::tests::phase_two::media_completion::meeting_in_person_transcription_retries_missing_sealed_private_bytes ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::recording_worker::meeting_in_person_transcription_advances_past_a_full_locked_company_page ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 6596 filtered out; finished in 9.37s
+

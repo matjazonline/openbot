@@ -448,6 +448,16 @@ pub(crate) async fn workflow_delivery_admission_on(
     delivery: Uuid,
 ) -> AppResult<WorkflowDeliveryAdmission> {
     let admission = run_admission_on(db, app_domain, delivery).await?;
+    let publication_revoked:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM message_deliveries AS delivery
+        JOIN workflow_message_producer_seals AS producer ON (producer.company_id,producer.message_id)=(delivery.company_id,delivery.message_id)
+        WHERE delivery.id=$1 AND NOT meeting_run_publications_live(producer.company_id,producer.producer_run_id))")
+        .bind(delivery).fetch_one(&mut *db).await?;
+    if publication_revoked {
+        return Ok(WorkflowDeliveryAdmission::Refuse(
+            DeliveryCancellationReason::RecipientRevoked,
+        ));
+    }
+
     // Every room email — final reply, question, tool or step reply — leaves through here, and
     // only to a requester who may still receive it (09R-P05-D2 D2.4).
     if matches!(admission, WorkflowDeliveryAdmission::Proceed)

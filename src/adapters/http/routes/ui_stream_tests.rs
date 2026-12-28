@@ -184,6 +184,9 @@ impl Frames {
 /// A deployment with no spam scanning, which is all these streams need.
 pub(in crate::adapters::http::routes) fn test_config() -> Arc<AppConfig> {
     Arc::new(AppConfig {
+        meeting_audio_inspection: false,
+        meeting_stt: None,
+        meeting_capture_worker_base_url: None,
         escalation_ack_hours: Default::default(),
         knowledge_model_dir: std::path::PathBuf::from("/test/no-model-required"),
         knowledge_search_limit:

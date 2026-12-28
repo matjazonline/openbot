@@ -77,6 +77,7 @@ pub(crate) mod decisions;
 pub(in crate::adapters::persistence) mod definitions;
 mod gmail_runtime;
 pub(crate) mod google_selection;
+mod meeting_trigger;
 mod sheets_runtime;
 pub(crate) mod triggers_admin;
 pub(in crate::adapters::persistence) use definitions::selectable_version_on;
@@ -213,7 +214,9 @@ mod maintenance;
 
 mod control_retry;
 mod controls;
+mod meeting_erasure;
 pub(crate) use controls::cancel_for_archive_on;
+pub(in crate::adapters::persistence) use meeting_erasure::erase_meeting_derivatives_on;
 mod inspection;
 mod message_outcomes;
 

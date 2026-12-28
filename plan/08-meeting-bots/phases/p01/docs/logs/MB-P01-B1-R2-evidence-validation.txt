@@ -1,0 +1,4 @@
+plan/08-meeting-bots/phases/p01/docs/logs/MB-P01-B1-R2.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 1, "PASS": 5}
+1 evidence manifest(s) validated; declared results are not acceptance
+4ef507c1a398a03392e031cb86925f6853efdf1fc18518d30668d884bf107d54  plan/08-meeting-bots/phases/p01/docs/logs/MB-P01-B1-R2.evidence.json
+Snapshot and coordination pinned match.

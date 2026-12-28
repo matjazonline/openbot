@@ -58,7 +58,7 @@ test('actual sample textarea template preserves leading newlines for every raw J
     }finally{await browser.close();}
 });
 
-test('Google MCP example editor submits the sealed scripts and keeps the optional guard editable', async () => {
+test('Sample editor submits the sealed scripts and keeps the optional Calendar guard editable', async () => {
     const source = read('src/adapters/http/pages/workflow_authoring/sample.rs');
     const template = source.match(/<textarea name="\{name\}"[^>]*>[\s\S]*?\{raw\}<\/textarea>/)?.[0];
     assert.ok(template);
@@ -69,7 +69,7 @@ test('Google MCP example editor submits the sealed scripts and keeps the optiona
         for (const name of [
             'gmail-mcp-read', 'gmail-mcp-thread', 'gmail-mcp-reply-draft',
             'calendar-mcp-list', 'calendar-mcp-availability', 'calendar-mcp-create-event',
-            'gmail-mcp-scheduling-reply',
+            'gmail-mcp-scheduling-reply', 'meeting-followup-review',
         ]) {
             const {sample} = JSON.parse(read(`samples/${name}.json`));
             const fields = ['input', 'params', 'scripts'].map(field =>

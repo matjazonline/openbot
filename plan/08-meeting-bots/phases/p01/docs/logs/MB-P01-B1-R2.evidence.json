@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "round": "MB-P01-B1-R2",
+  "artifact": "2de96a9215a1310b33b942a4227e878eda6cecc79acf0411f34c54c2d1426a6d",
+  "checks": [
+    {
+      "criteria": [
+        "01A",
+        "01B",
+        "01C",
+        "MB-P01-B1-F04",
+        "MB-P01-B1-F05",
+        "MB-P01-B1-F06",
+        "MB-P01-B1-F07",
+        "MB-P01-B1-F08",
+        "MB-P01-B1-F09",
+        "MB-P01-B1-F10",
+        "MB-P01-B1-F11",
+        "MB-P01-B1-F13",
+        "MB-P01-B1-F14"
+      ],
+      "command": "CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=1 cargo test --locked --offline --lib -- meeting_domain_and_schema_ meeting_provider_webhook_ meeting_stt_driver_ knowledge_view_attachment_rechecks_demotion_after_storage_before_returning_bytes rotation_covers_both_resend_api_columns_of_one_row memory_integration_config_url_rules",
+      "fixture": "PostgreSQL 18.6 mb08_p01_r2_confirm_1798325542, isolated databases for meeting cases, scripted loopback HTTP and isolated AppConfig subprocess",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P01-B1-R2-targeted-final.txt",
+          "sha256": "3ceea9a6db435d1ca71be72fc77bdfa4489a9471e0b3a853d12a70d5510fe40d"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "MB-P01-B1-F04 original failure replay",
+        "01A dynamic SQL inventory"
+      ],
+      "command": "psql -X -v ON_ERROR_STOP=1 with the R1 reviewer seed and probe, matched rejection at line 9, run the custody refusal and positive controls, and PREPARE each current meeting-store SQL statement",
+      "fixture": "Migrated PostgreSQL 18.6 mb08_p01_sqlx_1798322893 with synthetic tenant rows",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P01-B1-R2-probe-final.txt",
+          "sha256": "92cd99ce761acb5495cc3a0cd53cc360b1124602a39d4b76faf05edcaa389568"
+        },
+        {
+          "path": "logs/MB-P01-B1-R2-query-inventory-final.txt",
+          "sha256": "d7350ea6c47d26df4e461c4e750da1f27674deebd0a46a3c395ab0f159021e41"
+        },
+        {
+          "path": "logs/MB-P01-B1-R2-custody-probes.txt",
+          "sha256": "3f5e3418ea0cddcd6d91dbd77d7e97dd92ee8bf561f7493a3c9fa10b21b265a6"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "MB-P01-B1-F12",
+        "Offline all-target compile"
+      ],
+      "command": "sqlx migrate run; DATABASE_URL=<disposable PostgreSQL> SQLX_OFFLINE=false cargo sqlx prepare -- --all-targets; git diff --name-status -- .sqlx; cargo check --locked --offline --all-targets --jobs 1",
+      "fixture": "PostgreSQL 18.6 mb08_p01_sqlx_1798322893 and offline Cargo build as recorded",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P01-B1-R2-sqlx.txt",
+          "sha256": "516bef94097be4ce7c51a9458dd2983412d3872f2702c76e78b15a5f0c35efd5"
+        },
+        {
+          "path": "logs/MB-P01-B1-R2-all-targets.txt",
+          "sha256": "122a792e0ad32ef66e3500c9b2a00ce1bd34fdc265a47517fc1b97ad0b42e465"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Moved regression test inventory",
+        "Source module connectivity"
+      ],
+      "command": "Run the Rust libtest runner with --list and the same three phase family filters on each build; compare terminal names and map full paths; cargo test --locked --offline --test source_modules",
+      "fixture": "R1 and R2 binaries and the R2 module tree",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P01-B1-R2-test-inventory-before.txt",
+          "sha256": "00d2d80a7cbd8aa8bcbee99aac37c8e282cba6f60fe8165c34d9cfdd221512eb"
+        },
+        {
+          "path": "logs/MB-P01-B1-R2-test-inventory-after.txt",
+          "sha256": "553eb3a6651409caba5c70ac8cc1be4052a04d4b9263b45db3257298e5f5519c"
+        },
+        {
+          "path": "logs/MB-P01-B1-R2-test-inventory-map.txt",
+          "sha256": "ed35d06fa3d64d8c1e2d4b8fa0b14b1a7f3511ae4591c5cabff21a0b6b47ba5c"
+        },
+        {
+          "path": "logs/MB-P01-B1-R2-source-modules.txt",
+          "sha256": "9fbc3234f960a56be7fc2a3629d2a589860e8e24133e3875a8c71f18a5b7dc7c"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Transport and integration path gates",
+        "Formatting and whitespace"
+      ],
+      "command": "scripts/tests/transport-boundary.sh; scripts/transport-boundary-check.sh; python3 scripts/integration-boundary.py; python3 scripts/check-integration-docs.py; cargo fmt --all -- --check; git diff HEAD --check",
+      "fixture": "Frozen R2 source including the changed integration contract",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/MB-P01-B1-R2-path-gates-final.txt",
+          "sha256": "27d48cabf13285ed5c85c05d4291c6b601c98ecc3bd1bbacfd0cf9c2671ef277"
+        },
+        {
+          "path": "logs/MB-P01-B1-R2-format.txt",
+          "sha256": "013f20db0a37e4f49dc0a4979ed35ac9f3210880f10cb52c931d3bdfd9bf6212"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        "Live provider attendance and upstream infrastructure erasure"
+      ],
+      "command": "Live workspace or capture-worker provisioning and end-to-end meeting exercise",
+      "fixture": "Live provider workspace, separate capture deployment and private storage backend",
+      "status": "NOT EXERCISED",
+      "reason": "The user requested targeted checks. P01 qualifies local protocol fixtures. Live environments and product activation are outside the P01 fixture scope."
+    }
+  ]
+}

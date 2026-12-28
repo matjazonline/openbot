@@ -1,0 +1,58 @@
+
+running 19 tests
+test adapters::persistence::meetings::tests::calendar_sync::meeting_deletion_cascade_suppresses_a_held_moved_occurrence_after_rule_revision ... FAILED
+test adapters::http::routes::ui::stream_tests::direct_tests::meeting_manual_dispatch_mailbox_and_room_command_canary_avoids_canonical_posts ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_armed_unknown_waits_for_exact_late_handle_and_departure ... FAILED
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_erases_private_exports_and_replays_receipt ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_failed_key_page_allows_later_objects_and_reclaims_absent_key ... FAILED
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_fences_live_writer_replays_start_and_preserves_a_second_capture ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_holds_capacity_until_departure_then_redrives_exact_failed_purge ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_overdue_capture_reaper_races_the_native_delete_receipt ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_prefenced_parent_and_empty_owned_company_keep_teardown_barriers ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_real_memory_receipt_survives_loss_and_rejects_replaced_provisioner ... ignored, Requires the isolated memory-service HTTP fixture
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_scheduled_unarmed_releases_its_only_slot_without_provider_work ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_purges_failed_and_transcribing_capture ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_older_cursor_survives_first_live_reconciliation_and_reconnect ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_private_export_revoked_after_storage ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::ui_meetings_authorization_shared_room_admin_can_erase_without_export_access ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::child_publication::meeting_workflow_handoff_child_inherits_guard_through_native_event_wait ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::meeting_deletion_cascade_resumes_derivative_pages_and_preserves_ordinary_sibling ... FAILED
+test adapters::persistence::meetings::tests::phase_two::media_completion::remote_media::meeting_transcript_store_partial_and_lost_commit_recover_through_real_workers ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_deletion_cascade_retains_evidence_of_accepted_crm_and_mail_without_recovery ... ok
+
+failures:
+
+---- adapters::persistence::meetings::tests::calendar_sync::meeting_deletion_cascade_suppresses_a_held_moved_occurrence_after_rule_revision stdout ----
+
+thread 'adapters::persistence::meetings::tests::calendar_sync::meeting_deletion_cascade_suppresses_a_held_moved_occurrence_after_rule_revision' (593062) panicked at src/adapters/persistence/meetings/calendar_tests.rs:1092:14:
+called `Result::unwrap()` on an `Err` value: NotFound("Meeting is unavailable.")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_armed_unknown_waits_for_exact_late_handle_and_departure stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_armed_unknown_waits_for_exact_late_handle_and_departure' (593074) panicked at src/adapters/persistence/meetings/phase_four_tests.rs:1555:5:
+assertion failed: !capture_reserved(&f, meeting).await
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_failed_key_page_allows_later_objects_and_reclaims_absent_key stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_failed_key_page_allows_later_objects_and_reclaims_absent_key' (593095) panicked at src/adapters/persistence/meetings/phase_two_tests.rs:1106:9:
+assertion `left == right` failed: "The company's meeting capture limit has been reached."
+  left: 409
+ right: 202
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::meeting_deletion_cascade_resumes_derivative_pages_and_preserves_ordinary_sibling stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::meeting_deletion_cascade_resumes_derivative_pages_and_preserves_ordinary_sibling' (594177) panicked at src/adapters/persistence/meetings/phase_three_publication_tests.rs:1021:5:
+assertion `left == right` failed
+  left: 3
+ right: 2
+
+
+failures:
+    adapters::persistence::meetings::tests::calendar_sync::meeting_deletion_cascade_suppresses_a_held_moved_occurrence_after_rule_revision
+    adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_armed_unknown_waits_for_exact_late_handle_and_departure
+    adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_failed_key_page_allows_later_objects_and_reclaims_absent_key
+    adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::meeting_deletion_cascade_resumes_derivative_pages_and_preserves_ordinary_sibling
+
+test result: FAILED. 14 passed; 4 failed; 1 ignored; 0 measured; 6596 filtered out; finished in 67.42s
+

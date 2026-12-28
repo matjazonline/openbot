@@ -1,0 +1,5 @@
+⬆ graft 0.21.1 → 0.32.0 available: run `npm i -g @nanonets/graft@latest` (restart your agent after).
+✓ wiring: 50660 nodes (32661 function, 5160 struct, 3153 module, 3030 file, 2415 constant, 2090 method, 1252 enum, 322 type, 294 class, 283 interface), 81095 edges, 3030 cards [javascript, python, rust, typescript]
+  parsed: 2 of 3030 files (3028 replayed from cache)
+  → /home/mh/dev/openbot/graft
+  graft/ is git-ignored (added automatically) — a local cache; teammates run `graft build` to get their own.

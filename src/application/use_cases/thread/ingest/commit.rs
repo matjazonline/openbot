@@ -202,6 +202,7 @@ const fn inbound_origin(origin: IngressOrigin) -> InboundOrigin {
     match origin {
         IngressOrigin::ExternalTransport => InboundOrigin::External,
         IngressOrigin::TrustedApplication => InboundOrigin::Application,
+        IngressOrigin::Meeting(publication) => InboundOrigin::Meeting(publication),
         IngressOrigin::Internal { proof, .. } => InboundOrigin::Internal(proof),
     }
 }

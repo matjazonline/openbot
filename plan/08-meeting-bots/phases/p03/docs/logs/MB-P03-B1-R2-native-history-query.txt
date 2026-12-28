@@ -1,0 +1,135 @@
+BEGIN;
+CREATE TABLE public.workflow_runs(company_id uuid,id uuid,actor_id uuid,lineage_root_run_id uuid);
+CREATE TABLE public.workflow_run_meetings(company_id uuid,run_id uuid,meeting_session_id uuid,publication_generation bigint,publication_run_id uuid);
+CREATE TABLE public.workflow_bindings(company_id uuid,id uuid,active bool,configuration_revision bigint,state_revision bigint);
+CREATE TABLE public.workflow_meeting_triggers(company_id uuid,binding_id uuid,enabled bool,revision bigint);
+CREATE TABLE public.meeting_publication_bindings(company_id uuid,meeting_session_id uuid,generation bigint,run_id uuid,binding_id uuid,binding_revision bigint,binding_state_revision bigint,trigger_revision bigint);
+CREATE TABLE public.fixture_read_access(company_id uuid,meeting_id uuid,generation bigint,viewer uuid);
+CREATE FUNCTION public.meeting_publication_reader(uuid,uuid,bigint,uuid) RETURNS boolean LANGUAGE sql AS
+  'SELECT EXISTS(SELECT 1 FROM public.fixture_read_access WHERE (company_id,meeting_id,generation,viewer)=($1,$2,$3,$4))';
+CREATE FUNCTION public.meeting_run_has_publication(tenant uuid, run_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+    SELECT EXISTS(
+        SELECT 1 FROM public.workflow_runs AS run
+        JOIN public.workflow_run_meetings AS witness ON witness.company_id=run.company_id
+          AND witness.run_id IN (run.id,run.lineage_root_run_id)
+        WHERE (run.company_id,run.id)=($1,$2)
+    )
+$$;
+
+CREATE FUNCTION public.meeting_run_publications_live(tenant uuid, run_id uuid, viewer uuid DEFAULT NULL)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+    SELECT NOT EXISTS(
+        SELECT 1 FROM public.workflow_runs AS run
+        JOIN public.workflow_run_meetings AS witness ON witness.company_id=run.company_id
+          AND witness.run_id IN (run.id,run.lineage_root_run_id)
+        WHERE (run.company_id,run.id)=($1,$2)
+          AND (
+            NOT public.meeting_publication_reader(witness.company_id,witness.meeting_session_id,witness.publication_generation,
+                 COALESCE($3,run.actor_id))
+            OR EXISTS (
+              SELECT 1 FROM public.meeting_publication_bindings AS selected
+              LEFT JOIN public.workflow_bindings AS binding
+                ON (binding.company_id,binding.id)=(selected.company_id,selected.binding_id)
+              LEFT JOIN public.workflow_meeting_triggers AS trigger
+                ON (trigger.company_id,trigger.binding_id)=(selected.company_id,selected.binding_id)
+              WHERE (selected.company_id,selected.meeting_session_id,selected.generation,selected.run_id)=
+                    (witness.company_id,witness.meeting_session_id,witness.publication_generation,witness.publication_run_id)
+                AND NOT COALESCE(binding.active AND trigger.enabled
+                    AND binding.configuration_revision=selected.binding_revision
+                    AND binding.state_revision=selected.binding_state_revision
+                    AND trigger.revision=selected.trigger_revision,false)
+            )
+          )
+    )
+$$;
+
+
+SELECT gen_random_uuid() AS tenant,gen_random_uuid() AS actor,gen_random_uuid() AS unauthorised,
+    gen_random_uuid() AS affected,gen_random_uuid() AS sibling,gen_random_uuid() AS child,
+    gen_random_uuid() AS protected_sibling,gen_random_uuid() AS meeting,gen_random_uuid() AS other_meeting,
+    gen_random_uuid() AS binding \gset
+INSERT INTO workflow_runs VALUES
+  (:'tenant',:'affected',:'actor',:'affected'),
+  (:'tenant',:'sibling',:'actor',:'sibling'),
+  (:'tenant',:'child',:'unauthorised',:'affected'),
+  (:'tenant',:'protected_sibling',:'actor',:'protected_sibling');
+INSERT INTO workflow_run_meetings VALUES
+  (:'tenant',:'affected',:'meeting',1,:'affected'),
+  (:'tenant',:'protected_sibling',:'other_meeting',1,:'protected_sibling');
+INSERT INTO fixture_read_access VALUES
+  (:'tenant',:'meeting',1,:'actor'),
+  (:'tenant',:'other_meeting',1,:'actor');
+INSERT INTO workflow_bindings VALUES (:'tenant',:'binding',true,1,1);
+INSERT INTO workflow_meeting_triggers VALUES (:'tenant',:'binding',true,1);
+INSERT INTO meeting_publication_bindings VALUES (:'tenant',:'meeting',1,:'affected',:'binding',1,1,1);
+CREATE TEMPORARY VIEW comparisons AS
+SELECT CASE r.id WHEN :'affected' THEN 'root' WHEN :'sibling' THEN 'ordinary'
+ WHEN :'protected_sibling' THEN 'other_meeting' ELSE 'child' END AS requested,
+ meeting_run_has_publication(r.company_id,r.id) AS has_publication,
+ meeting_run_publications_live(r.company_id,r.id) AS is_live
+ FROM workflow_runs AS r ORDER BY requested;
+TABLE comparisons;
+SELECT meeting_run_publications_live(:'tenant',:'child',:'actor') AS delegated_viewer_control;
+DO $$BEGIN
+ IF (SELECT jsonb_object_agg(requested,jsonb_build_array(has_publication,is_live)) FROM comparisons)
+    IS DISTINCT FROM '{"root":[true,true],"child":[true,false],"ordinary":[false,true],"other_meeting":[true,true]}'::jsonb
+ THEN RAISE EXCEPTION 'wrong run and actor isolation before revocation'; END IF;
+END$$;
+UPDATE workflow_meeting_triggers SET enabled=false,revision=2;
+UPDATE workflow_meeting_triggers SET enabled=true,revision=3;
+TABLE comparisons;
+DO $$BEGIN
+ IF (SELECT jsonb_object_agg(requested,jsonb_build_array(has_publication,is_live)) FROM comparisons)
+    IS DISTINCT FROM '{"root":[true,false],"child":[true,false],"ordinary":[false,true],"other_meeting":[true,true]}'::jsonb
+ THEN RAISE EXCEPTION 'wrong run or revision isolation after revocation'; END IF;
+END$$;
+
+CREATE TEMPORARY TABLE workflow_executions(company_id uuid,run_id uuid,id uuid,frozen_inputs jsonb);
+CREATE TEMPORARY TABLE agent_history_exchanges(
+    company_id uuid,run_id uuid,execution_id uuid,id uuid,conversation_id uuid,
+    position bigint,access_level smallint,content_exact bool,state text,payload_retained bool,output jsonb
+);
+SELECT gen_random_uuid() AS convo,gen_random_uuid() AS root_exchange,gen_random_uuid() AS ordinary_exchange \gset
+INSERT INTO workflow_executions VALUES
+    (:'tenant',:'affected',:'affected','{"context":{"test":"root"}}'),
+    (:'tenant',:'sibling',:'sibling','{"context":{"test":"ordinary"}}');
+INSERT INTO agent_history_exchanges VALUES
+    (:'tenant',:'affected',:'affected',:'root_exchange',:'convo',2,0,true,'completed',true,'{"test":"protected"}'),
+    (:'tenant',:'sibling',:'sibling',:'ordinary_exchange',:'convo',1,0,true,'completed',true,'{"test":"ordinary"}');
+PREPARE candidates(uuid,uuid,bigint,smallint,bigint) AS SELECT exchange.id, exchange.position, exchange.access_level::smallint AS access_level, exchange.content_exact,
+       octet_length((execution.frozen_inputs->'context')::text) AS input_bytes,
+       octet_length(exchange.output::text) AS output_bytes
+FROM agent_history_exchanges AS exchange
+JOIN workflow_executions AS execution ON execution.company_id=exchange.company_id
+    AND execution.run_id=exchange.run_id AND execution.id=exchange.execution_id
+WHERE exchange.company_id=$1 AND exchange.conversation_id=$2 AND exchange.state='completed' AND exchange.payload_retained
+    AND exchange.position<$3 AND exchange.access_level<=$4
+    AND NOT meeting_run_has_publication(exchange.company_id,exchange.run_id)
+ORDER BY exchange.position DESC
+LIMIT $5;
+PREPARE count_visible(uuid,uuid,bigint,smallint) AS SELECT count(*)
+FROM agent_history_exchanges
+WHERE company_id=$1 AND conversation_id=$2 AND state='completed' AND payload_retained
+    AND position<$3 AND access_level<=$4
+    AND NOT meeting_run_has_publication(company_id,run_id);
+PREPARE payload(uuid,uuid,integer,integer,bigint) AS SELECT execution.frozen_inputs->'context' AS input, exchange.output
+FROM agent_history_exchanges AS exchange
+JOIN workflow_executions AS execution ON execution.company_id=exchange.company_id
+    AND execution.run_id=exchange.run_id AND execution.id=exchange.execution_id
+WHERE exchange.company_id=$1 AND exchange.id=$2 AND exchange.state='completed' AND exchange.payload_retained
+    AND octet_length((execution.frozen_inputs->'context')::text)=$3
+    AND octet_length(exchange.output::text)=$4
+    AND $3::bigint+$4::bigint<=$5
+    AND NOT meeting_run_has_publication(exchange.company_id,exchange.run_id);
+
+\echo native-candidates-start
+EXECUTE candidates(:'tenant',:'convo',3,0::smallint,8);
+\echo native-count-start
+EXECUTE count_visible(:'tenant',:'convo',3,0::smallint);
+\echo ordinary-payload-start
+EXECUTE payload(:'tenant',:'ordinary_exchange',20,20,512);
+\echo protected-payload-start
+EXECUTE payload(:'tenant',:'root_exchange',16,21,512);
+\echo native-payload-end
+ROLLBACK;

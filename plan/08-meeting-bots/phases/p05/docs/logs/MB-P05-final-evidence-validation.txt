@@ -1,0 +1,28 @@
+plan/08-meeting-bots/phases/p01/docs/logs/MB-P01-B1-R1.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 1, "PASS": 8}
+1 evidence manifest(s) validated; declared results are not acceptance
+plan/08-meeting-bots/phases/p01/docs/logs/MB-P01-B1-R2.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 1, "PASS": 5}
+1 evidence manifest(s) validated; declared results are not acceptance
+plan/08-meeting-bots/phases/p02/docs/logs/MB-P02-B1-R1.evidence.json: retained evidence valid {"FAIL": 1, "NOT EXERCISED": 4, "PASS": 7}
+1 evidence manifest(s) validated; declared results are not acceptance
+plan/08-meeting-bots/phases/p02/docs/logs/MB-P02-B1-R2.evidence.json: retained evidence valid {"FAIL": 2, "NOT EXERCISED": 1, "PASS": 11}
+1 evidence manifest(s) validated; declared results are not acceptance
+plan/08-meeting-bots/phases/p02/docs/logs/MB-P02-B1-R3.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 1, "PASS": 7}
+1 evidence manifest(s) validated; declared results are not acceptance
+plan/08-meeting-bots/phases/p03/docs/logs/MB-P03-B1-R1.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 3, "PASS": 8}
+1 evidence manifest(s) validated; declared results are not acceptance
+plan/08-meeting-bots/phases/p03/docs/logs/MB-P03-B1-R2.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 1, "PASS": 14}
+1 evidence manifest(s) validated; declared results are not acceptance
+plan/08-meeting-bots/phases/p03/docs/logs/MB-P03-B1-R3.evidence.json: retained evidence valid {"FAIL": 0, "NOT EXERCISED": 1, "PASS": 16}
+1 evidence manifest(s) validated; declared results are not acceptance
+plan/08-meeting-bots/phases/p04/docs/logs/MB-P04-B1-R1.evidence.json: retained evidence valid {"FAIL": 1, "NOT EXERCISED": 1, "PASS": 10}
+1 evidence manifest(s) validated; declared results are not acceptance
+plan/08-meeting-bots/phases/p04/docs/logs/MB-P04-B1-R2.evidence.json: retained evidence valid {"FAIL": 2, "NOT EXERCISED": 0, "PASS": 6}
+1 evidence manifest(s) validated; declared results are not acceptance
+plan/08-meeting-bots/phases/p04/docs/logs/MB-P04-B1-R3.evidence.json: retained evidence valid {"FAIL": 2, "NOT EXERCISED": 0, "PASS": 5}
+1 evidence manifest(s) validated; declared results are not acceptance
+plan/08-meeting-bots/phases/p05/docs/logs/MB-P05-B1-R1.evidence.json: retained evidence valid {"FAIL": 3, "NOT EXERCISED": 2, "PASS": 5}
+1 evidence manifest(s) validated; declared results are not acceptance
+plan/08-meeting-bots/phases/p05/docs/logs/MB-P05-B1-R2.evidence.json: retained evidence valid {"FAIL": 2, "NOT EXERCISED": 2, "PASS": 6}
+1 evidence manifest(s) validated; declared results are not acceptance
+plan/08-meeting-bots/phases/p05/docs/logs/MB-P05-B1-R3.evidence.json: retained evidence valid {"FAIL": 1, "NOT EXERCISED": 0, "PASS": 3}
+1 evidence manifest(s) validated; declared results are not acceptance

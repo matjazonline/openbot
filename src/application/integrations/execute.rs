@@ -116,6 +116,7 @@ impl AuthenticatedExecution {
         match &i.target {
             OperationTarget::Http => {
                 let url = self.transports.http_url(i)?;
+                meeting_calendar_http(i, &url)?;
                 if super::manifests::reserved_google_mcp(url.as_str()) {
                     return Err(IntegrationError::Denied);
                 }
@@ -480,4 +481,71 @@ fn discovery_error(error: ResolutionError) -> IntegrationError {
         | ResolutionError::Retry(_, _) => IntegrationError::Unavailable,
         ResolutionError::Cancelled => IntegrationError::Denied,
     }
+}
+
+fn meeting_calendar_http(i: &AuthorizedInvocation, url: &url::Url) -> IntegrationResult<()> {
+    let path = url.path();
+    let calendar_path = match url.host_str() {
+        Some("www.googleapis.com") => path.starts_with("/calendar/v3/"),
+        Some("graph.microsoft.com") => {
+            path == "/v1.0/me/calendar"
+                || path.starts_with("/v1.0/me/calendar/")
+                || path.starts_with("/v1.0/me/calendars/")
+        }
+        _ => false,
+    };
+    let scheduler = i
+        .authorization
+        .binding
+        .as_str()
+        .starts_with("meeting-calendar/");
+    let list = i.operation.as_str() == "meeting.calendar.list";
+    let get = i.operation.as_str() == "meeting.calendar.get";
+    let identity = i.operation.as_str() == "meeting.calendar.primary_id";
+    if calendar_path != scheduler || scheduler != (list || get || identity) {
+        return Err(IntegrationError::Denied);
+    }
+    if !scheduler {
+        return Ok(());
+    }
+    let segments: Vec<_> = url
+        .path_segments()
+        .ok_or(IntegrationError::Denied)?
+        .collect();
+    let exact = match (url.host_str(), segments.as_slice()) {
+        (Some("www.googleapis.com"), ["calendar", "v3", "calendars", "primary"]) => {
+            identity && url.query() == Some("fields=id")
+        }
+        (Some("graph.microsoft.com"), ["v1.0", "me", "calendar"]) => {
+            identity && url.query_pairs().eq([("$select".into(), "id".into())])
+        }
+        (Some("www.googleapis.com"), ["calendar", "v3", "calendars", calendar, "events"]) => {
+            !calendar.is_empty() && list
+        }
+        (
+            Some("www.googleapis.com"),
+            ["calendar", "v3", "calendars", calendar, "events", event],
+        ) => !calendar.is_empty() && !event.is_empty() && get,
+        (Some("graph.microsoft.com"), ["v1.0", "me", "calendar", "calendarView"]) => list,
+        (Some("graph.microsoft.com"), ["v1.0", "me", "calendars", calendar, "calendarView"]) => {
+            !calendar.is_empty() && list
+        }
+        (Some("graph.microsoft.com"), ["v1.0", "me", "calendar", "events", event]) => {
+            !event.is_empty() && get
+        }
+        (Some("graph.microsoft.com"), ["v1.0", "me", "calendars", calendar, "events", event]) => {
+            !calendar.is_empty() && !event.is_empty() && get
+        }
+        _ => false,
+    };
+    if !exact
+        || i.arguments
+            .value()
+            .get("method")
+            .and_then(serde_json::Value::as_str)
+            != Some("GET")
+    {
+        return Err(IntegrationError::Denied);
+    }
+    Ok(())
 }

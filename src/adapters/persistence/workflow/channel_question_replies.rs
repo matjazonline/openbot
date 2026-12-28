@@ -57,6 +57,9 @@ async fn record_on(
     question: &Question,
 ) -> AppResult<ReplyIngress> {
     let run = RunId::new(question.run_id);
+    if super::waits::event_custody_fenced_on(tx, reply.company, run).await? {
+        return Ok(ReplyIngress::Unmatched);
+    }
     let correlation = reply.answers.as_uuid().to_string();
     let saved: Option<Event> = sqlx::query_as("SELECT run_id,event_name,correlation,payload FROM workflow_wait_events WHERE company_id=$1 AND id=$2")
         .bind(reply.company.as_uuid()).bind(reply.event.0).fetch_optional(&mut **tx).await?;

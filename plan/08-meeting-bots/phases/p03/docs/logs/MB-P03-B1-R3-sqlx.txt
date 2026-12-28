@@ -1,0 +1,3 @@
+    Checking open_bots v0.1.0 (/home/mh/dev/openbot)
+    Finished `dev` profile [unoptimized] target(s) in 11m 29s
+query data written to .sqlx in the current directory; please check this into version control

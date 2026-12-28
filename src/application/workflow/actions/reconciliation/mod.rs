@@ -1,8 +1,10 @@
 //! Authorized past-effect evidence. No input or snapshot is a dispatch grant.
 mod contracts;
+mod erased;
 mod service;
 mod verification;
 pub use contracts::*;
+pub use erased::{ErasedDelivery, ErasedEffectSnapshot, ErasedOperation};
 pub use service::*;
 pub use verification::*;
 

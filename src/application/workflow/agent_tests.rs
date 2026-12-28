@@ -262,3 +262,53 @@ fn workflow_model_steps_prepare_tool_free_with_their_response_contracts() {
     assert_eq!(decide.step(), ModelStep::Decide);
     assert_eq!(decide.response_contract().unwrap().schema(), &contract);
 }
+
+#[test]
+fn meeting_workflow_agent_tool_free_preparation_refuses_saved_and_generated_tools() {
+    use crate::application::workflow::agent::{
+        PreparedSkill, PreparedSkills, SkillLayer, SkillRenderMode,
+    };
+    use crate::entities::{access_level::AccessLevel, skill::INLINE_SKILL_BYTES};
+
+    let with_tool = || PreparedStep::AgentRun {
+        targets: vec![http()],
+    };
+    let no_tools = || PreparedStep::AgentRun {
+        targets: Vec::new(),
+    };
+    let mut configured = inputs();
+    assert!(PreparedAgent::new(selection(vec!["crm.lookup"]), &configured, with_tool()).is_ok());
+    configured["require_tool_free"] = json!(false);
+    assert!(PreparedAgent::new(selection(vec!["crm.lookup"]), &configured, with_tool()).is_ok());
+    configured["require_tool_free"] = json!(true);
+    assert!(PreparedAgent::new(selection(vec!["crm.lookup"]), &configured, with_tool()).is_err());
+    let prepared = PreparedAgent::new(selection(vec![]), &configured, no_tools()).unwrap();
+    assert!(prepared.tools().is_empty());
+    assert_eq!(
+        prepared.spec(fence()).unwrap().prepared["require_tool_free"],
+        true
+    );
+
+    let skills = PreparedSkills {
+        mode: SkillRenderMode::OnDemand,
+        items: vec![PreparedSkill {
+            skill_id: Uuid::from_u128(73),
+            revision_id: Uuid::from_u128(74),
+            revision_number: 1,
+            access_level: AccessLevel::PUBLIC,
+            slug: "guide".into(),
+            name: "Guide".into(),
+            description: String::new(),
+            instructions: "x".repeat(INLINE_SKILL_BYTES + 1),
+            layer: SkillLayer::Step,
+        }],
+        withheld: Vec::new(),
+    };
+    assert!(prepared.with_skills(skills.clone()).is_err());
+    let ordinary = PreparedAgent::new(selection(vec![]), &inputs(), no_tools())
+        .unwrap()
+        .with_skills(skills)
+        .unwrap();
+    assert_eq!(ordinary.tools().len(), 1);
+    assert_eq!(ordinary.tools()[0].name.as_str(), "read_skill");
+}

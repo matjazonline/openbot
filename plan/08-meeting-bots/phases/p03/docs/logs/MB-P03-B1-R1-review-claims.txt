@@ -1,0 +1,6 @@
+tick 0 company 00000000-0000-0000-0000-000000000001 jobs claimed 0
+tick 1 company 00000000-0000-0000-0000-000000000001 jobs claimed 0
+second tenant eligible, targeted control 00000000-0000-0000-0000-000000000002
+last publish claim 00000000-0000-0000-0000-000000000003
+reclaim 0 jobs claimed 0 state attempts expired leased|16|t
+reclaim 1 jobs claimed 0 state attempts expired leased|16|t

@@ -1,0 +1,1 @@
+Git confirms all 22 cache entries match their tracked content.

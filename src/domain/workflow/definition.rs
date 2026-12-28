@@ -35,6 +35,7 @@ pub struct ResourceRequirement {
     pub slot: ResourceName,
     pub kind: TypeName,
     pub contract: Option<TypeName>,
+    pub optional: bool,
     /// Named Google Sheets declarations for `kind: mcp` + `contract: google-sheets-v1`.
     /// Empty for all other resources.
     pub spreadsheets: BTreeMap<SpreadsheetName, SpreadsheetId>,
@@ -45,7 +46,10 @@ impl ResourceRequirement {
     /// independent of per-workflow local spreadsheet declarations (pinned children keep
     /// their own `spreadsheets` declarations).
     pub fn matches_slot_contract(&self, other: &Self) -> bool {
-        self.slot == other.slot && self.kind == other.kind && self.contract == other.contract
+        self.slot == other.slot
+            && self.kind == other.kind
+            && self.contract == other.contract
+            && self.optional == other.optional
     }
 }
 

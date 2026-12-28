@@ -771,6 +771,10 @@ fn validate_and_sample_path_template(template: &str) -> IntegrationResult<String
 }
 
 const EMBEDDED_MANIFESTS: &[(&str, &str)] = &[
+    (
+        "google_calendar",
+        include_str!("definitions/google_calendar.json"),
+    ),
     ("gmail_mcp", include_str!("definitions/gmail_mcp.json")),
     (
         "calendar_mcp-read_only",

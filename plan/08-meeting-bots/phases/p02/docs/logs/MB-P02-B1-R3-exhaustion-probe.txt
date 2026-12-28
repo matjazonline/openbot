@@ -1,0 +1,62 @@
+BEGIN
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+Exhausted rule remains enabled + eligible before bounded retirement
+ enabled | eligible | attempts |  state  
+---------+----------+----------+---------
+ t       | t        |        0 | pending
+(1 row)
+
+PREPARE
+Dispatch claims only the eligible manual control
+                  id                  |              company_id              |             lease_owner              |           lease_execution            |       lease_expires_at       |          meeting_session_id          | generation 
+--------------------------------------+--------------------------------------+--------------------------------------+--------------------------------------+------------------------------+--------------------------------------+------------
+ 4c27746b-0df8-4f6d-8640-3991696f9d6a | 61389b50-ea1f-4b9a-826b-eac770f74798 | 490eb449-b88e-46cb-87e0-212d3ea43b08 | 44e4f20a-866d-4913-bc17-2204afc8a7f7 | 2026-12-27 04:02:32.42791+00 | b5296a32-0715-40a3-a8ef-306516c3f4ea |          1
+(1 row)
+
+UPDATE 1
+Manual dispatch control leased
+Immediate repeat does not claim still-eligible exhausted calendar work
+ id | company_id | lease_owner | lease_execution | lease_expires_at | meeting_session_id | generation 
+----+------------+-------------+-----------------+------------------+--------------------+------------
+(0 rows)
+
+UPDATE 0
+PREPARE
+PREPARE
+PREPARE
+Exact retirement, dependent release and occurrence park
+              company_id              |                  id                  
+--------------------------------------+--------------------------------------
+ 61389b50-ea1f-4b9a-826b-eac770f74798 | c56598a7-b4cf-428e-bf11-90c4f13ca4c9
+(1 row)
+
+UPDATE 1
+UPDATE 0
+UPDATE 1
+Observe matching retired and parked state, force due time and try twice
+UPDATE 1
+ id | company_id | lease_owner | lease_execution | lease_expires_at | meeting_session_id | generation 
+----+------------+-------------+-----------------+------------------+--------------------+------------
+(0 rows)
+
+UPDATE 0
+ id | company_id | lease_owner | lease_execution | lease_expires_at | meeting_session_id | generation 
+----+------------+-------------+-----------------+------------------+--------------------+------------
+(0 rows)
+
+UPDATE 0
+ enabled | eligible | attempts |  state  
+---------+----------+----------+---------
+ f       | f        |        0 | pending
+(1 row)
+
+Exhausted dispatch made zero claims before or after retirement
+ROLLBACK

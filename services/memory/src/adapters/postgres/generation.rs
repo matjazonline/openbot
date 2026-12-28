@@ -6,7 +6,7 @@ use super::{
     CancelScope, PgStore, TxError, TxResult, cancel_operations, conflict,
     memory::{
         Link, claim, encode, finish, insert_links, kind_str, level, lock_writer, not_found, parse,
-        require_session, watermark_str,
+        require_session, require_source_authority, watermark_str,
     },
     stored, with_retry,
 };
@@ -283,6 +283,23 @@ async fn recheck_authority(
     Ok(Some(Authority { stop }))
 }
 
+async fn generation_source_erased(
+    db: &mut PgConnection,
+    tenant: Uuid,
+    operation: Uuid,
+) -> TxResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM generation_operation_sources AS input
+           JOIN sources AS source ON (source.tenant_id,source.id)=(input.tenant_id,input.source_id)
+           WHERE (input.tenant_id,input.operation_id)=($1,$2)
+             AND NOT meeting_source_available(source.tenant_id,source.external_ref))",
+    )
+    .bind(tenant)
+    .bind(operation)
+    .fetch_one(db)
+    .await?)
+}
+
 impl PgStore {
     async fn accept_once(
         &self,
@@ -291,6 +308,16 @@ impl PgStore {
     ) -> TxResult<Value> {
         let mut tx = self.begin().await?;
         lock_writer(&mut tx, write).await?;
+        require_source_authority(
+            &mut tx,
+            write,
+            prepared
+                .events
+                .iter()
+                .map(|event| event.source_ref.as_str())
+                .collect(),
+        )
+        .await?;
         if let Some(replay) = claim(&mut tx, write, &[]).await? {
             tx.commit().await?;
             return Ok(replay);
@@ -532,6 +559,7 @@ impl PgStore {
         let observations = sqlx::query_scalar!(
             "SELECT id FROM observations WHERE tenant_id = $1 AND generation_operation_id = $2 \
                 AND access_level <= $3::smallint AND (expires_at IS NULL OR expires_at > now()) \
+                AND meeting_observation_available(tenant_id,id) \
               ORDER BY output_ordinal",
             read.tenant_id,
             operation,
@@ -682,8 +710,10 @@ impl PgStore {
         if row.state != "accepted" || !row.due {
             return Ok(None);
         }
+        let erased = generation_source_erased(&mut tx, tenant, operation).await?;
         let stop = authority
             .stop
+            .or(erased.then_some(("cancelled", "meeting_erased")))
             .or(row.expired.then_some(("expired", "request_expired")));
         if let Some((state, code)) = stop {
             finish_operation(&mut tx, tenant, operation, state, code, None, 0, 0).await?;
@@ -845,7 +875,10 @@ impl PgStore {
         {
             return Ok(Dispatch::Stale);
         }
-        let mut stopped = authority.stop;
+        let erased = generation_source_erased(&mut tx, job.tenant_id, job.operation_id).await?;
+        let mut stopped = authority
+            .stop
+            .or(erased.then_some(("cancelled", "meeting_erased")));
         if stopped.is_none() && row.expired {
             stopped = Some(("expired", "request_expired"));
         }

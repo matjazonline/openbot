@@ -1,0 +1,28 @@
+   Compiling memory-service v0.1.0 (/home/mh/dev/openbot/services/memory)
+    Finished `test` profile [unoptimized] target(s) in 36.43s
+     Running unittests src/lib.rs (/home/mh/dev/openbot/target/debug/deps/memory_service-1edf41115ff2226c)
+
+running 4 tests
+test adapters::http::contract_tests::memory_contract_openapi_is_current ... ok
+kill: sending signal to 492729 failed: No such process
+test adapters::postgres::generation_tests::meeting_source_erasure_cancels_late_generation_and_removes_all_mixed_outputs ... ok
+test adapters::postgres::generation_tests::meeting_source_erasure_refuses_claim_and_dispatch_beyond_first_cancellation_page ... FAILED
+test adapters::postgres::meeting_source_tests::meeting_source_erasure_retains_attribution_after_parent_changes ... ok
+
+failures:
+
+---- adapters::postgres::generation_tests::meeting_source_erasure_refuses_claim_and_dispatch_beyond_first_cancellation_page stdout ----
+
+thread 'adapters::postgres::generation_tests::meeting_source_erasure_refuses_claim_and_dispatch_beyond_first_cancellation_page' (563746) panicked at src/adapters/postgres/generation_tests.rs:1991:5:
+assertion `left == right` failed
+  left: 32
+ right: 36
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::postgres::generation_tests::meeting_source_erasure_refuses_claim_and_dispatch_beyond_first_cancellation_page
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 179 filtered out; finished in 1.44s
+
+error: test failed, to rerun pass `--lib`

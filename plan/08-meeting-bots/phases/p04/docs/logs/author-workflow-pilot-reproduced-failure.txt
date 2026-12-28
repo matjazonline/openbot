@@ -1,0 +1,18 @@
+
+running 1 test
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_workflow_handoff_literal_live_distinguishes_crm_and_mail_receipt_loss ... FAILED
+
+failures:
+
+---- adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_workflow_handoff_literal_live_distinguishes_crm_and_mail_receipt_loss stdout ----
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_workflow_handoff_literal_live_distinguishes_crm_and_mail_receipt_loss' (507464) panicked at src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:850:24:
+the live draft and review reach the expected effect boundary: Elapsed(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_workflow_handoff_literal_live_distinguishes_crm_and_mail_receipt_loss
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6601 filtered out; finished in 36.19s
+

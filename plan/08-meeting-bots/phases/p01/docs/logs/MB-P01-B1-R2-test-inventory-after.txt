@@ -1,0 +1,32 @@
+adapters::meetings::tests::meeting_provider_webhook_recall_ambiguous_dispatch_is_not_reported_as_retryable_create: test
+adapters::meetings::tests::meeting_provider_webhook_recall_driver_conforms_to_published_api: test
+adapters::meetings::tests::meeting_provider_webhook_self_hosted_driver_preserves_operation_and_auth: test
+adapters::meetings::tests::meeting_stt_driver_enforces_wire_caps_and_redacts_refused_payloads: test
+adapters::meetings::tests::meeting_stt_driver_loads_hosted_profile_from_process_environment: test
+adapters::meetings::tests::meeting_stt_driver_retries_a_response_that_stalls_after_headers: test
+adapters::meetings::tests::meeting_stt_driver_success_maps_observed_absent_and_text_only_evidence: test
+adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_ambiguous_recall_cleanup_keeps_quota_and_purge_outstanding: test
+adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_duration_cap_leaves_then_waits_for_confirmed_transcript: test
+adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_poison_batch_preserves_obligations_and_does_not_skip_cleanup: test
+adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_policy_is_rechecked_before_network_and_does_not_block_known_purge: test
+adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_prequeued_dispatch_is_fenced_and_reconciles_lost_ack_once: test
+adapters::persistence::meetings::tests::jobs::meeting_provider_webhook_status_poll_recovers_a_missing_readiness_event: test
+adapters::persistence::meetings::tests::leases::meeting_provider_webhook_delayed_poll_cannot_overwrite_signed_readiness_and_stale_terminal_keeps_polling: test
+adapters::persistence::meetings::tests::leases::meeting_provider_webhook_same_owner_takeover_drops_blocked_io_and_precall_policy: test
+adapters::persistence::meetings::tests::leases::meeting_provider_webhook_supervised_shutdown_drops_inflight_work_and_reclaims_the_lease: test
+adapters::persistence::meetings::tests::receipts::meeting_provider_webhook_host_denial_and_empty_call_registry_close_capture: test
+adapters::persistence::meetings::tests::receipts::meeting_provider_webhook_signed_early_replay_conflict_and_competing_fences: test
+adapters::persistence::meetings::tests::receipts::meeting_provider_webhook_signed_foreign_account_and_late_success_cannot_schedule_retrieval: test
+adapters::persistence::meetings::tests::receipts::meeting_provider_webhook_slow_bodies_are_isolated_by_account_and_release_on_timeout: test
+adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_audit_refuses_direct_dml_and_rolls_back_with_transition: test
+adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_drained_meeting_releases_parent_teardown_with_historical_audit: test
+adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_meeting_custody_rotates_scoped_secrets_and_guards_parent_deletion: test
+adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_rejects_nonwinning_manifest_and_unverified_optional_audio: test
+adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_rejects_null_combinations_cross_scope_and_invalid_edges: test
+adapters::persistence::meetings::tests::schema::meeting_domain_and_schema_sibling_thread_and_unverified_object_cannot_be_committed: test
+adapters::storage::gcs::meeting_deletion_tests::meeting_domain_and_schema_gcs_private_delete_distinguishes_confirmed_absence_and_failure: test
+domain::entities::meeting::state_matrix_tests::meeting_domain_and_schema_state_graph_is_monotone_and_source_specific: test
+domain::entities::meeting::tests::meeting_domain_and_schema_url_targets_and_redacted_round_trip: test
+infra::config::meeting_stt_config_tests::meeting_stt_driver_config_disables_absence_and_refuses_partial_or_unsafe_profiles: test
+
+30 tests, 0 benchmarks

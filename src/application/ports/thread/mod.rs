@@ -36,6 +36,15 @@ pub fn qualified_email_identity(address: impl Into<String>) -> AppResult<Qualifi
 
 #[async_trait]
 pub trait ThreadPersistence: Send + Sync {
+    /// Map exact publication messages to the current authorized header, or to a redaction.
+    async fn meeting_publication_headers(
+        &self,
+        company: Uuid,
+        thread: Uuid,
+        viewer: Uuid,
+        messages: &[Uuid],
+    ) -> AppResult<HashMap<Uuid, Option<String>>>;
+
     /// Classification of thread titles/previews, including messages outside the history window.
     async fn thread_access_levels(
         &self,

@@ -133,6 +133,7 @@ pub enum IngressOrigin {
     ExternalTransport,
     /// Composed by a signed-in principal through an application route.
     TrustedApplication,
+    Meeting(crate::application::meetings::publication::CanonicalPublication),
     /// Relayed from another channel of this platform over the in-process transport.
     Internal {
         company_id: uuid::Uuid,
@@ -153,14 +154,14 @@ impl IngressOrigin {
     pub const fn internal_target(self) -> Option<crate::entities::address::AddressTarget> {
         match self {
             Self::Internal { source_target, .. } => Some(source_target),
-            Self::ExternalTransport | Self::TrustedApplication => None,
+            Self::ExternalTransport | Self::TrustedApplication | Self::Meeting(_) => None,
         }
     }
 
     pub const fn internal_company(self) -> Option<uuid::Uuid> {
         match self {
             Self::Internal { company_id, .. } => Some(company_id),
-            Self::ExternalTransport | Self::TrustedApplication => None,
+            Self::ExternalTransport | Self::TrustedApplication | Self::Meeting(_) => None,
         }
     }
 

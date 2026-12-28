@@ -84,6 +84,7 @@ pub async fn require_auth(
     match sessions.user_from_headers(request.headers()).await {
         Ok(Some(session)) => {
             request.extensions_mut().insert(session);
+            request.extensions_mut().insert(sessions.clone());
             return next.run(request).await;
         }
         Err(_) => return AuthError::ServiceUnavailable.into_response(),

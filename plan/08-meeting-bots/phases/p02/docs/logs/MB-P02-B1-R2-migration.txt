@@ -1,0 +1,11 @@
+Applied 20260817000000/migrate init schema (1.301384711s)
+                                                          version                                                           
+----------------------------------------------------------------------------------------------------------------------------
+ PostgreSQL 18.6 (Debian 18.6-1.pgdg12+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit
+(1 row)
+
+    version     | description | success 
+----------------+-------------+---------
+ 20260817000000 | init schema | t
+(1 row)
+

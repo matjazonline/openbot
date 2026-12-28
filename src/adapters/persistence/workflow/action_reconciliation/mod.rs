@@ -1,6 +1,8 @@
 //! Company-first reconciliation snapshots restore parked/terminal frozen intent.
 //! Settlement and dispatch permission stay separate from this read boundary.
 mod delivery;
+mod erased;
+pub(in crate::adapters::persistence) use erased::seal_meeting_effect_on;
 mod facts;
 mod resources;
 mod settlement;
@@ -134,6 +136,11 @@ impl<A: SqlReconciliationResources> ActionReconciliation for PostgresActionRecon
             head.association,
         )
         .await?;
+        if erased::has_fenced_custody(&mut tx, command).await? {
+            let prepared = erased::prepare(&mut tx, command, &head, &request_digest).await?;
+            tx.commit().await?;
+            return Ok(prepared);
+        }
         let frozen = restore_on(&mut tx, command).await?;
         let resource = self
             .resources
@@ -214,6 +221,20 @@ impl<A: SqlReconciliationResources> ActionReconciliation for PostgresActionRecon
     ) -> AppResult<ReconciliationResult> {
         // Box the SQL settlement seam to keep the service/provider chain bounded.
         Box::pin(settlement::settle(self, command, snapshot, evidence)).await
+    }
+    async fn settle_erased(
+        &self,
+        command: &ReconcileActionCommand,
+        snapshot: &ErasedEffectSnapshot,
+        evidence: VerifiedEvidence,
+    ) -> AppResult<ReconciliationResult> {
+        Box::pin(erased::settle(
+            &self.persistence,
+            command,
+            snapshot,
+            evidence,
+        ))
+        .await
     }
 }
 

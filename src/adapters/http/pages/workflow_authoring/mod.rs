@@ -360,3 +360,83 @@ pub(crate) fn status_banner(message: &str) -> String {
 
 mod reviewer_picker;
 pub use reviewer_picker::*;
+
+#[cfg(test)]
+mod resource_tests {
+    use super::*;
+    use crate::{
+        adapters::workflow_source::decode,
+        application::workflow::{
+            authoring::DisappearingPracticesSummary,
+            fixtures::Fixture,
+            publication::freeze,
+            reads::{PublicationOptions, VersionSummary},
+        },
+        domain::workflow::CompanyId,
+    };
+
+    #[test]
+    fn workflow_authoring_optional_http_resource_preview_and_binding_form_agree() {
+        let fixture = Fixture::MeetingFollowupReview;
+        let mut source: serde_json::Value = serde_json::from_str(fixture.source()).unwrap();
+        source["resources"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({"slot":"required-api","kind":"http"}));
+        let company = CompanyId::new(Uuid::from_u128(1));
+        let bundle = freeze(
+            decode(&source.to_string()).unwrap(),
+            company,
+            fixture.version_id(),
+            fixture.snapshots(company),
+            vec![],
+        )
+        .unwrap();
+        let definition = bundle.compiled().graph().definition();
+        let workflow = definition.workflow_id.as_uuid();
+        let preview = workflow_preview(&PreviewView {
+            company_id: company.as_uuid(),
+            workflow,
+            revision: 1,
+            bundle: &bundle,
+            selections: &WorkflowSelections::default(),
+            agent_names: &Default::default(),
+            options: &PublicationOptions::default(),
+            disappearing: &DisappearingPracticesSummary::default(),
+        });
+        assert!(preview.contains("crm</td><td class=\"font-mono\">http</td><td class=\"font-mono\">-</td><td>Optional</td>"));
+        assert!(preview.contains("required-api</td><td class=\"font-mono\">http</td><td class=\"font-mono\">-</td><td>Required</td>"));
+        let versions = [VersionSummary {
+            version: fixture.version_id(),
+            draft_revision: 1,
+            content_hash: bundle.content_hash().as_str().into(),
+            created_at: chrono::Utc::now(),
+        }];
+        let form = workflow_binding_form(&BindingFormView {
+            company_id: company.as_uuid(),
+            workflow,
+            editing: None,
+            form_key: "fixture",
+            versions: &versions,
+            version: Some(versions[0].version.as_uuid()),
+            definition: Some(definition),
+            association: "company",
+            channels: &[],
+            params: BindingParams::Json("{}"),
+            resources: &Default::default(),
+            http: &[],
+            mcp: &[],
+            typesafe: &[],
+            message_trigger: "",
+            escalation: None,
+            run_as: None,
+            owner: true,
+            viewer: Uuid::from_u128(2),
+            people: &[],
+            options_truncated: false,
+            error: None,
+        });
+        assert!(form.contains("name=\"resource:crm\"><option value=\"\">No connection</option>"));
+        assert!(form.contains("name=\"resource:required-api\" required>"));
+    }
+}

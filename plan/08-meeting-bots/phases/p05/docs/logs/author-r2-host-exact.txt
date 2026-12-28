@@ -1,0 +1,20 @@
+
+running 14 tests
+test adapters::http::routes::ui::stream_tests::direct_tests::meeting_manual_dispatch_mailbox_and_room_command_canary_avoids_canonical_posts ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::meeting_deletion_cascade_overdue_capture_reaper_races_the_native_delete_receipt ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::meeting_in_person_transcription_pin_competing_claims_and_retained_cleanup ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::meeting_in_person_transcription_retry_exhaustion_and_current_retention_deadline ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::meeting_journey_native_delete_contends_with_active_stt_in_both_orders ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::publication_recovery::meeting_journey_native_delete_contends_with_active_publication_in_both_orders ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::publication_recovery::meeting_setup_supervised_publication_joins_and_resumes_original_binding ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::recording_worker::meeting_transcript_store_bounds_export_cleanup_open_failures_and_abandoned_claims ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::retained_cleanup::meeting_setup_detached_writer_redrive_and_native_cancellation_preserve_purge_ownership ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::retained_cleanup::meeting_setup_retained_provider_redrive_keeps_departure_order_and_original_handle ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::retained_cleanup::meeting_setup_retained_recording_purge_redrive_leaves_the_transcript ... ok
+test adapters::persistence::meetings::tests::phase_two::operations::meeting_setup_fresh_process_config_controls_worker_and_inspection ... ok
+test adapters::persistence::meetings::tests::phase_two::operations::meeting_setup_operations_sink_reports_fixed_retry_and_attention_dimensions ... ok
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_journey_captures_to_approval_and_rejected_revoked_or_expired_review has been running for over 60 seconds
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_journey_captures_to_approval_and_rejected_revoked_or_expired_review ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 6627 filtered out; finished in 160.84s
+

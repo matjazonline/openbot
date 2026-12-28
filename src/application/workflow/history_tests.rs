@@ -10,6 +10,7 @@ fn message(n: u128, body: &str) -> HistoryMessage {
         author: "Ada".into(),
         subject: "Order".into(),
         body: body.into(),
+        meeting: None,
     }
 }
 
@@ -19,6 +20,7 @@ fn history(count: u128, body: &str, max_tokens: u64) -> FrozenHistory {
         max_tokens,
         newest: (1..=count).rev().map(|n| message(n, body)).collect(),
         eligible: count as u64,
+        guarded: false,
     }
 }
 
@@ -90,6 +92,7 @@ fn workflow_history_newest_too_large_returns_no_items_and_counts_all() {
         max_tokens: 1000,
         newest: vec![],
         eligible: 0,
+        guarded: false,
     };
     assert_eq!(
         select(&empty, 1 << 20).unwrap(),

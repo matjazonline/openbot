@@ -273,6 +273,15 @@ pub(in crate::adapters::persistence) async fn authorize_run_association_with_loc
     association: RelatedAssociation,
     locks: super::row_locks::RowLocks,
 ) -> AppResult<()> {
+    if !sqlx::query_scalar::<_, bool>("SELECT meeting_run_publications_live($1,$2,$3)")
+        .bind(company.as_uuid())
+        .bind(run.as_uuid())
+        .bind(actor.user_id())
+        .fetch_one(&mut *tx)
+        .await?
+    {
+        return Err(missing());
+    }
     match authorize_association_with_locks(tx, company, actor, association, locks).await {
         Ok(()) => Ok(()),
         Err(AppError::NotFound(_)) => {

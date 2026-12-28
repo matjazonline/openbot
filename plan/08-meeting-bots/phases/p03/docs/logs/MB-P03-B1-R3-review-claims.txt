@@ -1,0 +1,6 @@
+R2 tick 1: returned to the same 32 locked jobs without a claim
+R2 tick 2: returned to the same 32 locked jobs without a claim
+R3 tick 1: held the ordered position after the 32-job page
+R3 tick 2: tenant 33 claimed while all earlier rows were still locked
+R3 after unlock: the head tenant claimed after resetting the position
+R3 populated timestamp control: company UUID breaks ties and tenant 33 still claims beyond the held page

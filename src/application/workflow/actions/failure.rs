@@ -69,6 +69,7 @@ pub fn effect_free_kind(kind: &str) -> bool {
             "decision.human"
                 | "decision.agent"
                 | "context.history"
+                | "context.meeting"
                 | "memory.load"
                 | "ai.classify"
                 | "jev.evaluate"

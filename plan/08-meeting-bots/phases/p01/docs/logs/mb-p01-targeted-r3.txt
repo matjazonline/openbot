@@ -1,0 +1,32 @@
+   Compiling open_bots v0.1.0 (/home/mh/dev/openbot)
+    Finished `test` profile [unoptimized] target(s) in 11m 15s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-6d8993705186de6e)
+
+running 24 tests
+test adapters::meetings::tests::meeting_provider_webhook_recall_ambiguous_dispatch_is_not_reported_as_retryable_create ... ok
+test adapters::meetings::tests::meeting_stt_driver_success_maps_observed_absent_and_text_only_evidence ... ok
+test adapters::meetings::tests::meeting_stt_driver_enforces_wire_caps_and_redacts_refused_payloads ... ok
+test adapters::meetings::tests::meeting_provider_webhook_self_hosted_driver_preserves_operation_and_auth ... ok
+test adapters::meetings::tests::meeting_provider_webhook_recall_driver_conforms_to_published_api ... ok
+test adapters::persistence::credential_rotation::tests::rotation_covers_both_resend_api_columns_of_one_row ... ok
+test adapters::http::routes::ui::stream_tests::knowledge_views::knowledge_view_attachment_rechecks_demotion_after_storage_before_returning_bytes ... ok
+test adapters::persistence::meetings::tests::meeting_domain_and_schema_drained_meeting_releases_parent_teardown_with_historical_audit ... ok
+test adapters::persistence::meetings::tests::meeting_domain_and_schema_audit_refuses_direct_dml_and_rolls_back_with_transition ... ok
+test adapters::persistence::meetings::tests::meeting_domain_and_schema_meeting_custody_rotates_scoped_secrets_and_guards_parent_deletion ... ok
+test adapters::persistence::meetings::tests::meeting_domain_and_schema_rejects_null_combinations_cross_scope_and_invalid_edges ... ok
+test adapters::persistence::meetings::tests::meeting_domain_and_schema_sibling_thread_and_unverified_object_cannot_be_committed ... ok
+test adapters::storage::gcs::meeting_deletion_tests::meeting_domain_and_schema_gcs_private_delete_distinguishes_confirmed_absence_and_failure ... ok
+test domain::entities::meeting::state_matrix_tests::meeting_domain_and_schema_state_graph_is_monotone_and_source_specific ... ok
+test domain::entities::meeting::tests::meeting_domain_and_schema_url_targets_and_redacted_round_trip ... ok
+test infra::config::meeting_stt_config_tests::meeting_stt_driver_config_disables_absence_and_refuses_partial_or_unsafe_profiles ... ok
+test infra::memory_config::tests::memory_integration_config_url_rules ... ok
+test adapters::persistence::meetings::tests::meeting_provider_webhook_host_denial_and_empty_call_registry_close_capture ... ok
+test adapters::meetings::tests::meeting_stt_driver_retries_a_response_that_stalls_after_headers ... ok
+test adapters::persistence::meetings::tests::meeting_provider_webhook_policy_is_rechecked_before_network_and_does_not_block_known_purge ... ok
+test adapters::persistence::meetings::tests::meeting_provider_webhook_signed_early_replay_conflict_and_competing_fences ... ok
+test adapters::persistence::meetings::tests::meeting_provider_webhook_signed_foreign_account_and_late_success_cannot_schedule_retrieval ... ok
+test adapters::persistence::meetings::tests::meeting_provider_webhook_status_poll_recovers_a_missing_readiness_event ... ok
+test adapters::persistence::meetings::tests::meeting_provider_webhook_supervised_shutdown_drops_inflight_work_and_reclaims_the_lease ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 6493 filtered out; finished in 15.63s
+

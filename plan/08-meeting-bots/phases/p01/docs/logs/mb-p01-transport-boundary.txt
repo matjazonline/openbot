@@ -1,0 +1,3 @@
+transport boundary check failed:
+src/adapters/persistence/meetings/tests.rs:202:        .bind(format!("{id}@example.invalid"))
+synthetic email identity escaped the email adapter

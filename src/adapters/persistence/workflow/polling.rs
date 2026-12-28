@@ -31,7 +31,8 @@ impl WorkflowPolling for PostgresPersistence {
     async fn expire_run(&self, scope: ActivationRequest) -> AppResult<bool> {
         tokio::time::timeout(Duration::from_secs(2), async {
             let mut tx = self.pool.begin().await?;
-            let changed = maintenance::expire_on(&mut tx, scope).await?;
+            let changed = maintenance::expire_on(&mut tx, scope).await?
+                || maintenance::revoke_meeting_on(&mut tx, scope).await?;
             tx.commit().await?;
             Ok(changed)
         })
@@ -99,7 +100,8 @@ pub(super) const CANDIDATES_SQL: &str = concat!(
     r#"
                 SELECT job.company_id, execution.run_id, execution.id AS execution_id,
                        job.id AS job_id,
-                       CASE WHEN execution.completed_at IS NULL AND run.state IN ('queued','running','waiting') AND run.deadline <= clock_timestamp() THEN 'deadline'
+                       CASE WHEN execution.completed_at IS NULL AND run.state IN ('queued','running','waiting')
+                                AND (run.deadline <= clock_timestamp() OR NOT meeting_run_publications_live(run.company_id,run.id)) THEN 'deadline'
                             WHEN "#,
     message_receipt_candidates!(),
     r#" THEN 'message_receipt'
@@ -116,7 +118,8 @@ pub(super) const CANDIDATES_SQL: &str = concat!(
                  AND wait.run_id = run.id AND wait.state = 'waiting'
                 WHERE ((execution.completed_at IS NULL
                   AND (
-                    (run.state IN ('queued','running','waiting') AND run.deadline <= clock_timestamp())
+                    (run.state IN ('queued','running','waiting')
+                      AND (run.deadline <= clock_timestamp() OR NOT meeting_run_publications_live(run.company_id,run.id)))
                     OR (wait.id IS NULL AND run.state IN ('queued','running')
                      AND run.deadline > clock_timestamp()
                      AND ((job.status = 'pending' AND job.run_at <= clock_timestamp()

@@ -1,0 +1,15 @@
+
+running 9 tests
+test adapters::http::contract_tests::memory_contract_openapi_is_current ... ok
+kill: sending signal to 492618 failed: No such process
+test adapters::http::contract_tests::memory_contract_examples_validate_against_openapi_and_mcp_schemas ... ok
+test adapters::postgres::generation_tests::meeting_source_erasure_cancels_late_generation_and_removes_all_mixed_outputs ... ok
+test adapters::postgres::generation_tests::memory_generation_worker_saves_labelled_output_once_and_indexes_it ... ok
+test adapters::postgres::meeting_source_tests::meeting_source_erasure_retains_attribution_after_parent_changes ... ok
+test adapters::postgres::generation_tests::memory_generation_retention_is_bounded_spares_live_inputs_and_backs_off ... ok
+test adapters::postgres::recall_tests::memory_context_pack_is_deterministic_and_validates_after_correction_deletion_and_revocation ... ok
+test adapters::postgres::storage_tests::memory_storage_fetch_filters_before_returning_and_reports_provenance ... ok
+test adapters::postgres::recall_tests::memory_context_validate_and_valid_until_follow_visible_provenance ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 173 filtered out; finished in 3.25s
+

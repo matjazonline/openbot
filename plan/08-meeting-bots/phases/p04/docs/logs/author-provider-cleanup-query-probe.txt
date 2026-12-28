@@ -1,0 +1,3 @@
+earlier query with completed dispatch only|dispatch:1:done
+current query adds leave and purge|dispatch:1:done, leave_provider:2:pending, purge_provider:2:pending
+replayed query reuses prior exact purge and replaces cancelled leave|dispatch:1:done, leave_provider:1:cancelled, leave_provider:2:pending, purge_provider:1:done

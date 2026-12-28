@@ -13,7 +13,7 @@ use secrecy::SecretString;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use super::blueprint_apply::{apply_as, blueprints, operations, planned_apply, team};
+use super::blueprint_apply::{apply_as, blueprints, digest, operations, planned_apply, team};
 use super::blueprint_carried::indented;
 use super::blueprint_export::export as export_yaml;
 use super::*;
@@ -989,6 +989,228 @@ async fn blueprint_carried_operations_schema_delete_editor_publish_replay_and_dr
 /// 02C-1 & 02C-2: One carried procedure bound to two desks (`billing-eu` -> `stripe-eu`,
 /// `billing-us` -> `stripe-us`) executes against respective servers with 0 cross hits;
 /// re-pointing updates cleanly; kind mismatch / missing slot / extra slot / out-of-unit refused.
+#[tokio::test]
+async fn blueprint_binding_resources_optional_http_create_preserve_remove_and_recheck() {
+    for published in [false, true] {
+        optional_http_transition(published).await;
+    }
+}
+
+async fn optional_http_transition(published: bool) {
+    let Some(mut f) = Departments::new().await else {
+        return;
+    };
+    with_cipher(&mut f);
+    let (root, unit) = team(&f).await;
+    let sibling = f.create("Sibling", Some(root)).await.id;
+    let origin = "https://crm.example.test";
+    let first = setup_http_connection(&f, unit, "crm-ledger", origin).await;
+    let other = setup_http_connection(&f, unit, "crm-secondary", origin).await;
+    let proc_id = Uuid::new_v4();
+    let workflow = slotted_http_procedure(proc_id, "crm")
+        .replace("    kind: http\n", "    kind: http\n    optional: true\n");
+    if published {
+        let template = setup_http_connection(&f, root, "crm-template", origin).await;
+        let p = &f.persistence;
+        let service = DefinitionService::new(
+            LifecycleAuthorizer::new(p.clone(), p.clone(), p.clone()),
+            p.clone(),
+            WorkflowSourceDecoder,
+            ToolPublicationDirectory {
+                persistence: p.clone(),
+                http: vec![HttpPublicationSelection {
+                    connection: template.id,
+                    slot: Some(ResourceName::parse("crm").unwrap()),
+                    operation: TypeName::parse("http.request").unwrap(),
+                }],
+                mcp: vec![],
+            },
+        );
+        let target = DefinitionTarget {
+            company: CompanyId::new(f.company),
+            actor: WorkflowActor::authenticated(f.owner).unwrap(),
+            workflow: WorkflowId::new(proc_id),
+        };
+        let draft = service
+            .save(SaveDraft {
+                target,
+                expected: None,
+                content: DraftContent {
+                    title: "Optional CRM".into(),
+                    description: String::new(),
+                    source: workflow.clone(),
+                },
+            })
+            .await
+            .unwrap();
+        service
+            .publish(PublishDraft {
+                target,
+                expected: draft.revision(),
+                version: VersionId::new(Uuid::new_v4()),
+                key: IdempotencyKey::parse("optional-editor-publish").unwrap(),
+                practice_moves: vec![],
+            })
+            .await
+            .unwrap();
+    }
+    let doc = |resources: &str, active: &str| {
+        let carried = if published {
+            String::new()
+        } else {
+            format!(
+                "  procedures:\n    - id: {proc_id}\n      title: Optional CRM\n      source: |\n{source}\
+                 \x20     operations:\n        - slot: crm\
+                 \n          http: {{connection: crm-ledger, operation: http.request}}\n",
+                source = indented(&workflow, 8),
+            )
+        };
+        format!(
+            "format_version: 1\nunit:\n  slug: team\n{carried}  desks:\n\
+             \x20   - slug: optional-crm\n\
+             \x20     name: Optional CRM\n\
+             \x20     bindings:\n\
+             \x20       - procedure: {{id: {proc_id}}}\n{resources}{active}",
+        )
+    };
+    let saved = || async {
+        sqlx::query_as::<_, (i64, bool, Value)>(
+            "SELECT binding.configuration_revision,binding.active,revision.resources
+             FROM workflow_bindings AS binding
+             JOIN workflow_binding_revisions AS revision ON
+              (revision.company_id,revision.binding_id,revision.revision)=
+              (binding.company_id,binding.id,binding.configuration_revision)
+             JOIN workflow_versions AS version ON
+              (version.company_id,version.id)=(revision.company_id,revision.version_id)
+             WHERE binding.company_id=$1 AND version.workflow_id=$2",
+        )
+        .bind(f.company)
+        .bind(proc_id)
+        .fetch_one(f.pool())
+        .await
+        .unwrap()
+    };
+    planned_apply(&f, f.owner, unit, &doc("", ""), "optional-create")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved().await.2, json!({}));
+    let choose = "          resources: {crm: {http: crm-ledger}}\n";
+    planned_apply(&f, f.owner, unit, &doc(choose, ""), "optional-choose")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved().await.2, json!({"crm":first.id}));
+    planned_apply(
+        &f,
+        f.owner,
+        unit,
+        &doc("", "          active: false\n"),
+        "optional-preserve",
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let unchanged = saved().await;
+    assert_eq!(
+        (unchanged.1, &unchanged.2),
+        (false, &json!({"crm":first.id}))
+    );
+    let rebind = doc("          resources: {crm: {http: crm-secondary}}\n", "");
+    let rebind_digest = digest(&f, f.owner, unit, &rebind).await;
+    f.persistence
+        .move_http(
+            CompanyId::new(f.company),
+            WorkflowActor::authenticated(f.owner).unwrap(),
+            other.id,
+            sibling,
+        )
+        .await
+        .unwrap();
+    assert!(
+        apply_as(
+            &f,
+            f.owner,
+            unit,
+            &rebind,
+            &rebind_digest,
+            "optional-scope-changed"
+        )
+        .await
+        .unwrap()
+        .is_err()
+    );
+    assert_eq!(saved().await, unchanged);
+    for selection in [
+        "          resources: {unrelated: {http: crm-ledger}}\n",
+        "          resources: {crm: {mcp: crm-ledger}}\n",
+        "          resources: {crm: {http: crm-secondary}}\n",
+    ] {
+        let preview = blueprints(&f, SpamScanning::Available)
+            .preview(
+                f.owner,
+                f.company,
+                unit,
+                doc(selection, "").as_bytes(),
+                Encoding::Yaml,
+            )
+            .await
+            .unwrap();
+        assert!(!preview.refusals.is_empty(), "{selection}");
+        assert_eq!(saved().await, unchanged);
+    }
+    planned_apply(
+        &f,
+        f.owner,
+        unit,
+        &doc("          resources: {}\n", ""),
+        "optional-remove",
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(saved().await.2, json!({}));
+
+    planned_apply(
+        &f,
+        f.owner,
+        unit,
+        &doc(choose, "          active: false\n"),
+        "optional-reinstall-inactive",
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let before_activate = saved().await;
+    assert!(!before_activate.1);
+    assert_eq!(before_activate.2, json!({"crm":first.id}));
+    let activation = doc("", "          active: true\n");
+    let activation_digest = digest(&f, f.owner, unit, &activation).await;
+    f.persistence
+        .move_http(
+            CompanyId::new(f.company),
+            WorkflowActor::authenticated(f.owner).unwrap(),
+            first.id,
+            sibling,
+        )
+        .await
+        .unwrap();
+    assert!(
+        apply_as(
+            &f,
+            f.owner,
+            unit,
+            &activation,
+            &activation_digest,
+            "optional-activate-moved"
+        )
+        .await
+        .unwrap()
+        .is_err()
+    );
+    assert_eq!(saved().await, before_activate);
+}
+
 #[tokio::test]
 async fn blueprint_binding_resources_multi_desk_reuse_repoint_and_refusals() {
     let Some(mut f) = Departments::new().await else {

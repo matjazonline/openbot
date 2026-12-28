@@ -22,6 +22,7 @@ use super::{
     client::{SlackApiClient, SlackApiError, SlackPostMessageRequest},
 };
 use crate::adapters::protocols::chat_kit::ChatHttpError;
+use crate::application::meetings::dispatch::{MeetingChatCommand, join_command};
 use crate::application::transport::chat_kit::identity_link::{
     ChatConversation, burn_seen_link_codes, is_verified_linked_person, screen_link_codes,
 };
@@ -494,6 +495,21 @@ impl SlackInboundDecoder {
             Ok(found) => found.filter(|b| b.company_id == event.company_id),
             Err(error) => return retry_storage(&error.to_string()),
         };
+
+        if let Some(join) = slack_meeting_command(raw_text) {
+            let Some(binding) = active_binding else {
+                return InboundEventDecodeOutcome::Ignore(
+                    InboundEventIgnoreReason::MeetingCommandRefused,
+                );
+            };
+            return InboundEventDecodeOutcome::MeetingCommand(Box::new(MeetingChatCommand {
+                binding,
+                author,
+                thread: thread_key,
+                message: message_key,
+                join,
+            }));
+        }
 
         if let Some(binding) = active_binding {
             let draft = InboundDraft {
@@ -1070,4 +1086,21 @@ mod modal_error_tests {
             }
         }
     }
+}
+
+fn slack_meeting_command(
+    text: &str,
+) -> Option<crate::app_error::AppResult<crate::entities::meeting::MeetingJoinUrl>> {
+    if text.len() <= 4096
+        && let Some(prefix) = text.trim().strip_prefix("/join-meeting")
+        && prefix.starts_with(char::is_whitespace)
+        && let Some(url) = prefix
+            .trim()
+            .strip_prefix('<')
+            .and_then(|value| value.strip_suffix('>'))
+        && !url.contains(['<', '>', '|'])
+    {
+        return join_command(&format!("/join-meeting {url}"));
+    }
+    join_command(text)
 }

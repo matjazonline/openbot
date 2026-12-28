@@ -557,10 +557,10 @@ fn resource_fields(form: &BindingFormView<'_>) -> String {
                 "typesafe" => form.typesafe,
                 _ => &[][..],
             };
-            let options: String = std::iter::once(format!(
-                r#"<option value="">(choose a {} connection)</option>"#,
-                escape_html_text(requirement.kind.as_str())
-            ))
+            let unselected=if requirement.optional { "No connection".to_owned() } else {
+                format!("Choose a {} connection",escape_html_text(requirement.kind.as_str()))
+            };
+            let options: String = std::iter::once(format!(r#"<option value="">{unselected}</option>"#))
             .chain(choices.iter().map(|choice| {
                 format!(
                     r#"<option value="{id}"{selected}>{label}{disabled}</option>"#,
@@ -576,11 +576,12 @@ fn resource_fields(form: &BindingFormView<'_>) -> String {
                 None => String::new(),
             };
             labelled(
-                &format!("Slot {slot} ({})", requirement.kind.as_str()),
+                &format!("Slot {slot} ({}, {})", requirement.kind.as_str(),if requirement.optional {"optional"} else {"required"}),
                 &hint,
                 &format!(
-                    r#"<select class="select w-full" name="{name}">{options}</select>"#,
+                    r#"<select class="select w-full" name="{name}"{required}>{options}</select>"#,
                     name = escape_html_attr(&name),
+                    required = if requirement.optional { "" } else { " required" },
                 ),
             )
         })

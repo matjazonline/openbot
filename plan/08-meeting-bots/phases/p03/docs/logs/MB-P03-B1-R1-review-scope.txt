@@ -1,0 +1,16 @@
+BEGIN
+CREATE TABLE
+CREATE TABLE
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE FUNCTION
+INSERT 0 3
+INSERT 0 1
+ requested | has_publication | is_live 
+-----------+-----------------+---------
+ affected  | t               | f
+ child     | t               | f
+ sibling   | t               | f
+(3 rows)
+
+ROLLBACK

@@ -1,0 +1,7 @@
+
+running 2 tests
+test adapters::persistence::meetings::tests::phase_two::media_completion::governance::dump_meetings_browser_fixtures ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::room_turn_e2e::http::dump_room_browser_fixtures ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 6631 filtered out; finished in 10.31s
+

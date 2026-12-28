@@ -1,0 +1,2 @@
+Parent FOR UPDATE held. Native reaper selection skipped the older parent and picked the later eligible session.
+Parent lock released. The older eligible session became visible to the same selection.

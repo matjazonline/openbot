@@ -53,6 +53,9 @@ pub(super) fn workflow(
     let engine = crate::infra::workflow::WorkflowEngine::new(
         (*f.persistence).clone(),
         crate::infra::workflow::WorkflowEngineSetup {
+            meeting_storage: f.storage.clone().map(|storage| {
+                Arc::new(crate::adapters::meetings::PrivateMeetingStorage(storage)) as _
+            }),
             integrations: clients.integrations.clone(),
             config: &f.config,
             composer: mail.composer.clone(),

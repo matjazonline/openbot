@@ -113,6 +113,18 @@ pub fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
             get(|| asset("text/javascript; charset=utf-8", HTMX_SSE_JS)),
         )
         .route("/assets/app.js", get(app_javascript))
+        .route(
+            "/assets/meetings.js",
+            get(|| async {
+                (
+                    [
+                        (CONTENT_TYPE, "text/javascript; charset=utf-8"),
+                        (CACHE_CONTROL, "no-cache"),
+                    ],
+                    include_bytes!("../../../../assets/meetings.js").as_slice(),
+                )
+            }),
+        )
         .route("/assets/theme-init.js", get(theme_init_javascript))
         .route(
             "/assets/google-sheets-picker.js",

@@ -108,7 +108,7 @@ impl super::action_reconciliation::SqlReconciliationResources for MessageActionA
         if message_target(&frozen.action.request().target)? != company.as_uuid() {
             return Err(missing());
         }
-        super::management::authorize_run_with_locks(
+        super::management::authorize_run_scope_with_locks(
             tx,
             company,
             frozen.action.scope().run,

@@ -10,6 +10,7 @@ pub(super) struct ChatInboundDeps {
     pub(super) slack_api: crate::adapters::protocols::slack::SlackApiClient,
     pub(super) whatsapp_client: crate::adapters::protocols::whatsapp::WhatsAppCloudClient,
     pub(super) delivery_wakeups: Arc<tokio::sync::Notify>,
+    pub(super) meeting_readiness: crate::application::meetings::dispatch::MeetingReadiness,
 }
 
 pub(super) fn build(
@@ -84,6 +85,13 @@ pub(super) fn build(
             Arc::new(decoders),
             wakeups.clone(),
         )
+        .with_meeting_commands(Arc::new(
+            crate::adapters::persistence::meetings::PostgresMeetingChat {
+                persistence: f.persistence.as_ref().clone(),
+                public_origin: url::Url::parse(&f.config.public_base_url())?,
+                readiness: chat.meeting_readiness,
+            },
+        ))
         .with_interactive_callbacks(interactive_callbacks)
         .with_interactive_hint_responder(hint_responder)
         .with_delivery_wakeups(chat.delivery_wakeups)

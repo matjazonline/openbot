@@ -13,7 +13,7 @@ use std::{
 };
 
 use axum::{
-    Form, Router,
+    Extension, Form, Router,
     extract::{Query, State},
     http::HeaderMap,
     response::{
@@ -32,6 +32,10 @@ use crate::adapters::http::auth::AuthenticatedUser;
 use crate::adapters::http::pages;
 use crate::app_error::AppError;
 use crate::app_error::AppResult;
+use crate::application::meetings::{
+    MeetingRuntime,
+    dispatch::{MeetingActor, MeetingTarget, join_command},
+};
 use crate::application::ports::thread::qualified_email_identity;
 use crate::application::thread_activity::ThreadActivityReader;
 use crate::entities::company::Company;
@@ -154,6 +158,7 @@ pub struct ComposeForm {
     pub inbox: InboxSelection,
     pub subject: Option<String>,
     pub text_body: Option<String>,
+    pub meeting_request_id: Option<Uuid>,
     /// Present only when the "deliver by email" toggle is on.
     pub deliver: Option<String>,
     /// The member picker's structured mentions, a JSON array of `{start, end, principal}` byte
@@ -170,6 +175,7 @@ pub struct ReplyForm {
     pub thread_id: Uuid,
     pub reply_to_message_id: Option<Uuid>,
     pub text_body: Option<String>,
+    pub meeting_request_id: Option<Uuid>,
     /// Present only when the "deliver by email" toggle is on.
     pub deliver: Option<String>,
     /// As on [`ComposeForm`].
@@ -834,6 +840,7 @@ async fn thread_message_stream(
                     MailboxEvent::AttentionChanged(_)
                     | MailboxEvent::NotificationChanged(_)
                     | MailboxEvent::WorkflowRunChanged(_)
+                    | MailboxEvent::MeetingChanged(_)
                     | MailboxEvent::Resync,
                 )) => {}
                 // Something was missed and there is no telling what, so redo both.
@@ -999,6 +1006,7 @@ async fn thread_column_stream(
                     MailboxEvent::AttentionChanged(_)
                     | MailboxEvent::NotificationChanged(_)
                     | MailboxEvent::WorkflowRunChanged(_)
+                    | MailboxEvent::MeetingChanged(_)
                     | MailboxEvent::Resync,
                 )) => {}
                 // What was missed is unknown, so redraw the rows and every badge the column is
@@ -1073,9 +1081,48 @@ async fn create_thread(
     State(activity_reader): State<Arc<dyn ThreadActivityReader>>,
     State(user_use_cases): State<Arc<UserUseCases>>,
     State(config): State<Arc<AppConfig>>,
+    meetings: Option<Extension<Arc<MeetingRuntime>>>,
     viewer: Viewer,
     Form(form): Form<ComposeForm>,
 ) -> AppResult<Response> {
+    if let Some(join) = form.text_body.as_deref().and_then(join_command) {
+        let result = async {
+            let (company, channel) = inbox::load_viewable_inbox(
+                &company_use_cases,
+                &thread_use_cases,
+                &viewer,
+                form.company_id,
+                form.inbox,
+            )
+            .await?;
+            let desk = channel
+                .desk()
+                .ok_or_else(|| AppError::NotFound("Meeting target not found.".into()))?;
+            let actor = MeetingActor {
+                company: crate::domain::workflow::CompanyId::new(company.id),
+                user: viewer.user_id,
+            };
+            let key = form
+                .meeting_request_id
+                .ok_or_else(|| AppError::Conflict("Reload to request a meeting.".into()))?;
+            let target = MeetingTarget {
+                channel_id: Some(desk.id),
+                thread_id: None,
+                access_level: crate::entities::access_level::AccessLevel::PUBLIC,
+            };
+            let confirmation = super::meetings::propose_command(
+                meetings.as_ref().map(|Extension(value)| value.as_ref()),
+                actor,
+                target,
+                key,
+                join,
+            )
+            .await?;
+            Ok(super::meetings::confirmation_card(actor, confirmation))
+        }
+        .await;
+        return Ok(result.unwrap_or_else(super::meetings::command_refusal));
+    }
     let (company, channel) = inbox::load_viewable_inbox(
         &company_use_cases,
         &thread_use_cases,
@@ -1229,9 +1276,48 @@ async fn send_reply(
     State(activity_reader): State<Arc<dyn ThreadActivityReader>>,
     State(user_use_cases): State<Arc<UserUseCases>>,
     State(config): State<Arc<AppConfig>>,
+    meetings: Option<Extension<Arc<MeetingRuntime>>>,
     viewer: Viewer,
     Form(form): Form<ReplyForm>,
 ) -> AppResult<Response> {
+    if let Some(join) = form.text_body.as_deref().and_then(join_command) {
+        let result = async {
+            let (company, channel) = inbox::load_viewable_inbox(
+                &company_use_cases,
+                &thread_use_cases,
+                &viewer,
+                form.company_id,
+                form.inbox,
+            )
+            .await?;
+            let desk = channel
+                .desk()
+                .ok_or_else(|| AppError::NotFound("Meeting target not found.".into()))?;
+            let actor = MeetingActor {
+                company: crate::domain::workflow::CompanyId::new(company.id),
+                user: viewer.user_id,
+            };
+            let key = form
+                .meeting_request_id
+                .ok_or_else(|| AppError::Conflict("Reload to request a meeting.".into()))?;
+            let target = MeetingTarget {
+                channel_id: Some(desk.id),
+                thread_id: Some(form.thread_id),
+                access_level: crate::entities::access_level::AccessLevel::PUBLIC,
+            };
+            let confirmation = super::meetings::propose_command(
+                meetings.as_ref().map(|Extension(value)| value.as_ref()),
+                actor,
+                target,
+                key,
+                join,
+            )
+            .await?;
+            Ok(super::meetings::confirmation_card(actor, confirmation))
+        }
+        .await;
+        return Ok(result.unwrap_or_else(super::meetings::command_refusal));
+    }
     let (company, channel) = inbox::load_viewable_inbox(
         &company_use_cases,
         &thread_use_cases,

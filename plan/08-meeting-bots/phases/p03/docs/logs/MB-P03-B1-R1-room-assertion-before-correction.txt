@@ -1,0 +1,15 @@
+
+running 1 test
+
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::meeting_workflow_handoff_room_is_quiet_and_roster_removal_revokes_header' (356858) panicked at src/adapters/persistence/meetings/phase_three_publication_tests.rs:611:5:
+assertion failed: threads.get_thread_history(&viewer, scope).await.is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::meeting_workflow_handoff_room_is_quiet_and_roster_removal_revokes_header ... FAILED
+
+failures:
+
+failures:
+    adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::meeting_workflow_handoff_room_is_quiet_and_roster_removal_revokes_header
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6581 filtered out; finished in 3.52s
+

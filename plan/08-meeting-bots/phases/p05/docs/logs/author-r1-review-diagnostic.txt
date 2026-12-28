@@ -1,0 +1,15 @@
+
+running 1 test
+test adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_journey_captures_to_approval_and_rejected_revoked_or_expired_review ... 
+thread 'adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_journey_captures_to_approval_and_rejected_revoked_or_expired_review' (702765) panicked at src/adapters/persistence/meetings/phase_three_live_sample_tests.rs:752:67:
+called `Result::unwrap()` on an `Err` value: BadRequest("Value does not match schema")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    adapters::persistence::meetings::tests::phase_two::media_completion::publication_handoff::live_sample::meeting_journey_captures_to_approval_and_rejected_revoked_or_expired_review
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6632 filtered out; finished in 28.56s
+
