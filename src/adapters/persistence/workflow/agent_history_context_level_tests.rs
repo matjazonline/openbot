@@ -38,7 +38,7 @@ pub(super) async fn raise(f: &HistoryThread, claim: &ClaimedWorkflow, level: Acc
     tx.commit().await.unwrap();
 }
 
-pub(super) async fn replace(f: &HistoryThread, claim: &ClaimedWorkflow) -> ClaimedWorkflow {
+pub(super) async fn release_for_replacement(f: &HistoryThread, claim: &ClaimedWorkflow) {
     assert!(
         f.s.p()
             .release_io(claim.fence, policy(), LeaseReleaseCause::LocalInterruption)
@@ -53,6 +53,10 @@ pub(super) async fn replace(f: &HistoryThread, claim: &ClaimedWorkflow) -> Claim
     .execute(f.s.pool())
     .await
     .unwrap();
+}
+
+async fn replace(f: &HistoryThread, claim: &ClaimedWorkflow) -> ClaimedWorkflow {
+    release_for_replacement(f, claim).await;
     f.s.p()
         .claim_io(
             claim.fence.scope,

@@ -1,5 +1,5 @@
 use super::*;
-use std::io::{BufRead, Read, Write};
+use std::io::{BufRead, Read};
 use std::process::{Child, Command, Stdio};
 
 #[derive(Debug, Deserialize)]
@@ -46,7 +46,7 @@ impl WorkerProcess {
                 "AGENT_HISTORY_PROCESS_SPEC",
                 serde_json::to_string(spec).unwrap(),
             )
-            .stdin(Stdio::piped())
+            .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .spawn()
@@ -73,11 +73,6 @@ impl WorkerProcess {
         })
         .await;
         result.unwrap_or_else(|_| panic!("worker never reached {marker}: {:?}", self.observed))
-    }
-    pub(super) fn proceed(&mut self) {
-        let input = self.child.as_mut().unwrap().stdin.as_mut().unwrap();
-        input.write_all(b"continue\n").unwrap();
-        input.flush().unwrap();
     }
     pub(super) fn kill(mut self) {
         let mut child = self.child.take().unwrap();

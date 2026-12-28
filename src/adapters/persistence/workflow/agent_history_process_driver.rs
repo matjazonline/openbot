@@ -1,5 +1,5 @@
 use super::*;
-use std::io::{BufRead, Write};
+use std::io::Write;
 use std::str::FromStr;
 
 struct CrashHandler {
@@ -27,22 +27,6 @@ impl WorkflowHandler for CrashHandler {
                 .unwrap()
                 .expect_ready();
             ready();
-        }
-        if self.spec.point == CrashPoint::BeforeWake {
-            self.persistence
-                .prepare_agent(claim, crash_policy())
-                .await
-                .unwrap()
-                .expect_ready();
-            emit("AH_PROCESS_PREPARED", json!({"prepared":true}));
-            let command = tokio::task::spawn_blocking(|| {
-                let mut command = String::new();
-                std::io::stdin().lock().read_line(&mut command).unwrap();
-                command
-            })
-            .await
-            .unwrap();
-            assert_eq!(command.trim(), "continue");
         }
         let result = Box::pin(runtime_on(&self.persistence).execute(kind, claim)).await;
         if self.spec.point == CrashPoint::Enqueued {

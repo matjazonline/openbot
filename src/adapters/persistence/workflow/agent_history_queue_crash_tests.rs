@@ -141,6 +141,23 @@ async fn agent_history_e2e_process_crash_after_durable_enqueue_and_cancelled_mid
     );
 }
 
+async fn queue_behind_owner(f: &mut ManualHistory) -> (WorkflowFence, ActivationRequest) {
+    let claim = f.start(json!("P07_CURRENT_INPUT")).await;
+    let p = f.f.s.p();
+    p.prepare_agent(&claim, policy())
+        .await
+        .unwrap()
+        .expect_ready();
+    // Keep the logical turn while building the queue outside the crash worker's short lease.
+    level::release_for_replacement(&f.f, &claim).await;
+    let cancelled = parked(f, json!("P07_CANCELLED_INPUT")).await;
+    cancel_queued(f, cancelled).await;
+    let successor = parked(f, json!("P07_SUCCESSOR_INPUT")).await;
+    let owner = claim.fence.scope;
+    assert_eq!(pointer(p, successor).await, Some(owner.execution.as_uuid()));
+    (claim.fence, successor)
+}
+
 #[tokio::test]
 async fn agent_history_e2e_process_crash_before_successor_wakeup_recovers_by_poll_without_releasing_successor()
  {
@@ -154,15 +171,12 @@ async fn agent_history_e2e_process_crash_before_successor_wakeup_recovers_by_pol
     register_scripted_agent_base_url(f.f.agent, &llm.base_url);
     f.complete_ordinary(json!("P07_PRIOR_INPUT"), json!("P07_PRIOR_OUTPUT"))
         .await;
-    let owner = pending(&f, json!("P07_CURRENT_INPUT")).await;
+    let (initial, successor) = queue_behind_owner(&mut f).await;
+    let owner = initial.scope;
     let config = spec(&f, owner, &llm, CrashPoint::BeforeWake);
     let mut child = WorkerProcess::spawn(&config);
     let mark: ClaimMark = serde_json::from_value(child.mark("AH_PROCESS_CLAIM").await).unwrap();
-    child.mark("AH_PROCESS_PREPARED").await;
-    let cancelled = parked(&f, json!("P07_CANCELLED_INPUT")).await;
-    cancel_queued(&f, cancelled).await;
-    let successor = parked(&f, json!("P07_SUCCESSOR_INPUT")).await;
-    child.proceed();
+    assert_ne!(mark.fence(owner).generation, initial.generation);
     child.mark("AH_PROCESS_READY").await;
     let accepted = exchange(f.f.s.p(), owner).await.unwrap();
     assert_eq!(accepted["output"], "P07_TARGET_OUTPUT");

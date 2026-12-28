@@ -141,20 +141,21 @@ const ENTRY_PRESERVES: [&str; 6] = [
 
 /// The scheduled 128-entry premise, settled before the paused command starts (DEC-011): the
 /// command only reads until settlement, so the competitor need not re-observe it while paused.
-async fn scheduled_128(f: &AdmissionFixture, request: &ActionDispatchRequest, proof: Uuid) {
+async fn scheduled_128(f: &AdmissionFixture, request: &ActionDispatchRequest, proof: Uuid) -> Uuid {
     let scheduled = all_tables(f).await;
     assert_eq!(entry_consumptions(f).await, (128, 127));
     assert_eq!(available(f, request, None).await, Some(proof));
-    // Table snapshots are sorted by row identity, not attempt order. The latest entry can
-    // legitimately consume an older proof; use the first entry for this unrelated-entry refusal.
-    let old: Uuid = sqlx::query_scalar("SELECT id FROM workflow_action_remote_entries WHERE company_id=$1 AND invocation_id=$2 AND attempt_number=1")
+    // Snapshot order does not identify attempts. Keep attempt 1 for both refusals because
+    // attempt 129 can legitimately recover the proof it consumed.
+    let first_entry: Uuid = sqlx::query_scalar("SELECT id FROM workflow_action_remote_entries WHERE company_id=$1 AND invocation_id=$2 AND attempt_number=1")
         .bind(request.scope().company.as_uuid())
         .bind(request.subject.invocation.as_uuid())
         .fetch_one(f.persistence().pool()).await.unwrap();
-    for excluded in [old, Uuid::new_v4()] {
+    for excluded in [first_entry, Uuid::new_v4()] {
         assert_eq!(available(f, request, Some(excluded)).await, None);
     }
     assert_eq!(all_tables(f).await, scheduled);
+    first_entry
 }
 
 /// The genuine competing 128-to-129 transition, and only that, while verification is paused:
@@ -285,6 +286,7 @@ async fn refuse_129(
     f: &AdmissionFixture,
     request: &ActionDispatchRequest,
     verifier: &Arc<LedgerVerifier>,
+    first_entry: Uuid,
 ) {
     assert!(!retry_safe(f, request).await);
     assert_eq!(projection(f).await, ("needs_reconciliation".into(), false));
@@ -299,12 +301,7 @@ async fn refuse_129(
             .all(|row| row["workflow_retry_safety"] == "unknown")
     );
     assert_eq!(available(f, request, None).await, None);
-    let old: Uuid = parked["workflow_action_remote_entries"][0]["id"]
-        .as_str()
-        .unwrap()
-        .parse()
-        .unwrap();
-    assert_eq!(available(f, request, Some(old)).await, None);
+    assert_eq!(available(f, request, Some(first_entry)).await, None);
     assert_eq!(available(f, request, Some(Uuid::new_v4())).await, None);
     let reader = PostgresActionReconciliation::new(f.persistence().clone(), Resources);
     let fresh = proof_command(f, request, verifier, "129-prior-snapshot").await;
@@ -377,7 +374,7 @@ async fn prove_prior_bound() -> Option<()> {
     let verifier = ledger(&f, &request).await;
     let result = Box::pin(prior_history(&f, &mut request, &verifier)).await?;
     let proof = result.evidence.unwrap().as_uuid();
-    Box::pin(scheduled_128(&f, &request, proof)).await;
+    let first_entry = Box::pin(scheduled_128(&f, &request, proof)).await;
     let observed = Arc::new(PausedVerifier::new(verifier.clone()));
     let stale = proof_command(&f, &request, &verifier, "128-paused-before-129").await;
     let command_started = std::time::Instant::now();
@@ -450,6 +447,6 @@ async fn prove_prior_bound() -> Option<()> {
     assert_eq!(settled.evidence, None);
     assert_eq!(observed.calls.load(Ordering::SeqCst), 1);
     only_refusal(&before, after, &stale, &settled);
-    Box::pin(refuse_129(&f, &request, &verifier)).await;
+    Box::pin(refuse_129(&f, &request, &verifier, first_entry)).await;
     Some(())
 }
