@@ -13,8 +13,8 @@ use crate::{
         department_workspace::{BuildingProjection, DepartmentWorkspace},
         ports::{
             building::{
-                BuildingFloorDetails, BuildingOpenWork, BuildingReads, BuildingStructuralCounts,
-                DepartmentPlacement, DeskPlacement, OpenWorkCounts,
+                BuildingFloorDetails, BuildingReads, BuildingStructuralCounts,
+                BuildingWorkSnapshot, DepartmentPlacement, DeskPlacement,
             },
             channel::ChannelWrite,
             department::{DepartmentRoleAssignment, DepartmentRoleRemoval, DepartmentWrite},
@@ -43,6 +43,7 @@ use std::{
 struct RecordingBuildingReads {
     inner: Arc<PostgresPersistence>,
     calls: Mutex<Vec<&'static str>>,
+    snapshot_floors: Mutex<Vec<Vec<usize>>>,
 }
 
 impl RecordingBuildingReads {
@@ -52,6 +53,10 @@ impl RecordingBuildingReads {
 
     fn take(&self) -> Vec<&'static str> {
         std::mem::take(&mut *self.calls.lock().unwrap())
+    }
+
+    fn take_snapshot_floors(&self) -> Vec<Vec<usize>> {
+        std::mem::take(&mut *self.snapshot_floors.lock().unwrap())
     }
 }
 
@@ -82,23 +87,19 @@ impl BuildingReads for RecordingBuildingReads {
             .await
     }
 
-    async fn building_open_work(
+    async fn building_work_snapshot(
         &self,
         company: CompanyId,
-        floor_desks: &[Uuid],
-    ) -> AppResult<BuildingOpenWork> {
-        self.record("building_open_work");
-        self.inner.building_open_work(company, floor_desks).await
-    }
-
-    async fn building_open_work_by_floor(
-        &self,
-        company: CompanyId,
-        placements: &[DeskPlacement],
-    ) -> AppResult<OpenWorkCounts> {
-        self.record("building_open_work_by_floor");
+        open_floor_desks: &[Uuid],
+        summary_placements: &[DeskPlacement],
+    ) -> AppResult<BuildingWorkSnapshot> {
+        self.record("building_work_snapshot");
+        let mut floors: Vec<usize> = summary_placements.iter().map(|p| p.floor).collect();
+        floors.sort_unstable();
+        floors.dedup();
+        self.snapshot_floors.lock().unwrap().push(floors);
         self.inner
-            .building_open_work_by_floor(company, placements)
+            .building_work_snapshot(company, open_floor_desks, summary_placements)
             .await
     }
 }
@@ -139,6 +140,7 @@ impl BuildingStreamFixture {
         let reads = Arc::new(RecordingBuildingReads {
             inner: base.persistence.clone(),
             calls: Mutex::new(Vec::new()),
+            snapshot_floors: Mutex::new(Vec::new()),
         });
         let workspace = Arc::new(DepartmentWorkspace::new(
             departments.clone(),
@@ -966,15 +968,30 @@ async fn building_stream_wake_reads_only_the_floors_work_and_records_the_refresh
     let mut frames = f.open(&f.owner, &events, BUILDING_REFRESH).await;
     assert_eq!(frames.next().await.event, BUILDING_FLOOR_EVENT);
     f.reads.take();
+    f.reads.take_snapshot_floors();
 
     f.seed_running_run(f.floor1_desk).await;
     f.wake(&events, f.floor1_desk);
     let frame = frames.next().await;
     assert_eq!(frame.event, BUILDING_DESK_EVENT, "{frame:?}");
+    let payload: serde_json::Value = serde_json::from_str(&frame.data).unwrap();
+    assert!(
+        payload.get("origin_desks").is_none(),
+        "desk envelope omits duplicate top-level origin_desks: {payload}"
+    );
+    assert!(
+        payload["work"].get("origin_desks").is_some(),
+        "work.origin_desks remains the single wire location: {payload}"
+    );
     assert_eq!(
         f.reads.take(),
-        vec!["building_open_work", "building_open_work_by_floor"],
-        "a wake runs no structural or building-wide read"
+        vec!["building_work_snapshot"],
+        "a wake runs one floor-scoped work snapshot and no structural or building-wide read"
+    );
+    assert_eq!(
+        f.reads.take_snapshot_floors(),
+        vec![vec![1]],
+        "ordinary wake queries only the open floor's placements"
     );
     let stats = f.monitor.get_stats_json();
     let histograms = stats["histograms"].as_object().unwrap();
@@ -1226,4 +1243,77 @@ async fn building_stream_sends_one_floor_event_when_more_than_twenty_desks_chang
         frames.next_within(QUIET).await.is_none(),
         "one event for the pass"
     );
+}
+
+fn assert_single_run_snapshot(f: &BuildingStreamFixture, projection: &BuildingProjection) {
+    let desk = desk_of(projection, f.floor1_desk);
+    let open = desk.work.as_ref().unwrap().open_total;
+    assert!(open <= 1);
+    let seat = desk
+        .seats
+        .iter()
+        .find(|s| s.agent_id == f.agent_id)
+        .unwrap();
+    assert_eq!(seat.active, Some(open == 1));
+    assert_eq!(projection.floor.open_work, Some(open));
+    assert_eq!(projection.floor.working_agents, Some(open));
+}
+
+/// Race each commit with a page read and a stream wake. The page can see either state,
+/// but the stream must actually deliver each transition before the next write starts.
+#[tokio::test]
+async fn building_stream_and_page_stay_internally_consistent_under_competing_writers() {
+    let Some(f) = BuildingStreamFixture::new().await else {
+        return;
+    };
+    let events = MailboxEvents::new();
+    let fast = RefreshTiming {
+        debounce: Duration::from_millis(1),
+        spacing: Duration::from_millis(1),
+        ..BUILDING_REFRESH
+    };
+    let mut frames = f.open(&f.owner, &events, fast).await;
+    let initial = frames.next().await;
+    assert_eq!(initial.event, BUILDING_FLOOR_EVENT);
+    let mut held: BuildingProjection = serde_json::from_str(&initial.data).unwrap();
+    assert_single_run_snapshot(&f, &held);
+
+    let mut running = None;
+    for _ in 0..8 {
+        f.wake(&events, f.floor1_desk);
+        let write = async {
+            let next = match running {
+                None => Some(f.seed_running_run(f.floor1_desk).await),
+                Some(run_id) => {
+                    sqlx::query(
+                        "UPDATE workflow_runs SET state = 'cancelled', finished_at = now() \
+                         WHERE company_id = $1 AND id = $2",
+                    )
+                    .bind(f.company_id())
+                    .bind(run_id)
+                    .execute(f.base.persistence.pool())
+                    .await
+                    .unwrap();
+                    None
+                }
+            };
+            f.wake(&events, f.floor1_desk);
+            next
+        };
+        let (next, page, frame) = tokio::join!(write, f.read(&f.owner), frames.next());
+        assert_single_run_snapshot(&f, &page);
+        apply_frame(&mut held, &frame);
+        assert_single_run_snapshot(&f, &held);
+        assert_eq!(held.floor.open_work, Some(u64::from(next.is_some())));
+        running = next;
+    }
+
+    let fresh = f.read(&f.owner).await;
+    assert_single_run_snapshot(&f, &fresh);
+    assert_eq!(
+        desk_of(&held, f.floor1_desk),
+        desk_of(&fresh, f.floor1_desk)
+    );
+    assert_eq!(held.floor.open_work, fresh.floor.open_work);
+    assert_eq!(held.floor.working_agents, fresh.floor.working_agents);
 }

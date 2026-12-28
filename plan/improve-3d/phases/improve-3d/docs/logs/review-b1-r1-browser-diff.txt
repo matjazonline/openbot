@@ -1,0 +1,476 @@
+diff --git a/scripts/tests/departments-browser.mjs b/scripts/tests/departments-browser.mjs
+index 52a6f1c3..6be6a555 100644
+--- a/scripts/tests/departments-browser.mjs
++++ b/scripts/tests/departments-browser.mjs
+@@ -39,8 +39,8 @@ const livePages = new Map(JSON.parse(read('live/manifest.json')).map(entry => [n
+ const liveIds = JSON.parse(read('live/ids.json'));
+ const asset = name => existsSync(new URL(`assets/${name}`, root)) ? readFileSync(new URL(`assets/${name}`, root)) : null;
+ 
+-async function setup(path, {noAbort = false, clock = false, viewport = {width: 1600, height: 1000}, colorScheme = 'light', reducedMotion = 'no-preference', live = false, disableWebGL = false, towerRestricted = false, memberBuilding = false} = {}) {
+-  const state = {hold: false, pending: [], reads: [], member: false, fail: false, deny: false, wrongCompany: false, buildingAssets: [], sseClients: [], sseUrls: [], sseTimes: [], sseDrop: false, rewrite: null};
++async function setup(path, {noAbort = false, clock = false, viewport = {width: 1600, height: 1000}, colorScheme = 'light', reducedMotion = 'no-preference', live = false, disableWebGL = false, towerRestricted = false, memberBuilding = false, assetHook = null} = {}) {
++  const state = {hold: false, pending: [], reads: [], member: false, fail: false, deny: false, wrongCompany: false, buildingAssets: [], sseClients: [], sseUrls: [], sseTimes: [], sseDrop: false, rewrite: null, assetHook};
+   const send = (response, url) => {
+     const file = memberBuilding ? 'member-building.html'
+       : towerRestricted ? 'tower-restricted.html'
+@@ -62,6 +62,10 @@ async function setup(path, {noAbort = false, clock = false, viewport = {width: 1
+       response.writeHead(200, {'content-type': 'text/javascript'}).end(read(name)); return;
+     }
+     if (url.pathname.startsWith('/assets/') && asset(name)) {
++      if (state.assetHook) {
++        const handled = state.assetHook(url.pathname, request, response, () => asset(name));
++        if (handled) return;
++      }
+       const type = name.endsWith('.css') ? 'text/css'
+         : name.endsWith('.js') ? 'text/javascript; charset=utf-8'
+         : name.endsWith('.glb') ? 'model/gltf-binary'
+@@ -141,12 +145,13 @@ async function setup(path, {noAbort = false, clock = false, viewport = {width: 1
+         window.__cspViolations.push(`${e.violatedDirective}:${e.blockedURI}`);
+       });
+       if (disableWebGL) {
+-        const orig = HTMLCanvasElement.prototype.getContext;
+-        HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+-          if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') return null;
+-          return orig.call(this, type, ...args);
+-        };
++        window.__disableWebGL = true;
+       }
++      const origGetContext = HTMLCanvasElement.prototype.getContext;
++      HTMLCanvasElement.prototype.getContext = function (type, ...args) {
++        if (window.__disableWebGL && (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl')) return null;
++        return origGetContext.call(this, type, ...args);
++      };
+       window.setTimeout = (callback, delay, ...args) => {
+         const handle = set(() => {timers.delete(handle); callback(...args);}, delay);
+         if (delay === 30000) timers.add(handle);
+@@ -640,7 +645,7 @@ test('department_workspace_reduced_motion_turns_off_transitions', async () => {
+ test('building_view_csp_models_navigation_lift_selection_and_refresh', async () => {
+   const f = await setup(`/ui/departments?company_id=${ids.tower}&view=map`);
+   const {page} = f;
+-  const buildingState = () => page.locator('[data-dw-building]').evaluate(el => JSON.parse(el.dataset.dwBuildingState || '{}'));
++  const buildingState = () => page.locator('[data-dw-building]').evaluate(el => el.getBuildingDiagnostics?.() ?? {});
+   try {
+     // Map view loads zero three.js or .glb building assets (`02A.1`, `02A.3`).
+     await expect(page.locator('.dw-map')).toBeVisible();
+@@ -652,15 +657,20 @@ test('building_view_csp_models_navigation_lift_selection_and_refresh', async ()
+     await expect.poll(async () => (await buildingState()).mounted).toBe(true);
+     await expect.poll(async () => (await buildingState()).models_loaded?.count ?? 0, {timeout: 15000}).toBe(32);
+ 
+-    // Both building-view.js and scene-kit.js carry the same content fingerprint (`02A` caching).
++    // building-view.js, scene-kit.js, and layout.js carry the same content fingerprint.
+     const viewReq = f.state.buildingAssets.find(u => u.startsWith('/assets/building/building-view.js?v='));
+     const kitReq = f.state.buildingAssets.find(u => u.startsWith('/assets/building/scene-kit.js?v='));
++    const layoutReq = f.state.buildingAssets.find(u => u.startsWith('/assets/building/layout.js?v='));
+     assert.ok(viewReq, 'building-view.js requested with ?v= fingerprint');
+     assert.ok(kitReq, 'scene-kit.js requested with ?v= fingerprint');
++    assert.ok(layoutReq, 'layout.js requested with ?v= fingerprint');
+     assert.equal(new URL(kitReq, 'http://127.0.0.1').search, new URL(viewReq, 'http://127.0.0.1').search);
++    assert.equal(new URL(layoutReq, 'http://127.0.0.1').search, new URL(viewReq, 'http://127.0.0.1').search);
+ 
+     const mounted = await buildingState();
+     assert.equal(mounted.webgl, true, 'WebGL mounted');
++    assert.equal(mounted.scene_builds, 1, 'incremental model loading uses one build for unchanged structure');
++    assert.equal(await page.locator('[data-dw-building]').getAttribute('data-dw-building-state'), null, 'no per-frame JSON state attribute in DOM');
+     assert.equal(mounted.models_loaded.static, true, 'static GLB (desk) loaded under unchanged CSP');
+     assert.equal(mounted.models_loaded.rigged, true, 'rigged GLB (robot) loaded under unchanged CSP');
+     assert.equal(mounted.open_floor, 0, 'root selection from Map opens Lobby (floor 0)');
+@@ -746,9 +756,13 @@ test('building_view_csp_models_navigation_lift_selection_and_refresh', async ()
+ 
+     await page.getByRole('button', {name: 'Fit', exact: true}).click();
+     const fitted = await buildingState();
+-    assert.equal(fitted.camera.distance, 30);
+     assert.equal(fitted.camera_range, 'middle');
++    assert.equal(fitted.tower_mode, false);
+     assert.equal(fitted.upper_storeys_visible, false, 'Fit returns to cutaway open floor');
++    assert.equal(fitted.floor_interior_visible, true, 'Fit restores open-floor interior');
++    for (const corner of fitted.floor_corners_screen) {
++      assert.ok(corner && corner[0] >= 0 && corner[0] <= 1 && corner[1] >= 0 && corner[1] <= 1, `fitted floor corner in viewport: ${corner}`);
++    }
+ 
+     // Real 3D canvas raycast click on Suite 2's readable desk selects desk + loads inspector (`02B.4`).
+     const suite2DeskScreen = fitted.desks[ids.tower_suite2_desk]?.screen;
+@@ -822,7 +836,7 @@ test('building_view_unreadable_desk_and_webgl_fallback', async () => {
+     await expect(page.locator(`[data-dw-unreadable-desk="${ids.tower_restricted_desk}"]`)).toBeVisible();
+     await expect(page.locator(`a[href*="${ids.tower_restricted_desk}"]`)).toHaveCount(0);
+     await expect(page.locator(`a[href*="${ids.tower_suite1_desk}"]`)).toHaveCount(1);
+-    const st = await page.locator('[data-dw-building]').evaluate(el => JSON.parse(el.dataset.dwBuildingState || '{}'));
++    const st = await page.locator('[data-dw-building]').evaluate(el => el.getBuildingDiagnostics?.() ?? {});
+     assert.equal(st.webgl, false);
+     // Live `floor` SSE events update the visible floor list and lift nav even with WebGL disabled.
+     await expect.poll(() => f.state.sseClients.length).toBe(1);
+@@ -880,7 +894,7 @@ test('building_view_webgl_reduced_motion_unreadable_3d_pick_and_storey_open_work
+     towerRestricted: true,
+   });
+   const {page} = f;
+-  const buildingState = () => page.locator('[data-dw-building]').evaluate(el => JSON.parse(el.dataset.dwBuildingState || '{}'));
++  const buildingState = () => page.locator('[data-dw-building]').evaluate(el => el.getBuildingDiagnostics?.() ?? {});
+   try {
+     await expect.poll(async () => (await buildingState()).models_loaded?.count ?? 0, {timeout: 15000}).toBe(32);
+     const initial = await buildingState();
+@@ -916,7 +930,7 @@ test('building_view_webgl_reduced_motion_unreadable_3d_pick_and_storey_open_work
+     live: true,
+     reducedMotion: 'reduce',
+   });
+-  const liveState = () => live.page.locator('[data-dw-building]').evaluate(el => JSON.parse(el.dataset.dwBuildingState || '{}'));
++  const liveState = () => live.page.locator('[data-dw-building]').evaluate(el => el.getBuildingDiagnostics?.() ?? {});
+   try {
+     await expect.poll(async () => (await liveState()).mounted).toBe(true);
+     for (let i = 0; i < 12; i++) await live.page.getByRole('button', {name: 'Zoom out', exact: true}).click();
+@@ -935,7 +949,7 @@ test('building_view_webgl_reduced_motion_unreadable_3d_pick_and_storey_open_work
+ test('building_view_live_sse_desk_and_floor_events_cap_and_recovery', async () => {
+   const f = await setup(`/ui/departments?company_id=${ids.tower}&view=building&floor=1`);
+   const {page} = f;
+-  const buildingState = () => page.locator('[data-dw-building]').evaluate(el => JSON.parse(el.dataset.dwBuildingState || '{}'));
++  const buildingState = () => page.locator('[data-dw-building]').evaluate(el => el.getBuildingDiagnostics?.() ?? {});
+   try {
+     await expect(page.locator('.dw-building-legend')).toContainText('at work on this desk');
+     await expect.poll(async () => (await buildingState()).models_loaded?.count ?? 0, {timeout: 15000}).toBe(32);
+@@ -1053,7 +1067,7 @@ test('building_view_reduced_motion_freezes_figure_positions_and_flashes_errand',
+     reducedMotion: 'reduce',
+   });
+   const {page} = f;
+-  const buildingState = () => page.locator('[data-dw-building]').evaluate(el => JSON.parse(el.dataset.dwBuildingState || '{}'));
++  const buildingState = () => page.locator('[data-dw-building]').evaluate(el => el.getBuildingDiagnostics?.() ?? {});
+   try {
+     await expect.poll(async () => (await buildingState()).models_loaded?.count ?? 0, {timeout: 15000}).toBe(32);
+     await expect.poll(() => f.state.sseClients.length).toBe(1);
+@@ -1100,7 +1114,7 @@ test('building_structure_key_matches_the_server_byte_for_byte', async () => {
+ });
+ 
+ const towerFloor1 = () => `/ui/departments?company_id=${ids.tower}&view=building&floor=1`;
+-const buildingStateOf = page => page.locator('[data-dw-building]').evaluate(el => JSON.parse(el.dataset.dwBuildingState || '{}'));
++const buildingStateOf = page => page.locator('[data-dw-building]').evaluate(el => el.getBuildingDiagnostics?.() ?? {});
+ const pageDoc = page => page.locator('#dw-building-data').evaluate(el => JSON.parse(el.textContent));
+ const work = (fields = {}) => ({queued: 0, working: 0, awaiting_review: 0, needs_attention: 0, waiting: 0, open_total: 0, origin_desks: [], ...fields});
+ const deskOf = (doc, deskId) => doc.floor.units.flatMap(unit => unit.desks).find(desk => desk.id === deskId);
+@@ -1456,3 +1470,330 @@ test('building_view_closed_stream_refreshes_once_and_shows_lost_access', async (
+     assert.deepEqual(f.errors, []);
+   } finally {await f.close();}
+ });
++
++// ---- Improve-3D Batch 1 focused browser proofs (`plan/improve-3d` Items 3, 4, 5, 6a) ----
++
++// Item 3: same-host WebGL recovery, context loss during load + theme change after loss,
++// delayed model incremental attachment, and failed robot request keeping a pickable substitute.
++test('building_view_webgl_recovery_and_incremental_model_loading', async () => {
++  // 1. WebGL disabled on first mount -> re-enabled on same host via visibility hide/show remount.
++  const rec = await setup(towerFloor1(), {disableWebGL: true});
++  try {
++    await expect(rec.page.locator('[data-dw-building-fallback]')).toBeVisible();
++    await expect(rec.page.locator('[data-dw-building-stage]')).toBeHidden();
++    await expect(rec.page.locator('.dw-building-controls')).toBeHidden();
++    assert.equal((await buildingStateOf(rec.page)).webgl, false);
++
++    await rec.page.evaluate(() => {
++      window.__disableWebGL = false;
++      Object.defineProperty(document, 'hidden', {configurable: true, get: () => true});
++      document.dispatchEvent(new Event('visibilitychange'));
++      Object.defineProperty(document, 'hidden', {configurable: true, get: () => false});
++      document.dispatchEvent(new Event('visibilitychange'));
++    });
++    await expect.poll(async () => (await buildingStateOf(rec.page)).webgl).toBe(true);
++    await expect(rec.page.locator('[data-dw-building-fallback]')).toBeHidden();
++    await expect(rec.page.locator('[data-dw-building-stage]')).toBeVisible();
++    await expect(rec.page.locator('.dw-building-controls')).toBeVisible();
++    await expect(rec.page.locator('.dw-building-canvas')).toHaveCount(1);
++    const stageRect = await rec.page.locator('[data-dw-building-stage]').boundingBox();
++    assert.ok(stageRect && stageRect.width > 100 && stageRect.height > 100, 'recovered stage has visible area');
++
++    // 2. Context loss detaches theme observer and cancels renders; live list stays usable; restore recovers once.
++    const sseBefore = rec.state.sseUrls.length;
++    await rec.page.evaluate(() => {
++      const canvas = document.querySelector('.dw-building-canvas');
++      canvas.dispatchEvent(new Event('webglcontextlost', {cancelable: true}));
++    });
++    await expect(rec.page.locator('[data-dw-building-fallback]')).toBeVisible();
++    await expect(rec.page.locator('[data-dw-building-stage]')).toBeHidden();
++    await expect(rec.page.locator('.dw-building-controls')).toBeHidden();
++    const afterLoss = await buildingStateOf(rec.page);
++    assert.equal(afterLoss.webgl, false);
++    const buildsAfterLoss = afterLoss.scene_builds;
++    const rendersAfterLoss = afterLoss.render_count;
++
++    // Theme change while lost must not trigger a scene build or detached render.
++    await rec.page.evaluate(() => {
++      document.documentElement.dataset.theme = 'dark';
++    });
++    await rec.page.waitForTimeout(200);
++    const afterTheme = await buildingStateOf(rec.page);
++    assert.equal(afterTheme.scene_builds, buildsAfterLoss, 'theme change after loss does not rebuild');
++    assert.equal(afterTheme.render_count, rendersAfterLoss, 'no detached renders after loss');
++
++    // Live list remains usable while WebGL is lost and stream is not duplicated.
++    await expect.poll(() => rec.state.sseClients.length).toBe(1);
++    rec.pushSse('desk', deskEvent(ids.tower_suite1_desk, {working: 2, open_total: 2}, [ids.tower_shared_agent], 2, 1));
++    await expect(rec.page.locator(`[data-dw-building-desk-item="${ids.tower_suite1_desk}"] .dw-building-work.working`)).toHaveText('2 active');
++    assert.equal(rec.state.sseUrls.length, sseBefore, 'context loss does not duplicate SSE stream');
++
++    // Context restoration recovers cleanly once and keeps the latest doc and selection.
++    await rec.page.evaluate(() => {
++      const canvas = document.querySelector('.dw-building-canvas');
++      canvas.dispatchEvent(new Event('webglcontextrestored'));
++    });
++    await expect.poll(async () => (await buildingStateOf(rec.page)).webgl).toBe(true);
++    await expect(rec.page.locator('[data-dw-building-stage]')).toBeVisible();
++    await expect(rec.page.locator('[data-dw-building-fallback]')).toBeHidden();
++    await expect(rec.page.locator('.dw-building-canvas')).toHaveCount(1);
++    const restored = await buildingStateOf(rec.page);
++    assert.equal(restored.desks[ids.tower_suite1_desk].working, 2, 'restored WebGL keeps latest SSE work');
++    assert.deepEqual(rec.errors, []);
++  } finally {await rec.close();}
++
++  // 3. Delayed model + failed robot model: single build (no unconditional second build) and pickable robot substitute.
++  let releaseSofa = null;
++  const mod = await setup(towerFloor1(), {
++    reducedMotion: 'reduce',
++    assetHook: (pathname, _req, res, readAsset) => {
++      if (pathname.endsWith('service-robot-93f82e.glb')) {
++        res.writeHead(500).end('Simulated robot failure');
++        return true;
++      }
++      if (pathname.endsWith('sofa-9c0e7e.glb')) {
++        releaseSofa = () => res.writeHead(200, {'content-type': 'model/gltf-binary', 'content-security-policy': csp}).end(readAsset());
++        return true;
++      }
++      return false;
++    },
++  });
++  try {
++    await expect.poll(async () => (await buildingStateOf(mod.page)).models_loaded?.settled ?? 0, {timeout: 15000}).toBe(31);
++    const mid = await buildingStateOf(mod.page);
++    assert.equal(mid.scene_builds, 1, 'cold load builds scene once before delayed model settles');
++    assert.equal(mid.models_loaded.failed, 1, 'failed robot recorded');
++    assert.equal(mid.models_loaded.rigged, false);
++
++    // Clicking the seat still picks the robot via its substitute / seat hit box.
++    const box = await mod.page.locator('.dw-building-canvas').boundingBox();
++    const seatKey = `${ids.tower_suite1_desk}:${ids.tower_shared_agent}`;
++    const seatScreen = mid.seat_points[seatKey];
++    assert.ok(seatScreen, 'failed robot seat still projects on screen');
++    await mod.page.mouse.click(box.x + seatScreen[0] * box.width, box.y + seatScreen[1] * box.height);
++    await expect.poll(async () => (await buildingStateOf(mod.page)).selection.agent_id).toBe(ids.tower_shared_agent);
++
++    // Releasing the delayed model attaches incrementally without rebuilding the scene.
++    assert.ok(releaseSofa, 'delayed sofa request captured');
++    releaseSofa();
++    await expect.poll(async () => (await buildingStateOf(mod.page)).models_loaded?.settled ?? 0, {timeout: 15000}).toBe(32);
++    const done = await buildingStateOf(mod.page);
++    assert.equal(done.models_loaded.count, 31);
++    assert.equal(done.scene_builds, 1, 'delayed model attaches without a second scene build');
++    assert.deepEqual(mod.errors, []);
++  } finally {await mod.close();}
++});
++
++// Item 4: viewport-aware Fit at narrow & wide sizes, pan preservation across resize, real picking
++// after resize/Fit (including unreadable desk refusal), normalized wheel & Tower hysteresis.
++test('building_view_fit_resize_wheel_pinch_and_tower_hysteresis', async () => {
++  const f = await setup(towerFloor1(), {
++    viewport: {width: 420, height: 640},
++    reducedMotion: 'reduce',
++    towerRestricted: true,
++  });
++  const {page} = f;
++  try {
++    await expect.poll(async () => (await buildingStateOf(page)).models_loaded?.count ?? 0, {timeout: 15000}).toBe(32);
++    // Shrink stage explicitly to 360x352 and Fit.
++    await page.evaluate(() => {
++      const stage = document.querySelector('[data-dw-building-stage]');
++      stage.style.width = '360px';
++      stage.style.height = '352px';
++    });
++    await expect.poll(async () => (await buildingStateOf(page)).viewport.width).toBe(360);
++    await page.getByRole('button', {name: 'Fit', exact: true}).click();
++    const narrowFit = await buildingStateOf(page);
++    assert.equal(narrowFit.tower_mode, false, 'narrow Fit never enters Tower mode');
++    assert.equal(narrowFit.upper_storeys_visible, false);
++    assert.equal(await page.locator('[data-dw-building-range]').textContent(), 'Floor');
++    for (const c of narrowFit.floor_corners_screen) {
++      assert.ok(c && c[0] >= 0 && c[0] <= 1 && c[1] >= 0 && c[1] <= 1, `narrow Fit corner in viewport: ${c}`);
++    }
++    for (const [id, d] of Object.entries(narrowFit.desks)) {
++      assert.ok(d.screen && d.screen[0] >= 0 && d.screen[0] <= 1 && d.screen[1] >= 0 && d.screen[1] <= 1, `narrow Fit desk ${id} in viewport: ${d.screen}`);
++    }
++    for (const [key, pt] of Object.entries(narrowFit.seat_points)) {
++      assert.ok(pt && pt[0] >= 0 && pt[0] <= 1 && pt[1] >= 0 && pt[1] <= 1, `narrow Fit seat ${key} in viewport: ${pt}`);
++    }
++
++    // Pan, then resize to wide viewport -> user pan preserved within bounds.
++    const canvas = page.locator('.dw-building-canvas');
++    await canvas.scrollIntoViewIfNeeded();
++    const narrowBox = await canvas.boundingBox();
++    await page.mouse.move(narrowBox.x + narrowBox.width / 2, narrowBox.y + narrowBox.height / 2);
++    await page.mouse.down();
++    for (let i = 1; i <= 8; i++) {
++      await page.mouse.move(narrowBox.x + narrowBox.width / 2 + i * 4, narrowBox.y + narrowBox.height / 2 + i * 3);
++    }
++    await page.mouse.up();
++    const panned = await buildingStateOf(page);
++    assert.notDeepEqual([panned.camera.x, panned.camera.z], [0, 0], 'user panned camera');
++
++    await page.setViewportSize({width: 1440, height: 900});
++    await page.evaluate(() => {
++      const stage = document.querySelector('[data-dw-building-stage]');
++      stage.style.width = '';
++      stage.style.height = '';
++    });
++    await expect.poll(async () => (await buildingStateOf(page)).viewport.width).toBeGreaterThan(450);
++    const afterResize = await buildingStateOf(page);
++    assert.deepEqual([afterResize.camera.x, afterResize.camera.z], [panned.camera.x, panned.camera.z], 'resize preserves user pan');
++
++    // Fit at wide size and validate real 3D picking (readable succeeds, unreadable refused).
++    await page.getByRole('button', {name: 'Fit', exact: true}).click();
++    const wideFit = await buildingStateOf(page);
++    const wideBox = await canvas.boundingBox();
++    const unreadable = wideFit.desks[ids.tower_restricted_desk].screen;
++    await page.mouse.click(wideBox.x + unreadable[0] * wideBox.width, wideBox.y + unreadable[1] * wideBox.height);
++    assert.equal((await buildingStateOf(page)).selection.desk_id, null, 'unreadable desk refused after resize+Fit');
++    const readable = wideFit.desks[ids.tower_suite1_desk].screen;
++    await page.mouse.click(wideBox.x + readable[0] * wideBox.width, wideBox.y + readable[1] * wideBox.height);
++    assert.equal((await buildingStateOf(page)).selection.desk_id, ids.tower_suite1_desk, 'readable desk picked after resize+Fit');
++
++    // Zero wheel delta is ignored (no zoom change, no extra render).
++    await page.waitForTimeout(50);
++    const beforeZeroWheel = await buildingStateOf(page);
++    await page.evaluate(() => {
++      document.querySelector('.dw-building-canvas').dispatchEvent(new WheelEvent('wheel', {deltaY: 0, cancelable: true}));
++    });
++    await page.waitForTimeout(80);
++    const afterZeroWheel = await buildingStateOf(page);
++    assert.equal(afterZeroWheel.camera.distance, beforeZeroWheel.camera.distance, 'deltaY=0 ignored');
++    assert.equal(afterZeroWheel.render_count, beforeZeroWheel.render_count, 'deltaY=0 causes no render');
++
++    // Hysteresis: approach midpoint, oscillate with wheel & pinch, verify no mode chatter.
++    const {enter, exit} = afterZeroWheel.tower_thresholds;
++    assert.ok(enter > exit, `distinct Tower enter (${enter}) and exit (${exit}) thresholds`);
++    while ((await buildingStateOf(page)).camera.distance < enter - 2) {
++      await page.evaluate(() => {
++        document.querySelector('.dw-building-canvas').dispatchEvent(new WheelEvent('wheel', {deltaY: 50, cancelable: true}));
++      });
++    }
++    assert.equal((await buildingStateOf(page)).tower_mode, false, 'still Floor just below enter threshold');
++    // Cross into Tower.
++    await page.evaluate(() => {
++      document.querySelector('.dw-building-canvas').dispatchEvent(new WheelEvent('wheel', {deltaY: 150, cancelable: true}));
++    });
++    const inTower = await buildingStateOf(page);
++    assert.equal(inTower.tower_mode, true, 'crossed into Tower mode');
++    assert.equal(await page.locator('[data-dw-building-range]').textContent(), 'Tower');
++    assert.equal(inTower.upper_storeys_visible, true);
++    assert.equal(inTower.floor_interior_visible, false);
++
++    // Small inward wheel/pinch inside the hysteresis band must stay in Tower without alternating.
++    await page.evaluate(() => {
++      const c = document.querySelector('.dw-building-canvas');
++      c.dispatchEvent(new WheelEvent('wheel', {deltaY: -40, cancelable: true}));
++      c.dispatchEvent(new PointerEvent('pointerdown', {pointerId: 1, pointerType: 'touch', clientX: 100, clientY: 100, bubbles: true}));
++      c.dispatchEvent(new PointerEvent('pointerdown', {pointerId: 2, pointerType: 'touch', clientX: 200, clientY: 100, bubbles: true}));
++      window.dispatchEvent(new PointerEvent('pointermove', {pointerId: 2, pointerType: 'touch', clientX: 215, clientY: 100, bubbles: true}));
++      window.dispatchEvent(new PointerEvent('pointerup', {pointerId: 1, pointerType: 'touch', clientX: 100, clientY: 100, bubbles: true}));
++      window.dispatchEvent(new PointerEvent('pointerup', {pointerId: 2, pointerType: 'touch', clientX: 215, clientY: 100, bubbles: true}));
++    });
++    const midBand = await buildingStateOf(page);
++    assert.ok(midBand.camera.distance > exit, 'still above exit threshold');
++    assert.equal(midBand.tower_mode, true, 'hysteresis prevents exiting Tower on small oscillation');
++
++    // Zooming past exit threshold leaves Tower cleanly.
++    while ((await buildingStateOf(page)).camera.distance > exit) {
++      await page.getByRole('button', {name: 'Zoom in', exact: true}).click();
++    }
++    const backFloor = await buildingStateOf(page);
++    assert.equal(backFloor.tower_mode, false, 'exited Tower past exit threshold');
++    assert.equal(backFloor.floor_interior_visible, true);
++    assert.equal(await page.locator('[data-dw-building-range]').textContent(), 'Floor');
++    assert.deepEqual(f.errors, []);
++  } finally {await f.close();}
++});
++
++// Item 5: Tower hides interior & stops interior mixer ticks, reconciles live SSE on return,
++// quiet reduced-motion frames stay idle, and dragging/bursts publish no DOM JSON attribute.
++test('building_view_tower_bounds_draw_calls_and_coalesces_updates', async () => {
++  const f = await setup(towerFloor1());
++  const {page} = f;
++  try {
++    await expect.poll(async () => (await buildingStateOf(page)).models_loaded?.count ?? 0, {timeout: 15000}).toBe(32);
++    await expect.poll(() => f.state.sseClients.length).toBe(1);
++    // Let normal animation tick briefly on Floor cutaway.
++    await expect.poll(async () => (await buildingStateOf(page)).mixer_ticks, {timeout: 5000}).toBeGreaterThan(0);
++    const floorSnap = await buildingStateOf(page);
++    assert.equal(floorSnap.floor_interior_visible, true);
++    const floorCalls = floorSnap.renderer_info.calls;
++    assert.ok(floorCalls > 0);
++
++    // Enter Tower mode: interior hidden, draw calls drop dramatically, and interior mixers stop ticking.
++    for (let i = 0; i < 12; i++) await page.getByRole('button', {name: 'Zoom out', exact: true}).click();
++    await expect.poll(async () => (await buildingStateOf(page)).tower_mode).toBe(true);
++    // Wait one rAF so Tower frame renders and records renderer_info.
++    await page.waitForTimeout(80);
++    const towerStart = await buildingStateOf(page);
++    assert.equal(towerStart.floor_interior_visible, false);
++    assert.ok(towerStart.renderer_info.calls < floorCalls, `Tower draw calls (${towerStart.renderer_info.calls}) must drop below Floor cutaway (${floorCalls})`);
++    const ticksAtTower = towerStart.mixer_ticks;
++    await page.waitForTimeout(250);
++    const towerLater = await buildingStateOf(page);
++    assert.equal(towerLater.mixer_ticks, ticksAtTower, 'interior mixers receive zero ticks in Tower mode');
++
++    // Live SSE update while in Tower still updates state & list and reconciles on return to Floor.
++    f.pushSse('desk', deskEvent(ids.tower_suite1_desk, {working: 3, open_total: 3}, [ids.tower_shared_agent], 3, 1));
++    await expect(page.locator(`[data-dw-building-desk-item="${ids.tower_suite1_desk}"] .dw-building-work.working`)).toHaveText('3 active');
++    await page.getByRole('button', {name: 'Fit', exact: true}).click();
++    await expect.poll(async () => (await buildingStateOf(page)).tower_mode).toBe(false);
++    const reconciled = await buildingStateOf(page);
++    assert.equal(reconciled.desks[ids.tower_suite1_desk].working, 3);
++    assert.deepEqual(reconciled.desks[ids.tower_suite1_desk].active_seats, [ids.tower_shared_agent]);
++
++    // Continuous drag produces zero DOM JSON attribute writes and zero unrequested publications.
++    const pubsBefore = reconciled.state_publications;
++    const canvas = page.locator('.dw-building-canvas');
++    const box = await canvas.boundingBox();
++    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
++    await page.mouse.down();
++    for (let i = 1; i <= 12; i++) await page.mouse.move(box.x + box.width / 2 + i * 3, box.y + box.height / 2);
++    await page.mouse.up();
++    assert.equal(await page.locator('[data-dw-building]').getAttribute('data-dw-building-state'), null);
++    const pubsAfter = (await buildingStateOf(page)).state_publications;
++    assert.equal(pubsAfter, pubsBefore + 1, 'diagnostics published only on explicit demand');
++
++    // 20-desk burst updates cleanly in one pass.
++    for (let i = 1; i <= 20; i++) {
++      f.pushSse('desk', deskEvent(ids.tower_suite1_desk, {working: i, open_total: i}, [ids.tower_shared_agent], i, 1));
++    }
++    await expect(page.locator(`[data-dw-building-desk-item="${ids.tower_suite1_desk}"] .dw-building-work.working`)).toHaveText('20 active');
++    assert.deepEqual(f.errors, []);
++  } finally {await f.close();}
++});
++
++// Item 6a: picking a wandering robot at its live position selects its agent, and work recalls it home.
++test('building_view_wanderer_pick_and_recall_on_work', async () => {
++  const f = await setup(towerFloor1());
++  const {page} = f;
++  try {
++    await expect.poll(async () => (await buildingStateOf(page)).models_loaded?.count ?? 0, {timeout: 15000}).toBe(32);
++    await expect.poll(() => f.state.sseClients.length).toBe(1);
++    const seatKey = `${ids.tower_suite1_desk}:${ids.tower_shared_agent}`;
++    const homePos = (await buildingStateOf(page)).figure_positions[`seat:${seatKey}`];
++    assert.ok(homePos, 'agent seat has home position');
++
++    // Start wandering and wait until the robot visibly moves away from its home seat.
++    const started = await page.locator('[data-dw-building]').evaluate((el, agentId) => el.triggerIdleWander(agentId), ids.tower_shared_agent);
++    assert.equal(started, true, 'idle wanderer spawned along obstacle-free path');
++    await expect.poll(async () => {
++      const pos = (await buildingStateOf(page)).figure_positions[`seat:${seatKey}`];
++      return Math.hypot(pos[0] - homePos[0], pos[1] - homePos[1]);
++    }, {timeout: 5000}).toBeGreaterThan(0.5);
++
++    // Pick the wandering robot at its live projected screen position.
++    const movingSnap = await buildingStateOf(page);
++    const livePt = movingSnap.seat_points[seatKey];
++    const box = await page.locator('.dw-building-canvas').boundingBox();
++    await page.mouse.click(box.x + livePt[0] * box.width, box.y + livePt[1] * box.height);
++    await expect.poll(async () => (await buildingStateOf(page)).selection.agent_id).toBe(ids.tower_shared_agent);
++
++    // Work starting on the agent's desk immediately recalls the wanderer back home.
++    f.pushSse('desk', deskEvent(ids.tower_suite1_desk, {working: 1, open_total: 1}, [ids.tower_shared_agent], 1, 1));
++    await expect.poll(async () => (await buildingStateOf(page)).figure_positions[`seat:${seatKey}`]).toEqual(homePos);
++    assert.deepEqual(f.errors, []);
++  } finally {await f.close();}
++});

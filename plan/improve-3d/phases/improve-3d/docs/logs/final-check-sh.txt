@@ -1,0 +1,23 @@
+
+==> Runner test coverage
+..........
+----------------------------------------------------------------------
+Ran 10 tests in 0.116s
+
+OK
+memory image passed: non-root, offline/read-only model, RSS budget, database refusal
+
+==> Local-agent plugin tests and guards
+
+> bb-plugin-openbot-local@0.2.0 typecheck
+> tsc --noEmit
+
+
+> bb-plugin-openbot-local@0.2.0 test
+> node scripts/build.mjs && node scripts/build.mjs --test && node test/run.mjs
+
+built 1 plugin entry
+built 18 test entries
+✖ bundle transport uses trusted TLS and live identity with exact maximum streaming bytes (19.019375ms)
+✖ bundle transport refuses redirects, revoked authority, corrupt digests and oversized declared bodies (6.943666ms)
+✖ bundle body cancellation closes the active request and joins promptly (9.318209ms)

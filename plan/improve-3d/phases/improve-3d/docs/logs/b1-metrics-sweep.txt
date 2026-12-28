@@ -1,0 +1,61 @@
+{
+  "browser": "159.0.8154.113",
+  "metrics": [
+    {
+      "label": "sparse-lobby",
+      "floor": {
+        "calls": 38,
+        "triangles": 7245,
+        "builds": 1
+      },
+      "tower": {
+        "calls": 40,
+        "triangles": 3166,
+        "interiorVisible": false
+      }
+    },
+    {
+      "label": "dense-144-seats",
+      "floor": {
+        "calls": 1472,
+        "triangles": 517508,
+        "builds": 1
+      },
+      "tower": {
+        "calls": 42,
+        "triangles": 3190,
+        "interiorVisible": false
+      }
+    }
+  ],
+  "sweeps": [
+    {
+      "theme": "light",
+      "dpr": 1,
+      "pan": 0,
+      "zoom": 0,
+      "builds": 1
+    },
+    {
+      "theme": "light",
+      "dpr": 2,
+      "pan": 0,
+      "zoom": 0,
+      "builds": 1
+    },
+    {
+      "theme": "dark",
+      "dpr": 1,
+      "pan": 0,
+      "zoom": 0,
+      "builds": 1
+    },
+    {
+      "theme": "dark",
+      "dpr": 2,
+      "pan": 0,
+      "zoom": 0,
+      "builds": 1
+    }
+  ]
+}

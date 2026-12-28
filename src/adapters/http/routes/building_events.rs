@@ -92,7 +92,6 @@ pub(super) struct BuildingDeskEvent {
     pub desk_id: Uuid,
     pub work: DeskWork,
     pub active_agents: Vec<Uuid>,
-    pub origin_desks: Vec<Uuid>,
     pub floor_open_work: Option<u64>,
     pub floor_working_agents: Option<u64>,
 }
@@ -213,7 +212,6 @@ fn desk_events(
             Some(BuildingDeskEvent {
                 floor,
                 desk_id: desk.id,
-                origin_desks: work.origin_desks.clone(),
                 work,
                 active_agents: desk
                     .seats

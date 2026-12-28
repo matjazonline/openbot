@@ -613,18 +613,14 @@ impl DepartmentWorkspace {
             )
             .await?;
         let desks = inspectable_placements(scope, &layout);
-        let open_work = self
-            .building
-            .building_open_work_by_floor(company, &desks)
-            .await?;
         let floor_desks: Vec<Uuid> = desks
             .iter()
             .filter(|placement| placement.floor == floor_index)
             .map(|placement| placement.desk_id)
             .collect();
-        let floor_work = self
+        let snapshot = self
             .building
-            .building_open_work(company, &floor_desks)
+            .building_work_snapshot(company, &floor_desks, &desks)
             .await?;
 
         Ok(assemble_building(
@@ -633,11 +629,11 @@ impl DepartmentWorkspace {
             floor_index,
             BuildingCounts {
                 structural,
-                open_work,
+                open_work: snapshot.counts,
                 inspected_floors: desks.iter().map(|placement| placement.floor).collect(),
             },
             details,
-            index_open_work(floor_work),
+            index_open_work(snapshot.floor_work),
         ))
     }
 
@@ -655,10 +651,6 @@ impl DepartmentWorkspace {
         let access = access_key(scope, &layout, floor_index, drawn_desks);
         let company = CompanyId::new(scope.company());
         let floor_desks: Vec<Uuid> = access.inspectable_desks.iter().copied().collect();
-        let work = self
-            .building
-            .building_open_work(company, &floor_desks)
-            .await?;
         let placements: Vec<DeskPlacement> = floor_desks
             .iter()
             .map(|desk_id| DeskPlacement {
@@ -666,15 +658,15 @@ impl DepartmentWorkspace {
                 floor: floor_index,
             })
             .collect();
-        let counts = self
+        let snapshot = self
             .building
-            .building_open_work_by_floor(company, &placements)
+            .building_work_snapshot(company, &floor_desks, &placements)
             .await?;
-        let count = floor_open_work(&counts, floor_index);
+        let count = floor_open_work(&snapshot.counts, floor_index);
         let inspects = !floor_desks.is_empty();
         Ok(FloorWork {
             access,
-            work: index_open_work(work),
+            work: index_open_work(snapshot.floor_work),
             open_work: inspects.then_some(count.open_runs),
             working_agents: inspects.then_some(count.working_agents),
         })

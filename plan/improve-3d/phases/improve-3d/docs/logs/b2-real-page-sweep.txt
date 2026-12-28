@@ -1,0 +1,78 @@
+{
+  "browser": "159.0.8154.113",
+  "page": "/ui/departments?company_id=a633de6a-c7ff-448c-8088-0e92f2e66352&floor=1&view=building",
+  "results": [
+    {
+      "theme": "light",
+      "dpr": 1,
+      "motion": "reduce",
+      "offices": 8,
+      "buildsBefore": 1,
+      "buildsAfter": 1,
+      "towerModeReached": true,
+      "towerCalls": 42,
+      "floorCallsAfterFit": 216,
+      "errors": 0
+    },
+    {
+      "theme": "light",
+      "dpr": 1,
+      "motion": "no-preference",
+      "offices": 8,
+      "buildsBefore": 1,
+      "buildsAfter": 1,
+      "towerModeReached": true,
+      "towerCalls": 42,
+      "floorCallsAfterFit": 216,
+      "errors": 0
+    },
+    {
+      "theme": "light",
+      "dpr": 2,
+      "motion": "reduce",
+      "offices": 8,
+      "buildsBefore": 1,
+      "buildsAfter": 1,
+      "towerModeReached": true,
+      "towerCalls": 42,
+      "floorCallsAfterFit": 216,
+      "errors": 0
+    },
+    {
+      "theme": "dark",
+      "dpr": 1,
+      "motion": "reduce",
+      "offices": 8,
+      "buildsBefore": 1,
+      "buildsAfter": 1,
+      "towerModeReached": true,
+      "towerCalls": 42,
+      "floorCallsAfterFit": 216,
+      "errors": 0
+    },
+    {
+      "theme": "dark",
+      "dpr": 1,
+      "motion": "no-preference",
+      "offices": 8,
+      "buildsBefore": 1,
+      "buildsAfter": 1,
+      "towerModeReached": true,
+      "towerCalls": 42,
+      "floorCallsAfterFit": 216,
+      "errors": 0
+    },
+    {
+      "theme": "dark",
+      "dpr": 2,
+      "motion": "reduce",
+      "offices": 8,
+      "buildsBefore": 1,
+      "buildsAfter": 1,
+      "towerModeReached": true,
+      "towerCalls": 42,
+      "floorCallsAfterFit": 216,
+      "errors": 0
+    }
+  ]
+}

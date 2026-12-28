@@ -1,0 +1,199 @@
+diff --git a/src/adapters/http/pages/department_workspace/workspace.js b/src/adapters/http/pages/department_workspace/workspace.js
+index 05adf379..93b2ce73 100644
+--- a/src/adapters/http/pages/department_workspace/workspace.js
++++ b/src/adapters/http/pages/department_workspace/workspace.js
+@@ -35,12 +35,30 @@
+         clearTimeout(dw.timer);
+         if (!document.hidden && !dw.stopped && !dw.root.querySelector('[data-dw-building]')) dw.timer = setTimeout(() => refresh('poll'), 30000);
+     };
+-    const refresh = (kind = 'refresh', url = null) => {
++    const ackStructure = (meta, outcome) => {
++        if (!meta?.host?.isConnected) return;
++        meta.host.dispatchEvent(new CustomEvent('dw:building-structure-ack', {
++            detail: {requestId: meta.requestId, key: meta.key, outcome}
++        }));
++    };
++    const drainPendingStructure = () => {
++        if (!dw || dw.stopped || !dw.pendingStructure || dw.busy || dw.searchPending || dw.pendingSections > 0) return false;
++        const meta = dw.pendingStructure;
++        dw.pendingStructure = null;
++        if (!meta.host?.isConnected || !dw.root.contains(meta.host)) {
++            ackStructure(meta, 'superseded');
++            return false;
++        }
++        refresh('structure', null, meta);
++        return true;
++    };
++    const refresh = (kind = 'refresh', url = null, structureMeta = null) => {
+         // A poll waits for a typed search: the search's own read schedules the next one.
+         if (!dw || dw.stopped || (kind === 'poll' && (dw.busy || dw.searchPending))) return;
+         url ||= kind === 'history' ? location.pathname + location.search : dw.root.dataset.dwCurrent;
+         dw.nextKind = kind;
+         dw.nextUrl = url;
++        dw.nextStructure = structureMeta;
+         const source = dw.root.querySelector('[data-dw-refresh]');
+         window.htmx.ajax('GET', url + (url.includes('?') ? '&' : '?') + 'part=workspace', {
+             source, target: dw.root, swap: 'none'
+@@ -87,13 +105,14 @@
+             ? [oldNode.selectionStart, oldNode.selectionEnd, oldNode.selectionDirection] : null;
+         const preserveBuildingStage = oldNode.hasAttribute('data-dw-building-stage');
+         const preserveBuildingFallback = oldNode.hasAttribute('data-dw-building-fallback');
++        const preserveBuildingControls = oldNode.classList?.contains('dw-building-controls');
+         const keepStyle = oldNode.matches('.dw-tree,.dw-map-stage,[popover]:popover-open');
+         const retainedOpen = oldNode.tagName === 'DETAILS' ? oldNode.open : null;
+         const retainedExpanded = oldNode.hasAttribute('popovertarget') ? oldNode.getAttribute('aria-expanded') : null;
+         const keepAttr = name =>
+             (keepStyle && name === 'style') ||
+-            (oldNode.hasAttribute('data-dw-building') && name === 'data-dw-building-state') ||
+-            ((preserveBuildingStage || preserveBuildingFallback) && name === 'hidden');
++            (oldNode.hasAttribute('data-dw-building') && name === 'data-dw-building-mounted') ||
++            ((preserveBuildingStage || preserveBuildingFallback || preserveBuildingControls) && name === 'hidden');
+         for (const attribute of [...oldNode.attributes]) if (!keepAttr(attribute.name) && !nextNode.hasAttribute(attribute.name)) oldNode.removeAttribute(attribute.name);
+         for (const attribute of nextNode.attributes) if (!keepAttr(attribute.name) && oldNode.getAttribute(attribute.name) !== attribute.value) oldNode.setAttribute(attribute.name, attribute.value);
+         if (retainedOpen !== null) oldNode.open = retainedOpen;
+@@ -186,7 +205,7 @@
+         stop();
+         if (!root?.dataset.dwCurrent) return;
+         const updated = root.querySelector('[data-dw-status] time')?.textContent || null;
+-        dw = {root, generation: 0, buildingToken: 0, building: null, buildingHost: null, zoom: 1, sectionGeneration: 0, pendingSections: 0, busy: false, stopped: false, nextKind: null, searchPending: false, updated};
++        dw = {root, generation: 0, buildingToken: 0, building: null, buildingHost: null, zoom: 1, sectionGeneration: 0, pendingSections: 0, busy: false, stopped: false, nextKind: null, nextUrl: null, nextStructure: null, pendingStructure: null, searchPending: false, updated};
+         observe(); schedule();
+     };
+     document.addEventListener('htmx:beforeRequest', event => {
+@@ -211,8 +230,9 @@
+         }
+         const kind = url ? 'navigate' : (dw.nextKind || 'refresh');
+         url ||= dw.nextUrl || dw.root.dataset.dwCurrent;
+-        requests.set(xhr, {owner: dw, generation: ++dw.generation, sectionGeneration: dw.sectionGeneration, url, kind});
+-        dw.nextKind = null; dw.nextUrl = null; dw.busy = true;
++        const structureMeta = kind === 'structure' ? dw.nextStructure : null;
++        requests.set(xhr, {owner: dw, generation: ++dw.generation, sectionGeneration: dw.sectionGeneration, url, kind, structureMeta});
++        dw.nextKind = null; dw.nextUrl = null; dw.nextStructure = null; dw.busy = true;
+         clearTimeout(dw.timer);
+         if (kind === 'navigate') {clearTimeout(dw.search); dw.searchPending = false;}
+         dw.root.setAttribute('aria-busy', 'true'); status(kind === 'navigate' ? 'Loading…' : 'Refreshing…');
+@@ -221,7 +241,15 @@
+         const info = requests.get(event.detail.xhr);
+         if (!info) return;
+         event.preventDefault();
+-        if (!dw || info.owner !== dw || info.generation !== dw.generation || !dw.root.isConnected) return;
++        if (!dw || info.owner !== dw || info.generation !== dw.generation || !dw.root.isConnected) {
++            // If a structure read was superseded in flight, retain it so a same-floor navigation
++            // can still drain it once finished (or supersede it if floor/view changed).
++            if (dw && info.owner === dw && info.structureMeta && !dw.pendingStructure) {
++                dw.pendingStructure = info.structureMeta;
++                ackStructure(info.structureMeta, 'deferred');
++            }
++            return;
++        }
+         const response = event.detail.xhr;
+         const loggedOut = response.getResponseHeader('HX-Redirect') === '/login' ||
+             (response.responseURL && new URL(response.responseURL).origin === location.origin && new URL(response.responseURL).pathname === '/login');
+@@ -239,23 +267,39 @@
+             heading.focus({preventScroll:true});
+             return;
+         }
+-        if (response.status < 200 || response.status >= 300) {status('Could not refresh. Showing the last successful reading.', true); return;}
++        if (response.status < 200 || response.status >= 300) {
++            status('Could not refresh. Showing the last successful reading.', true);
++            if (info.structureMeta) ackStructure(info.structureMeta, 'failed');
++            return;
++        }
+         const next = new DOMParser().parseFromString(response.responseText, 'text/html').getElementById('department-workspace');
+         const company = new URL(info.url, location.href).searchParams.get('company_id');
+-        if (!next || (company && next.dataset.company !== company)) {status('Could not refresh. Retry to load current data.', true); return;}
++        if (!next || (company && next.dataset.company !== company)) {
++            status('Could not refresh. Retry to load current data.', true);
++            if (info.structureMeta) ackStructure(info.structureMeta, 'failed');
++            return;
++        }
+         const sameScope = next.dataset.company === dw.root.dataset.company;
+         if (!sameScope) {
+             const destination = new URL(next.dataset.dwCurrent || '', location.href);
+-            if (destination.origin !== location.origin || destination.pathname !== '/ui/departments' || destination.searchParams.get('company_id') !== next.dataset.company) {status('Could not refresh this company. Return to Departments.',true);return;}
++            if (destination.origin !== location.origin || destination.pathname !== '/ui/departments' || destination.searchParams.get('company_id') !== next.dataset.company) {
++                status('Could not refresh this company. Return to Departments.', true);
++                if (info.structureMeta) ackStructure(info.structureMeta, 'failed');
++                return;
++            }
+             // Company changes need the shared shell's rail and header as well as this region.
+             const root = dw.root;stop();root.replaceChildren();delete root.dataset.dwCurrent;
+             location.assign(destination.href);return;
+         }
+-        const preserveControls = info.kind === 'poll' || info.kind === 'refresh';
++        const preserveControls = info.kind === 'poll' || info.kind === 'refresh' || info.kind === 'structure';
+         // A section response owns its target. A background read that overlaps it
+         // could contain the previous section or remove the form before its response.
+         if (preserveControls && (dw.pendingSections || info.sectionGeneration !== dw.sectionGeneration)) {
+             status(dw.updated ? `Updated ${dw.updated}` : '');
++            if (info.structureMeta) {
++                dw.pendingStructure = dw.pendingStructure || info.structureMeta;
++                ackStructure(dw.pendingStructure, 'deferred');
++            }
+             return;
+         }
+         const previousFocus = document.activeElement;
+@@ -269,26 +313,57 @@
+         }
+         if (info.kind === 'navigate' && location.pathname + location.search !== info.url) history.pushState({}, '', info.url);
+         observe();
++        // Acknowledge structural application AFTER observe() -> building.update(host) updated pageKey.
++        if (info.structureMeta) ackStructure(info.structureMeta, 'applied');
++        if (dw.pendingStructure) {
++            const nextHost = dw.root.querySelector('[data-dw-building]');
++            const pending = dw.pendingStructure;
++            if (!nextHost || nextHost !== pending.host || String(nextHost.dataset.dwFloor ?? '') !== pending.floor) {
++                dw.pendingStructure = null;
++                ackStructure(pending, 'superseded');
++            } else if (pending.key != null && dw.building?.getPageStructureKey?.() === pending.key) {
++                dw.pendingStructure = null;
++                ackStructure(pending, 'applied');
++            }
++        }
+     });
+     document.addEventListener('htmx:afterRequest', event => {
+         const sectionOwner = sectionRequests.get(event.detail.xhr);
+         if (sectionOwner) {
+             sectionOwner.pendingSections--;
+             sectionRequests.delete(event.detail.xhr);
++            if (sectionOwner === dw && sectionOwner.pendingSections === 0) {
++                drainPendingStructure();
++            }
+         }
+         const info = requests.get(event.detail.xhr);
+         if (!dw || !info || info.owner !== dw || info.generation !== dw.generation) return;
+         dw.busy = false; dw.root.removeAttribute('aria-busy');
+-        if (event.detail.xhr.status === 0) status('Could not refresh. Showing the last successful reading.', true);
+-        // A structural refresh waits for the request in flight, so it never aborts a navigation.
+-        if (dw.structureRefresh && !dw.searchPending) {dw.structureRefresh = false; refresh(); return;}
++        if (event.detail.xhr.status === 0) {
++            status('Could not refresh. Showing the last successful reading.', true);
++            if (info.structureMeta) ackStructure(info.structureMeta, 'failed');
++        }
++        // Drain deferred structural refresh once the in-flight request finishes.
++        if (drainPendingStructure()) return;
+         schedule();
+     });
+-    // The Building view saw a structure the region's HTML does not show (`plan/building-3d/05` D2.4).
++    // The Building view saw a structure the region's HTML does not show (`plan/building-3d/05` D2.4, `plan/improve-3d` Item 2).
+     document.addEventListener('dw:building-structure', event => {
+         if (!dw || dw.stopped || !dw.root.contains(event.target)) return;
+-        if (dw.busy || dw.searchPending) {dw.structureRefresh = true; return;}
+-        refresh();
++        const detail = event.detail || {};
++        const meta = {
++            host: event.target,
++            key: detail.key ?? null,
++            floor: String(detail.floor ?? event.target.dataset.dwFloor ?? ''),
++            requestId: detail.requestId ?? null,
++        };
++        dw.pendingStructure = meta;
++        if (dw.busy || dw.searchPending || dw.pendingSections > 0) {
++            ackStructure(meta, 'deferred');
++            return;
++        }
++        dw.pendingStructure = null;
++        refresh('structure', null, meta);
+     });
+     document.addEventListener('click', event => {
+         if (!dw || !dw.root.contains(event.target)) return;

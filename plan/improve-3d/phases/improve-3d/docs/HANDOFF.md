@@ -1,0 +1,29 @@
+# Handoff: `improve-3d`
+
+- **Phase ID:** `improve-3d`
+- **Workflow:** `implement-neon-reviewed-2-4`
+- **Status:** `accepted in phase` (all 7 plan items implemented, independently reviewed, and verified for affected scope; ready for user review/commit)
+- **Record root:** `/Users/mac02/dev/openbot/plan/improve-3d/phases/improve-3d/docs`
+- **Authoritative records:**
+  - `TASK.md`: `/Users/mac02/dev/openbot/plan/improve-3d/phases/improve-3d/docs/TASK.md`
+  - `REVIEW.md`: `/Users/mac02/dev/openbot/plan/improve-3d/phases/improve-3d/docs/REVIEW.md`
+  - `COORDINATION.md`: `/Users/mac02/dev/openbot/plan/improve-3d/COORDINATION.md` (rev `1`, applicable notices: `None`)
+- **Worktree / branch / commits:** `/Users/mac02/dev/openbot`, branch `main`, starting commit / HEAD `524335bca6dc1622d9de60a35d10f39ebcae50af` (uncommitted working-tree changes; no commit/push authorization granted)
+- **Final accepted artifact digest:** `232939d72888f4d7dcc09e2528b901f92cf3c1bab2059edde34e9dbc13a73f28` (exclusions: `plan/improve-3d/phases/improve-3d/docs`, `plan/improve-3d/COORDINATION.md`)
+- **Preserved pre-existing changes:** None
+- **Root / Author (A):** Gemini 4 Neon (High) (`7885c124-4d45-4e90-b8ae-7e8855ce07e9`)
+- **Reviewer (B):** Terminated cleanly on phase completion (previously Gemini 4 Neon (High) via `invoke_subagent`, conversation `b6eff2ee-5783-43c1-89a9-db40ddd3f2f7`; selected via pre-authorized fallback because `agy usage --json` showed `Claude and GPT models` `3p-weekly` = `0%`, `3p-5h` = `disabled`).
+- **Accepted work:**
+  - Batch 1 (`IMP3D-B1`, Plan Items 1, 3, 4, 5, 6a): accepted via `IMP3D-B1-R2` PASS (`IMP3D-B1-R2-N1`, digest `6e7d13bc5836897240c10b159a192a03fe9c261a29b3a0964bbf1b622b00c017`).
+  - Batch 2 (`IMP3D-B2`, Plan Items 2, 6b, 7 + real Departments page multi-theme/DPR sweep): architecture gate `IMP3D-B2-G1` rev 2 PASS (`IMP3D-B2-G1-R2-N1`); batch accepted via `IMP3D-B2-R2` PASS (`IMP3D-B2-R2-N1`, digest `232939d72888f4d7dcc09e2528b901f92cf3c1bab2059edde34e9dbc13a73f28`).
+- **Open findings:** None (all actionable defects `IMP3D-B1-R1-F1`, `IMP3D-B2-G1-F1`, `IMP3D-B2-G1-F2`, `IMP3D-B2-R1-F1` and optional suggestion `IMP3D-B1-R1-S1` resolved and verified by Reviewer B).
+- **Remaining unrelated / environment gaps (not caused by `improve-3d`):**
+  - `./scripts/check.sh` Gate #2 (`Local-agent plugin tests and guards`) hung in unrelated `integrations/cloudroom-plugin/test/run.mjs` (`bundle-transport.test.ts` TLS failures).
+  - `Transport abstraction boundary` requires `rg` (not in `PATH`).
+  - `scripts/check-workflow-evidence.py --available-manifests` fails on unrelated pre-existing archived file `plan/.archive/departments/11-access-rules/phases/p02/docs/logs/11A-P02-clippy.txt`.
+  - Full `scripts/stack-budget.sh --offline` passed 6,463/6,470 tests at 2 MiB stack with 0 stack overflows; 7 failures were unrelated (`6` `local_agent_tests`, `1` `workflow_cutover_reviewed_email_delivers_exact_accepted_artifact` `DatabaseTimeout`).
+  - Independent Docker/service gates in `check.sh` (Knowledge/Memory/Attribution images, Doop service) and non-Departments browser suites were not run after the Gate #2 hang.
+- **Candidate learning (optional, not saved yet to preserve accepted digest):** HTMX 2.x dispatches `htmx:abort` directly on the `hx-sync` target (`#department-workspace`) with `bubbles: false` *before* `htmx:beforeRequest` of the replacing navigation, so bubble-phase listeners miss it and `htmx:afterRequest` (`status: 0`) runs while `info.generation === dw.generation`; listen in capture phase (`true`) and track aborted XHRs to distinguish `hx-sync:replace` aborts from network failures (`src/adapters/http/pages/department_workspace/workspace.js`).
+- **Resources:** Zero active subagents or background tasks; all temporary PostgreSQL test databases and fixture directories cleaned up.
+- **Authorizations:** No commit, push, or deploy authorization granted.
+- **Next action:** User review and commit (recommend `/compact` before starting another phase or plan).

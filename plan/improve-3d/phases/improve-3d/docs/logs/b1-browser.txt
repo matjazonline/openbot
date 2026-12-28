@@ -1,0 +1,34 @@
+✔ building_view_csp_models_navigation_lift_selection_and_refresh (7965.10975ms)
+✔ building_view_unreadable_desk_and_webgl_fallback (808.056208ms)
+✔ building_view_webgl_reduced_motion_unreadable_3d_pick_and_storey_open_work (2580.816042ms)
+✔ building_view_live_sse_desk_and_floor_events_cap_and_recovery (11353.72675ms)
+(node:23019) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/mac02/dev/openbot/assets/building/building-view.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/mac02/dev/openbot/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ building_view_reduced_motion_freezes_figure_positions_and_flashes_errand (1227.492584ms)
+✔ building_structure_key_matches_the_server_byte_for_byte (28.702208ms)
+✔ building_view_live_stream_keeps_its_work_against_an_older_page (2612.309333ms)
+✔ building_view_adopts_a_page_before_the_first_frame_then_the_frame_wins (1814.532792ms)
+✔ building_view_adopts_the_page_after_a_stream_error (1948.609083ms)
+✔ building_view_adopts_another_floor_while_live_and_moves_the_stream (1914.353083ms)
+✔ building_view_has_no_poll_and_the_map_still_polls (977.319292ms)
+✔ building_view_structure_change_rebuilds_and_refreshes_the_region_once (924.328834ms)
+✔ building_view_structure_refresh_waits_for_a_navigation (2678.247333ms)
+✔ building_view_reconnects_a_closed_stream_with_backoff (13912.301167ms)
+✔ building_view_work_only_floor_event_applies_in_place (2584.153958ms)
+✔ building_view_disagreeing_page_and_stream_settle_once_when_the_stream_is_newer (1114.9825ms)
+✔ building_view_disagreeing_page_and_stream_settle_once_when_the_page_is_newer (1117.157666ms)
+✔ building_view_closed_stream_refreshes_once_and_shows_lost_access (8430.05475ms)
+✔ building_view_webgl_recovery_and_incremental_model_loading (3305.221125ms)
+✔ building_view_fit_resize_wheel_pinch_and_tower_hysteresis (1580.362667ms)
+✔ building_view_tower_bounds_draw_calls_and_coalesces_updates (3666.271417ms)
+✔ building_view_wanderer_pick_and_recall_on_work (2391.251416ms)
+ℹ tests 22
+ℹ suites 0
+ℹ pass 22
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 75233.627209

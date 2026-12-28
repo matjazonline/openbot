@@ -158,6 +158,14 @@ pub struct BuildingOpenWork {
     pub errand_origins: Vec<BuildingErrandOriginRow>,
 }
 
+/// Internally consistent work snapshot for one open floor plus summary floor/building counts
+/// (`plan/improve-3d` Item 7).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BuildingWorkSnapshot {
+    pub floor_work: BuildingOpenWork,
+    pub counts: OpenWorkCounts,
+}
+
 #[async_trait]
 pub trait BuildingReads: Send + Sync {
     /// Seats, agents and people per floor and for the building, one row per floor plus one.
@@ -177,18 +185,13 @@ pub trait BuildingReads: Send + Sync {
         people_limit: usize,
     ) -> AppResult<BuildingFloorDetails>;
 
-    /// Per-desk open work, active seats and same-floor errand origins for one floor's inspectable
-    /// desks.
-    async fn building_open_work(
+    /// Read one internally consistent work snapshot: per-desk open work, active seats, and
+    /// same-floor errand origins for `open_floor_desks`, alongside per-floor and building counts
+    /// over `summary_placements`, from a single database snapshot.
+    async fn building_work_snapshot(
         &self,
         company: CompanyId,
-        floor_desks: &[Uuid],
-    ) -> AppResult<BuildingOpenWork>;
-
-    /// Open runs and working agents per floor and for the building over inspectable desks.
-    async fn building_open_work_by_floor(
-        &self,
-        company: CompanyId,
-        placements: &[DeskPlacement],
-    ) -> AppResult<OpenWorkCounts>;
+        open_floor_desks: &[Uuid],
+        summary_placements: &[DeskPlacement],
+    ) -> AppResult<BuildingWorkSnapshot>;
 }

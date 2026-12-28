@@ -1,10 +1,24 @@
-// Building view Scene Kit (`plan/building-3d/02A.2`): the single place for models, geometry,
-// Chrysler-inspired Art Deco architecture, light/dark palettes, lighting, and figure poses.
-// Revising the visual look changes this module alone.
+// Building view Scene Kit (`plan/building-3d/02A.2`, `plan/improve-3d` Items 1, 3, 5, 6):
+// the single place for models, geometry, Art Deco architecture, light/dark palettes, lighting,
+// and figure poses. Elevations and footprints come from `./layout.js`.
 import * as THREE from './three-0.170.0.module.min.js';
 import { GLTFLoader } from './GLTFLoader-0.170.0.js';
 import * as SkeletonUtils from './SkeletonUtils-0.170.0.js';
 
+const {
+  FLOOR_DIMS,
+  ELEVATIONS,
+  DESK_HIT_SIZE,
+  EAST_WING_AMENITIES,
+  officeArchitecture,
+  deskCoords,
+  seatCoords,
+  officePropPlacements,
+  officeLeadCoords,
+  officePersonCoords,
+} = await import(`./layout.js${new URL(import.meta.url).search}`);
+
+export { FLOOR_DIMS, ELEVATIONS };
 export const MODEL_BASE = '/assets/building/models/';
 export const MOVING_FIGURE_LIMIT = 40;
 
@@ -45,15 +59,18 @@ export const SCENE_MODELS = Object.freeze({
   cloud: 'towering-cloud-2e00f1.glb',
 });
 
-export const FLOOR_DIMS = Object.freeze({
-  width: 26,
-  depth: 15,
-  officeWidth: 5.5,
-  hallMinZ: 6.5,
-  hallMaxZ: 8.5,
-  wallHeight: 2.3,
-  lowWallHeight: 0.78,
-  storeyHeight: 2.4,
+// Simple visible fallback silhouettes for essential models while loading or on fetch failure.
+const SUBSTITUTE_SHAPES = Object.freeze({
+  desk: { w: 1.5, d: 0.85, h: 0.74, color: '#9a8b7a' },
+  chair: { w: 0.45, d: 0.45, h: 0.8, color: '#5c6678' },
+  robot: { w: 0.42, d: 0.42, h: 1.35, color: '#6b9bd2' },
+  staffA: { w: 0.4, d: 0.4, h: 1.55, color: '#7a8a9e' },
+  staffB: { w: 0.4, d: 0.4, h: 1.35, color: '#7a8a9e' },
+  staffC: { w: 0.4, d: 0.4, h: 1.55, color: '#7a8a9e' },
+  courier: { w: 0.4, d: 0.4, h: 1.55, color: '#b48a56' },
+  cleaner: { w: 0.4, d: 0.4, h: 1.55, color: '#6ca69e' },
+  builder: { w: 0.4, d: 0.4, h: 1.55, color: '#d49a44' },
+  lift: { w: 1.2, d: 0.16, h: 2.0, color: '#8e8474' },
 });
 
 export const PALETTES = Object.freeze({
@@ -160,13 +177,47 @@ export function loadModel(key) {
   return modelCache.get(key);
 }
 
-export async function preloadModels(keys = Object.keys(SCENE_MODELS)) {
-  const results = await Promise.allSettled(keys.map(k => loadModel(k)));
-  const loaded = [];
-  for (let i = 0; i < keys.length; i++) {
-    if (results[i].status === 'fulfilled') loaded.push(keys[i]);
-  }
-  return loaded;
+/**
+ * Start loading all requested models and notify `onProgress` as each resolves or fails.
+ */
+export function preloadModels(keys = Object.keys(SCENE_MODELS), onProgress = null) {
+  const loaded = new Set();
+  const failed = new Set();
+  const total = keys.length;
+  const report = () => {
+    if (!onProgress) return;
+    onProgress({
+      static: loaded.has('desk'),
+      rigged: loaded.has('robot'),
+      count: loaded.size,
+      failed: failed.size,
+      settled: loaded.size + failed.size,
+      total,
+    });
+  };
+  const promises = keys.map(key =>
+    loadModel(key).then(
+      () => {
+        loaded.add(key);
+        report();
+        return { key, ok: true };
+      },
+      () => {
+        failed.add(key);
+        report();
+        return { key, ok: false };
+      }
+    )
+  );
+  return Promise.all(promises).then(() => ({
+    loaded: [...loaded],
+    failed: [...failed],
+    static: loaded.has('desk'),
+    rigged: loaded.has('robot'),
+    count: loaded.size,
+    settled: loaded.size + failed.size,
+    total,
+  }));
 }
 
 function mixHex(a, b, t) {
@@ -182,7 +233,7 @@ function storeyLitCount(openWork, offices, workingAgents = null, agents = 0) {
   return Math.min(8, Math.max(1, Math.ceil((Math.min(openWork, scale) / scale) * 8)));
 }
 
-export function createSceneKit(themeName = 'dark', { onRenderNeeded } = {}) {
+export function createSceneKit(themeName = 'dark', { onRenderNeeded, loadModels = true } = {}) {
   const scene = new THREE.Scene();
   const boxGeom = new THREE.BoxGeometry(1, 1, 1);
   const orbGeom = new THREE.IcosahedronGeometry(0.16, 1);
@@ -270,7 +321,7 @@ export function createSceneKit(themeName = 'dark', { onRenderNeeded } = {}) {
   function setTheme(name) {
     palette = PALETTES[name] || PALETTES.dark;
     scene.background = new THREE.Color(palette.sky);
-    scene.fog = new THREE.Fog(palette.fog, 55, 130);
+    scene.fog = new THREE.Fog(palette.fog, 55, 160);
     ambient.color.set(palette.ambient);
     ambient.intensity = palette.ambientIntensity;
     sun.color.set(palette.sun);
@@ -285,34 +336,67 @@ export function createSceneKit(themeName = 'dark', { onRenderNeeded } = {}) {
     mesh.scale.set(w, h, d);
     mesh.position.set(x + w / 2, y + h / 2, z + d / 2);
     if (opts.userData) mesh.userData = opts.userData;
+    if (opts.name) mesh.name = opts.name;
     parent.add(mesh);
     return mesh;
   }
 
+  function attachSubstitute(holder, key, opts) {
+    const shape = SUBSTITUTE_SHAPES[key];
+    if (!shape) return null;
+    const color = opts.tint || shape.color;
+    const mesh = new THREE.Mesh(boxGeom, mat(color, { rough: 0.78 }));
+    mesh.scale.set(shape.w, shape.h, shape.d);
+    mesh.position.set(0, shape.h * 0.5, 0);
+    mesh.userData = { ...(opts.userData || {}), isSubstitute: true, modelKey: key };
+    holder.add(mesh);
+    return mesh;
+  }
+
+  function removeSubstitutes(holder) {
+    for (let i = holder.children.length - 1; i >= 0; i--) {
+      if (holder.children[i].userData?.isSubstitute) {
+        holder.remove(holder.children[i]);
+      }
+    }
+  }
+
   function placeModel(parent, key, x, z, y = 0, rot = 0, opts = {}) {
-    const resolved = resolvedModels.get(key);
-    const promise = modelCache.get(key);
-    if (!resolved && !promise) return null;
+    if (!SCENE_MODELS[key]) return null;
     const holder = new THREE.Group();
     holder.position.set(x, y, z);
     holder.rotation.y = rot;
     if (opts.scale) holder.scale.setScalar(opts.scale);
-    if (opts.userData) holder.userData = opts.userData;
+    holder.userData = { ...(opts.userData || {}), modelKey: key };
     parent.add(holder);
 
+    if (!loadModels) {
+      return holder;
+    }
+
     const attachGltf = gltf => {
+      removeSubstitutes(holder);
       const rigged = gltf.animations && gltf.animations.length > 0;
       const obj = rigged ? SkeletonUtils.clone(gltf.scene) : gltf.scene.clone(true);
       obj.traverse(node => {
         if (node.isMesh) {
-          node.frustumCulled = false;
+          // Restore frustum culling for static clones; skinned meshes keep frustumCulled = false
+          // because bone deformation can move animated vertices beyond their bind-pose sphere.
+          if (node.isSkinnedMesh) {
+            node.frustumCulled = false;
+          } else {
+            node.frustumCulled = true;
+            if (!node.geometry.boundingSphere) node.geometry.computeBoundingSphere();
+          }
           if (opts.tint && node.material) {
             node.material = tintedMaterial(node.material, opts.tint);
           }
-          if (opts.userData) node.userData = opts.userData;
+          if (opts.userData) node.userData = { ...opts.userData };
         }
       });
       holder.add(obj);
+      holder.userData.modelAttached = true;
+      holder.userData.modelFailed = false;
       if (opts.carryBox) {
         placeModel(holder, 'box', 0, 0.36, 0.96, 0, { scale: 0.42 });
       }
@@ -327,52 +411,50 @@ export function createSceneKit(themeName = 'dark', { onRenderNeeded } = {}) {
           holder.userData.mixer = mixer;
           holder.userData.clips = gltf.animations;
           holder.userData.action = action;
+          if (holder.userData.pendingPose && holder.userData.pendingPose !== opts.pose) {
+            setActorPose(holder, holder.userData.pendingPose);
+          }
         }
       }
       if (opts.onReady) opts.onReady(holder, obj, rigged);
       onRenderNeeded?.();
     };
 
+    const resolved = resolvedModels.get(key);
     if (resolved) {
       attachGltf(resolved);
     } else {
+      attachSubstitute(holder, key, opts);
       const gen = buildGen;
+      const promise = loadModel(key);
       promise.then(
         gltf => {
           if (disposed || gen !== buildGen || !holder.parent) return;
           attachGltf(gltf);
         },
-        () => {}
+        () => {
+          if (disposed || gen !== buildGen || !holder.parent) return;
+          holder.userData.modelFailed = true;
+          // Visible substitute remains attached when an essential model fails to load.
+          onRenderNeeded?.();
+        }
       );
     }
 
     return holder;
   }
 
-  function officeOrigin(unit) {
-    const { width, depth, officeWidth, hallMinZ, hallMaxZ } = FLOOR_DIMS;
-    if (unit.side === 'lobby') {
-      return { x: 0, z: 0, w: width - 4, d: depth };
-    }
-    const x = (unit.slot % 4) * officeWidth;
-    if (unit.side === 'north') {
-      return { x, z: 0, w: officeWidth, d: hallMinZ };
-    }
-    return { x, z: hallMaxZ, w: officeWidth, d: depth - hallMaxZ };
-  }
-
-  function deskCoords(origin, deskSlot, isLobby) {
-    const cols = isLobby ? 3 : 2;
-    const col = deskSlot % cols;
-    const row = Math.floor(deskSlot / cols);
-    const padX = isLobby ? 3.2 : 1.05;
-    const stepX = isLobby ? 5.2 : 2.25;
-    const padZ = isLobby ? 2.4 : 1.35;
-    const stepZ = isLobby ? 3.8 : 1.65;
-    return {
-      x: origin.x + padX + col * stepX,
-      z: origin.z + padZ + row * stepZ,
-    };
+  function setActorPose(holder, poseName) {
+    if (!holder) return;
+    holder.userData.pendingPose = poseName;
+    if (!holder.userData?.mixer || !holder.userData.clips) return;
+    const clip = holder.userData.clips.find(a => a.name === poseName) || holder.userData.clips[0];
+    if (!clip) return;
+    if (holder.userData.action?.getClip?.() === clip) return;
+    holder.userData.action?.stop();
+    const action = holder.userData.mixer.clipAction(clip);
+    action.reset().play();
+    holder.userData.action = action;
   }
 
   function createDeskWorkDecor(parent, x, z) {
@@ -416,7 +498,7 @@ export function createSceneKit(themeName = 'dark', { onRenderNeeded } = {}) {
       ringGeom,
       mat(STATUS_COLORS.working, { e: STATUS_COLORS.working, ei: 2.0, rough: 0.2 })
     );
-    errandMark.position.set(0, 0.06, 0);
+    errandMark.position.set(0, ELEVATIONS.errandMarkY, 0);
     errandMark.visible = false;
     group.add(errandMark);
 
@@ -443,7 +525,21 @@ export function createSceneKit(themeName = 'dark', { onRenderNeeded } = {}) {
 
   function buildBuilding(doc, currentSelection = {}) {
     clearWorldRoot();
-    const { width, depth, officeWidth, hallMinZ, hallMaxZ, wallHeight, lowWallHeight, storeyHeight } = FLOOR_DIMS;
+    const {
+      width,
+      depth,
+      hallMinZ,
+      hallMaxZ,
+      wallHeight,
+      lowWallHeight,
+      storeyHeight,
+      slabThickness,
+      slabOverhang,
+      trimWidth,
+      wallThickness,
+      lowWallThickness,
+      eastWingMinX,
+    } = FLOOR_DIMS;
     const cx = width / 2;
     const cz = depth / 2;
     const openIndex = doc.floor.index;
@@ -462,22 +558,24 @@ export function createSceneKit(themeName = 'dark', { onRenderNeeded } = {}) {
     const seatsByDeskAgent = new Map();
     const storeyLights = new Map();
 
-    // Floating island foundation under ground floor
-    addBox(root, -4.5, -3.5, -2.6, width + 9, depth + 7, 1.9, palette.islandRock);
-    addBox(root, -4.8, -3.8, -0.7, width + 9.6, depth + 7.6, 0.7, palette.islandGrass);
-    placeModel(root, 'oak', -2.6, -1.8, 0, 0.4, { scale: 0.5 });
-    placeModel(root, 'oak', width + 2.4, depth + 1.5, 0, 1.8, { scale: 0.48 });
-    placeModel(root, 'rock', -3.0, depth + 1.2, 0, 0.9, { scale: 0.9 });
+    // Floating island foundation strictly below the lobby slab underside (y <= -0.46).
+    addBox(root, -4.5, -3.5, ELEVATIONS.islandRockBottom, width + 9, depth + 7, ELEVATIONS.islandRockHeight, palette.islandRock, { name: 'island-rock' });
+    addBox(root, -4.8, -3.8, ELEVATIONS.islandGrassBottom, width + 9.6, depth + 7.6, ELEVATIONS.islandGrassHeight, palette.islandGrass, { name: 'island-grass' });
+    placeModel(root, 'oak', -2.6, -1.8, ELEVATIONS.islandTop, 0.4, { scale: 0.5 });
+    placeModel(root, 'oak', width + 2.4, depth + 1.5, ELEVATIONS.islandTop, 1.8, { scale: 0.48 });
+    placeModel(root, 'rock', -3.0, depth + 1.2, ELEVATIONS.islandTop, 0.9, { scale: 0.9 });
     placeModel(root, 'cloud', -8, -7, baseY + 11, 0.2, { scale: 1.2 });
     placeModel(root, 'cloud', width + 7, -6, baseY + 13, 1.1, { scale: 1.0 });
 
     const windowMatLit = () => mat(palette.winLit, { e: palette.winLit, ei: 0.9, rough: 0.2 });
     const windowMatDark = () => mat(palette.winDark, { rough: 0.25, metal: 0.2 });
 
-    function buildStorey(parent, fl) {
+    function buildStorey(parent, fl, heightOverride = storeyHeight) {
       const y0 = fl.index * storeyHeight;
-      addBox(parent, -0.35, -0.35, y0, width + 0.7, depth + 0.7, storeyHeight - 0.12, palette.limestone);
-      addBox(parent, -0.38, -0.38, y0 + storeyHeight - 0.12, width + 0.76, depth + 0.76, 0.12, palette.brass, { rough: 0.3, metal: 0.55 });
+      const corniceH = ELEVATIONS.storeyCorniceHeight;
+      const bodyH = Math.max(0.2, heightOverride - corniceH);
+      addBox(parent, -slabOverhang, -slabOverhang, y0, width + slabOverhang * 2, depth + slabOverhang * 2, bodyH, palette.limestone, { name: `storey-${fl.index}-body` });
+      addBox(parent, -slabOverhang - trimWidth, -slabOverhang - trimWidth, y0 + bodyH, width + (slabOverhang + trimWidth) * 2, depth + (slabOverhang + trimWidth) * 2, corniceH, palette.brass, { rough: 0.3, metal: 0.55, name: `storey-${fl.index}-cornice` });
       const litCount = storeyLitCount(fl.open_work, fl.offices, fl.working_agents, fl.agents);
       const windows = [];
       for (let w = 0; w < 8; w++) {
@@ -485,7 +583,7 @@ export function createSceneKit(themeName = 'dark', { onRenderNeeded } = {}) {
         const win = addBox(
           parent,
           1.2 + w * 3.0,
-          depth + 0.36,
+          depth + slabOverhang + 0.01,
           y0 + 0.55,
           1.8,
           0.06,
@@ -498,60 +596,83 @@ export function createSceneKit(themeName = 'dark', { onRenderNeeded } = {}) {
       storeyLights.set(fl.index, { windows, offices: fl.offices, agents: fl.agents, litCount });
     }
 
-    // Lower storeys (0 .. openIndex - 1) stay visible as plain storeys below the open floor.
-    // The open-floor facade + upper storeys (> openIndex) + Art Deco crown live in
-    // `upperStoreysGroup`, which shows in Far ("Tower") zoom and hides in Middle/Near cutaway.
+    // Lower storeys (0 .. openIndex - 1) stay visible below the open floor. The storey directly
+    // beneath the open floor ends cleanly at the slab underside (`baseY - slabThickness`) so its
+    // cap never competes with the open floor slab; a collar in `upperStoreysGroup` fills that
+    // band only when Tower mode hides `floorGroup`.
     const upperStoreysGroup = new THREE.Group();
     upperStoreysGroup.visible = false;
     root.add(upperStoreysGroup);
 
     for (const fl of doc.building.floors) {
       if (fl.index < openIndex) {
-        buildStorey(root, fl);
+        const h = fl.index === openIndex - 1 ? storeyHeight - slabThickness : storeyHeight;
+        buildStorey(root, fl, h);
       } else {
-        buildStorey(upperStoreysGroup, fl);
+        buildStorey(upperStoreysGroup, fl, storeyHeight);
       }
+    }
+    if (openIndex > 0) {
+      const collarY = baseY - slabThickness;
+      const corniceH = ELEVATIONS.storeyCorniceHeight;
+      addBox(upperStoreysGroup, -slabOverhang, -slabOverhang, collarY, width + slabOverhang * 2, depth + slabOverhang * 2, slabThickness - corniceH, palette.limestone, { name: 'tower-open-floor-collar' });
+      addBox(upperStoreysGroup, -slabOverhang - trimWidth, -slabOverhang - trimWidth, baseY - corniceH, width + (slabOverhang + trimWidth) * 2, depth + (slabOverhang + trimWidth) * 2, corniceH, palette.brass, { rough: 0.3, metal: 0.55, name: 'tower-open-floor-collar-cornice' });
     }
     const crownY = doc.building.floors.length * storeyHeight;
     addBox(upperStoreysGroup, 1.5, 1.2, crownY, width - 3, depth - 2.4, 0.9, palette.limestone);
     addBox(upperStoreysGroup, 4.5, 2.8, crownY + 0.9, width - 9, depth - 5.6, 1.1, palette.brass, { rough: 0.3, metal: 0.55 });
     addBox(upperStoreysGroup, cx - 0.35, cz - 0.35, crownY + 2.0, 0.7, 0.7, 2.8, palette.brass, { rough: 0.25, metal: 0.65 });
 
-    // Open floor slab + Art Deco brass perimeter trim + central terrazzo hallway
+    // Open floor interior (`floorGroup`) — hidden in Tower mode to bound GPU draw calls.
     const floorGroup = new THREE.Group();
     floorGroup.position.set(0, baseY, 0);
     root.add(floorGroup);
 
-    addBox(floorGroup, -0.35, -0.35, -0.45, width + 0.7, depth + 0.7, 0.45, palette.slab);
-    addBox(floorGroup, -0.38, -0.38, -0.08, width + 0.76, depth + 0.76, 0.08, palette.brass, { rough: 0.3, metal: 0.55 });
+    // Single exposed floor slab (top face at y = 0; scale 26.7 x 0.45 x 15.7).
+    addBox(
+      floorGroup,
+      -slabOverhang,
+      -slabOverhang,
+      ELEVATIONS.slabBottom,
+      width + slabOverhang * 2,
+      depth + slabOverhang * 2,
+      ELEVATIONS.slabHeight,
+      palette.slab,
+      { name: 'open-floor-slab' }
+    );
 
-    // Back perimeter walls (North & West) with Art Deco bronze & brass caps
-    addBox(floorGroup, -0.15, -0.15, 0, width + 0.3, 0.15, wallHeight, palette.wall);
-    addBox(floorGroup, -0.15, -0.15, wallHeight, width + 0.3, 0.17, 0.08, palette.brass, { rough: 0.3, metal: 0.55 });
-    addBox(floorGroup, -0.15, 0, 0, 0.15, depth, wallHeight, palette.wall);
-    addBox(floorGroup, -0.15, 0, wallHeight, 0.17, depth, 0.08, palette.brass, { rough: 0.3, metal: 0.55 });
+    // Non-overlapping Art Deco brass perimeter border: four edge strips outside the slab footprint.
+    const trimOpts = { rough: 0.3, metal: 0.55 };
+    const outerMin = -slabOverhang - trimWidth;
+    const outerW = width + (slabOverhang + trimWidth) * 2;
+    const innerD = depth + slabOverhang * 2;
+    addBox(floorGroup, outerMin, outerMin, ELEVATIONS.trimBottom, outerW, trimWidth, ELEVATIONS.trimHeight, palette.brass, { ...trimOpts, name: 'slab-trim-north' });
+    addBox(floorGroup, outerMin, depth + slabOverhang, ELEVATIONS.trimBottom, outerW, trimWidth, ELEVATIONS.trimHeight, palette.brass, { ...trimOpts, name: 'slab-trim-south' });
+    addBox(floorGroup, outerMin, -slabOverhang, ELEVATIONS.trimBottom, trimWidth, innerD, ELEVATIONS.trimHeight, palette.brass, { ...trimOpts, name: 'slab-trim-west' });
+    addBox(floorGroup, width + slabOverhang, -slabOverhang, ELEVATIONS.trimBottom, trimWidth, innerD, ELEVATIONS.trimHeight, palette.brass, { ...trimOpts, name: 'slab-trim-east' });
 
-    // Hallway & lounge (East end: x = 22..26)
+    // Back perimeter walls (North & West) with exact non-overlapping brass caps.
+    addBox(floorGroup, -wallThickness, -wallThickness, 0, width + wallThickness * 2, wallThickness, wallHeight, palette.wall, { name: 'wall-north' });
+    addBox(floorGroup, -wallThickness, -wallThickness, wallHeight, width + wallThickness * 2, wallThickness, ELEVATIONS.wallCapHeight, palette.brass, { ...trimOpts, name: 'wall-north-cap' });
+    addBox(floorGroup, -wallThickness, 0, 0, wallThickness, depth, wallHeight, palette.wall, { name: 'wall-west' });
+    addBox(floorGroup, -wallThickness, 0, wallHeight, wallThickness, depth, ELEVATIONS.wallCapHeight, palette.brass, { ...trimOpts, name: 'wall-west-cap' });
+
+    // Hallway & east lift/lounge wing (strictly disjoint footprints on y = 0..0.02).
     if (doc.floor.kind === 'offices') {
-      addBox(floorGroup, 0, hallMinZ, 0, width, hallMaxZ - hallMinZ, 0.02, palette.hallway);
-      addBox(floorGroup, 0.5, hallMinZ + 0.42, 0.02, 21.2, 1.16, 0.01, palette.hallBorder);
-      addBox(floorGroup, 0.8, hallMinZ + 0.94, 0.03, 20.6, 0.12, 0.01, palette.brass, { rough: 0.3, metal: 0.55 });
+      addBox(floorGroup, 0, hallMinZ, ELEVATIONS.hallwayBottom, width, hallMaxZ - hallMinZ, ELEVATIONS.hallwayHeight, palette.hallway, { name: 'hallway-floor' });
+      addBox(floorGroup, 0.5, hallMinZ + 0.42, ELEVATIONS.hallBorderBottom, 21.2, 1.16, ELEVATIONS.hallBorderHeight, palette.hallBorder, { name: 'hallway-border' });
+      addBox(floorGroup, 0.8, hallMinZ + 0.94, ELEVATIONS.hallInlayBottom, 20.6, 0.12, ELEVATIONS.hallInlayHeight, palette.brass, { ...trimOpts, name: 'hallway-inlay' });
     }
-    // Lift bank & lounge at east end (x = 22..26)
-    addBox(floorGroup, 22, 0, 0, width - 22, hallMinZ, 0.02, mixHex(palette.wall, palette.brass, 0.15));
-    addBox(floorGroup, 22, hallMaxZ, 0, width - 22, depth - hallMaxZ, 0.02, mixHex(palette.wall, palette.hallBorder, 0.12));
-    placeModel(floorGroup, 'lift', 23.0, 0.8, 0, 0);
-    placeModel(floorGroup, 'lift', 24.7, 0.8, 0, 0);
-    placeModel(floorGroup, 'totem', 22.5, hallMinZ - 0.8, 0, 0);
-    placeModel(floorGroup, 'sofa', 23.8, hallMaxZ + 1.4, 0, Math.PI);
-    placeModel(floorGroup, 'coffeetable', 23.8, hallMaxZ + 2.8, 0, 0);
-    placeModel(floorGroup, 'teapoint', 24.5, hallMaxZ + 4.8, 0, -Math.PI / 2);
-    placeModel(floorGroup, 'lamp', 22.6, hallMaxZ + 4.9, 0, 0);
+    addBox(floorGroup, eastWingMinX, 0, ELEVATIONS.eastWingBottom, width - eastWingMinX, hallMinZ, ELEVATIONS.eastWingHeight, mixHex(palette.wall, palette.brass, 0.15), { name: 'east-lift-floor' });
+    addBox(floorGroup, eastWingMinX, hallMaxZ, ELEVATIONS.eastWingBottom, width - eastWingMinX, depth - hallMaxZ, ELEVATIONS.eastWingHeight, mixHex(palette.wall, palette.hallBorder, 0.12), { name: 'east-lounge-floor' });
+    for (const amenity of EAST_WING_AMENITIES) {
+      placeModel(floorGroup, amenity.key, amenity.x, amenity.z, amenity.y, amenity.rot);
+    }
 
     // Offices / lobby units
     for (const unit of doc.floor.units) {
-      const origin = officeOrigin(unit);
-      const isLobby = unit.side === 'lobby';
+      const arch = officeArchitecture(unit);
+      const { origin, isLobby, tile, door, divider } = arch;
       const accent = departmentColor(unit.top_level_id);
       const floorTint = unit.archived
         ? palette.archivedFloor
@@ -559,73 +680,47 @@ export function createSceneKit(themeName = 'dark', { onRenderNeeded } = {}) {
 
       const floorMesh = addBox(
         floorGroup,
-        origin.x + 0.04,
-        origin.z + 0.04,
-        0.01,
-        origin.w - 0.08,
-        origin.d - 0.08,
-        0.02,
+        tile.x,
+        tile.z,
+        ELEVATIONS.officeTileBottom,
+        tile.w,
+        tile.d,
+        ELEVATIONS.officeTileHeight,
         floorTint,
-        { userData: { kind: 'office', departmentId: unit.id } }
+        { userData: { kind: 'office', departmentId: unit.id }, name: `office-tile-${unit.id}` }
       );
       pickables.push(floorMesh);
 
-      // Office selection highlight outline
+      // Office selection highlight outline (strictly above floor tile)
       const selHighlight = addBox(
         floorGroup,
-        origin.x + 0.06,
-        origin.z + 0.06,
-        0.035,
-        origin.w - 0.12,
-        origin.d - 0.12,
-        0.03,
+        tile.x + 0.02,
+        tile.z + 0.02,
+        ELEVATIONS.officeHighlightBottom,
+        tile.w - 0.04,
+        tile.d - 0.04,
+        ELEVATIONS.officeHighlightHeight,
         palette.selectHighlight,
-        { e: palette.selectHighlight, ei: 0.8, op: 0.25 }
+        { e: palette.selectHighlight, ei: 0.8, op: 0.25, name: `office-highlight-${unit.id}` }
       );
       selHighlight.visible = false;
 
-      // Low partition wall along hallway with doorway gap in the middle (for non-lobby offices)
+      // Low partition wall along hallway with doorway gap + non-overlapping brass sill + divider.
       if (!isLobby) {
-        const wallZ = unit.side === 'north' ? hallMinZ - 0.12 : hallMaxZ;
-        const doorLeft = origin.x + origin.w * 0.5 - 0.65;
-        const doorRight = origin.x + origin.w * 0.5 + 0.65;
-        addBox(floorGroup, origin.x, wallZ, 0, doorLeft - origin.x, 0.12, lowWallHeight, palette.lowWall);
-        addBox(floorGroup, doorRight, wallZ, 0, origin.x + origin.w - doorRight, 0.12, lowWallHeight, palette.lowWall);
-        addBox(floorGroup, doorLeft, wallZ, 0.02, doorRight - doorLeft, 0.12, 0.015, palette.brass, { rough: 0.3, metal: 0.55 });
-        // Side divider wall
-        addBox(floorGroup, origin.x + origin.w - 0.08, origin.z, 0, 0.08, origin.d, lowWallHeight + 0.4, palette.lowWall);
+        addBox(floorGroup, origin.x, door.wallZ, 0, door.left - origin.x, lowWallThickness, lowWallHeight, palette.lowWall, { name: `office-wall-left-${unit.id}` });
+        addBox(floorGroup, door.right, door.wallZ, 0, origin.x + origin.w - door.right, lowWallThickness, lowWallHeight, palette.lowWall, { name: `office-wall-right-${unit.id}` });
+        addBox(floorGroup, door.left, door.wallZ, ELEVATIONS.doorSillBottom, door.right - door.left, lowWallThickness, ELEVATIONS.doorSillHeight, palette.brass, { ...trimOpts, name: `office-sill-${unit.id}` });
+        addBox(floorGroup, divider.x, divider.z, 0, divider.w, divider.d, lowWallHeight + 0.4, palette.lowWall, { name: `office-divider-${unit.id}` });
       }
 
-      // Deterministic decorations (`01A.7`)
-      const plantKey = unit.decoration?.plant === 'fern'
-        ? 'shrub'
-        : unit.decoration?.plant === 'monstera'
-          ? 'planter'
-          : 'plant';
-      placeModel(floorGroup, plantKey, origin.x + 0.55, origin.z + 0.55, 0, 0.5, { scale: plantKey === 'shrub' ? 0.65 : 0.9 });
-
-      const artKey = unit.decoration?.artwork === 'botanical'
-        ? 'whiteboard'
-        : unit.decoration?.artwork === 'abstract'
-          ? 'easel'
-          : 'art';
-      placeModel(floorGroup, artKey, origin.x + origin.w - 0.85, origin.z + 0.3, artKey === 'art' ? 1.15 : 0, 0, { scale: 0.95 });
-
-      // Unit resource props (`01B.5`)
-      if (unit.props?.knowledge) {
-        placeModel(floorGroup, 'bookcase', origin.x + 0.35, origin.z + 2.0, 0, Math.PI / 2, { scale: 0.85 });
-      }
-      if (unit.props?.connections) {
-        placeModel(floorGroup, 'rack', origin.x + 0.4, origin.z + 3.4, 0, Math.PI / 2, { scale: 1.0 });
-      }
-      if (unit.props?.skills) {
-        placeModel(floorGroup, 'cabinet', origin.x + 0.35, origin.z + 4.6, 0, Math.PI / 2, { scale: 0.85 });
+      // Deterministic decorations and resource props from shared layout helper.
+      for (const prop of officePropPlacements(unit)) {
+        placeModel(floorGroup, prop.key, prop.x, prop.z, prop.y, prop.rot, { scale: prop.scale });
       }
 
       // Lead standing at head position
       if (unit.lead) {
-        const lx = origin.x + origin.w * 0.5;
-        const lz = unit.side === 'south' ? origin.z + origin.d - 0.9 : origin.z + 0.85;
+        const { x: lx, z: lz } = officeLeadCoords(unit);
         if (unit.lead.kind === 'agent') {
           placeModel(floorGroup, 'robot', lx, lz, 0, 0.2, {
             tint: mixHex(accent, '#ffffff', 0.45),
@@ -638,11 +733,10 @@ export function createSceneKit(themeName = 'dark', { onRenderNeeded } = {}) {
         }
       }
 
-      // Standing company people (never walk the hallway — decision 3)
+      // Standing company people (never walk the hallway)
       const staffModels = ['staffA', 'staffB', 'staffC'];
       (unit.people || []).forEach((person, pIdx) => {
-        const px = origin.x + 1.0 + (pIdx % 3) * 1.4;
-        const pz = origin.z + origin.d - 1.1 - Math.floor(pIdx / 3) * 0.9;
+        const { x: px, z: pz } = officePersonCoords(unit, pIdx);
         placeModel(floorGroup, staffModels[pIdx % staffModels.length], px, pz, 0, 0.4 + pIdx * 0.3, {
           pose: 'Idle',
           phase: 0.15 * (pIdx + 1),
@@ -661,12 +755,12 @@ export function createSceneKit(themeName = 'dark', { onRenderNeeded } = {}) {
         };
         const hitBox = addBox(
           floorGroup,
-          dx - 0.85,
-          dz - 0.5,
+          dx - DESK_HIT_SIZE.width * 0.5,
+          dz - DESK_HIT_SIZE.depth * 0.5,
           0.02,
-          1.7,
-          1.0,
-          0.95,
+          DESK_HIT_SIZE.width,
+          DESK_HIT_SIZE.depth,
+          DESK_HIT_SIZE.height,
           accent,
           { hitBox: true, userData: deskUserData }
         );
@@ -677,7 +771,7 @@ export function createSceneKit(themeName = 'dark', { onRenderNeeded } = {}) {
           mat(palette.selectHighlight, { e: palette.selectHighlight, ei: 1.6, rough: 0.2 })
         );
         deskHighlight.scale.setScalar(1.9);
-        deskHighlight.position.set(dx, 0.05, dz);
+        deskHighlight.position.set(dx, ELEVATIONS.deskRingY, dz);
         deskHighlight.visible = false;
         floorGroup.add(deskHighlight);
 
@@ -687,7 +781,7 @@ export function createSceneKit(themeName = 'dark', { onRenderNeeded } = {}) {
         });
         placeModel(floorGroup, 'monitor', dx - 0.28, dz + 0.08, 0.75, Math.PI);
         placeModel(floorGroup, 'keyboard', dx + 0.18, dz - 0.08, 0.75, Math.PI);
-        placeModel(floorGroup, 'chair', dx - 0.35, dz - 0.65, 0, 0.4);
+        placeModel(floorGroup, 'chair', dx - 0.35, dz - 0.78, 0, 0.4);
         if (desk.slot % 2 === 0) {
           placeModel(floorGroup, 'mug', dx + 0.52, dz - 0.16, 0.75, 0.6, { scale: 1.3 });
         }
@@ -697,18 +791,24 @@ export function createSceneKit(themeName = 'dark', { onRenderNeeded } = {}) {
 
         const seatRefs = [];
         for (const seat of desk.seats || []) {
-          const sx = dx - 0.55 + seat.slot * 0.55;
-          const sz = dz - 0.72;
+          const { x: sx, z: sz } = seatCoords({ x: dx, z: dz }, seat.slot);
           const seatUserData = {
             kind: 'seat',
             departmentId: unit.id,
             deskId: desk.id,
             agentId: seat.agent_id,
           };
+
+          // Group robot, hit target, active orb, and selection ring together so picking and
+          // highlighting stay locked to the visible robot while wandering.
+          const actorGroup = new THREE.Group();
+          actorGroup.position.set(sx, 0, sz);
+          floorGroup.add(actorGroup);
+
           const seatHit = addBox(
-            floorGroup,
-            sx - 0.25,
-            sz - 0.25,
+            actorGroup,
+            -0.25,
+            -0.25,
             0.05,
             0.5,
             0.5,
@@ -718,7 +818,7 @@ export function createSceneKit(themeName = 'dark', { onRenderNeeded } = {}) {
           );
           pickables.push(seatHit);
 
-          const robotHolder = placeModel(floorGroup, 'robot', sx, sz, 0, 0.25, {
+          const robotHolder = placeModel(actorGroup, 'robot', 0, 0, 0, 0.25, {
             tint: mixHex(accent, '#ffffff', 0.42),
             pose: 'Idle',
             phase: 0.2 * (seat.slot + 1),
@@ -730,17 +830,17 @@ export function createSceneKit(themeName = 'dark', { onRenderNeeded } = {}) {
             orbGeom,
             mat(STATUS_COLORS.working, { e: STATUS_COLORS.working, ei: 2.2, rough: 0.2 })
           );
-          activeOrb.position.set(sx, 2.05, sz);
+          activeOrb.position.set(0, 2.05, 0);
           activeOrb.visible = seat.active === true;
-          floorGroup.add(activeOrb);
+          actorGroup.add(activeOrb);
 
           const selectRing = new THREE.Mesh(
             ringGeom,
             mat(palette.agentRing, { e: palette.agentRing, ei: 1.8, rough: 0.2 })
           );
-          selectRing.position.set(sx, 0.055, sz);
+          selectRing.position.set(0, ELEVATIONS.seatRingY, 0);
           selectRing.visible = false;
-          floorGroup.add(selectRing);
+          actorGroup.add(selectRing);
 
           const seatEntry = {
             agentId: seat.agent_id,
@@ -748,11 +848,14 @@ export function createSceneKit(themeName = 'dark', { onRenderNeeded } = {}) {
             departmentId: unit.id,
             homeX: sx,
             homeZ: sz,
-            worldPos: new THREE.Vector3(sx - cx, 0.85, sz - cz),
+            actorGroup,
             robotHolder,
             activeOrb,
             selectRing,
             active: seat.active === true,
+            getWorldPos() {
+              return new THREE.Vector3(actorGroup.position.x - cx, 0.85, actorGroup.position.z - cz);
+            },
           };
           seatRefs.push(seatEntry);
           if (!seatsByAgent.has(seat.agent_id)) seatsByAgent.set(seat.agent_id, []);
@@ -767,8 +870,8 @@ export function createSceneKit(themeName = 'dark', { onRenderNeeded } = {}) {
           x: dx,
           z: dz,
           worldPos: new THREE.Vector3(dx - cx, 0.45, dz - cz),
-          doorX: origin.x + origin.w * 0.5,
-          doorZ: isLobby ? dz : (unit.side === 'north' ? hallMinZ : hallMaxZ),
+          doorX: door.x,
+          doorZ: isLobby ? dz : door.z,
           workDecor,
           highlight: deskHighlight,
           seats: seatRefs,
@@ -779,13 +882,13 @@ export function createSceneKit(themeName = 'dark', { onRenderNeeded } = {}) {
         id: unit.id,
         origin,
         worldPos: new THREE.Vector3(origin.x + origin.w * 0.5 - cx, 0.04, origin.z + origin.d * 0.5 - cz),
-        doorX: origin.x + origin.w * 0.5,
-        doorZ: isLobby ? origin.z + origin.d * 0.5 : (unit.side === 'north' ? hallMinZ : hallMaxZ),
+        doorX: door.x,
+        doorZ: door.z,
         highlight: selHighlight,
       });
     }
 
-    // Dynamic actors layer for Batch 3 errands, idle wandering, and outside workers
+    // Dynamic actors layer for errands and outside workers
     const actorsLayer = new THREE.Group();
     floorGroup.add(actorsLayer);
 
@@ -822,10 +925,10 @@ export function createSceneKit(themeName = 'dark', { onRenderNeeded } = {}) {
 
     function setTowerMode(isFar) {
       const next = Boolean(isFar);
-      if (upperStoreysGroup.visible !== next) {
-        upperStoreysGroup.visible = next;
-        onRenderNeeded?.();
-      }
+      const changed = upperStoreysGroup.visible !== next || floorGroup.visible === next;
+      upperStoreysGroup.visible = next;
+      floorGroup.visible = !next;
+      if (changed) onRenderNeeded?.();
     }
 
     function applyStoreyOpenWork(floorIndex, openWork, workingAgents = null) {
@@ -840,17 +943,6 @@ export function createSceneKit(themeName = 'dark', { onRenderNeeded } = {}) {
       });
       onRenderNeeded?.();
       return litCount;
-    }
-
-    function setActorPose(holder, poseName) {
-      if (!holder?.userData?.mixer || !holder.userData.clips) return;
-      const clip = holder.userData.clips.find(a => a.name === poseName) || holder.userData.clips[0];
-      if (!clip) return;
-      if (holder.userData.action?.getClip?.() === clip) return;
-      holder.userData.action?.stop();
-      const action = holder.userData.mixer.clipAction(clip);
-      action.reset().play();
-      holder.userData.action = action;
     }
 
     function removeActor(holder) {
@@ -892,6 +984,7 @@ export function createSceneKit(themeName = 'dark', { onRenderNeeded } = {}) {
       activeTimers.add(timer);
     }
 
+    const crownTopY = crownY + 4.8;
     updateSelection(currentSelection);
 
     return {
@@ -905,11 +998,14 @@ export function createSceneKit(themeName = 'dark', { onRenderNeeded } = {}) {
       seatsByAgent,
       seatsByDeskAgent,
       storeyLights,
+      baseY,
+      crownTopY,
       placeModel: (key, x, z, y, rot, opts) => placeModel(actorsLayer, key, x, z, y, rot, { ...opts, mixers }),
       setActorPose,
       removeActor,
       setTowerMode,
       isUpperStoreysVisible: () => upperStoreysGroup.visible,
+      isFloorInteriorVisible: () => floorGroup.visible,
       applyStoreyOpenWork,
       storeyLitWindows,
       updateSelection,

@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "round": "IMP3D-B1-R1",
+  "artifact": "ed291f7d2596bce87afc8844c8850859b8edc87a11ddf138de07821651b6fca8",
+  "checks": [
+    {
+      "criteria": ["Item 1a", "Item 4a", "Item 4b", "Item 5a", "Item 6a"],
+      "command": "node --test scripts/tests/building-scene-geometry.test.mjs scripts/tests/building-pathfinding.test.mjs",
+      "fixture": "node-unit-in-memory",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-node-unit.txt",
+          "sha256": "212193a0b21e0ba2fcf462b0b276ec39f2a47cdcc28aeeaf5d81054e1a15211b"
+        }
+      ]
+    },
+    {
+      "criteria": ["Item 1a"],
+      "command": "python3 scripts/tests/check-runner.py",
+      "fixture": "runner-registration-unit",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-check-runner.txt",
+          "sha256": "24c114784abae1796e74e2ca879b2df5f39bf53c8cc0f712765db69c24067d9e"
+        }
+      ]
+    },
+    {
+      "criteria": ["Item 3b", "Item 6a"],
+      "command": "cargo test --locked --offline --lib building_assets",
+      "fixture": "rust-unit-offline",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-rust-assets.txt",
+          "sha256": "4e2ff7f3a11c286df0fcbe1b0981eb8f2197eba389aeaca4ca42e6ca8d680654"
+        }
+      ]
+    },
+    {
+      "criteria": ["Item 1b"],
+      "command": "node plan/improve-3d/probe-flicker.mjs && BROWSER_CHANNEL=chrome node plan/improve-3d/probe-flicker.mjs",
+      "fixture": "playwright-chromium-140-and-chrome-159",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-flicker-probe.txt",
+          "sha256": "e49e614ac75dbd6ee75ed8c61b062e706f3258f9886c16d04a20be36b3bcff09"
+        }
+      ]
+    },
+    {
+      "criteria": ["Item 1b", "Item 5a"],
+      "command": "BROWSER_CHANNEL=chrome node b1-metrics-sweep.mjs",
+      "fixture": "chrome-159-light-dark-dpr1-dpr2-and-144-seat-dense-floor",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-metrics-sweep.txt",
+          "sha256": "941bce3861c37f46038cc4e7bbdf279d5f2adde13b95876fa02fe6c95748d124"
+        }
+      ]
+    },
+    {
+      "criteria": ["Item 3a", "Item 3b", "Item 4a", "Item 4b", "Item 5a", "Item 5b", "Item 6a"],
+      "command": "node --test --test-name-pattern=building scripts/tests/departments-browser.mjs",
+      "fixture": "isolated-migrated-postgres-db-and-exported-department-fixtures",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b1-browser.txt",
+          "sha256": "6d63453fcc733920c9ee8c066b3e20152b4b7099528e92be0c03c0f9cb0378f1"
+        }
+      ]
+    }
+  ]
+}

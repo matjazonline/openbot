@@ -751,3 +751,102 @@ async fn building_floor_read_past_one_floor_of_offices_is_an_internal_error() {
         .await;
     assert!(matches!(read, Err(AppError::Internal(_))), "{read:?}");
 }
+
+/// `plan/improve-3d` Item 7: first demonstrates that running `BUILDING_OPEN_RUN_COUNTS_SQL` and
+/// `BUILDING_ACTIVE_SEATS_SQL` on separate pool queries yields a mixed snapshot when a run
+/// completes between them, then proves `building_work_snapshot` (`REPEATABLE READ READ ONLY`)
+/// returns one internally consistent committed snapshot under the exact same controlled transition.
+#[tokio::test]
+async fn building_work_snapshot_is_consistent_when_a_run_completes_between_reads() {
+    use crate::adapters::persistence::building::{
+        BUILDING_ACTIVE_SEATS_SQL, BUILDING_OPEN_RUN_COUNTS_SQL,
+    };
+    use crate::application::ports::building::{BuildingReads, DeskPlacement};
+
+    let org = Box::pin(Org::new()).await;
+    let desk = org.desk(&org.ops);
+    let (agent, _) = insert_agent(org.p().pool(), org.company, "snapshot-ops-bot").await;
+    let version = clone_version_with_agents(&org, "imp3d-snapshot-v1", &[agent]).await;
+    let binding = binding_for_version(&org, version, desk).await;
+
+    // 1. Failing baseline without a snapshot transaction: completing the run between the count
+    //    query and the active-seat query produces a working desk with no active seat.
+    let run_unisolated = seed_open_run(&org, binding, version, desk, "running", None, None).await;
+    let count_rows: Vec<(Uuid, String, Option<String>, i64)> =
+        sqlx::query_as(BUILDING_OPEN_RUN_COUNTS_SQL)
+            .bind(org.company)
+            .bind(&[desk][..])
+            .fetch_all(org.p().pool())
+            .await
+            .unwrap();
+    assert_eq!(count_rows.len(), 1);
+    assert_eq!(count_rows[0].3, 1);
+
+    sqlx::query(
+        "UPDATE workflow_runs SET state = 'cancelled', finished_at = now() \
+         WHERE company_id = $1 AND id = $2",
+    )
+    .bind(org.company)
+    .bind(run_unisolated)
+    .execute(org.p().pool())
+    .await
+    .unwrap();
+
+    let active_rows: Vec<(Uuid, Uuid)> = sqlx::query_as(BUILDING_ACTIVE_SEATS_SQL)
+        .bind(org.company)
+        .bind(&[desk][..])
+        .fetch_all(org.p().pool())
+        .await
+        .unwrap();
+    assert!(
+        active_rows.is_empty(),
+        "unisolated split queries mix open run count (1) with empty active seats"
+    );
+
+    // 2. Production `building_work_snapshot` (`REPEATABLE READ READ ONLY`): the exact same
+    //    completion committed on another connection between the two statements cannot leak into
+    //    the transaction's snapshot — run counts, active seats, and floor totals all agree.
+    let run_isolated = seed_open_run(&org, binding, version, desk, "running", None, None).await;
+    let pool = org.p().pool().clone();
+    let company = org.company;
+    let placements = [DeskPlacement {
+        desk_id: desk,
+        floor: 1,
+    }];
+    let snap = org
+        .p()
+        .building_work_snapshot_inner(CompanyId::new(company), &[desk], &placements, || async {
+            sqlx::query(
+                "UPDATE workflow_runs SET state = 'cancelled', finished_at = now() \
+                 WHERE company_id = $1 AND id = $2",
+            )
+            .bind(company)
+            .bind(run_isolated)
+            .execute(&pool)
+            .await
+            .unwrap();
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(snap.floor_work.run_counts.len(), 1);
+    assert_eq!(snap.floor_work.run_counts[0].runs, 1);
+    assert_eq!(snap.floor_work.active_seats.len(), 1);
+    assert_eq!(snap.floor_work.active_seats[0].agent_id, agent);
+    assert_eq!(snap.counts.building.open_runs, 1);
+    assert_eq!(snap.counts.building.working_agents, 1);
+    assert_eq!(snap.counts.floors.len(), 1);
+    assert_eq!(snap.counts.floors[0].count.open_runs, 1);
+    assert_eq!(snap.counts.floors[0].count.working_agents, 1);
+
+    // 3. The next snapshot after commit sees the completed state cleanly across all fields.
+    let after = org
+        .p()
+        .building_work_snapshot(CompanyId::new(company), &[desk], &placements)
+        .await
+        .unwrap();
+    assert!(after.floor_work.run_counts.is_empty());
+    assert!(after.floor_work.active_seats.is_empty());
+    assert_eq!(after.counts.building.open_runs, 0);
+    assert_eq!(after.counts.building.working_agents, 0);
+}

@@ -1,0 +1,75 @@
+{
+  "browser": "159.0.8154.113",
+  "metrics": [
+    {
+      "label": "sparse-lobby",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2 Max, Unspecified Version)",
+      "floor": {
+        "calls": 38,
+        "triangles": 7245,
+        "builds": 1,
+        "mixerTicksDelta": 0,
+        "avgFrameMs": 16.79,
+        "maxFrameMs": 20.6
+      },
+      "tower": {
+        "calls": 40,
+        "triangles": 3166,
+        "interiorVisible": false,
+        "mixerTicksDelta": 0,
+        "avgFrameMs": 14.5,
+        "maxFrameMs": 19.6
+      }
+    },
+    {
+      "label": "dense-144-seats",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2 Max, Unspecified Version)",
+      "floor": {
+        "calls": 1472,
+        "triangles": 517508,
+        "builds": 1,
+        "mixerTicksDelta": 10,
+        "avgFrameMs": 16.18,
+        "maxFrameMs": 18.6
+      },
+      "tower": {
+        "calls": 42,
+        "triangles": 3190,
+        "interiorVisible": false,
+        "mixerTicksDelta": 0,
+        "avgFrameMs": 14.46,
+        "maxFrameMs": 21.8
+      }
+    }
+  ],
+  "sweeps": [
+    {
+      "theme": "light",
+      "dpr": 1,
+      "pan": 0,
+      "zoom": 0,
+      "builds": 1
+    },
+    {
+      "theme": "light",
+      "dpr": 2,
+      "pan": 0,
+      "zoom": 0,
+      "builds": 1
+    },
+    {
+      "theme": "dark",
+      "dpr": 1,
+      "pan": 0,
+      "zoom": 0,
+      "builds": 1
+    },
+    {
+      "theme": "dark",
+      "dpr": 2,
+      "pan": 0,
+      "zoom": 0,
+      "builds": 1
+    }
+  ]
+}

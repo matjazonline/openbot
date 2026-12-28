@@ -1,0 +1,29 @@
+(node:59072) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/mac02/dev/openbot/assets/building/three-0.170.0.module.min.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/mac02/dev/openbot/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ every_errand_path_between_any_offices_or_lifts_stays_on_hallway_and_door_cells (61.287583ms)
+✔ outside_worker_paths_stay_strictly_on_hallway_cells_and_never_enter_offices (4.551208ms)
+✔ idle_wander_path_exits_office_through_its_door_and_never_crosses_walls (2.746167ms)
+✔ all_144_office_seats_and_all_lobby_seats_route_with_obstacle_clearance_to_every_target (492.819792ms)
+✔ lobby_errand_path_from_lifts_stays_on_hallway_cells (0.48925ms)
+✔ camera_fit_keeps_all_floor_and_tower_bounds_inside_narrow_and_wide_viewports (1.579333ms)
+✔ wheel_normalization_ignores_zero_and_tower_hysteresis_prevents_mode_oscillation (0.134417ms)
+✔ stream_reconnect_backoff_doubles_from_one_second_to_a_thirty_second_cap (0.084292ms)
+✔ errand_origin_selection_uses_lift_for_ambiguous_increases_and_skips_same_count (0.140917ms)
+(node:59073) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/mac02/dev/openbot/assets/building/three-0.170.0.module.min.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/mac02/dev/openbot/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ scene_geometry_detector_catches_overlapping_coplanar_faces_of_different_materials (1.894208ms)
+✔ lobby_and_upper_cutaway_have_zero_coplanar_different_material_overlaps (25.780209ms)
+✔ tower_mode_hides_interior_and_visible_mesh_count_is_independent_of_seat_count (4.201459ms)
+✔ elevation_bands_are_monotonic_and_island_sits_below_lobby_slab (0.079041ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 712.339791

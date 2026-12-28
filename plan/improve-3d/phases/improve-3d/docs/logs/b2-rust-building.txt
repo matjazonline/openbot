@@ -1,0 +1,25 @@
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.20s
+     Running unittests src/lib.rs (target/debug/deps/open_bots-f2b4b533029475d8)
+
+running 13 tests
+test application::department_workspace::building::building_tests::building_layout_decoration_is_deterministic_for_ids ... ok
+test application::department_workspace::building::building_tests::building_layout_archiving_moves_nothing ... ok
+test application::department_workspace::building::building_tests::building_layout_resolve_floor_follows_selection_and_clamps ... ok
+test application::department_workspace::building::building_tests::building_layout_ninth_office_starts_second_floor_with_top_level_names ... ok
+test application::department_workspace::building::building_tests::building_layout_hidden_department_leaves_no_gap ... ok
+test application::department_workspace::building::building_tests::building_layout_rename_moves_nothing ... ok
+test application::department_workspace::building::building_tests::building_layout_last_sibling_preserves_prefix_and_middle_sibling_shifts_later_offices_up ... ok
+test application::department_workspace::building::building_tests::structure_key_ignores_work_and_keeps_structure ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::building_tests::building_floor_read_past_one_floor_of_offices_is_an_internal_error ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::building_tests::building_work_snapshot_is_consistent_when_a_run_completes_between_reads ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::building_tests::building_projection_authority_plain_member_manager_unreadable_desk_and_foreign_company ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::building_tests::building_floor_work_matches_the_full_read_and_counts_only_drawable_agents ... ok
+test adapters::persistence::workflow::tests::admission_tests::department_workspace_tests::building_tests::building_projection_caps_desks_seats_counts_agents_separately_and_keeps_archived_and_props ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 6502 filtered out; finished in 4.45s
+

@@ -32,6 +32,7 @@ const BUFFER_GEOM_UTILS_JS: &[u8] =
     include_bytes!("../../../../assets/building/BufferGeometryUtils-0.170.0.js");
 const SKELETON_UTILS_JS: &[u8] =
     include_bytes!("../../../../assets/building/SkeletonUtils-0.170.0.js");
+const LAYOUT_JS: &[u8] = include_bytes!("../../../../assets/building/layout.js");
 const SCENE_KIT_JS: &[u8] = include_bytes!("../../../../assets/building/scene-kit.js");
 const BUILDING_VIEW_JS: &[u8] = include_bytes!("../../../../assets/building/building-view.js");
 
@@ -170,7 +171,7 @@ pub const BUILDING_MODELS: &[(&str, &[u8])] = &[
 static BUILDING_VIEW_JS_URL: LazyLock<String> = LazyLock::new(|| {
     format!(
         "/assets/building/building-view.js?v={}",
-        fingerprint(&[BUILDING_VIEW_JS, SCENE_KIT_JS])
+        fingerprint(&[BUILDING_VIEW_JS, SCENE_KIT_JS, LAYOUT_JS])
     )
 });
 
@@ -196,6 +197,10 @@ pub fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route(
             "/assets/building/SkeletonUtils-0.170.0.js",
             get(|| serve(JS_TYPE, SKELETON_UTILS_JS)),
+        )
+        .route(
+            "/assets/building/layout.js",
+            get(|| serve(JS_TYPE, LAYOUT_JS)),
         )
         .route(
             "/assets/building/scene-kit.js",
@@ -309,18 +314,40 @@ mod tests {
         assert_eq!(path, "/assets/building/building-view.js");
         assert_eq!(version.len(), 16);
         assert_ne!(
-            fingerprint(&[BUILDING_VIEW_JS, SCENE_KIT_JS]),
-            fingerprint(&[BUILDING_VIEW_JS, b"changed-scene-kit"]),
+            fingerprint(&[BUILDING_VIEW_JS, SCENE_KIT_JS, LAYOUT_JS]),
+            fingerprint(&[BUILDING_VIEW_JS, b"changed-scene-kit", LAYOUT_JS]),
             "fingerprint must track scene-kit.js bytes"
         );
+        assert_ne!(
+            fingerprint(&[BUILDING_VIEW_JS, SCENE_KIT_JS, LAYOUT_JS]),
+            fingerprint(&[BUILDING_VIEW_JS, SCENE_KIT_JS, b"changed-layout"]),
+            "fingerprint must track layout.js bytes"
+        );
         let view_src = std::str::from_utf8(BUILDING_VIEW_JS).expect("utf-8 building-view.js");
+        let kit_src = std::str::from_utf8(SCENE_KIT_JS).expect("utf-8 scene-kit.js");
         assert!(
             !view_src.contains("from './scene-kit.js'"),
             "building-view.js must not statically import unversioned './scene-kit.js'"
         );
         assert!(
+            !view_src.contains("from './layout.js'"),
+            "building-view.js must not statically import unversioned './layout.js'"
+        );
+        assert!(
+            !kit_src.contains("from './layout.js'"),
+            "scene-kit.js must not statically import unversioned './layout.js'"
+        );
+        assert!(
             view_src.contains("./scene-kit.js${new URL(import.meta.url).search}"),
             "building-view.js must forward its fingerprint query string when importing scene-kit.js"
+        );
+        assert!(
+            view_src.contains("./layout.js${new URL(import.meta.url).search}"),
+            "building-view.js must forward its fingerprint query string when importing layout.js"
+        );
+        assert!(
+            kit_src.contains("./layout.js${new URL(import.meta.url).search}"),
+            "scene-kit.js must forward its fingerprint query string when importing layout.js"
         );
     }
 }

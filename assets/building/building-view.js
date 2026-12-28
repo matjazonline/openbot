@@ -1,42 +1,56 @@
-// Building view controller (`plan/building-3d/02B`, `02C`, `03A`, `03B`, `03C`):
-// reads `#dw-building-data`, mounts the 3D scene via `scene-kit.js`, owns camera pan/zoom/clamping,
-// picking, selection, refresh preservation, SSE live updates, grid path-finding, errands, idle
-// wandering, outside workers, reduced motion, WebGL fallback, and clean teardown.
+// Building view controller (`plan/building-3d/02B`–`05`, `plan/improve-3d` Items 1, 3, 4, 5, 6):
+// reads `#dw-building-data`, mounts the 3D scene via `scene-kit.js`, owns camera framing/pan/zoom,
+// Tower hysteresis, picking, selection, SSE live updates, obstacle-aware path-finding, reduced
+// motion, disposable WebGL lifecycle & recovery, and on-demand diagnostics.
 import * as THREE from './three-0.170.0.module.min.js';
+
+const {
+  FLOOR_DIMS,
+  GRID_STEP,
+  ACTOR_RADIUS,
+  CELL_KIND,
+  LIFT_WORLD,
+  HALLWAY_STOPS,
+  WANDER_TARGETS,
+  worldToCell,
+  cellToWorld,
+  buildFloorGrid,
+  findFloorPath,
+  planErrandPath,
+  planHallwayPath,
+  planWanderPath,
+  pathClearance,
+} = await import(`./layout.js${new URL(import.meta.url).search}`);
+
 const {
   createSceneKit,
   preloadModels,
   SCENE_MODELS,
-  FLOOR_DIMS,
   MOVING_FIGURE_LIMIT,
 } = await import(`./scene-kit.js${new URL(import.meta.url).search}`);
 
-export { MOVING_FIGURE_LIMIT };
+export {
+  MOVING_FIGURE_LIMIT,
+  GRID_STEP,
+  ACTOR_RADIUS,
+  CELL_KIND,
+  worldToCell,
+  cellToWorld,
+  buildFloorGrid,
+  findFloorPath,
+  planErrandPath,
+  planHallwayPath,
+  planWanderPath,
+  pathClearance,
+};
 
-export const GRID_STEP = 0.5;
-export const CELL_KIND = Object.freeze({
-  WALL: 'wall',
-  HALLWAY: 'hallway',
-  DOOR: 'door',
-  OFFICE: 'office',
-});
-
-const LIFT_WORLD = Object.freeze({ x: 23.75, z: 1.75 });
-const HALLWAY_STOPS = Object.freeze([
-  { x: 4.25, z: 7.25 },
-  { x: 10.75, z: 7.75 },
-  { x: 16.75, z: 7.25 },
-  { x: 23.25, z: 7.75 },
-  { x: 23.75, z: 10.75 },
-]);
-const WANDER_TARGETS = Object.freeze([
-  { x: 24.25, z: 12.75 }, // teapoint / water cooler
-  { x: 23.25, z: 10.25 }, // lounge sofa
-  { x: 22.75, z: 7.25 },  // hallway plant / totem
-]);
 const OUTSIDE_KINDS = Object.freeze(['cleaner', 'courier', 'builder']);
 
-const CAMERA_BOUNDS = Object.freeze({
+const CAMERA_ELEV = 0.62;
+const CAMERA_AZ = 0.58;
+const CAMERA_FOV = 34;
+
+export const CAMERA_BOUNDS = Object.freeze({
   minX: -16,
   maxX: 16,
   minZ: -12,
@@ -45,192 +59,71 @@ const CAMERA_BOUNDS = Object.freeze({
   maxDist: 66,
   defaultDist: 30,
   nearMax: 20,
-  farMin: 46,
+  defaultEnterTower: 48,
+  hysteresisGap: 6,
 });
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
 
-export function worldToCell(x, z, cols = Math.round(FLOOR_DIMS.width / GRID_STEP), rows = Math.round(FLOOR_DIMS.depth / GRID_STEP)) {
-  return {
-    col: clamp(Math.floor(x / GRID_STEP), 0, cols - 1),
-    row: clamp(Math.floor(z / GRID_STEP), 0, rows - 1),
-  };
-}
-
-export function cellToWorld(cell) {
-  return {
-    x: (cell.col + 0.5) * GRID_STEP,
-    z: (cell.row + 0.5) * GRID_STEP,
-  };
-}
-
-/**
- * Pure deterministic floor grid for path-finding (`plan/building-3d/03C`).
- * Guarantees solid WALL boundaries between offices and along the hallway except at DOOR cells.
- */
-export function buildFloorGrid(floorKind, units = []) {
-  const cols = Math.round(FLOOR_DIMS.width / GRID_STEP);
-  const rows = Math.round(FLOOR_DIMS.depth / GRID_STEP);
-  const cells = Array.from({ length: rows }, () => Array(cols).fill(CELL_KIND.WALL));
-  const doorsByUnit = new Map();
-
-  if (floorKind === 'lobby') {
-    for (let r = 1; r < rows - 1; r++) {
-      for (let c = 1; c < cols - 1; c++) {
-        cells[r][c] = CELL_KIND.HALLWAY;
-      }
-    }
-    for (const unit of units) {
-      doorsByUnit.set(unit.id, worldToCell(11.25, 7.25, cols, rows));
-    }
-    return { cols, rows, cells, doorsByUnit, liftCell: worldToCell(LIFT_WORLD.x, LIFT_WORLD.z, cols, rows) };
-  }
-
-  // Central corridor (z in [hallMinZ, hallMaxZ)) and east lift/lounge wing (x in [22, 25.5)).
-  for (let r = 1; r < rows - 1; r++) {
-    const z = (r + 0.5) * GRID_STEP;
-    for (let c = 1; c < cols - 1; c++) {
-      const x = (c + 0.5) * GRID_STEP;
-      if ((z >= FLOOR_DIMS.hallMinZ && z < FLOOR_DIMS.hallMaxZ) || x >= 22.0) {
-        cells[r][c] = CELL_KIND.HALLWAY;
-      }
-    }
-  }
-
-  const northDoorRow = Math.floor((FLOOR_DIMS.hallMinZ - 0.01) / GRID_STEP); // row 12 (z = 6.25)
-  const southDoorRow = Math.floor(FLOOR_DIMS.hallMaxZ / GRID_STEP);          // row 17 (z = 8.75)
-
-  for (const unit of units) {
-    if (unit.side === 'lobby') continue;
-    const originX = (unit.slot % 4) * FLOOR_DIMS.officeWidth;
-    const endX = originX + FLOOR_DIMS.officeWidth;
-    const startCol = Math.max(1, Math.floor((originX + 0.01) / GRID_STEP));
-    const endCol = Math.min(cols - 2, Math.floor((endX - 0.51) / GRID_STEP)); // leaves divider col as WALL
-    const doorX = originX + FLOOR_DIMS.officeWidth * 0.5;
-    const doorRow = unit.side === 'north' ? northDoorRow : southDoorRow;
-    const rowStart = unit.side === 'north' ? 1 : southDoorRow + 1;
-    const rowEnd = unit.side === 'north' ? northDoorRow - 1 : rows - 2;
-
-    for (let r = rowStart; r <= rowEnd; r++) {
-      for (let c = startCol; c <= endCol; c++) {
-        cells[r][c] = CELL_KIND.OFFICE;
-      }
-    }
-    let primaryDoor = null;
-    for (let c = startCol; c <= endCol; c++) {
-      const x = (c + 0.5) * GRID_STEP;
-      if (Math.abs(x - doorX) <= 0.55) {
-        cells[doorRow][c] = CELL_KIND.DOOR;
-        if (!primaryDoor) primaryDoor = { col: c, row: doorRow };
-      }
-    }
-    if (!primaryDoor) {
-      const fallbackCol = clamp(Math.floor(doorX / GRID_STEP), startCol, endCol);
-      cells[doorRow][fallbackCol] = CELL_KIND.DOOR;
-      primaryDoor = { col: fallbackCol, row: doorRow };
-    }
-    doorsByUnit.set(unit.id, primaryDoor);
-  }
-
-  return {
-    cols,
-    rows,
-    cells,
-    doorsByUnit,
-    liftCell: worldToCell(LIFT_WORLD.x, LIFT_WORLD.z, cols, rows),
-  };
+function cameraBasis() {
+  const dir = new THREE.Vector3(
+    Math.sin(CAMERA_AZ) * Math.cos(CAMERA_ELEV),
+    Math.sin(CAMERA_ELEV),
+    Math.cos(CAMERA_AZ) * Math.cos(CAMERA_ELEV)
+  ).normalize();
+  const worldUp = new THREE.Vector3(0, 1, 0);
+  // Look direction is `-dir` (from camera toward target); camera right is `(-dir) x worldUp`.
+  const lookDir = dir.clone().negate();
+  const right = new THREE.Vector3().crossVectors(lookDir, worldUp).normalize();
+  const up = new THREE.Vector3().crossVectors(right, lookDir).normalize();
+  return { dir, right, up };
 }
 
 /**
- * 4-connected BFS shortest path restricted strictly to `allowedKinds`.
- * Returns an array of `{ col, row }` cells from `start` to `goal` (inclusive), or `null`.
+ * Pure distance calculation so every point in `points` projects inside `[padding, 1 - padding]`
+ * of a perspective viewport with `aspect` and vertical `fovDeg`, looking at `lookAt`.
  */
-export function findFloorPath(grid, start, goal, allowedKinds) {
-  if (!grid || !start || !goal) return null;
-  const inBounds = (c, r) => c >= 0 && c < grid.cols && r >= 0 && r < grid.rows;
-  if (!inBounds(start.col, start.row) || !inBounds(goal.col, goal.row)) return null;
-  if (!allowedKinds.has(grid.cells[start.row][start.col])) return null;
-  if (!allowedKinds.has(grid.cells[goal.row][goal.col])) return null;
+export function computeFitDistance(points, lookAt, aspect, fovDeg = CAMERA_FOV, padding = 0.08) {
+  const safeAspect = Math.max(0.25, aspect || 1);
+  const tanHalfV = Math.tan((fovDeg * Math.PI) / 360);
+  const tanHalfH = tanHalfV * safeAspect;
+  const fill = Math.max(0.2, 1 - padding * 2);
+  const { dir, right, up } = cameraBasis();
+  const target = new THREE.Vector3(lookAt.x, lookAt.y, lookAt.z);
 
-  const key = (c, r) => r * grid.cols + c;
-  const startKey = key(start.col, start.row);
-  const goalKey = key(goal.col, goal.row);
-  if (startKey === goalKey) return [{ col: start.col, row: start.row }];
-
-  const visited = new Uint8Array(grid.cols * grid.rows);
-  const parent = new Int32Array(grid.cols * grid.rows).fill(-1);
-  const queue = [startKey];
-  visited[startKey] = 1;
-  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-
-  let head = 0;
-  while (head < queue.length) {
-    const cur = queue[head++];
-    if (cur === goalKey) break;
-    const cc = cur % grid.cols;
-    const cr = (cur - cc) / grid.cols;
-    for (const [dc, dr] of dirs) {
-      const nc = cc + dc;
-      const nr = cr + dr;
-      if (!inBounds(nc, nr)) continue;
-      const nk = key(nc, nr);
-      if (visited[nk]) continue;
-      if (!allowedKinds.has(grid.cells[nr][nc])) continue;
-      visited[nk] = 1;
-      parent[nk] = cur;
-      queue.push(nk);
-    }
+  let required = CAMERA_BOUNDS.minDist;
+  for (const pt of points) {
+    const rel = new THREE.Vector3(pt.x - target.x, pt.y - target.y, pt.z - target.z);
+    const along = rel.dot(dir);
+    const rx = Math.abs(rel.dot(right));
+    const ry = Math.abs(rel.dot(up));
+    const dist = along + Math.max(rx / (fill * tanHalfH), ry / (fill * tanHalfV));
+    if (dist > required) required = dist;
   }
-
-  if (!visited[goalKey]) return null;
-  const path = [];
-  for (let cur = goalKey; cur !== -1; cur = parent[cur]) {
-    const c = cur % grid.cols;
-    const r = (cur - c) / grid.cols;
-    path.push({ col: c, row: r });
-  }
-  path.reverse();
-  return path;
-}
-
-const ERRAND_ALLOWED = new Set([CELL_KIND.HALLWAY, CELL_KIND.DOOR]);
-const HALLWAY_ALLOWED = new Set([CELL_KIND.HALLWAY]);
-const WANDER_ALLOWED = new Set([CELL_KIND.OFFICE, CELL_KIND.DOOR, CELL_KIND.HALLWAY]);
-
-/**
- * Plan an errand path from `originUnitId` (or the lifts if `originUnitId` is null/off-floor/same
- * office) to `targetUnitId`. Every returned cell is strictly `HALLWAY` or `DOOR`.
- */
-export function planErrandPath(grid, originUnitId, targetUnitId) {
-  const targetDoor = grid.doorsByUnit.get(targetUnitId);
-  if (!targetDoor) return null;
-  const originDoor = originUnitId && originUnitId !== targetUnitId
-    ? grid.doorsByUnit.get(originUnitId)
-    : null;
-  const start = originDoor || grid.liftCell;
-  return findFloorPath(grid, start, targetDoor, ERRAND_ALLOWED);
+  return required;
 }
 
 /**
- * Plan an outside-worker path strictly along `HALLWAY` cells (never enters any office or doorway).
+ * Normalize browser WheelEvent delta across pixel/line/page modes; 0 stays 0.
  */
-export function planHallwayPath(grid, startCell, goalCell) {
-  return findFloorPath(grid, startCell, goalCell, HALLWAY_ALLOWED);
+export function normalizeWheelDelta(deltaY, deltaMode = 0) {
+  if (!Number.isFinite(deltaY) || deltaY === 0) return 0;
+  const px = deltaMode === 1 ? deltaY * 16 : deltaMode === 2 ? deltaY * 400 : deltaY;
+  const scaled = (px / 100) * 4;
+  const mag = clamp(Math.abs(scaled), 0.25, 6);
+  return Math.sign(px) * mag;
 }
 
 /**
- * Plan an idle-wandering path for an inactive agent from its office seat to a hallway target.
+ * Hysteresis transition for Tower mode: distinct enter and exit distances prevent mode chatter.
  */
-export function planWanderPath(grid, startCell, goalCell) {
-  return findFloorPath(grid, startCell, goalCell, WANDER_ALLOWED);
-}
-
-function cameraRange(distance) {
-  if (distance >= CAMERA_BOUNDS.farMin) return 'far';
-  if (distance <= CAMERA_BOUNDS.nearMax) return 'near';
-  return 'middle';
+export function nextTowerMode(currentTower, distance, delta, enterDist, exitDist) {
+  if (delta === 0) return Boolean(currentTower);
+  if (!currentTower && delta > 0 && distance >= enterDist) return true;
+  if (currentTower && delta < 0 && distance <= exitDist) return false;
+  return Boolean(currentTower);
 }
 
 function currentTheme() {
@@ -288,9 +181,38 @@ export function structureKey(doc) {
   return JSON.stringify(key);
 }
 
+/**
+ * Honest errand origin decision (`plan/improve-3d` Item 6b / `IMP3D-B2-G1-D2`):
+ * treats errands as a hint of increased work and uses the lift (`originUnitId = null`) whenever
+ * the increase is ambiguous (prior open runs, jump > 1, multiple origins, or undrawn origin).
+ */
+export function selectErrandOrigin(
+  prevOpenTotal,
+  nextOpenTotal,
+  rawOriginDesks,
+  targetDeskId,
+  targetDeptId,
+  resolveDeskUnit
+) {
+  const prev = prevOpenTotal || 0;
+  const next = nextOpenTotal || 0;
+  if (next <= prev) return { shouldSpawn: false, originUnitId: null };
+  if (prev === 0 && next === 1) {
+    const rawOtherOrigins = [...new Set((rawOriginDesks || []).filter(id => id && id !== targetDeskId))];
+    if (rawOtherOrigins.length === 1) {
+      const originUnitId = resolveDeskUnit(rawOtherOrigins[0]);
+      if (originUnitId && originUnitId !== targetDeptId) {
+        return { shouldSpawn: true, originUnitId };
+      }
+    }
+  }
+  return { shouldSpawn: true, originUnitId: null };
+}
+
 // A closed stream is retried after 1 s, doubling to 30 s (`plan/building-3d/05` D2.5).
 export const RECONNECT_MIN_MS = 1000;
 const RECONNECT_MAX_MS = 30000;
+const STRUCTURE_RETRY_DELAYS_MS = Object.freeze([1000, 2000, 4000]);
 
 export function nextReconnectDelay(delay) {
   return Math.min(delay * 2, RECONNECT_MAX_MS);
@@ -307,12 +229,14 @@ function formatWorkBadge(work) {
 export function mountBuilding(host) {
   const stage = host.querySelector('[data-dw-building-stage]');
   const fallbackNotice = host.querySelector('[data-dw-building-fallback]');
+  const controls = host.querySelector('.dw-building-controls');
   const rangeLabel = host.querySelector('[data-dw-building-range]');
   const motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 
   const state = {
     doc: readData(host),
     camera: { x: 0, z: 0, distance: CAMERA_BOUNDS.defaultDist },
+    towerMode: false,
     selection: {
       departmentId: host.dataset.dwSelected || null,
       deskId: null,
@@ -321,10 +245,18 @@ export function mountBuilding(host) {
     },
     webgl: false,
     reducedMotion: Boolean(motionQuery?.matches),
-    modelsLoaded: { static: false, rigged: false, count: 0 },
+    modelsLoaded: {
+      static: false,
+      rigged: false,
+      count: 0,
+      failed: 0,
+      settled: 0,
+      total: Object.keys(SCENE_MODELS).length,
+    },
     movingFigures: 0,
     errandCount: 0,
     errandFlashes: 0,
+    lastErrandOrigin: null,
     streamUrl: null,
     // The stream owns the open floor from its first `floor` frame until its next error (D2.1).
     live: false,
@@ -332,35 +264,139 @@ export function mountBuilding(host) {
     stopped: false,
   };
 
+  // Disposable graphics lifetime — completely separate from the stream & floor list.
   let renderer = null;
   let camera = null;
   let kit = null;
   let built = null;
   let floorGrid = null;
   let rafId = 0;
+  let rafScheduled = false;
   let lastFrameTime = 0;
-  let needsRender = true;
+  let needsRender = false;
+  let cameraDirty = false;
+  let interiorDirty = false;
+  let hasInitialFit = false;
   let renderCount = 0;
   let mixerTicks = 0;
+  let statePublications = 0;
+  let lastRenderInfo = { calls: 0, triangles: 0 };
+  let graphicsCleanups = [];
+  let restoreCleanup = null;
+  let graphicsGen = 0;
+  let stageWidth = 800;
+  let stageHeight = 460;
+
+  // Stream & structural-sync lifecycle state (`IMP3D-B2-G1-D3`)
   let eventSource = null;
   let streamErrored = false;
-  // The structure key of the page's embedded document, and the keys the view last asked a region
-  // refresh for (a stream frame) and last reconnected for (a page document): each distinct key
-  // acts at most once, so a page and stream that disagree cannot loop (D2.2, D2.4).
   let pageKey = structureKey(state.doc);
-  let refreshedFor = null;
+  let requestedStructure = null;
+  let appliedDisagreeingKey = null;
+  let structureRequestSeq = 0;
+  let structureRetryTimer = 0;
+  let structureRetryAttempt = 0;
   let reconnectedFor = null;
   let reconnectDelay = RECONNECT_MIN_MS;
   let reconnectTimer = 0;
   let everLive = false;
   let outageRefreshed = false;
+
+  // Actors
   let actorSeq = 0;
   let outsideCooldown = 2.0;
   let wanderCooldown = 4.5;
   const errands = [];
   const outsideWorkers = [];
   const wanderers = [];
-  const cleanups = [];
+  const hostCleanups = [];
+
+  // Coalesced DOM cache & dirty queues (invalidated on workspace morph).
+  let domCache = null;
+  const dirtyDeskIds = new Set();
+  const dirtyFloorIndices = new Set();
+  let fullDomDirty = false;
+  let selectionDomDirty = false;
+  let domFlushQueued = false;
+
+  function invalidateDomCache() {
+    domCache = null;
+  }
+
+  function ensureDomCache() {
+    if (domCache) return domCache;
+    const desks = new Map();
+    for (const el of host.querySelectorAll('[data-dw-building-desk-item]')) {
+      const link = el.querySelector('.dw-building-desk-head a');
+      desks.set(el.dataset.dwBuildingDeskItem, { el, link, href: link?.getAttribute('href') });
+    }
+    const liftWork = new Map();
+    for (const el of host.querySelectorAll('[data-dw-lift-work]')) {
+      liftWork.set(el.dataset.dwLiftWork, el);
+    }
+    const liftItems = new Map();
+    for (const el of host.querySelectorAll('[data-dw-lift-floor]')) {
+      liftItems.set(el.dataset.dwLiftFloor, el);
+    }
+    const seatButtons = [...host.querySelectorAll('[data-dw-building-seat]')];
+    domCache = { desks, liftWork, liftItems, seatButtons };
+    return domCache;
+  }
+
+  function syncGraphicsVisibility(active) {
+    if (stage) stage.hidden = !active;
+    if (fallbackNotice) fallbackNotice.hidden = active;
+    if (controls) controls.hidden = !active;
+  }
+
+  function cameraRange() {
+    if (state.towerMode) return 'far';
+    if (state.camera.distance <= CAMERA_BOUNDS.nearMax) return 'near';
+    return 'middle';
+  }
+
+  function syncRangeLabel() {
+    const range = cameraRange();
+    const text = range === 'far' ? 'Tower' : range === 'near' ? 'Office' : 'Floor';
+    if (rangeLabel && rangeLabel.textContent !== text) {
+      rangeLabel.textContent = text;
+    }
+  }
+
+  function boundsCorners(bottom, top) {
+    const overhang = FLOOR_DIMS.slabOverhang + FLOOR_DIMS.trimWidth;
+    const x = FLOOR_DIMS.width / 2 + overhang;
+    const z = FLOOR_DIMS.depth / 2 + overhang;
+    return [bottom, top].flatMap(y => [
+      { x: -x, y, z: -z }, { x, y, z: -z }, { x: -x, y, z }, { x, y, z },
+    ]);
+  }
+
+  // The slab and wall bounds contain every desk and seat. Only a rebuild or resize
+  // changes the projection used for fitting, so wheel and pinch events can reuse it.
+  const floorCorners = boundsCorners(0, FLOOR_DIMS.wallHeight + 0.1);
+  let framing = measureFraming();
+
+  function measureFraming() {
+    const aspect = stageWidth / stageHeight;
+    const fit = (points, y) => computeFitDistance(points, { x: 0, y, z: 0 }, aspect, CAMERA_FOV, 0.06);
+    const floor = fit(floorCorners, 0.8);
+    const enter = Math.max(CAMERA_BOUNDS.defaultEnterTower, Math.ceil(floor + 8));
+    const exit = Math.max(CAMERA_BOUNDS.nearMax + 4, enter - CAMERA_BOUNDS.hysteresisGap);
+    const bottom = -(built?.baseY ?? 0);
+    const height = built?.crownTopY ?? 0;
+    const centerY = bottom + height / 2;
+    const towerCorners = boundsCorners(bottom, bottom + height);
+    const towerEntry = Math.max(enter, fit(towerCorners, centerY));
+    // Keep input on the floor scale so returning from a tall tower takes the same gesture.
+    const offset = towerEntry - enter;
+    const maxDist = Math.max(CAMERA_BOUNDS.maxDist, Math.ceil(towerEntry * 1.15)) - offset;
+    return { floor, enter, exit, centerY, towerCorners, offset, maxDist };
+  }
+
+  function cameraDistance() {
+    return state.camera.distance + (state.towerMode ? framing.offset : 0);
+  }
 
   function totalMovingFigures() {
     return errands.length + outsideWorkers.length + wanderers.length;
@@ -374,8 +410,10 @@ export function mountBuilding(host) {
   }
 
   function restoreWanderer(w) {
+    if (w.seat?.actorGroup) {
+      w.seat.actorGroup.position.set(w.seat.homeX, 0, w.seat.homeZ);
+    }
     if (w.seat?.robotHolder) {
-      w.seat.robotHolder.position.set(w.seat.homeX, 0, w.seat.homeZ);
       w.seat.robotHolder.rotation.y = 0.25;
       built?.setActorPose(w.seat.robotHolder, 'Idle');
     }
@@ -402,24 +440,18 @@ export function mountBuilding(host) {
     return false;
   }
 
-  function spawnErrand(targetDeskId, originDeskIds = []) {
+  function spawnErrand(targetDeskId, originUnitId = null) {
     if (!built || !floorGrid) return;
+    if (state.towerMode) return;
     if (state.reducedMotion) {
       built.flashErrandMark(targetDeskId);
       state.errandFlashes++;
-      needsRender = true;
+      state.lastErrandOrigin = originUnitId || 'lift';
+      requestRender();
       return;
     }
     const targetDesk = built.desksById.get(targetDeskId);
     if (!targetDesk) return;
-    let originUnitId = null;
-    for (const oid of originDeskIds || []) {
-      const originDesk = built.desksById.get(oid);
-      if (originDesk && originDesk.departmentId !== targetDesk.departmentId) {
-        originUnitId = originDesk.departmentId;
-        break;
-      }
-    }
     const cellPath = planErrandPath(floorGrid, originUnitId, targetDesk.departmentId);
     if (!cellPath || cellPath.length === 0) return;
 
@@ -436,6 +468,7 @@ export function mountBuilding(host) {
     errands.push({
       id: `errand-${++actorSeq}`,
       holder,
+      origin: originUnitId || 'lift',
       points,
       index: 0,
       x: start.x,
@@ -443,18 +476,20 @@ export function mountBuilding(host) {
       pauseLeft: 0,
     });
     state.errandCount = errands.length;
+    state.lastErrandOrigin = originUnitId || 'lift';
     state.movingFigures = totalMovingFigures();
-    needsRender = true;
+    requestRender();
   }
 
   function spawnOutsideWorker() {
-    if (!built || !floorGrid || state.reducedMotion) return;
+    if (!built || !floorGrid || state.reducedMotion || state.towerMode) return;
     if (state.doc?.floor?.kind !== 'offices') return;
     if (outsideWorkers.length >= 3 || totalMovingFigures() >= MOVING_FIGURE_LIMIT) return;
     const stop = HALLWAY_STOPS[Math.floor(Math.random() * HALLWAY_STOPS.length)];
     const goalCell = worldToCell(stop.x, stop.z, floorGrid.cols, floorGrid.rows);
     const outPath = planHallwayPath(floorGrid, floorGrid.liftCell, goalCell);
     if (!outPath || outPath.length < 2) return;
+    if (!pathClearance(floorGrid, outPath).ok) return;
     const points = outPath.map(cellToWorld);
     const start = points[0];
     const modelKey = OUTSIDE_KINDS[actorSeq % OUTSIDE_KINDS.length];
@@ -471,27 +506,31 @@ export function mountBuilding(host) {
       returning: false,
     });
     state.movingFigures = totalMovingFigures();
-    needsRender = true;
+    requestRender();
   }
 
-  function spawnIdleWanderer() {
-    if (!built || !floorGrid || state.reducedMotion) return;
-    if (wanderers.length >= 2 || totalMovingFigures() >= MOVING_FIGURE_LIMIT) return;
+  function spawnIdleWanderer(preferredAgentId = null, preferredDeskId = null) {
+    if (!built || !floorGrid || state.reducedMotion || state.towerMode) return false;
+    if (wanderers.length >= 2 || totalMovingFigures() >= MOVING_FIGURE_LIMIT) return false;
     const activeWandering = new Set(wanderers.map(w => w.seat));
     const candidates = [];
     for (const [agentId, seats] of built.seatsByAgent.entries()) {
       if (seats.some(s => s.active)) continue;
+      if (preferredAgentId && agentId !== preferredAgentId) continue;
       for (const seat of seats) {
-        if (seat.robotHolder && !activeWandering.has(seat)) candidates.push({ agentId, seat });
+        if (preferredDeskId && seat.deskId !== preferredDeskId) continue;
+        if (seat.actorGroup && !activeWandering.has(seat)) candidates.push({ agentId, seat });
       }
     }
-    if (candidates.length === 0) return;
+    if (candidates.length === 0) return false;
     const pick = candidates[Math.floor(Math.random() * candidates.length)];
     const target = WANDER_TARGETS[Math.floor(Math.random() * WANDER_TARGETS.length)];
     const startCell = worldToCell(pick.seat.homeX, pick.seat.homeZ, floorGrid.cols, floorGrid.rows);
     const goalCell = worldToCell(target.x, target.z, floorGrid.cols, floorGrid.rows);
     const cellPath = planWanderPath(floorGrid, startCell, goalCell);
-    if (!cellPath || cellPath.length < 2) return;
+    if (!cellPath || cellPath.length < 2) return false;
+    // Skip decorative walk if obstacle clearance cannot be guaranteed.
+    if (!pathClearance(floorGrid, cellPath).ok) return false;
     const points = cellPath.map(cellToWorld);
     built.setActorPose(pick.seat.robotHolder, 'Walk');
     wanderers.push({
@@ -506,7 +545,8 @@ export function mountBuilding(host) {
       returning: false,
     });
     state.movingFigures = totalMovingFigures();
-    needsRender = true;
+    requestRender();
+    return true;
   }
 
   function recallWanderersForAgents(agentIds) {
@@ -521,7 +561,7 @@ export function mountBuilding(host) {
     state.movingFigures = totalMovingFigures();
   }
 
-  function advanceAlongPoints(actor, holder, speed, dt) {
+  function advanceAlongPoints(actor, mover, rotTarget, speed, dt) {
     if (actor.pauseLeft > 0) {
       actor.pauseLeft = Math.max(0, actor.pauseLeft - dt);
       return actor.pauseLeft === 0 ? 'paused_done' : 'pausing';
@@ -540,21 +580,23 @@ export function mountBuilding(host) {
       actor.x += (dx / dist) * step;
       actor.z += (dz / dist) * step;
     }
-    if (holder) {
-      holder.position.x = actor.x;
-      holder.position.z = actor.z;
-      if (dist > 0.001) holder.rotation.y = Math.atan2(dx, dz);
+    if (mover) {
+      mover.position.x = actor.x;
+      mover.position.z = actor.z;
+    }
+    if (rotTarget && dist > 0.001) {
+      rotTarget.rotation.y = Math.atan2(dx, dz);
     }
     return actor.index >= actor.points.length - 1 ? 'arrived' : 'moving';
   }
 
   function tickMovement(dt) {
-    if (state.reducedMotion || !built || !floorGrid) return;
+    if (state.reducedMotion || state.towerMode || !built || !floorGrid) return;
     let movedAny = false;
 
     for (let i = errands.length - 1; i >= 0; i--) {
       const e = errands[i];
-      const res = advanceAlongPoints(e, e.holder, 3.1, dt);
+      const res = advanceAlongPoints(e, e.holder, e.holder, 3.1, dt);
       if (res === 'moving') movedAny = true;
       else if (res === 'arrived') {
         built.removeActor(e.holder);
@@ -565,7 +607,7 @@ export function mountBuilding(host) {
 
     for (let i = outsideWorkers.length - 1; i >= 0; i--) {
       const w = outsideWorkers[i];
-      const res = advanceAlongPoints(w, w.holder, 1.85, dt);
+      const res = advanceAlongPoints(w, w.holder, w.holder, 1.85, dt);
       if (res === 'moving') movedAny = true;
       else if (res === 'arrived') {
         if (!w.returning) {
@@ -586,7 +628,7 @@ export function mountBuilding(host) {
 
     for (let i = wanderers.length - 1; i >= 0; i--) {
       const w = wanderers[i];
-      const res = advanceAlongPoints(w, w.seat?.robotHolder, 1.7, dt);
+      const res = advanceAlongPoints(w, w.seat?.actorGroup, w.seat?.robotHolder, 1.7, dt);
       if (res === 'moving') movedAny = true;
       else if (res === 'arrived') {
         if (!w.returning) {
@@ -621,21 +663,94 @@ export function mountBuilding(host) {
     if (movedAny) needsRender = true;
   }
 
+  function reconcileInterior() {
+    if (!built || !state.doc) return;
+    for (const unit of state.doc.floor?.units || []) {
+      for (const desk of unit.desks || []) {
+        const activeAgents = (desk.seats || [])
+          .filter(s => s.active === true)
+          .map(s => s.agent_id);
+        built.applyDeskWork(desk.id, desk.work || null, activeAgents);
+        recallWanderersForAgents(activeAgents);
+      }
+    }
+    state.selection.highlightedSeats = built.updateSelection(state.selection);
+    interiorDirty = false;
+  }
+
+  function applyTowerMode(next) {
+    const target = Boolean(next);
+    const changed = state.towerMode !== target;
+    state.towerMode = target;
+    syncRangeLabel();
+    if (built) {
+      if (target && changed) {
+        // Expire transient errands/decorative walks when hiding the interior in Tower mode.
+        resetActors();
+      }
+      built.setTowerMode(target);
+      if (!target && (changed || interiorDirty)) {
+        reconcileInterior();
+      }
+    }
+    if (changed) {
+      cameraDirty = true;
+      needsRender = true;
+    }
+  }
+
   function syncCamera() {
     if (!camera) return;
-    const { x, z, distance } = state.camera;
-    const elev = 0.62;
-    const az = 0.58;
-    const horiz = Math.cos(elev) * distance;
-    camera.position.set(x + Math.sin(az) * horiz, Math.sin(elev) * distance, z + Math.cos(az) * horiz);
-    camera.lookAt(x, 0.8, z);
+    const { x, z } = state.camera;
+    const distance = cameraDistance();
+    // Include the lowest storey even when viewing a tall building from its upper floors.
+    const far = Math.max(260, distance + (built?.crownTopY ?? 0) + FLOOR_DIMS.width + FLOOR_DIMS.depth);
+    if (camera.far !== far) {
+      camera.far = far;
+      camera.updateProjectionMatrix();
+    }
+    const horiz = Math.cos(CAMERA_ELEV) * distance;
+    const lookY = state.towerMode ? framing.centerY : 0.8;
+    camera.position.set(
+      x + Math.sin(CAMERA_AZ) * horiz,
+      lookY + Math.sin(CAMERA_ELEV) * distance,
+      z + Math.cos(CAMERA_AZ) * horiz
+    );
+    camera.lookAt(x, lookY, z);
     camera.updateMatrixWorld();
-    if (built) built.setTowerMode(cameraRange(distance) === 'far');
+    if (built) built.setTowerMode(state.towerMode);
+    syncRangeLabel();
+    cameraDirty = false;
     needsRender = true;
+  }
+
+  function flushCamera() {
+    if (cameraDirty && camera) syncCamera();
+  }
+
+  function scheduleFrame() {
+    if (rafScheduled || state.stopped || !state.webgl || !renderer || !camera || !kit) return;
+    rafScheduled = true;
+    rafId = requestAnimationFrame(renderLoop);
+  }
+
+  function requestRender() {
+    needsRender = true;
+    scheduleFrame();
+  }
+
+  function scheduleDomFlush() {
+    if (state.stopped || domFlushQueued) return;
+    domFlushQueued = true;
+    queueMicrotask(() => {
+      domFlushQueued = false;
+      if (!state.stopped) flushDirtyDom();
+    });
   }
 
   function projectToCanvas(worldPos) {
     if (!camera || !worldPos) return null;
+    flushCamera();
     const projected = worldPos.clone().project(camera);
     const u = (projected.x + 1) * 0.5;
     const v = (1 - projected.y) * 0.5;
@@ -643,8 +758,9 @@ export function mountBuilding(host) {
     return [Number(u.toFixed(3)), Number(v.toFixed(3))];
   }
 
-  function syncSeatButtons() {
-    for (const el of host.querySelectorAll('[data-dw-building-seat]')) {
+  function syncSeatButtonsNow() {
+    const cache = ensureDomCache();
+    for (const el of cache.seatButtons) {
       el.classList.toggle(
         'selected',
         Boolean(state.selection.agentId && el.dataset.dwBuildingSeat === state.selection.agentId)
@@ -652,11 +768,117 @@ export function mountBuilding(host) {
     }
   }
 
+  function syncLiftWorkDomNow(floorIndex, workingAgents) {
+    if (floorIndex == null) return;
+    const cache = ensureDomCache();
+    const key = String(floorIndex);
+    const badge = cache.liftWork.get(key) || null;
+    if (workingAgents == null) {
+      if (badge) {
+        badge.remove();
+        cache.liftWork.delete(key);
+      }
+      return;
+    }
+    if (badge) {
+      badge.textContent = `${workingAgents} working`;
+      return;
+    }
+    const liftItem = cache.liftItems.get(key);
+    const link = liftItem?.querySelector('.dw-building-lift-link');
+    if (link) {
+      const span = document.createElement('span');
+      span.className = 'dw-building-lift-work';
+      span.dataset.dwLiftWork = key;
+      span.textContent = `${workingAgents} working`;
+      link.append(span);
+      cache.liftWork.set(key, span);
+    }
+  }
+
+  function syncListDeskDomNow(row, desk) {
+    const { el: deskItem, link, href } = row;
+    // Keep the server-rendered row reversible if the stream changes back before HTML arrives.
+    deskItem.hidden = !desk;
+    if (link && href) {
+      if (desk?.readable) link.setAttribute('href', href);
+      else link.removeAttribute('href');
+    }
+    const work = desk?.work;
+    const head = deskItem.querySelector('.dw-building-desk-head');
+    if (head) {
+      const existing = head.querySelector('.dw-building-work');
+      const badge = formatWorkBadge(work);
+      if (badge) {
+        const span = existing || document.createElement('span');
+        span.className = `dw-building-work ${badge.cls}`;
+        span.textContent = badge.text;
+        if (!existing) head.append(span);
+      } else if (existing) {
+        existing.remove();
+      }
+    }
+    for (const btn of deskItem.querySelectorAll('[data-dw-building-seat]')) {
+      const seat = desk?.seats?.find(s => s.agent_id === btn.dataset.dwBuildingSeat);
+      btn.hidden = btn.disabled = !seat;
+      const isActive = Boolean(work && seat?.active);
+      btn.classList.toggle('active', isActive);
+      const baseName = btn.textContent.replace(/ · at work$/, '');
+      btn.textContent = isActive ? `${baseName} · at work` : baseName;
+    }
+  }
+
+  function flushDirtyDom() {
+    if (!state.doc) return;
+    if (fullDomDirty || dirtyDeskIds.size) {
+      const cache = ensureDomCache();
+      const units = state.doc.floor?.units || [];
+      const byId = new Map();
+      for (const unit of units) {
+        for (const desk of unit.desks || []) byId.set(desk.id, desk);
+      }
+      // Walk the HTML on full updates so removed desks and offices lose their actions too.
+      if (fullDomDirty) {
+        for (const item of host.querySelectorAll('[data-dw-building-office]')) {
+          item.hidden = !units.some(unit => unit.id === item.dataset.dwBuildingOffice);
+        }
+      }
+      for (const id of fullDomDirty ? cache.desks.keys() : dirtyDeskIds) {
+        const row = cache.desks.get(id);
+        if (row) syncListDeskDomNow(row, byId.get(id));
+      }
+      dirtyDeskIds.clear();
+    }
+    if (fullDomDirty || dirtyFloorIndices.size) {
+      const floors = state.doc.building?.floors || [];
+      if (fullDomDirty) {
+        const byIndex = new Map(floors.map(floor => [String(floor.index), floor]));
+        for (const [index, item] of ensureDomCache().liftItems) {
+          const floor = byIndex.get(index);
+          item.hidden = !floor;
+          syncLiftWorkDomNow(index, floor?.working_agents);
+        }
+      } else {
+        for (const index of dirtyFloorIndices) {
+          const floor = floors.find(f => f.index === index);
+          syncLiftWorkDomNow(index, floor?.working_agents);
+        }
+      }
+      dirtyFloorIndices.clear();
+    }
+    fullDomDirty = false;
+    if (selectionDomDirty) {
+      syncSeatButtonsNow();
+      selectionDomDirty = false;
+    }
+    syncRangeLabel();
+  }
+
   function figurePositionsSnapshot() {
     const out = {};
     if (built) {
       for (const [key, seat] of built.seatsByDeskAgent.entries()) {
-        const pos = seat.robotHolder?.position;
+        const pos = seat.actorGroup?.position;
         out[`seat:${key}`] = [
           Number((pos ? pos.x : seat.homeX).toFixed(2)),
           Number((pos ? pos.z : seat.homeZ).toFixed(2)),
@@ -668,7 +890,13 @@ export function mountBuilding(host) {
     return out;
   }
 
-  function writeStateAttribute() {
+  /**
+   * On-demand diagnostic snapshot (never serialized into DOM attributes per pan/zoom/frame).
+   */
+  function buildDiagnostics() {
+    flushCamera();
+    flushDirtyDom();
+    statePublications++;
     const doc = state.doc;
     const desks = {};
     const seatPoints = {};
@@ -690,34 +918,42 @@ export function mountBuilding(host) {
           for (const seat of desk.seats || []) {
             const builtSeat = built?.seatsByDeskAgent.get(`${desk.id}:${seat.agent_id}`);
             if (builtSeat) {
-              seatPoints[`${desk.id}:${seat.agent_id}`] = projectToCanvas(builtSeat.worldPos);
+              seatPoints[`${desk.id}:${seat.agent_id}`] = projectToCanvas(builtSeat.getWorldPos());
             }
           }
         }
       }
     }
-    const range = cameraRange(state.camera.distance);
-    if (rangeLabel) {
-      rangeLabel.textContent = range === 'far' ? 'Tower' : range === 'near' ? 'Office' : 'Floor';
-    }
+    const floorCornersScreen = camera
+      ? floorCorners.slice(0, 4).map(pt => projectToCanvas(new THREE.Vector3(pt.x, pt.y, pt.z)))
+      : [];
+    const range = cameraRange();
     const floorCount = doc?.building?.floor_count ?? 0;
     const openFloor = doc?.floor?.index ?? null;
     const upperVisible = Boolean(built?.isUpperStoreysVisible());
-    host.dataset.dwBuildingState = JSON.stringify({
+    const floorInteriorVisible = Boolean(built?.isFloorInteriorVisible());
+    return {
       mounted: !state.stopped,
       webgl: state.webgl,
       open_floor: openFloor,
       floor_count: floorCount,
       camera_range: range,
-      tower_mode: range === 'far',
+      tower_mode: state.towerMode,
       upper_storeys_visible: upperVisible,
+      floor_interior_visible: floorInteriorVisible,
       visible_storeys: upperVisible ? floorCount : (openFloor != null ? openFloor + 1 : 0),
       storey_lit_windows: built ? built.storeyLitWindows() : {},
       camera: {
         x: Number(state.camera.x.toFixed(2)),
         z: Number(state.camera.z.toFixed(2)),
-        distance: Number(state.camera.distance.toFixed(2)),
+        distance: Number(cameraDistance().toFixed(2)),
       },
+      tower_thresholds: { enter: framing.enter, exit: framing.exit },
+      floor_corners_screen: floorCornersScreen,
+      tower_corners_screen: camera && built && state.towerMode
+        ? framing.towerCorners.map(pt => projectToCanvas(new THREE.Vector3(pt.x, pt.y, pt.z)))
+        : [],
+      viewport: { width: stageWidth, height: stageHeight },
       selection: {
         department_id: state.selection.departmentId,
         desk_id: state.selection.deskId,
@@ -727,25 +963,28 @@ export function mountBuilding(host) {
       offices: (doc?.floor?.units || []).map(u => u.id),
       desks,
       seat_points: seatPoints,
-      models_loaded: state.modelsLoaded,
+      models_loaded: { ...state.modelsLoaded },
       reduced_motion: state.reducedMotion,
       moving_figures: state.movingFigures,
       errand_count: state.errandCount,
       errand_flashes: state.errandFlashes,
+      last_errand_origin: state.lastErrandOrigin,
       stream_url: state.streamUrl,
       live: state.live,
       scene_builds: state.sceneBuilds,
       figure_positions: figurePositionsSnapshot(),
       render_count: renderCount,
       mixer_ticks: mixerTicks,
-    });
+      state_publications: statePublications,
+      renderer_info: { ...lastRenderInfo },
+    };
   }
 
   function updateSelection(next) {
     state.selection = { ...state.selection, ...next };
     if (built) {
       state.selection.highlightedSeats = built.updateSelection(state.selection);
-      needsRender = true;
+      if (!state.towerMode) requestRender();
     } else if (state.selection.agentId && state.doc?.floor?.units) {
       let count = 0;
       for (const unit of state.doc.floor.units) {
@@ -759,8 +998,8 @@ export function mountBuilding(host) {
     } else {
       state.selection.highlightedSeats = 0;
     }
-    syncSeatButtons();
-    writeStateAttribute();
+    selectionDomDirty = true;
+    scheduleDomFlush();
   }
 
   function triggerDepartmentSelect(departmentId) {
@@ -774,109 +1013,36 @@ export function mountBuilding(host) {
     resetActors();
     floorGrid = buildFloorGrid(state.doc.floor?.kind || 'offices', state.doc.floor?.units || []);
     built = kit.buildBuilding(state.doc, state.selection);
+    framing = measureFraming();
     state.sceneBuilds++;
     state.selection.highlightedSeats = built.updateSelection(state.selection);
+    if (!hasInitialFit) {
+      hasInitialFit = true;
+      state.towerMode = false;
+      state.camera = {
+        x: 0,
+        z: 0,
+        distance: clamp(framing.floor, CAMERA_BOUNDS.minDist, framing.maxDist),
+      };
+    }
+    built.setTowerMode(state.towerMode);
+    cameraDirty = true;
     syncCamera();
-    syncSeatButtons();
-    needsRender = true;
-    writeStateAttribute();
+    selectionDomDirty = true;
+    scheduleDomFlush();
+    requestRender();
   }
 
-  function findDeskItem(deskId) {
-    const target = String(deskId);
-    for (const el of host.querySelectorAll('[data-dw-building-desk-item]')) {
-      if (el.dataset.dwBuildingDeskItem === target) return el;
-    }
-    return null;
-  }
-
-  function syncLiftWorkDom(floorIndex, workingAgents) {
-    if (floorIndex == null) return;
-    const key = String(floorIndex);
-    let badge = null;
-    for (const el of host.querySelectorAll('[data-dw-lift-work]')) {
-      if (el.dataset.dwLiftWork === key) {
-        badge = el;
-        break;
-      }
-    }
-    if (workingAgents == null) {
-      if (badge) badge.remove();
-      return;
-    }
-    if (badge) {
-      badge.textContent = `${workingAgents} working`;
-      return;
-    }
-    let liftItem = null;
-    for (const li of host.querySelectorAll('[data-dw-lift-floor]')) {
-      if (li.dataset.dwLiftFloor === key) {
-        liftItem = li;
-        break;
-      }
-    }
-    const link = liftItem?.querySelector('.dw-building-lift-link');
-    if (link) {
-      const span = document.createElement('span');
-      span.className = 'dw-building-lift-work';
-      span.dataset.dwLiftWork = key;
-      span.textContent = `${workingAgents} working`;
-      link.append(span);
-    }
-  }
-
-  function syncListDeskDom(deskId, work, activeAgentIds, floorIndex, floorWorkingAgents) {
-    const deskItem = findDeskItem(deskId);
-    if (deskItem) {
-      const head = deskItem.querySelector('.dw-building-desk-head');
-      if (head) {
-        const existing = head.querySelector('.dw-building-work');
-        const badge = formatWorkBadge(work);
-        if (badge) {
-          const span = existing || document.createElement('span');
-          span.className = `dw-building-work ${badge.cls}`;
-          span.textContent = badge.text;
-          if (!existing) head.append(span);
-        } else if (existing) {
-          existing.remove();
-        }
-      }
-      const activeSet = new Set(activeAgentIds || []);
-      for (const btn of deskItem.querySelectorAll('[data-dw-building-seat]')) {
-        const isActive = Boolean(work && activeSet.has(btn.dataset.dwBuildingSeat));
-        btn.classList.toggle('active', isActive);
-        const baseName = btn.textContent.replace(/ · at work$/, '');
-        btn.textContent = isActive ? `${baseName} · at work` : baseName;
-      }
-    }
-    if (floorIndex !== undefined && floorWorkingAgents !== undefined) {
-      syncLiftWorkDom(floorIndex, floorWorkingAgents);
-    }
-  }
-
-  function syncFloorDom(doc) {
-    if (!doc) return;
-    for (const unit of doc.floor?.units || []) {
-      for (const desk of unit.desks || []) {
-        const activeAgents = (desk.seats || [])
-          .filter(s => s.active === true)
-          .map(s => s.agent_id);
-        syncListDeskDom(desk.id, desk.work || null, activeAgents);
-      }
-    }
-    for (const fl of doc.building?.floors || []) {
-      syncLiftWorkDom(fl.index, fl.working_agents ?? null);
-    }
-  }
-
-  function applyDeskEvent(payload) {
+  function applyDeskEvent(payload, { deferDom = false, suppressErrands = false } = {}) {
     if (state.stopped || !state.doc || !payload) return;
     let prevOpenTotal = 0;
+    let targetUnitId = null;
     let found = false;
     for (const unit of state.doc.floor?.units || []) {
       for (const desk of unit.desks || []) {
         if (desk.id === payload.desk_id) {
           found = true;
+          targetUnitId = unit.id;
           prevOpenTotal = desk.work?.open_total || 0;
           desk.work = payload.work;
           const activeSet = new Set(payload.active_agents || []);
@@ -887,7 +1053,6 @@ export function mountBuilding(host) {
       }
     }
     if (!found) return;
-    // The same fields the server's mirror patches (D1.1): the open floor's summary and projection.
     const floorIndex = payload.floor ?? state.doc.floor.index;
     const counted = [state.doc.building?.floors?.find(f => f.index === floorIndex)];
     if (state.doc.floor?.index === floorIndex) counted.push(state.doc.floor);
@@ -897,33 +1062,36 @@ export function mountBuilding(host) {
       if (payload.floor_working_agents !== undefined) counts.working_agents = payload.floor_working_agents;
     }
     if (built) {
-      built.applyDeskWork(payload.desk_id, payload.work, payload.active_agents);
       if (payload.floor_open_work !== undefined || payload.floor_working_agents !== undefined) {
-        built.applyStoreyOpenWork(
-          payload.floor ?? state.doc.floor.index,
-          payload.floor_open_work,
-          payload.floor_working_agents
-        );
+        built.applyStoreyOpenWork(floorIndex, payload.floor_open_work, payload.floor_working_agents);
       }
-      recallWanderersForAgents(payload.active_agents);
-      const nextOpenTotal = payload.work?.open_total || 0;
-      if (nextOpenTotal > prevOpenTotal) {
-        spawnErrand(payload.desk_id, payload.origin_desks || payload.work?.origin_desks || []);
+      if (state.towerMode) {
+        interiorDirty = true;
+        requestRender();
+      } else {
+        built.applyDeskWork(payload.desk_id, payload.work, payload.active_agents);
+        recallWanderersForAgents(payload.active_agents);
+        if (!suppressErrands) {
+          const decision = selectErrandOrigin(
+            prevOpenTotal,
+            payload.work?.open_total || 0,
+            payload.work?.origin_desks || [],
+            payload.desk_id,
+            targetUnitId,
+            deskId => built.desksById.get(deskId)?.departmentId || null
+          );
+          if (decision.shouldSpawn) {
+            spawnErrand(payload.desk_id, decision.originUnitId);
+          }
+        }
+        requestRender();
       }
-      needsRender = true;
     }
-    syncListDeskDom(
-      payload.desk_id,
-      payload.work,
-      payload.active_agents,
-      payload.floor ?? state.doc.floor.index,
-      payload.floor_working_agents
-    );
-    writeStateAttribute();
+    dirtyDeskIds.add(payload.desk_id);
+    if (payload.floor_working_agents !== undefined) dirtyFloorIndices.add(floorIndex);
+    if (!deferDom) scheduleDomFlush();
   }
 
-  // A document with a new structure or floor: replace it and rebuild the scene, keeping camera
-  // and any selection still present (`03 Focused checks`).
   function replaceDocument(nextDoc) {
     state.doc = nextDoc;
     const units = nextDoc.floor?.units || [];
@@ -939,13 +1107,12 @@ export function mountBuilding(host) {
     );
     if (!agentStillPresent) state.selection.agentId = null;
 
-    syncFloorDom(nextDoc);
+    fullDomDirty = true;
+    scheduleDomFlush();
     if (state.webgl) rebuildScene();
     else updateSelection(state.selection);
   }
 
-  // A document with the same structure: apply each changed desk through the `desk` event path, so
-  // figures keep moving and rising work sends errands, then the storey and lift counts.
   function applyInPlace(nextDoc) {
     const floorIndex = nextDoc.floor?.index;
     const held = new Map();
@@ -964,10 +1131,9 @@ export function mountBuilding(host) {
           desk_id: desk.id,
           work: desk.work,
           active_agents: activeOf(desk),
-          origin_desks: desk.work.origin_desks || [],
           floor_open_work: nextDoc.floor.open_work,
           floor_working_agents: nextDoc.floor.working_agents,
-        });
+        }, { deferDom: true, suppressErrands: true });
       }
     }
     state.doc = nextDoc;
@@ -975,18 +1141,94 @@ export function mountBuilding(host) {
       for (const fl of nextDoc.building?.floors || []) {
         built.applyStoreyOpenWork(fl.index, fl.open_work, fl.working_agents);
       }
-      needsRender = true;
+      if (state.towerMode) interiorDirty = true;
+      requestRender();
     }
-    syncFloorDom(nextDoc);
+    fullDomDirty = true;
     updateSelection(state.selection);
+    scheduleDomFlush();
   }
 
-  function requestStructureRefresh() {
-    host.dispatchEvent(new CustomEvent('dw:building-structure', { bubbles: true }));
+  function clearStructureRetry() {
+    clearTimeout(structureRetryTimer);
+    structureRetryTimer = 0;
   }
 
-  // The one way a document is taken, from the page (`source = 'page'`) or a `floor` event
-  // (`source = 'stream'`), by `plan/building-3d/05` D2.2.
+  function clearStructureSyncState() {
+    clearStructureRetry();
+    structureRetryAttempt = 0;
+    requestedStructure = null;
+    appliedDisagreeingKey = null;
+  }
+
+  function requestStructureRefresh(key = null) {
+    if (state.stopped) return;
+    clearStructureRetry();
+    const requestId = ++structureRequestSeq;
+    const floor = String(host.dataset.dwFloor ?? state.doc?.floor?.index ?? '');
+    if (key != null) {
+      requestedStructure = { key, requestId };
+    }
+    host.dispatchEvent(new CustomEvent('dw:building-structure', {
+      bubbles: true,
+      detail: { key, floor, requestId },
+    }));
+  }
+
+  function scheduleStructureRetry(expectedKey) {
+    clearStructureRetry();
+    if (state.stopped || structureRetryAttempt >= STRUCTURE_RETRY_DELAYS_MS.length) return;
+    const delay = STRUCTURE_RETRY_DELAYS_MS[structureRetryAttempt++];
+    structureRetryTimer = setTimeout(() => {
+      structureRetryTimer = 0;
+      if (state.stopped) return;
+      const heldKey = structureKey(state.doc);
+      if (heldKey !== expectedKey || heldKey === pageKey || heldKey === appliedDisagreeingKey) return;
+      requestStructureRefresh(heldKey);
+    }, delay);
+  }
+
+  const onStructureAck = event => {
+    if (state.stopped) return;
+    const { requestId, key, outcome } = event.detail || {};
+    if (requestedStructure && requestId != null && requestId !== requestedStructure.requestId) {
+      if (outcome !== 'applied') return;
+    }
+    const heldKey = structureKey(state.doc);
+    if (outcome === 'deferred') {
+      return;
+    }
+    if (outcome === 'applied') {
+      clearStructureRetry();
+      structureRetryAttempt = 0;
+      requestedStructure = null;
+      if (heldKey === pageKey) {
+        appliedDisagreeingKey = null;
+      } else if (key && heldKey === key) {
+        appliedDisagreeingKey = heldKey;
+      } else if (heldKey && heldKey !== pageKey && heldKey !== appliedDisagreeingKey) {
+        requestStructureRefresh(heldKey);
+      }
+      return;
+    }
+    if (outcome === 'superseded') {
+      clearStructureRetry();
+      requestedStructure = null;
+      return;
+    }
+    if (outcome === 'failed') {
+      // Retain the requested key through backoff and exhaustion. A work-only frame for
+      // the same structure must not spend another request or reset the retry budget.
+      if (key && heldKey === key && heldKey !== pageKey && heldKey !== appliedDisagreeingKey) {
+        scheduleStructureRetry(heldKey);
+      } else {
+        requestedStructure = null;
+      }
+    }
+  };
+  host.addEventListener('dw:building-structure-ack', onStructureAck);
+  hostCleanups.push(() => host.removeEventListener('dw:building-structure-ack', onStructureAck));
+
   function adoptDocument(nextDoc, source) {
     if (state.stopped || !nextDoc) return;
     const nextKey = structureKey(nextDoc);
@@ -994,12 +1236,12 @@ export function mountBuilding(host) {
     if (source === 'page') {
       pageKey = nextKey;
       if (state.live && state.doc?.floor?.index === nextDoc.floor?.index) {
-        // The live stream owns this floor: keep its document, and restore the list and lift the
-        // page swap just replaced with server HTML.
-        syncFloorDom(state.doc);
+        fullDomDirty = true;
         updateSelection(state.selection);
-        if (nextKey !== heldKey && nextKey !== reconnectedFor) {
-          // The page saw another structure: let a fresh first frame decide.
+        scheduleDomFlush();
+        if (nextKey === heldKey) {
+          clearStructureSyncState();
+        } else if (nextKey !== reconnectedFor) {
           reconnectedFor = nextKey;
           connectStream(state.streamUrl, { force: true });
         }
@@ -1008,15 +1250,19 @@ export function mountBuilding(host) {
     }
     if (nextKey === heldKey) applyInPlace(nextDoc);
     else replaceDocument(nextDoc);
-    if (source === 'stream' && nextKey !== pageKey && nextKey !== refreshedFor) {
-      // The list, lift names and inspector are server HTML: refresh the region once per key.
-      refreshedFor = nextKey;
-      requestStructureRefresh();
+    const currentHeldKey = structureKey(state.doc);
+    if (currentHeldKey === pageKey) {
+      // Stream and applied page agree: reset loop guard and any pending retry (`IMP3D-B2-G1-F2`).
+      clearStructureSyncState();
+      return;
+    }
+    if (source === 'stream' && currentHeldKey !== pageKey && currentHeldKey !== appliedDisagreeingKey) {
+      if (requestedStructure?.key === currentHeldKey) return;
+      structureRetryAttempt = 0;
+      requestStructureRefresh(currentHeldKey);
     }
   }
 
-  // Closing an errored stream clears the shell's paused notice, unless the view is reconnecting the
-  // same URL: then the notice stays until the new source opens.
   function closeStream({ retrying = false } = {}) {
     clearTimeout(reconnectTimer);
     reconnectTimer = 0;
@@ -1032,9 +1278,6 @@ export function mountBuilding(host) {
     }
   }
 
-  // A closed stream (a non-200 or a wrong content type on reconnect) is retried after 1 s,
-  // doubling to 30 s; the first frame resets the delay (D2.5). Only a retry this timer makes
-  // doubles it: a page update that reconnects first leaves the next retry at the same delay.
   function scheduleReconnect(es, url) {
     clearTimeout(reconnectTimer);
     const delay = reconnectDelay;
@@ -1091,40 +1334,50 @@ export function mountBuilding(host) {
       first = true;
       host.dispatchEvent(new CustomEvent('htmx:sseError', { bubbles: true, detail: { source: es } }));
       if (es.readyState === EventSource.CLOSED) {
-        // Lost access shows only in the workspace's own 401/404 handling: ask it once per outage.
         if (everLive && !outageRefreshed) {
           outageRefreshed = true;
           requestStructureRefresh();
         }
         scheduleReconnect(es, url);
       }
-      writeStateAttribute();
     };
-    writeStateAttribute();
   }
 
   function stepZoom(delta) {
-    state.camera.distance = clamp(state.camera.distance + delta, CAMERA_BOUNDS.minDist, CAMERA_BOUNDS.maxDist);
-    syncCamera();
-    writeStateAttribute();
+    if (!Number.isFinite(delta) || delta === 0) return;
+    const maxDist = framing.maxDist;
+    state.camera.distance = clamp(state.camera.distance + delta, CAMERA_BOUNDS.minDist, maxDist);
+    const { enter, exit } = framing;
+    const nextTower = nextTowerMode(state.towerMode, state.camera.distance, delta, enter, exit);
+    applyTowerMode(nextTower);
+    cameraDirty = true;
+    requestRender();
   }
 
-  function fitCamera() {
-    state.camera = { x: 0, z: 0, distance: CAMERA_BOUNDS.defaultDist };
-    syncCamera();
-    writeStateAttribute();
+  function fitCamera({ tower = false } = {}) {
+    applyTowerMode(Boolean(tower));
+    const targetDist = tower ? framing.enter : framing.floor;
+    state.camera = {
+      x: 0,
+      z: 0,
+      distance: clamp(targetDist, CAMERA_BOUNDS.minDist, framing.maxDist),
+    };
+    cameraDirty = true;
+    requestRender();
   }
 
   function panBy(dxPx, dyPx) {
-    const scale = state.camera.distance * 0.0022;
+    if (!dxPx && !dyPx) return;
+    const scale = cameraDistance() * 0.0022;
     state.camera.x = clamp(state.camera.x - dxPx * scale, CAMERA_BOUNDS.minX, CAMERA_BOUNDS.maxX);
     state.camera.z = clamp(state.camera.z - dyPx * scale, CAMERA_BOUNDS.minZ, CAMERA_BOUNDS.maxZ);
-    syncCamera();
-    writeStateAttribute();
+    cameraDirty = true;
+    requestRender();
   }
 
   function handlePick(clientX, clientY) {
-    if (!renderer || !camera || !built || built.isUpperStoreysVisible()) return;
+    if (!renderer || !camera || !built || state.towerMode) return;
+    flushCamera();
     const rect = renderer.domElement.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const ndc = new THREE.Vector2(
@@ -1150,37 +1403,91 @@ export function mountBuilding(host) {
     }
   }
 
-  function initWebGL() {
-    if (!stage) return false;
+  function detachRestoreListener() {
+    if (restoreCleanup) {
+      restoreCleanup();
+      restoreCleanup = null;
+    }
+  }
+
+  function disposeGraphics({ keepCanvasForRestore = false } = {}) {
+    graphicsGen++;
+    cancelAnimationFrame(rafId);
+    rafId = 0;
+    rafScheduled = false;
+    lastFrameTime = 0;
+    needsRender = false;
+    cameraDirty = false;
+    resetActors();
+    for (const fn of graphicsCleanups) fn();
+    graphicsCleanups.length = 0;
+    if (!keepCanvasForRestore) detachRestoreListener();
+    if (kit) {
+      kit.dispose();
+      kit = null;
+    }
+    built = null;
+    floorGrid = null;
+    camera = null;
+    if (renderer) {
+      const domEl = renderer.domElement;
+      renderer.dispose();
+      if (!keepCanvasForRestore) {
+        renderer.forceContextLoss?.();
+        domEl?.remove();
+      }
+      renderer = null;
+    } else if (!keepCanvasForRestore && stage) {
+      stage.replaceChildren();
+    }
+    state.webgl = false;
+  }
+
+  function initGraphics(existingCanvas = null) {
+    if (!stage || state.stopped) return false;
+    disposeGraphics({ keepCanvasForRestore: Boolean(existingCanvas) });
+    const myGraphicsGen = ++graphicsGen;
+    // Unhide stage before measuring layout so clientWidth/clientHeight reflect real dimensions.
+    syncGraphicsVisibility(true);
     try {
-      const canvas = document.createElement('canvas');
+      const canvas = existingCanvas || document.createElement('canvas');
       canvas.className = 'dw-building-canvas';
       canvas.setAttribute('aria-hidden', 'true');
       const gl = canvas.getContext('webgl2', { antialias: true }) || canvas.getContext('webgl', { antialias: true });
-      if (!gl) return false;
+      if (!gl) {
+        syncGraphicsVisibility(false);
+        return false;
+      }
+
+      const w = stage.clientWidth > 0 ? stage.clientWidth : 800;
+      const h = stage.clientHeight > 0 ? stage.clientHeight : 460;
+      stageWidth = w;
+      stageHeight = h;
 
       renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: true, powerPreference: 'default' });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      const w = Math.max(320, stage.clientWidth || 800);
-      const h = Math.max(260, stage.clientHeight || 460);
       renderer.setSize(w, h, false);
-      stage.replaceChildren(canvas);
+      if (canvas.parentElement !== stage) stage.replaceChildren(canvas);
 
-      camera = new THREE.PerspectiveCamera(34, w / h, 0.5, 220);
-      kit = createSceneKit(currentTheme(), { onRenderNeeded: () => { needsRender = true; } });
+      camera = new THREE.PerspectiveCamera(CAMERA_FOV, w / h, 0.5, 260);
+      kit = createSceneKit(currentTheme(), { onRenderNeeded: requestRender });
       state.webgl = true;
-      if (fallbackNotice) fallbackNotice.hidden = true;
 
       const onContextLost = e => {
         e.preventDefault();
-        state.webgl = false;
-        cancelAnimationFrame(rafId);
-        if (stage) stage.hidden = true;
-        if (fallbackNotice) fallbackNotice.hidden = false;
-        writeStateAttribute();
+        if (state.stopped) return;
+        disposeGraphics({ keepCanvasForRestore: true });
+        syncGraphicsVisibility(false);
+        const onContextRestored = () => {
+          detachRestoreListener();
+          if (state.stopped || !host.isConnected || state.webgl) return;
+          initGraphics(canvas);
+        };
+        canvas.addEventListener('webglcontextrestored', onContextRestored, { once: true });
+        restoreCleanup = () => canvas.removeEventListener('webglcontextrestored', onContextRestored);
       };
       canvas.addEventListener('webglcontextlost', onContextLost);
-      cleanups.push(() => canvas.removeEventListener('webglcontextlost', onContextLost));
+      graphicsCleanups.push(() => canvas.removeEventListener('webglcontextlost', onContextLost));
 
       let dragging = false;
       let moved = false;
@@ -1246,7 +1553,8 @@ export function mountBuilding(host) {
       };
       const onWheel = e => {
         e.preventDefault();
-        stepZoom(e.deltaY > 0 ? 4 : -4);
+        const delta = normalizeWheelDelta(e.deltaY, e.deltaMode);
+        if (delta !== 0) stepZoom(delta);
       };
 
       canvas.addEventListener('pointerdown', onPointerDown);
@@ -1254,7 +1562,7 @@ export function mountBuilding(host) {
       window.addEventListener('pointerup', onPointerUp);
       window.addEventListener('pointercancel', onPointerCancel);
       canvas.addEventListener('wheel', onWheel, { passive: false });
-      cleanups.push(() => {
+      graphicsCleanups.push(() => {
         canvas.removeEventListener('pointerdown', onPointerDown);
         window.removeEventListener('pointermove', onPointerMove);
         window.removeEventListener('pointerup', onPointerUp);
@@ -1263,37 +1571,71 @@ export function mountBuilding(host) {
       });
 
       const ro = new ResizeObserver(() => {
-        if (!renderer || !camera || state.stopped) return;
-        const nw = Math.max(320, stage.clientWidth || 800);
-        const nh = Math.max(260, stage.clientHeight || 460);
+        if (!renderer || !camera || state.stopped || !state.webgl) return;
+        const nw = stage.clientWidth;
+        const nh = stage.clientHeight;
+        if (nw <= 0 || nh <= 0) return;
+        if (nw === stageWidth && nh === stageHeight) return;
+        stageWidth = nw;
+        stageHeight = nh;
         renderer.setSize(nw, nh, false);
         camera.aspect = nw / nh;
         camera.updateProjectionMatrix();
-        needsRender = true;
+        const previous = framing;
+        framing = measureFraming();
+        if (state.towerMode) state.camera.distance += framing.enter - previous.enter;
+        // Preserve user pan within visible bounds across resize.
+        state.camera.x = clamp(state.camera.x, CAMERA_BOUNDS.minX, CAMERA_BOUNDS.maxX);
+        state.camera.z = clamp(state.camera.z, CAMERA_BOUNDS.minZ, CAMERA_BOUNDS.maxZ);
+        state.camera.distance = clamp(state.camera.distance, CAMERA_BOUNDS.minDist, framing.maxDist);
+        cameraDirty = true;
+        requestRender();
       });
       ro.observe(stage);
-      cleanups.push(() => ro.disconnect());
+      graphicsCleanups.push(() => ro.disconnect());
 
       const themeObserver = new MutationObserver(() => {
-        if (!kit || state.stopped) return;
+        if (!kit || state.stopped || !state.webgl) return;
         kit.setTheme(currentTheme());
         rebuildScene();
       });
       themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-      cleanups.push(() => themeObserver.disconnect());
+      graphicsCleanups.push(() => themeObserver.disconnect());
 
+      // Start model requests before placement so the single initial build creates every holder
+      // and attaches models incrementally as each promise settles — no unconditional second build.
+      // Guarded by `myGraphicsGen` so disposed/lost graphics lifetimes never mutate state.
+      preloadModels(Object.keys(SCENE_MODELS), progress => {
+        if (state.stopped || myGraphicsGen !== graphicsGen) return;
+        state.modelsLoaded = progress;
+        if (state.webgl) requestRender();
+      });
+
+      rebuildScene();
       return true;
     } catch {
-      state.webgl = false;
+      disposeGraphics();
+      syncGraphicsVisibility(false);
       return false;
     }
   }
 
+  function needsContinuousAnimation() {
+    if (state.reducedMotion || state.towerMode || !built) return false;
+    return built.mixers.length > 0 || totalMovingFigures() > 0 || Boolean(floorGrid);
+  }
+
   function renderLoop(ts) {
+    rafScheduled = false;
+    rafId = 0;
     if (state.stopped || !state.webgl || !renderer || !camera || !kit) return;
     const dt = lastFrameTime ? Math.min(0.1, (ts - lastFrameTime) / 1000) : 0.016;
     lastFrameTime = ts;
-    if (!state.reducedMotion) {
+
+    flushCamera();
+    flushDirtyDom();
+
+    if (!state.reducedMotion && !state.towerMode) {
       tickMovement(dt);
       if (built?.mixers?.length) {
         for (const mixer of built.mixers) mixer.update(dt);
@@ -1301,23 +1643,31 @@ export function mountBuilding(host) {
         needsRender = true;
       }
     }
+
     if (needsRender) {
       renderer.render(kit.scene, camera);
       renderCount++;
+      lastRenderInfo = {
+        calls: renderer.info.render.calls,
+        triangles: renderer.info.render.triangles,
+      };
       needsRender = false;
-      if (state.reducedMotion || renderCount <= 2) {
-        writeStateAttribute();
-      }
     }
-    rafId = requestAnimationFrame(renderLoop);
+
+    if (needsContinuousAnimation() || needsRender || cameraDirty) {
+      scheduleFrame();
+    } else {
+      lastFrameTime = 0;
+    }
   }
 
   const onHostClick = e => {
     const zoomBtn = e.target.closest('[data-dw-building-zoom]');
     if (zoomBtn) {
       const action = zoomBtn.dataset.dwBuildingZoom;
-      if (action === 'in') stepZoom(-6);
-      else if (action === 'out') stepZoom(6);
+      const step = Math.max(6, Math.ceil(framing.floor * 0.28));
+      if (action === 'in') stepZoom(-step);
+      else if (action === 'out') stepZoom(step);
       else if (action === 'fit') fitCamera();
       return;
     }
@@ -1345,48 +1695,30 @@ export function mountBuilding(host) {
     }
   };
   host.addEventListener('click', onHostClick);
-  cleanups.push(() => host.removeEventListener('click', onHostClick));
+  hostCleanups.push(() => host.removeEventListener('click', onHostClick));
 
   if (motionQuery) {
     const onMotion = e => {
       state.reducedMotion = e.matches;
       if (state.reducedMotion) resetActors();
-      needsRender = true;
-      writeStateAttribute();
+      requestRender();
     };
     motionQuery.addEventListener?.('change', onMotion);
-    cleanups.push(() => motionQuery.removeEventListener?.('change', onMotion));
+    hostCleanups.push(() => motionQuery.removeEventListener?.('change', onMotion));
   }
 
-  const webglOk = initWebGL();
+  host.dataset.dwBuildingMounted = 'true';
+  host.getBuildingDiagnostics = buildDiagnostics;
+  host.triggerIdleWander = (agentId, deskId) => spawnIdleWanderer(agentId || null, deskId || null);
+
+  initGraphics();
   connectStream(host.dataset.dwBuildingEvents);
-  if (!webglOk) {
-    if (stage) stage.hidden = true;
-    if (fallbackNotice) fallbackNotice.hidden = false;
-    writeStateAttribute();
-  } else {
-    rebuildScene();
-    rafId = requestAnimationFrame(renderLoop);
-    preloadModels(Object.keys(SCENE_MODELS)).then(loaded => {
-      if (state.stopped) return;
-      state.modelsLoaded = {
-        static: loaded.includes('desk'),
-        rigged: loaded.includes('robot'),
-        count: loaded.length,
-      };
-      rebuildScene();
-      if (renderer && camera && kit) {
-        renderer.render(kit.scene, camera);
-        renderCount++;
-        needsRender = false;
-      }
-      writeStateAttribute();
-    });
-  }
+  syncRangeLabel();
 
   return {
     update(nextHost) {
       if (state.stopped) return;
+      invalidateDomCache();
       const source = nextHost || host;
       const nextDoc = readData(source);
       if (!nextDoc) return;
@@ -1394,6 +1726,9 @@ export function mountBuilding(host) {
       const prevDept = state.selection.departmentId;
       const nextDept = source.dataset.dwSelected || null;
       state.selection.departmentId = nextDept;
+      if (floorChanged) {
+        clearStructureSyncState();
+      }
       if (floorChanged || nextDept !== prevDept) {
         state.selection.deskId = null;
         state.selection.agentId = null;
@@ -1403,29 +1738,22 @@ export function mountBuilding(host) {
     },
     applyDeskEvent,
     adoptDocument,
-    getState() {
-      return JSON.parse(host.dataset.dwBuildingState || '{}');
-    },
+    fitCamera,
+    getPageStructureKey: () => pageKey,
+    getState: buildDiagnostics,
+    getDiagnostics: buildDiagnostics,
     stop() {
       if (state.stopped) return;
       state.stopped = true;
+      clearStructureSyncState();
       closeStream();
-      resetActors();
-      cancelAnimationFrame(rafId);
-      for (const fn of cleanups) fn();
-      cleanups.length = 0;
-      if (kit) kit.dispose();
-      if (renderer) {
-        renderer.dispose();
-        renderer.forceContextLoss?.();
-        renderer.domElement?.remove();
-      }
-      renderer = null;
-      camera = null;
-      kit = null;
-      built = null;
-      floorGrid = null;
-      writeStateAttribute();
+      disposeGraphics();
+      for (const fn of hostCleanups) fn();
+      hostCleanups.length = 0;
+      invalidateDomCache();
+      host.dataset.dwBuildingMounted = 'false';
+      delete host.getBuildingDiagnostics;
+      delete host.triggerIdleWander;
     },
   };
 }

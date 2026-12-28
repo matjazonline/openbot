@@ -16,8 +16,9 @@ use crate::{
         BuildingActiveSeatRow, BuildingDeskSeatRow, BuildingErrandOriginRow, BuildingFloorDetails,
         BuildingOfficeDeskRow, BuildingOfficeLeadRow, BuildingOfficePersonRow,
         BuildingOfficePropsRow, BuildingOpenRunCountRow, BuildingOpenWork, BuildingReads,
-        BuildingStructuralCounts, DepartmentPlacement, DeskPlacement, FloorOpenWork,
-        FloorStructuralCount, OFFICES_PER_FLOOR, OpenWorkCount, OpenWorkCounts, StructuralCount,
+        BuildingStructuralCounts, BuildingWorkSnapshot, DepartmentPlacement, DeskPlacement,
+        FloorOpenWork, FloorStructuralCount, OFFICES_PER_FLOOR, OpenWorkCount, OpenWorkCounts,
+        StructuralCount,
     },
     domain::workflow::CompanyId,
     entities::{
@@ -342,100 +343,127 @@ impl BuildingReads for PostgresPersistence {
         })
     }
 
-    async fn building_open_work(
+    async fn building_work_snapshot(
         &self,
         company: CompanyId,
-        floor_desks: &[Uuid],
-    ) -> AppResult<BuildingOpenWork> {
-        if floor_desks.is_empty() {
-            return Ok(BuildingOpenWork::default());
-        }
-        let count_rows: Vec<(Uuid, String, Option<String>, i64)> =
-            sqlx::query_as(BUILDING_OPEN_RUN_COUNTS_SQL)
-                .bind(company.as_uuid())
-                .bind(floor_desks)
-                .fetch_all(&self.pool)
-                .await?;
-        let active_rows: Vec<(Uuid, Uuid)> = sqlx::query_as(BUILDING_ACTIVE_SEATS_SQL)
-            .bind(company.as_uuid())
-            .bind(floor_desks)
-            .fetch_all(&self.pool)
-            .await?;
-        let origin_rows: Vec<(Uuid, Uuid)> = sqlx::query_as(BUILDING_ERRAND_ORIGINS_SQL)
-            .bind(company.as_uuid())
-            .bind(floor_desks)
-            .bind(floor_desks)
-            .fetch_all(&self.pool)
-            .await?;
-        let run_counts = count_rows
-            .into_iter()
-            .map(|(desk_id, state, waiting_reason, runs)| {
-                Ok(BuildingOpenRunCountRow {
-                    desk_id,
-                    state,
-                    waiting_reason,
-                    runs: non_negative_count(runs)?,
-                })
-            })
-            .collect::<AppResult<Vec<_>>>()?;
-        let active_seats = active_rows
-            .into_iter()
-            .map(|(desk_id, agent_id)| BuildingActiveSeatRow { desk_id, agent_id })
-            .collect();
-        let errand_origins = origin_rows
-            .into_iter()
-            .map(|(desk_id, origin_desk_id)| BuildingErrandOriginRow {
-                desk_id,
-                origin_desk_id,
-            })
-            .collect();
-        Ok(BuildingOpenWork {
-            run_counts,
-            active_seats,
-            errand_origins,
+        open_floor_desks: &[Uuid],
+        summary_placements: &[DeskPlacement],
+    ) -> AppResult<BuildingWorkSnapshot> {
+        self.building_work_snapshot_inner(company, open_floor_desks, summary_placements, || async {
         })
-    }
-
-    async fn building_open_work_by_floor(
-        &self,
-        company: CompanyId,
-        placements: &[DeskPlacement],
-    ) -> AppResult<OpenWorkCounts> {
-        if placements.is_empty() {
-            return Ok(OpenWorkCounts::default());
-        }
-        let desks: Vec<Uuid> = placements
-            .iter()
-            .map(|placement| placement.desk_id)
-            .collect();
-        let floors = floor_array(placements.iter().map(|placement| placement.floor))?;
-        let rows: Vec<OpenWorkCountRow> = sqlx::query_as(BUILDING_OPEN_WORK_BY_FLOOR_SQL)
-            .bind(company.as_uuid())
-            .bind(&desks)
-            .bind(&floors)
-            .fetch_all(&self.pool)
-            .await?;
-        let mut counts = OpenWorkCounts::default();
-        for row in rows {
-            let count = OpenWorkCount {
-                open_runs: non_negative_count(row.open_runs)?,
-                working_agents: non_negative_count(row.working_agents)?,
-            };
-            if row.total {
-                counts.building = count;
-            } else {
-                counts.floors.push(FloorOpenWork {
-                    floor: floor_index(row.floor)?,
-                    count,
-                });
-            }
-        }
-        counts.floors.sort_by_key(|row| row.floor);
-        Ok(counts)
+        .await
     }
 }
 
 impl PostgresPersistence {
+    /// Execute the Building work queries inside a single short `REPEATABLE READ READ ONLY`
+    /// PostgreSQL transaction so run counts, active seats, errand origins, and floor totals all
+    /// observe one committed database snapshot (`plan/improve-3d` Item 7).
+    pub(crate) async fn building_work_snapshot_inner<F, Fut>(
+        &self,
+        company: CompanyId,
+        open_floor_desks: &[Uuid],
+        summary_placements: &[DeskPlacement],
+        between_counts_and_seats: F,
+    ) -> AppResult<BuildingWorkSnapshot>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = ()>,
+    {
+        if open_floor_desks.is_empty() && summary_placements.is_empty() {
+            return Ok(BuildingWorkSnapshot::default());
+        }
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+
+        let floor_work = if open_floor_desks.is_empty() {
+            BuildingOpenWork::default()
+        } else {
+            let count_rows: Vec<(Uuid, String, Option<String>, i64)> =
+                sqlx::query_as(BUILDING_OPEN_RUN_COUNTS_SQL)
+                    .bind(company.as_uuid())
+                    .bind(open_floor_desks)
+                    .fetch_all(&mut *tx)
+                    .await?;
+            between_counts_and_seats().await;
+            let active_rows: Vec<(Uuid, Uuid)> = sqlx::query_as(BUILDING_ACTIVE_SEATS_SQL)
+                .bind(company.as_uuid())
+                .bind(open_floor_desks)
+                .fetch_all(&mut *tx)
+                .await?;
+            let origin_rows: Vec<(Uuid, Uuid)> = sqlx::query_as(BUILDING_ERRAND_ORIGINS_SQL)
+                .bind(company.as_uuid())
+                .bind(open_floor_desks)
+                .bind(open_floor_desks)
+                .fetch_all(&mut *tx)
+                .await?;
+            let run_counts = count_rows
+                .into_iter()
+                .map(|(desk_id, state, waiting_reason, runs)| {
+                    Ok(BuildingOpenRunCountRow {
+                        desk_id,
+                        state,
+                        waiting_reason,
+                        runs: non_negative_count(runs)?,
+                    })
+                })
+                .collect::<AppResult<Vec<_>>>()?;
+            let active_seats = active_rows
+                .into_iter()
+                .map(|(desk_id, agent_id)| BuildingActiveSeatRow { desk_id, agent_id })
+                .collect();
+            let errand_origins = origin_rows
+                .into_iter()
+                .map(|(desk_id, origin_desk_id)| BuildingErrandOriginRow {
+                    desk_id,
+                    origin_desk_id,
+                })
+                .collect();
+            BuildingOpenWork {
+                run_counts,
+                active_seats,
+                errand_origins,
+            }
+        };
+
+        let counts = if summary_placements.is_empty() {
+            OpenWorkCounts::default()
+        } else {
+            let desks: Vec<Uuid> = summary_placements
+                .iter()
+                .map(|placement| placement.desk_id)
+                .collect();
+            let floors = floor_array(summary_placements.iter().map(|placement| placement.floor))?;
+            let rows: Vec<OpenWorkCountRow> = sqlx::query_as(BUILDING_OPEN_WORK_BY_FLOOR_SQL)
+                .bind(company.as_uuid())
+                .bind(&desks)
+                .bind(&floors)
+                .fetch_all(&mut *tx)
+                .await?;
+            let mut counts = OpenWorkCounts::default();
+            for row in rows {
+                let count = OpenWorkCount {
+                    open_runs: non_negative_count(row.open_runs)?,
+                    working_agents: non_negative_count(row.working_agents)?,
+                };
+                if row.total {
+                    counts.building = count;
+                } else {
+                    counts.floors.push(FloorOpenWork {
+                        floor: floor_index(row.floor)?,
+                        count,
+                    });
+                }
+            }
+            counts.floors.sort_by_key(|row| row.floor);
+            counts
+        };
+
+        tx.commit().await?;
+        Ok(BuildingWorkSnapshot { floor_work, counts })
+    }
     async fn floor_desks(
         &self,
         company: CompanyId,

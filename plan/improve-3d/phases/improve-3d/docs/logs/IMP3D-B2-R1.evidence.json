@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "round": "IMP3D-B2-R1",
+  "artifact": "940f24d5267d0494d8ffd1fc7b00f758c83e2c6fc48aff5956ee4949f8d63af2",
+  "checks": [
+    {
+      "criteria": ["Item 6b"],
+      "command": "node --test scripts/tests/building-pathfinding.test.mjs scripts/tests/building-scene-geometry.test.mjs",
+      "fixture": "node-unit-in-memory",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-node-unit.txt",
+          "sha256": "94cc32d3d7ef0c24e41d78b5a76604fa1770651d9e3cc7f55aa7e5d355a14f19"
+        }
+      ]
+    },
+    {
+      "criteria": ["Item 7"],
+      "command": "SQLX_OFFLINE=false cargo sqlx prepare --check -- --all-targets",
+      "fixture": "isolated-migrated-postgres-db",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-sqlx-check.txt",
+          "sha256": "302c1543f90b16696e3f06dff5a9546a3f7db51f051ca94704d286db516263ff"
+        }
+      ]
+    },
+    {
+      "criteria": ["Item 6b", "Item 7b"],
+      "command": "cargo test --locked --offline --lib building_events",
+      "fixture": "isolated-migrated-postgres-db",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-rust-events.txt",
+          "sha256": "da7fc3453a5be47240bf73b69af55de11eebe657d33f6a6ee53953362a381b94"
+        }
+      ]
+    },
+    {
+      "criteria": ["Item 7a", "Item 7b"],
+      "command": "cargo test --locked --offline --lib building_tests",
+      "fixture": "isolated-migrated-postgres-db",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-rust-building.txt",
+          "sha256": "41ae131456481a0bfd259364bdcc2d81f4aa2e2d06d9daa26bef24496ef89709"
+        }
+      ]
+    },
+    {
+      "criteria": ["Item 7b"],
+      "command": "cargo test --locked --offline --lib department_workspace_building",
+      "fixture": "isolated-migrated-postgres-db",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-rust-dw-building.txt",
+          "sha256": "1053450a8bd0a9073bb64fcc4876d571728884a06cd4942cb8ce931a2fbc1a1c"
+        }
+      ]
+    },
+    {
+      "criteria": ["Item 3b", "Item 6a"],
+      "command": "cargo test --locked --offline --lib building_assets",
+      "fixture": "rust-unit-offline",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-rust-assets.txt",
+          "sha256": "466e2d9a67ffa4ee32961ef471183bdb0123403aa1c183ec5dd3a0f76cc161d8"
+        }
+      ]
+    },
+    {
+      "criteria": ["Item 2a", "Item 2b", "Item 2c", "Item 6b"],
+      "command": "node --test scripts/tests/departments-browser.mjs",
+      "fixture": "isolated-migrated-postgres-db-and-exported-department-fixtures",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-browser-full.txt",
+          "sha256": "dc43b4acb9fb162b35ac723c0853dcfd7ee8290b3a370b0aa9b87c5bf336f282"
+        }
+      ]
+    },
+    {
+      "criteria": ["Item 1b"],
+      "command": "BROWSER_CHANNEL=chrome node b2-real-page-flicker.mjs",
+      "fixture": "chrome-159-real-exported-departments-page-light-dark-dpr1-dpr2-normal-motion-pinch-tower",
+      "status": "PASS",
+      "files": [
+        {
+          "path": "logs/b2-real-page-sweep.txt",
+          "sha256": "6088d86154099f2e7d24cdb1e5a9e0f097dbfa559d97cacf74f490cab736a8b7"
+        }
+      ]
+    }
+  ]
+}

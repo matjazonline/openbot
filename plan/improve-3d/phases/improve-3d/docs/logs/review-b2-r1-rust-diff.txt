@@ -1,0 +1,803 @@
+diff --git a/src/adapters/http/routes/building_events.rs b/src/adapters/http/routes/building_events.rs
+index f20bb42e..82b87a8e 100644
+--- a/src/adapters/http/routes/building_events.rs
++++ b/src/adapters/http/routes/building_events.rs
+@@ -92,7 +92,6 @@ pub(super) struct BuildingDeskEvent {
+     pub desk_id: Uuid,
+     pub work: DeskWork,
+     pub active_agents: Vec<Uuid>,
+-    pub origin_desks: Vec<Uuid>,
+     pub floor_open_work: Option<u64>,
+     pub floor_working_agents: Option<u64>,
+ }
+@@ -213,7 +212,6 @@ fn desk_events(
+             Some(BuildingDeskEvent {
+                 floor,
+                 desk_id: desk.id,
+-                origin_desks: work.origin_desks.clone(),
+                 work,
+                 active_agents: desk
+                     .seats
+diff --git a/src/adapters/http/routes/building_events_tests.rs b/src/adapters/http/routes/building_events_tests.rs
+index 741798cf..318756fc 100644
+--- a/src/adapters/http/routes/building_events_tests.rs
++++ b/src/adapters/http/routes/building_events_tests.rs
+@@ -13,8 +13,8 @@ use crate::{
+         department_workspace::{BuildingProjection, DepartmentWorkspace},
+         ports::{
+             building::{
+-                BuildingFloorDetails, BuildingOpenWork, BuildingReads, BuildingStructuralCounts,
+-                DepartmentPlacement, DeskPlacement, OpenWorkCounts,
++                BuildingFloorDetails, BuildingReads, BuildingStructuralCounts,
++                BuildingWorkSnapshot, DepartmentPlacement, DeskPlacement,
+             },
+             channel::ChannelWrite,
+             department::{DepartmentRoleAssignment, DepartmentRoleRemoval, DepartmentWrite},
+@@ -43,6 +43,7 @@ use std::{
+ struct RecordingBuildingReads {
+     inner: Arc<PostgresPersistence>,
+     calls: Mutex<Vec<&'static str>>,
++    snapshot_floors: Mutex<Vec<Vec<usize>>>,
+ }
+ 
+ impl RecordingBuildingReads {
+@@ -53,6 +54,10 @@ impl RecordingBuildingReads {
+     fn take(&self) -> Vec<&'static str> {
+         std::mem::take(&mut *self.calls.lock().unwrap())
+     }
++
++    fn take_snapshot_floors(&self) -> Vec<Vec<usize>> {
++        std::mem::take(&mut *self.snapshot_floors.lock().unwrap())
++    }
+ }
+ 
+ #[async_trait::async_trait]
+@@ -82,23 +87,19 @@ impl BuildingReads for RecordingBuildingReads {
+             .await
+     }
+ 
+-    async fn building_open_work(
+-        &self,
+-        company: CompanyId,
+-        floor_desks: &[Uuid],
+-    ) -> AppResult<BuildingOpenWork> {
+-        self.record("building_open_work");
+-        self.inner.building_open_work(company, floor_desks).await
+-    }
+-
+-    async fn building_open_work_by_floor(
++    async fn building_work_snapshot(
+         &self,
+         company: CompanyId,
+-        placements: &[DeskPlacement],
+-    ) -> AppResult<OpenWorkCounts> {
+-        self.record("building_open_work_by_floor");
++        open_floor_desks: &[Uuid],
++        summary_placements: &[DeskPlacement],
++    ) -> AppResult<BuildingWorkSnapshot> {
++        self.record("building_work_snapshot");
++        let mut floors: Vec<usize> = summary_placements.iter().map(|p| p.floor).collect();
++        floors.sort_unstable();
++        floors.dedup();
++        self.snapshot_floors.lock().unwrap().push(floors);
+         self.inner
+-            .building_open_work_by_floor(company, placements)
++            .building_work_snapshot(company, open_floor_desks, summary_placements)
+             .await
+     }
+ }
+@@ -139,6 +140,7 @@ impl BuildingStreamFixture {
+         let reads = Arc::new(RecordingBuildingReads {
+             inner: base.persistence.clone(),
+             calls: Mutex::new(Vec::new()),
++            snapshot_floors: Mutex::new(Vec::new()),
+         });
+         let workspace = Arc::new(DepartmentWorkspace::new(
+             departments.clone(),
+@@ -966,15 +968,30 @@ async fn building_stream_wake_reads_only_the_floors_work_and_records_the_refresh
+     let mut frames = f.open(&f.owner, &events, BUILDING_REFRESH).await;
+     assert_eq!(frames.next().await.event, BUILDING_FLOOR_EVENT);
+     f.reads.take();
++    f.reads.take_snapshot_floors();
+ 
+     f.seed_running_run(f.floor1_desk).await;
+     f.wake(&events, f.floor1_desk);
+     let frame = frames.next().await;
+     assert_eq!(frame.event, BUILDING_DESK_EVENT, "{frame:?}");
++    let payload: serde_json::Value = serde_json::from_str(&frame.data).unwrap();
++    assert!(
++        payload.get("origin_desks").is_none(),
++        "desk envelope omits duplicate top-level origin_desks: {payload}"
++    );
++    assert!(
++        payload["work"].get("origin_desks").is_some(),
++        "work.origin_desks remains the single wire location: {payload}"
++    );
+     assert_eq!(
+         f.reads.take(),
+-        vec!["building_open_work", "building_open_work_by_floor"],
+-        "a wake runs no structural or building-wide read"
++        vec!["building_work_snapshot"],
++        "a wake runs one floor-scoped work snapshot and no structural or building-wide read"
++    );
++    assert_eq!(
++        f.reads.take_snapshot_floors(),
++        vec![vec![1]],
++        "ordinary wake queries only the open floor's placements"
+     );
+     let stats = f.monitor.get_stats_json();
+     let histograms = stats["histograms"].as_object().unwrap();
+@@ -1227,3 +1244,224 @@ async fn building_stream_sends_one_floor_event_when_more_than_twenty_desks_chang
+         "one event for the pass"
+     );
+ }
++
++/// `plan/improve-3d` Item 7: competing writers starting and finishing runs while reading the real
++/// page projection and consuming the live SSE stream never produce a mixed committed state, and
++/// the stream converges to a fresh full read once writers stop.
++#[tokio::test]
++async fn building_stream_and_page_stay_internally_consistent_under_competing_writers() {
++    let Some(f) = BuildingStreamFixture::new().await else {
++        return;
++    };
++    let events = MailboxEvents::new();
++    let fast = RefreshTiming {
++        debounce: Duration::from_millis(10),
++        spacing: Duration::from_millis(10),
++        recheck: Duration::from_millis(80),
++    };
++    let mut frames = f.open(&f.owner, &events, fast).await;
++    let initial = frames.next().await;
++    assert_eq!(initial.event, BUILDING_FLOOR_EVENT);
++    let mut held: BuildingProjection = serde_json::from_str(&initial.data).unwrap();
++
++    let pool = f.base.persistence.pool().clone();
++    let company_id = f.company_id();
++    let desk_id = f.floor1_desk;
++    let binding_id = f.bindings.lock().unwrap()[&desk_id];
++    let version_id = f.workflow_ver;
++    let owner_user_id = f.owner.user_id;
++    let agent_id = f.agent_id;
++    let writer_events = events.clone();
++
++    let writer = tokio::spawn(async move {
++        for _ in 0..24 {
++            let run_id = Uuid::new_v4();
++            let mut tx = pool.begin().await.unwrap();
++            sqlx::query(
++                "INSERT INTO workflow_bundles (company_id, digest, bundle) \
++                 SELECT $1, sha256(version.bundle), version.bundle \
++                 FROM workflow_versions AS version \
++                 WHERE version.company_id = $1 AND version.id = $2 \
++                 ON CONFLICT DO NOTHING",
++            )
++            .bind(company_id)
++            .bind(version_id)
++            .execute(&mut *tx)
++            .await
++            .unwrap();
++            sqlx::query(
++                "INSERT INTO workflow_root_budgets \
++                     (company_id, root_run_id, activations, model_calls, repetitions) \
++                 VALUES ($1, $2, 100, 100, 100)",
++            )
++            .bind(company_id)
++            .bind(run_id)
++            .execute(&mut *tx)
++            .await
++            .unwrap();
++            sqlx::query(
++                "INSERT INTO workflow_runs \
++                     (company_id, id, binding_id, binding_revision, workflow_id, version_id, \
++                      actor_id, trigger_id, correlation_id, bundle_digest, input, params, \
++                      resources, max_steps, max_context_bytes, deadline, state, channel_id, \
++                      knowledge_ceiling, content_exact) \
++                 SELECT $1, $2, $3, 1, version.workflow_id, version.id, $4, $5, $6, \
++                        sha256(version.bundle), '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, 100, \
++                        65536, now() + interval '1 day', 'running', $7, 9, true \
++                 FROM workflow_versions AS version \
++                 WHERE version.company_id = $1 AND version.id = $8",
++            )
++            .bind(company_id)
++            .bind(run_id)
++            .bind(binding_id)
++            .bind(owner_user_id)
++            .bind(Uuid::new_v4())
++            .bind(Uuid::new_v4())
++            .bind(desk_id)
++            .bind(version_id)
++            .execute(&mut *tx)
++            .await
++            .unwrap();
++            tx.commit().await.unwrap();
++            writer_events.publish(MailboxEvent::WorkflowRunChanged(RunScope {
++                company_id,
++                target: Some(AddressTarget::Desk(desk_id)),
++                thread_id: None,
++                run_id,
++            }));
++            tokio::time::sleep(Duration::from_millis(5)).await;
++
++            sqlx::query(
++                "UPDATE workflow_runs SET state = 'cancelled', finished_at = now() \
++                 WHERE company_id = $1 AND id = $2",
++            )
++            .bind(company_id)
++            .bind(run_id)
++            .execute(&pool)
++            .await
++            .unwrap();
++            writer_events.publish(MailboxEvent::WorkflowRunChanged(RunScope {
++                company_id,
++                target: Some(AddressTarget::Desk(desk_id)),
++                thread_id: None,
++                run_id,
++            }));
++            tokio::time::sleep(Duration::from_millis(5)).await;
++        }
++    });
++
++    let assert_projection_consistent = |proj: &BuildingProjection, ctx: &str| {
++        let desk = desk_of(proj, desk_id);
++        let work = desk.work.as_ref().expect("desk work present");
++        let seat_active = desk
++            .seats
++            .iter()
++            .find(|s| s.agent_id == agent_id)
++            .and_then(|s| s.active)
++            .unwrap_or(false);
++        assert_eq!(
++            work.open_total > 0,
++            seat_active,
++            "{ctx}: desk open_total={} must agree with active seat={seat_active}",
++            work.open_total
++        );
++        assert_eq!(
++            proj.floor.open_work,
++            Some(work.open_total),
++            "{ctx}: floor open_work must match single-desk open_total"
++        );
++        assert_eq!(
++            proj.floor.working_agents,
++            Some(u64::from(seat_active)),
++            "{ctx}: floor working_agents must match active seat"
++        );
++    };
++
++    let mut page_reads = 0usize;
++    while !writer.is_finished() {
++        let page = f.read(&f.owner).await;
++        assert_projection_consistent(&page, "page read");
++        page_reads += 1;
++        while let Some(frame) = frames.next_within(Duration::from_millis(1)).await {
++            if frame.event == BUILDING_FLOOR_EVENT {
++                held = serde_json::from_str(&frame.data).unwrap();
++                assert_projection_consistent(&held, "floor frame");
++            } else if frame.event == BUILDING_DESK_EVENT {
++                let ev: serde_json::Value = serde_json::from_str(&frame.data).unwrap();
++                let open_total = ev["work"]["open_total"].as_u64().unwrap();
++                let active: Vec<Uuid> =
++                    serde_json::from_value(ev["active_agents"].clone()).unwrap();
++                let floor_open = ev["floor_open_work"].as_u64().unwrap();
++                let floor_working = ev["floor_working_agents"].as_u64().unwrap();
++                let is_active = active.contains(&agent_id);
++                assert_eq!(
++                    open_total > 0,
++                    is_active,
++                    "desk frame mixed counts/seat: {ev}"
++                );
++                assert_eq!(
++                    floor_open, open_total,
++                    "desk frame mixed floor_open_work: {ev}"
++                );
++                assert_eq!(
++                    floor_working,
++                    u64::from(is_active),
++                    "desk frame mixed floor_working_agents: {ev}"
++                );
++                let desk = held
++                    .floor
++                    .units
++                    .iter_mut()
++                    .flat_map(|u| u.desks.iter_mut())
++                    .find(|d| d.id == desk_id)
++                    .unwrap();
++                desk.work = Some(serde_json::from_value(ev["work"].clone()).unwrap());
++                for seat in &mut desk.seats {
++                    seat.active = Some(active.contains(&seat.agent_id));
++                }
++                held.floor.open_work = Some(floor_open);
++                held.floor.working_agents = Some(floor_working);
++            }
++        }
++    }
++    writer.await.unwrap();
++    assert!(page_reads >= 2, "exercised concurrent page reads");
++
++    let deadline = Instant::now() + Duration::from_secs(2);
++    while Instant::now() < deadline {
++        if desk_of(&held, desk_id).work.as_ref().unwrap().open_total == 0 {
++            break;
++        }
++        if let Some(frame) = frames.next_within(Duration::from_millis(200)).await {
++            if frame.event == BUILDING_FLOOR_EVENT {
++                held = serde_json::from_str(&frame.data).unwrap();
++            } else if frame.event == BUILDING_DESK_EVENT {
++                let ev: serde_json::Value = serde_json::from_str(&frame.data).unwrap();
++                let desk = held
++                    .floor
++                    .units
++                    .iter_mut()
++                    .flat_map(|u| u.desks.iter_mut())
++                    .find(|d| d.id == desk_id)
++                    .unwrap();
++                desk.work = Some(serde_json::from_value(ev["work"].clone()).unwrap());
++                let active: Vec<Uuid> =
++                    serde_json::from_value(ev["active_agents"].clone()).unwrap();
++                for seat in &mut desk.seats {
++                    seat.active = Some(active.contains(&seat.agent_id));
++                }
++                held.floor.open_work = ev["floor_open_work"].as_u64();
++                held.floor.working_agents = ev["floor_working_agents"].as_u64();
++            }
++        }
++    }
++    let fresh = f.read(&f.owner).await;
++    assert_projection_consistent(&fresh, "final fresh read");
++    assert_eq!(
++        desk_of(&fresh, desk_id).work.as_ref().unwrap().open_total,
++        0
++    );
++    assert_eq!(desk_of(&held, desk_id).work, desk_of(&fresh, desk_id).work);
++    assert_eq!(held.floor.open_work, fresh.floor.open_work);
++    assert_eq!(held.floor.working_agents, fresh.floor.working_agents);
++}
+diff --git a/src/adapters/persistence/building.rs b/src/adapters/persistence/building.rs
+index f92d941b..3ccd346c 100644
+--- a/src/adapters/persistence/building.rs
++++ b/src/adapters/persistence/building.rs
+@@ -16,8 +16,9 @@ use crate::{
+         BuildingActiveSeatRow, BuildingDeskSeatRow, BuildingErrandOriginRow, BuildingFloorDetails,
+         BuildingOfficeDeskRow, BuildingOfficeLeadRow, BuildingOfficePersonRow,
+         BuildingOfficePropsRow, BuildingOpenRunCountRow, BuildingOpenWork, BuildingReads,
+-        BuildingStructuralCounts, DepartmentPlacement, DeskPlacement, FloorOpenWork,
+-        FloorStructuralCount, OFFICES_PER_FLOOR, OpenWorkCount, OpenWorkCounts, StructuralCount,
++        BuildingStructuralCounts, BuildingWorkSnapshot, DepartmentPlacement, DeskPlacement,
++        FloorOpenWork, FloorStructuralCount, OFFICES_PER_FLOOR, OpenWorkCount, OpenWorkCounts,
++        StructuralCount,
+     },
+     domain::workflow::CompanyId,
+     entities::{
+@@ -342,100 +343,127 @@ impl BuildingReads for PostgresPersistence {
+         })
+     }
+ 
+-    async fn building_open_work(
++    async fn building_work_snapshot(
+         &self,
+         company: CompanyId,
+-        floor_desks: &[Uuid],
+-    ) -> AppResult<BuildingOpenWork> {
+-        if floor_desks.is_empty() {
+-            return Ok(BuildingOpenWork::default());
+-        }
+-        let count_rows: Vec<(Uuid, String, Option<String>, i64)> =
+-            sqlx::query_as(BUILDING_OPEN_RUN_COUNTS_SQL)
+-                .bind(company.as_uuid())
+-                .bind(floor_desks)
+-                .fetch_all(&self.pool)
+-                .await?;
+-        let active_rows: Vec<(Uuid, Uuid)> = sqlx::query_as(BUILDING_ACTIVE_SEATS_SQL)
+-            .bind(company.as_uuid())
+-            .bind(floor_desks)
+-            .fetch_all(&self.pool)
+-            .await?;
+-        let origin_rows: Vec<(Uuid, Uuid)> = sqlx::query_as(BUILDING_ERRAND_ORIGINS_SQL)
+-            .bind(company.as_uuid())
+-            .bind(floor_desks)
+-            .bind(floor_desks)
+-            .fetch_all(&self.pool)
+-            .await?;
+-        let run_counts = count_rows
+-            .into_iter()
+-            .map(|(desk_id, state, waiting_reason, runs)| {
+-                Ok(BuildingOpenRunCountRow {
+-                    desk_id,
+-                    state,
+-                    waiting_reason,
+-                    runs: non_negative_count(runs)?,
+-                })
+-            })
+-            .collect::<AppResult<Vec<_>>>()?;
+-        let active_seats = active_rows
+-            .into_iter()
+-            .map(|(desk_id, agent_id)| BuildingActiveSeatRow { desk_id, agent_id })
+-            .collect();
+-        let errand_origins = origin_rows
+-            .into_iter()
+-            .map(|(desk_id, origin_desk_id)| BuildingErrandOriginRow {
+-                desk_id,
+-                origin_desk_id,
+-            })
+-            .collect();
+-        Ok(BuildingOpenWork {
+-            run_counts,
+-            active_seats,
+-            errand_origins,
++        open_floor_desks: &[Uuid],
++        summary_placements: &[DeskPlacement],
++    ) -> AppResult<BuildingWorkSnapshot> {
++        self.building_work_snapshot_inner(company, open_floor_desks, summary_placements, || async {
+         })
++        .await
+     }
++}
+ 
+-    async fn building_open_work_by_floor(
++impl PostgresPersistence {
++    /// Execute the Building work queries inside a single short `REPEATABLE READ READ ONLY`
++    /// PostgreSQL transaction so run counts, active seats, errand origins, and floor totals all
++    /// observe one committed database snapshot (`plan/improve-3d` Item 7).
++    pub(crate) async fn building_work_snapshot_inner<F, Fut>(
+         &self,
+         company: CompanyId,
+-        placements: &[DeskPlacement],
+-    ) -> AppResult<OpenWorkCounts> {
+-        if placements.is_empty() {
+-            return Ok(OpenWorkCounts::default());
++        open_floor_desks: &[Uuid],
++        summary_placements: &[DeskPlacement],
++        between_counts_and_seats: F,
++    ) -> AppResult<BuildingWorkSnapshot>
++    where
++        F: FnOnce() -> Fut,
++        Fut: std::future::Future<Output = ()>,
++    {
++        if open_floor_desks.is_empty() && summary_placements.is_empty() {
++            return Ok(BuildingWorkSnapshot::default());
+         }
+-        let desks: Vec<Uuid> = placements
+-            .iter()
+-            .map(|placement| placement.desk_id)
+-            .collect();
+-        let floors = floor_array(placements.iter().map(|placement| placement.floor))?;
+-        let rows: Vec<OpenWorkCountRow> = sqlx::query_as(BUILDING_OPEN_WORK_BY_FLOOR_SQL)
+-            .bind(company.as_uuid())
+-            .bind(&desks)
+-            .bind(&floors)
+-            .fetch_all(&self.pool)
++        let mut tx = self.pool.begin().await?;
++        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
++            .execute(&mut *tx)
+             .await?;
+-        let mut counts = OpenWorkCounts::default();
+-        for row in rows {
+-            let count = OpenWorkCount {
+-                open_runs: non_negative_count(row.open_runs)?,
+-                working_agents: non_negative_count(row.working_agents)?,
+-            };
+-            if row.total {
+-                counts.building = count;
+-            } else {
+-                counts.floors.push(FloorOpenWork {
+-                    floor: floor_index(row.floor)?,
+-                    count,
+-                });
++
++        let floor_work = if open_floor_desks.is_empty() {
++            BuildingOpenWork::default()
++        } else {
++            let count_rows: Vec<(Uuid, String, Option<String>, i64)> =
++                sqlx::query_as(BUILDING_OPEN_RUN_COUNTS_SQL)
++                    .bind(company.as_uuid())
++                    .bind(open_floor_desks)
++                    .fetch_all(&mut *tx)
++                    .await?;
++            between_counts_and_seats().await;
++            let active_rows: Vec<(Uuid, Uuid)> = sqlx::query_as(BUILDING_ACTIVE_SEATS_SQL)
++                .bind(company.as_uuid())
++                .bind(open_floor_desks)
++                .fetch_all(&mut *tx)
++                .await?;
++            let origin_rows: Vec<(Uuid, Uuid)> = sqlx::query_as(BUILDING_ERRAND_ORIGINS_SQL)
++                .bind(company.as_uuid())
++                .bind(open_floor_desks)
++                .bind(open_floor_desks)
++                .fetch_all(&mut *tx)
++                .await?;
++            let run_counts = count_rows
++                .into_iter()
++                .map(|(desk_id, state, waiting_reason, runs)| {
++                    Ok(BuildingOpenRunCountRow {
++                        desk_id,
++                        state,
++                        waiting_reason,
++                        runs: non_negative_count(runs)?,
++                    })
++                })
++                .collect::<AppResult<Vec<_>>>()?;
++            let active_seats = active_rows
++                .into_iter()
++                .map(|(desk_id, agent_id)| BuildingActiveSeatRow { desk_id, agent_id })
++                .collect();
++            let errand_origins = origin_rows
++                .into_iter()
++                .map(|(desk_id, origin_desk_id)| BuildingErrandOriginRow {
++                    desk_id,
++                    origin_desk_id,
++                })
++                .collect();
++            BuildingOpenWork {
++                run_counts,
++                active_seats,
++                errand_origins,
+             }
+-        }
+-        counts.floors.sort_by_key(|row| row.floor);
+-        Ok(counts)
+-    }
+-}
++        };
+ 
+-impl PostgresPersistence {
++        let counts = if summary_placements.is_empty() {
++            OpenWorkCounts::default()
++        } else {
++            let desks: Vec<Uuid> = summary_placements
++                .iter()
++                .map(|placement| placement.desk_id)
++                .collect();
++            let floors = floor_array(summary_placements.iter().map(|placement| placement.floor))?;
++            let rows: Vec<OpenWorkCountRow> = sqlx::query_as(BUILDING_OPEN_WORK_BY_FLOOR_SQL)
++                .bind(company.as_uuid())
++                .bind(&desks)
++                .bind(&floors)
++                .fetch_all(&mut *tx)
++                .await?;
++            let mut counts = OpenWorkCounts::default();
++            for row in rows {
++                let count = OpenWorkCount {
++                    open_runs: non_negative_count(row.open_runs)?,
++                    working_agents: non_negative_count(row.working_agents)?,
++                };
++                if row.total {
++                    counts.building = count;
++                } else {
++                    counts.floors.push(FloorOpenWork {
++                        floor: floor_index(row.floor)?,
++                        count,
++                    });
++                }
++            }
++            counts.floors.sort_by_key(|row| row.floor);
++            counts
++        };
++
++        tx.commit().await?;
++        Ok(BuildingWorkSnapshot { floor_work, counts })
++    }
+     async fn floor_desks(
+         &self,
+         company: CompanyId,
+diff --git a/src/adapters/persistence/workflow/department_workspace_building_tests.rs b/src/adapters/persistence/workflow/department_workspace_building_tests.rs
+index 46dd02f8..2fdd3114 100644
+--- a/src/adapters/persistence/workflow/department_workspace_building_tests.rs
++++ b/src/adapters/persistence/workflow/department_workspace_building_tests.rs
+@@ -751,3 +751,102 @@ async fn building_floor_read_past_one_floor_of_offices_is_an_internal_error() {
+         .await;
+     assert!(matches!(read, Err(AppError::Internal(_))), "{read:?}");
+ }
++
++/// `plan/improve-3d` Item 7: first demonstrates that running `BUILDING_OPEN_RUN_COUNTS_SQL` and
++/// `BUILDING_ACTIVE_SEATS_SQL` on separate pool queries yields a mixed snapshot when a run
++/// completes between them, then proves `building_work_snapshot` (`REPEATABLE READ READ ONLY`)
++/// returns one internally consistent committed snapshot under the exact same controlled transition.
++#[tokio::test]
++async fn building_work_snapshot_is_consistent_when_a_run_completes_between_reads() {
++    use crate::adapters::persistence::building::{
++        BUILDING_ACTIVE_SEATS_SQL, BUILDING_OPEN_RUN_COUNTS_SQL,
++    };
++    use crate::application::ports::building::{BuildingReads, DeskPlacement};
++
++    let org = Box::pin(Org::new()).await;
++    let desk = org.desk(&org.ops);
++    let (agent, _) = insert_agent(org.p().pool(), org.company, "snapshot-ops-bot").await;
++    let version = clone_version_with_agents(&org, "imp3d-snapshot-v1", &[agent]).await;
++    let binding = binding_for_version(&org, version, desk).await;
++
++    // 1. Failing baseline without a snapshot transaction: completing the run between the count
++    //    query and the active-seat query produces a working desk with no active seat.
++    let run_unisolated = seed_open_run(&org, binding, version, desk, "running", None, None).await;
++    let count_rows: Vec<(Uuid, String, Option<String>, i64)> =
++        sqlx::query_as(BUILDING_OPEN_RUN_COUNTS_SQL)
++            .bind(org.company)
++            .bind(&[desk][..])
++            .fetch_all(org.p().pool())
++            .await
++            .unwrap();
++    assert_eq!(count_rows.len(), 1);
++    assert_eq!(count_rows[0].3, 1);
++
++    sqlx::query(
++        "UPDATE workflow_runs SET state = 'cancelled', finished_at = now() \
++         WHERE company_id = $1 AND id = $2",
++    )
++    .bind(org.company)
++    .bind(run_unisolated)
++    .execute(org.p().pool())
++    .await
++    .unwrap();
++
++    let active_rows: Vec<(Uuid, Uuid)> = sqlx::query_as(BUILDING_ACTIVE_SEATS_SQL)
++        .bind(org.company)
++        .bind(&[desk][..])
++        .fetch_all(org.p().pool())
++        .await
++        .unwrap();
++    assert!(
++        active_rows.is_empty(),
++        "unisolated split queries mix open run count (1) with empty active seats"
++    );
++
++    // 2. Production `building_work_snapshot` (`REPEATABLE READ READ ONLY`): the exact same
++    //    completion committed on another connection between the two statements cannot leak into
++    //    the transaction's snapshot — run counts, active seats, and floor totals all agree.
++    let run_isolated = seed_open_run(&org, binding, version, desk, "running", None, None).await;
++    let pool = org.p().pool().clone();
++    let company = org.company;
++    let placements = [DeskPlacement {
++        desk_id: desk,
++        floor: 1,
++    }];
++    let snap = org
++        .p()
++        .building_work_snapshot_inner(CompanyId::new(company), &[desk], &placements, || async {
++            sqlx::query(
++                "UPDATE workflow_runs SET state = 'cancelled', finished_at = now() \
++                 WHERE company_id = $1 AND id = $2",
++            )
++            .bind(company)
++            .bind(run_isolated)
++            .execute(&pool)
++            .await
++            .unwrap();
++        })
++        .await
++        .unwrap();
++
++    assert_eq!(snap.floor_work.run_counts.len(), 1);
++    assert_eq!(snap.floor_work.run_counts[0].runs, 1);
++    assert_eq!(snap.floor_work.active_seats.len(), 1);
++    assert_eq!(snap.floor_work.active_seats[0].agent_id, agent);
++    assert_eq!(snap.counts.building.open_runs, 1);
++    assert_eq!(snap.counts.building.working_agents, 1);
++    assert_eq!(snap.counts.floors.len(), 1);
++    assert_eq!(snap.counts.floors[0].count.open_runs, 1);
++    assert_eq!(snap.counts.floors[0].count.working_agents, 1);
++
++    // 3. The next snapshot after commit sees the completed state cleanly across all fields.
++    let after = org
++        .p()
++        .building_work_snapshot(CompanyId::new(company), &[desk], &placements)
++        .await
++        .unwrap();
++    assert!(after.floor_work.run_counts.is_empty());
++    assert!(after.floor_work.active_seats.is_empty());
++    assert_eq!(after.counts.building.open_runs, 0);
++    assert_eq!(after.counts.building.working_agents, 0);
++}
+diff --git a/src/application/department_workspace/building.rs b/src/application/department_workspace/building.rs
+index 3bca6977..217965b6 100644
+--- a/src/application/department_workspace/building.rs
++++ b/src/application/department_workspace/building.rs
+@@ -613,18 +613,14 @@ impl DepartmentWorkspace {
+             )
+             .await?;
+         let desks = inspectable_placements(scope, &layout);
+-        let open_work = self
+-            .building
+-            .building_open_work_by_floor(company, &desks)
+-            .await?;
+         let floor_desks: Vec<Uuid> = desks
+             .iter()
+             .filter(|placement| placement.floor == floor_index)
+             .map(|placement| placement.desk_id)
+             .collect();
+-        let floor_work = self
++        let snapshot = self
+             .building
+-            .building_open_work(company, &floor_desks)
++            .building_work_snapshot(company, &floor_desks, &desks)
+             .await?;
+ 
+         Ok(assemble_building(
+@@ -633,11 +629,11 @@ impl DepartmentWorkspace {
+             floor_index,
+             BuildingCounts {
+                 structural,
+-                open_work,
++                open_work: snapshot.counts,
+                 inspected_floors: desks.iter().map(|placement| placement.floor).collect(),
+             },
+             details,
+-            index_open_work(floor_work),
++            index_open_work(snapshot.floor_work),
+         ))
+     }
+ 
+@@ -655,10 +651,6 @@ impl DepartmentWorkspace {
+         let access = access_key(scope, &layout, floor_index, drawn_desks);
+         let company = CompanyId::new(scope.company());
+         let floor_desks: Vec<Uuid> = access.inspectable_desks.iter().copied().collect();
+-        let work = self
+-            .building
+-            .building_open_work(company, &floor_desks)
+-            .await?;
+         let placements: Vec<DeskPlacement> = floor_desks
+             .iter()
+             .map(|desk_id| DeskPlacement {
+@@ -666,15 +658,15 @@ impl DepartmentWorkspace {
+                 floor: floor_index,
+             })
+             .collect();
+-        let counts = self
++        let snapshot = self
+             .building
+-            .building_open_work_by_floor(company, &placements)
++            .building_work_snapshot(company, &floor_desks, &placements)
+             .await?;
+-        let count = floor_open_work(&counts, floor_index);
++        let count = floor_open_work(&snapshot.counts, floor_index);
+         let inspects = !floor_desks.is_empty();
+         Ok(FloorWork {
+             access,
+-            work: index_open_work(work),
++            work: index_open_work(snapshot.floor_work),
+             open_work: inspects.then_some(count.open_runs),
+             working_agents: inspects.then_some(count.working_agents),
+         })
+diff --git a/src/application/ports/building.rs b/src/application/ports/building.rs
+index 53b16194..95e0648b 100644
+--- a/src/application/ports/building.rs
++++ b/src/application/ports/building.rs
+@@ -158,6 +158,14 @@ pub struct BuildingOpenWork {
+     pub errand_origins: Vec<BuildingErrandOriginRow>,
+ }
+ 
++/// Internally consistent work snapshot for one open floor plus summary floor/building counts
++/// (`plan/improve-3d` Item 7).
++#[derive(Debug, Clone, Default, PartialEq, Eq)]
++pub struct BuildingWorkSnapshot {
++    pub floor_work: BuildingOpenWork,
++    pub counts: OpenWorkCounts,
++}
++
+ #[async_trait]
+ pub trait BuildingReads: Send + Sync {
+     /// Seats, agents and people per floor and for the building, one row per floor plus one.
+@@ -177,18 +185,13 @@ pub trait BuildingReads: Send + Sync {
+         people_limit: usize,
+     ) -> AppResult<BuildingFloorDetails>;
+ 
+-    /// Per-desk open work, active seats and same-floor errand origins for one floor's inspectable
+-    /// desks.
+-    async fn building_open_work(
+-        &self,
+-        company: CompanyId,
+-        floor_desks: &[Uuid],
+-    ) -> AppResult<BuildingOpenWork>;
+-
+-    /// Open runs and working agents per floor and for the building over inspectable desks.
+-    async fn building_open_work_by_floor(
++    /// Read one internally consistent work snapshot: per-desk open work, active seats, and
++    /// same-floor errand origins for `open_floor_desks`, alongside per-floor and building counts
++    /// over `summary_placements`, from a single database snapshot.
++    async fn building_work_snapshot(
+         &self,
+         company: CompanyId,
+-        placements: &[DeskPlacement],
+-    ) -> AppResult<OpenWorkCounts>;
++        open_floor_desks: &[Uuid],
++        summary_placements: &[DeskPlacement],
++    ) -> AppResult<BuildingWorkSnapshot>;
+ }

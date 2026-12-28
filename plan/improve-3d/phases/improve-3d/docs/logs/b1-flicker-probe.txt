@@ -1,0 +1,12 @@
+{
+  browser: '140.0.7339.186',
+  points: 200,
+  baseline: { pan: 0, zoom: 0, builds: 1 },
+  raisedSlab: { pan: 0, zoom: 0, builds: 1 }
+}
+{
+  browser: '159.0.8154.113',
+  points: 200,
+  baseline: { pan: 0, zoom: 0, builds: 1 },
+  raisedSlab: { pan: 0, zoom: 0, builds: 1 }
+}
