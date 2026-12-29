@@ -73,8 +73,11 @@ impl Closure {
             Some(revision) => *revision,
             None => {
                 let revision: Uuid = sqlx::query_scalar(
-                    "SELECT revision_id FROM agent_active_revisions WHERE company_id=$1 AND agent_id=$2 FOR SHARE"
-                ).bind(self.company.as_uuid()).bind(agent.as_uuid())
+                    "SELECT revision_id FROM agent_active_revisions WHERE company_id=$1 AND agent_id=$2
+                     AND NOT EXISTS (SELECT 1 FROM principals AS target
+                       WHERE target.company_id=$1 AND target.agent_id=$2 AND target.selected_users_only
+                         AND target.id IS DISTINCT FROM $3) FOR SHARE"
+                ).bind(self.company.as_uuid()).bind(agent.as_uuid()).bind(self.direct_message_target)
                     .fetch_optional(&mut **tx).await?.ok_or_else(refused)?;
                 let revision = AgentRevisionId::new(revision);
                 self.agents.insert(agent, revision);

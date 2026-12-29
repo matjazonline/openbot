@@ -139,6 +139,7 @@ pub struct MemoryCapturePolicy {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemoryAgentCapture {
+    pub selected_users_only: bool,
     pub agent: Uuid,
     pub name: String,
     /// Both kinds, in `MemoryCaptureKind::ALL` order.

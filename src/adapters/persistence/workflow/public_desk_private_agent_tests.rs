@@ -268,3 +268,64 @@ async fn answered_default(turns: Vec<LlmTurn>) -> Deployment {
     assert_eq!(provider.messages().len(), 1);
     d
 }
+
+#[tokio::test]
+async fn selected_users_agent_replies_to_a_member_and_keeps_writes_out_of_department_memory() {
+    use crate::adapters::persistence::workflow::tests::message_tests::support::{
+        member, verify_email,
+    };
+    let d = Box::pin(Deployment::new(vec![LlmTurn::text(
+        r#"{"body":"Private answer"}"#,
+    )]))
+    .await;
+    let company = d.fixture.target.company.as_uuid();
+    let user = member(&d.fixture, "member").await;
+    verify_email(&d.fixture, user).await;
+    let endpoint = private_endpoint(&d).await;
+    let target = endpoint.principal.as_uuid();
+    sqlx::query("UPDATE principals SET selected_users_only=true WHERE company_id=$1 AND id=$2")
+        .bind(company)
+        .bind(target)
+        .execute(d.p().pool())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO agent_selected_users(company_id,principal_id,user_id) VALUES($1,$2,$3)",
+    )
+    .bind(company)
+    .bind(target)
+    .bind(user)
+    .execute(d.p().pool())
+    .await
+    .unwrap();
+    let address = format!("{}@example.test", user.simple());
+    let mut mail = customer_email(&d, "selected-user", None);
+    mail.to = endpoint.address.to_string();
+    mail.from = address.clone();
+    let accepted = d.email(mail).await;
+    assert_eq!(
+        accepted.thread.unwrap().target,
+        AddressTarget::Principal(endpoint.principal)
+    );
+    let delivery = Delivery::start(&d, ProviderCase::Accept);
+    d.run_until("selected user's direct reply", async || {
+        delivered(&d, 1).await
+    })
+    .await;
+    let provider = delivery.stop().await;
+    assert_eq!(
+        provider.messages()[0].email.recipients_to,
+        vec![EmailAddress::from(address)]
+    );
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT access FROM workflow_run_scopes WHERE company_id=$1 AND acting_principal_id=$2",
+    )
+    .bind(company)
+    .bind(target)
+    .fetch_all(d.p().pool())
+    .await
+    .unwrap();
+    assert!(actions.iter().any(|a| a == "personal"));
+    assert!(!actions.iter().any(|a| a == "write"));
+    assert_eq!(d.llm.finish().await.unwrap(), 1);
+}

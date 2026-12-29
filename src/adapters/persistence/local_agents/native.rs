@@ -86,7 +86,7 @@ pub(in crate::adapters::persistence) async fn selected_with_locks_on(
     };
     // The owner lock precedes revision/source/grant locks, matching publication and capture.
     sqlx::query_scalar::<_, Uuid>(
-        &locks.sql("SELECT id FROM agents WHERE company_id=$1 AND id=$2 FOR SHARE"),
+        &locks.sql("SELECT id FROM agents WHERE company_id=$1 AND id=$2 AND NOT agent_is_restricted($1,$2) FOR SHARE"),
     )
     .bind(company)
     .bind(agent_id.as_uuid())
@@ -143,6 +143,16 @@ pub(in crate::adapters::persistence) async fn active_on(
         agent,
     };
     LockedAgentPublication::lock(tx, scope).await?;
+    if sqlx::query_scalar::<_, bool>("SELECT agent_is_restricted($1,$2)")
+        .bind(company)
+        .bind(agent.as_uuid())
+        .fetch_one(&mut **tx)
+        .await?
+    {
+        return Err(AppError::NotFound(
+            "Selected native agent is unavailable".into(),
+        ));
+    }
     let revision = storage::active_on(tx, scope).await?.ok_or_else(|| {
         AppError::BadRequest(
             "Publish the selected company agent before using it in a local profile".into(),

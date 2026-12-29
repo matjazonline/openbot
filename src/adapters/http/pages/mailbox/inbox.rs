@@ -108,7 +108,7 @@ impl SidebarGroup {
 }
 
 pub(super) fn new_message_button(pane: &MessagePane<'_>) -> String {
-    if pane.inbox.slug().is_none() {
+    if !pane.inbox.can_compose() {
         return String::new();
     }
     format!(

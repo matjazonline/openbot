@@ -873,6 +873,7 @@ fn blueprint_roundtrip_every_write_field_is_carried_or_excluded(
         name: _,
         slug: _,
         open_to_public: _,
+        selected_user_ids: _,
         confirm_spam_disabled: _, // excluded: a person's confirmation, never a document's
         provider: _,
         model: _,

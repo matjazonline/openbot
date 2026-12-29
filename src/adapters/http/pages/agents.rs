@@ -267,6 +267,7 @@ pub fn agent_edit_fragment(company: &Company, agent: &Agent) -> String {
         name: &agent.name,
         slug: &agent.slug,
         open_to_public: agent.open_to_public,
+        selected_user_ids: agent.selected_user_ids.clone(),
         provider: agent.provider.as_deref().unwrap_or(""),
         model: agent.model.as_deref().unwrap_or(""),
         system_prompt: agent.system_prompt.as_deref().unwrap_or(""),
@@ -391,7 +392,7 @@ pub fn agent_edit_fragment_draft(
             .unwrap_or(agent.draft_revision)
             .get(),
         error = form_error_banner(error),
-        direct_settings = super::agent_settings::direct_settings_fields(draft),
+        direct_settings = super::agent_settings::direct_settings_fields(company_id, draft),
         name = escape_html_attr(name),
         slug = escape_html_attr(slug),
         avatar_field =

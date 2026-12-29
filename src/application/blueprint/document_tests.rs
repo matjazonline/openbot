@@ -811,6 +811,7 @@ fn blueprint_document_classifies_every_write_field() {
     let AgentWrite {
         name: _,                  // AgentSpec.name
         slug: _,                  // AgentSpec.slug
+        selected_user_ids: _,     // company member grants stay local
         open_to_public: _,        // AgentSpec.open_to_public
         confirm_spam_disabled: _, // excluded: a write-time confirmation, not state
         provider: _,              // AgentSpec.model.provider

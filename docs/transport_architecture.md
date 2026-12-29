@@ -114,11 +114,12 @@ appears in the product and raises a durable in-app notification. Agent creation 
 principal address and its published default workflow binding together, with no automatic desk.
 Retained direct threads or runs prevent deleting an agent.
 
-Public desk access and an agent's `open_to_public` direct-address setting are independent. A
-private agent can answer a public desk through that desk's binding, and its answer stays on the
-desk's thread. Opening its direct address allows external submissions, without granting external
-read access. Person threads are private to that person and the company owner; agent direct history
-is visible to company members. Current policy and binding/settings revisions are revalidated at
+An agent using department rules can answer a public desk through the desk's binding. Public
+direct addresses also allow external submissions without granting external read access. An
+agent restricted to selected users accepts only their direct messages and cannot answer a
+desk. The company owner can read direct threads. Other people can read their own personal
+threads and agent threads they participate in, subject to the agent's current selection.
+Current policy and binding/settings revisions are revalidated at
 commit and admission.
 
 External delivery still requires company-domain MX/inbound routing to the configured SMTP listener

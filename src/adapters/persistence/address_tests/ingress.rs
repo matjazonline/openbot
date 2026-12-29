@@ -474,3 +474,106 @@ async fn direct_thread_native_message_and_note_wakes_carry_the_principal_target(
         .unwrap();
     wake(&mut listener, &thread).await;
 }
+
+#[tokio::test]
+async fn selected_users_direct_ingress_owner_read_only_and_removal_revokes_history() {
+    let Some(f) = Fixture::isolated().await else {
+        return;
+    };
+    let (selected, name) = account(&f.persistence, "selected_reader").await;
+    f.join(selected, &name).await;
+    let (other, other_name) = account(&f.persistence, "unselected_reader").await;
+    f.join(other, &other_name).await;
+    let agent = production_agent(&f, false).await;
+    let target = principal(&f, agent).await;
+    AgentPersistence::update(
+        &f.persistence,
+        target.agent_id.unwrap(),
+        AgentWrite {
+            name: "Direct agent".into(),
+            slug: "agent-direct-inbox".into(),
+            selected_user_ids: Some(vec![selected]),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let service = threads(&f);
+    let accepted = service
+        .ingest_canonical(canonical(&f, agent, selected).await)
+        .await
+        .unwrap();
+    assert!(accepted.accepted, "{:?}", accepted.rejection);
+    let read = scope(&f, agent, accepted.thread.unwrap().id);
+    for user in [selected, other, f.owner] {
+        let visible = user != other;
+        let inbox = service.readable_inbox(&viewer(user), read.inbox).await;
+        assert_eq!(inbox.is_ok(), visible);
+        if let Ok(inbox) = inbox {
+            assert_eq!(inbox.can_compose(), user == selected);
+        }
+        assert_eq!(
+            service
+                .direct_inboxes(&viewer(user), f.company.id)
+                .await
+                .unwrap()
+                .iter()
+                .any(|inbox| inbox.target() == read.inbox.target),
+            visible
+        );
+        assert_eq!(
+            service
+                .get_thread_history(&viewer(user), read)
+                .await
+                .is_ok(),
+            visible
+        );
+    }
+    for denied in [other, f.owner] {
+        let result = service
+            .ingest_canonical(canonical(&f, agent, denied).await)
+            .await
+            .unwrap();
+        assert!(!result.accepted);
+    }
+    assert!(
+        !sqlx::query_scalar::<_, bool>("SELECT principal_direct_can_participate($1,$2,$2,NULL)")
+            .bind(f.company.id)
+            .bind(agent)
+            .fetch_one(f.pool())
+            .await
+            .unwrap()
+    );
+    f.persistence
+        .remove_member(crate::use_cases::company_invite::RemoveCompanyMember {
+            actor_id: f.owner,
+            company_id: f.company.id,
+            member_user_id: selected,
+        })
+        .await
+        .unwrap();
+    f.join(selected, &name).await;
+    assert_eq!(
+        principal(&f, agent).await.selected_principal_ids,
+        Some(vec![])
+    );
+    assert!(
+        service
+            .get_thread_history(&viewer(selected), read)
+            .await
+            .is_err()
+    );
+    assert!(
+        service
+            .get_thread_history(&viewer(f.owner), read)
+            .await
+            .is_ok()
+    );
+    assert!(
+        !service
+            .ingest_canonical(canonical(&f, agent, selected).await)
+            .await
+            .unwrap()
+            .accepted
+    );
+}

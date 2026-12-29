@@ -33,6 +33,8 @@ pub fn agent_not_found() -> AppError {
     AppError::NotFound("Agent not found in this company.".into())
 }
 
+pub const MAX_SELECTED_USERS: usize = 100;
+
 /// Everything one agent write sets, so create and update cannot drift apart and so a caller
 /// cannot transpose two same-typed arguments in a nine-parameter list.
 ///
@@ -43,6 +45,7 @@ pub struct AgentWrite {
     pub name: String,
     pub slug: String,
     pub open_to_public: bool,
+    pub selected_user_ids: Option<Vec<Uuid>>,
     pub confirm_spam_disabled: bool,
     pub provider: Option<String>,
     pub model: Option<String>,
@@ -61,6 +64,15 @@ impl AgentWrite {
     /// Trim the fields that have canonical forms and drop the blanks. Runs once, in the use case,
     /// so create and update store the same shape.
     pub(crate) fn normalize(&mut self) -> AppResult<()> {
+        if let Some(users) = &mut self.selected_user_ids {
+            if self.open_to_public || users.is_empty() || users.len() > MAX_SELECTED_USERS {
+                return Err(AppError::BadRequest(format!(
+                    "Choose 1 to {MAX_SELECTED_USERS} company members and turn off external messages."
+                )));
+            }
+            users.sort_unstable();
+            users.dedup();
+        }
         self.name = self.name.trim().to_string();
         self.slug = self.slug.trim().to_lowercase().replace(' ', "-");
 
@@ -242,6 +254,7 @@ pub(super) fn library_agent_write(definition: &Agent) -> AgentWrite {
         name: definition.name.clone(),
         slug: definition.slug.clone(),
         open_to_public: false,
+        selected_user_ids: None,
         confirm_spam_disabled: false,
         provider: definition.provider.clone(),
         model: definition.model.clone(),
@@ -614,20 +627,27 @@ impl AgentUseCases {
         company_id: Uuid,
         agent_id: Uuid,
     ) -> AppResult<Option<Agent>> {
-        let is_team = self
+        let Some(access) = self
             .company_persistence
             .company_access(viewer.user_id, company_id)
             .await?
-            .is_some_and(|access| access.membership.is_team());
-        if !is_team {
+            .filter(|access| access.membership.is_team())
+        else {
             return Ok(None);
-        }
+        };
 
         Ok(self
             .agent_persistence
             .get_by_id(agent_id)
             .await?
-            .filter(|agent| agent.company_id.is_none() || agent.company_id == Some(company_id)))
+            .filter(|agent| agent.company_id.is_none() || agent.company_id == Some(company_id))
+            .filter(|agent| {
+                access.membership.is_owner()
+                    || agent
+                        .selected_user_ids
+                        .as_ref()
+                        .is_none_or(|users| users.contains(&viewer.user_id))
+            }))
     }
 
     #[instrument(skip_all)]

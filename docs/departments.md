@@ -134,14 +134,14 @@ transaction. Agent settings show the direct address and departments. **Create ad
 creates an optional shared desk answered by that agent. Library agents receive company addresses
 when copied into a company.
 
-The agent's direct address has its own **Allow external messages** setting. A private agent can
-answer a public department desk without making its direct address public. Department membership
-and role-derived desk grants apply to an authenticated agent's relay identity. Another agent or a
-person of the company may write to the direct address when the address allows external messages, or
-when the request rules admit them (for an agent, from its asking department; for a person, from any
-active department they belong to — see [Requests between departments](#requests-between-departments)).
-An agent's direct threads are read only by their participants and the company owner, as a person's
-direct threads are.
+Under **Agent access**, **Department rules** allows people to write from any active department
+they belong to that may ask the agent's home. An agent writes from its asking department.
+**Public** also accepts external messages. With either option a shared desk has its own policy.
+
+**Selected users** replaces department rules for this agent. Only the people the company owner
+selects may message it. Other agents cannot relay to it, and shared workflows cannot run it.
+Direct threads are visible to participating selected members and the owner. See
+[agent access](agent-authoring.md) for revocation and memory behaviour.
 
 ### The department's desk
 
@@ -158,6 +158,8 @@ or when its workflow uses resources, has edits the desk does not run, or has no 
 hand over. Reassign the desk, or fix its workflow, first.
 
 ## Requests between departments
+
+A selected-users agent never accepts a request from another agent.
 
 A request is an agent asking another department for something: a `channel.call` to one of its
 desks, a relayed message to one of its agents' direct addresses or to one of its members-only

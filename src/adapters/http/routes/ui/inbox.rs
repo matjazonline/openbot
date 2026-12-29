@@ -49,6 +49,9 @@ pub(crate) fn send_address(
     company: &Company,
     domain: &str,
 ) -> AppResult<EmailAddress> {
+    if !inbox.can_compose() {
+        return Err(AppError::NotFound("Inbox has no writable address".into()));
+    }
     let slug = inbox
         .slug()
         .ok_or_else(|| AppError::NotFound("Inbox has no active address".into()))?;

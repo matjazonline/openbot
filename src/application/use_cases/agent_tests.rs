@@ -70,6 +70,7 @@ impl AgentPersistence for MockAgentPersistence {
     async fn create(&self, company_id: Uuid, write: AgentWrite) -> AppResult<Agent> {
         let agent = Agent {
             open_to_public: write.open_to_public,
+            selected_user_ids: write.selected_user_ids.clone(),
             native_permissions: write.native_permissions,
             draft_revision: crate::entities::agent_capability::AgentDraftRevision::new(1).unwrap(),
             id: Uuid::new_v4(),
@@ -739,6 +740,7 @@ async fn a_library_pick_is_copied_into_the_company_with_a_model_it_can_run() {
     // A library definition is one with no company of its own.
     let definition = |name: &str, slug: &str, provider: &str, model: &str| Agent {
         open_to_public: false,
+        selected_user_ids: None,
         native_permissions: Default::default(),
         draft_revision: crate::entities::agent_capability::AgentDraftRevision::new(1).unwrap(),
         id: Uuid::new_v4(),

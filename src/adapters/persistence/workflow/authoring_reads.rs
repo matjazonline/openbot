@@ -372,7 +372,8 @@ impl AuthoringReads for PostgresPersistence {
 
     async fn agent_options(&self, company: CompanyId) -> AppResult<(Vec<ChoiceOption>, bool)> {
         let rows = sqlx::query_as::<_, (Uuid, String)>(
-            "SELECT id, name FROM agents WHERE company_id = $1 ORDER BY name, id LIMIT $2",
+            "SELECT id, name FROM agents WHERE company_id = $1
+               AND NOT agent_is_restricted($1, id) ORDER BY name, id LIMIT $2",
         )
         .bind(company.as_uuid())
         .bind(MAX_BINDING_OPTIONS + 1)
@@ -474,7 +475,8 @@ impl AuthoringReads for PostgresPersistence {
         Ok(sqlx::query_scalar(
             "SELECT ARRAY(SELECT assigned.alias FROM agent_draft_bindings AS assigned
                 WHERE assigned.agent_id=agent.id ORDER BY assigned.position)
-             FROM agents AS agent WHERE agent.company_id = $1 AND agent.id = $2",
+             FROM agents AS agent WHERE agent.company_id = $1 AND agent.id = $2
+               AND NOT agent_is_restricted($1, agent.id)",
         )
         .bind(company.as_uuid())
         .bind(agent)

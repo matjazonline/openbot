@@ -137,6 +137,7 @@ macro_rules! active_seat_rows {
            ON principal.company_id = agent.company_id \
           AND principal.agent_id = agent.id \
           AND principal.kind = 'agent' \
+          AND NOT principal.selected_users_only \
          WHERE desk.company_id = $1 \
            AND desk.kind = 'desk'"
     };
@@ -578,6 +579,7 @@ impl PostgresPersistence {
              LEFT JOIN users AS account \
                ON account.id = principal.user_id \
              WHERE holder.company_id = $1 \
+               AND NOT principal.selected_users_only \
                AND holder.department_id = ANY($2) \
                AND holder.role = 'lead'",
         )

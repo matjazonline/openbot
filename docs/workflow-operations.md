@@ -524,7 +524,11 @@ the company is 0 and while the deployment has no memory service configured; the 
 is still being created. Captures are delivered in the background with the same request on every
 retry until their expiry; switching capture off stops new windows, not ones already queued.
 
-An owner or admin can also keep an agent's memory private in the same settings ("Memory outside a
+Restricting agent access to **Selected users** forces new saves and thread captures into the
+agent's own memory. All selected users interact with the same agent memory. The owner can
+change capture settings, and the previous memory setting applies again if access is widened.
+
+For other agents, an owner or admin can also keep an agent's memory private in the same settings ("Memory outside a
 desk"), with a reason that is recorded with who changed it. The manager of the agent's home
 department cannot change it. A run of a private agent outside a desk or room then saves and
 captures to personal memory instead of its home department: the agent's own memory, or in a

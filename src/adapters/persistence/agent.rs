@@ -21,6 +21,11 @@ use crate::{
 pub(crate) const AGENT_COLUMNS: &str = "\
     agent.id, agent.company_id, agent.name, agent.slug::text AS slug, agent.provider, agent.model, \
     agent.system_prompt, agent.description, agent.avatar_url, agent.created_by, agent.created_at, agent.draft_revision, agent.native_permissions, \
+    (SELECT ARRAY(SELECT selected.user_id FROM agent_selected_users AS selected \
+                   WHERE selected.company_id=principal.company_id AND selected.principal_id=principal.id \
+                   ORDER BY selected.user_id) FROM principals AS principal \
+      WHERE principal.company_id=agent.company_id AND principal.agent_id=agent.id \
+        AND principal.selected_users_only) AS selected_user_ids, \
     COALESCE((SELECT principal.open_to_public FROM principals AS principal \
       WHERE principal.company_id = agent.company_id AND principal.agent_id = agent.id \
         AND principal.kind = 'agent'), false) AS open_to_public";
@@ -41,6 +46,7 @@ pub struct AgentDb {
     pub created_at: DateTime<Utc>,
     pub draft_revision: i64,
     pub open_to_public: bool,
+    pub selected_user_ids: Option<Vec<Uuid>>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -63,6 +69,7 @@ impl TryFrom<AgentDb> for Agent {
                 .ok_or_else(|| AppError::Internal("Invalid agents.draft_revision".into()))?,
             company_id: db.company_id,
             open_to_public: db.open_to_public,
+            selected_user_ids: db.selected_user_ids,
             name: db.name,
             slug: db.slug,
             provider: db.provider,
@@ -108,7 +115,7 @@ pub(crate) async fn insert_agent_on(
     write: &AgentWrite,
 ) -> AppResult<()> {
     let created_by = validated_created_by(write)?;
-    if company_id.is_none() && write.open_to_public {
+    if company_id.is_none() && (write.open_to_public || write.selected_user_ids.is_some()) {
         return Err(AppError::BadRequest(
             "Library agents have no direct address to open.".into(),
         ));
@@ -293,6 +300,27 @@ pub(crate) async fn update_agent(
     db.try_into()
 }
 
+pub(super) async fn require_selection_owner_on(
+    db: &mut sqlx::PgConnection,
+    company: Uuid,
+    actor: Uuid,
+    write: &AgentWrite,
+) -> AppResult<()> {
+    if write.selected_user_ids.is_some() {
+        let owner: bool = sqlx::query_scalar("SELECT user_id=$2 FROM companies WHERE id=$1")
+            .bind(company)
+            .bind(actor)
+            .fetch_one(db)
+            .await?;
+        if !owner {
+            return Err(AppError::Forbidden(
+                "Only the company owner can restrict an agent to selected users.".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(super) async fn write_direct_settings_on(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     company_id: Option<Uuid>,
@@ -300,7 +328,7 @@ pub(super) async fn write_direct_settings_on(
     write: &AgentWrite,
 ) -> AppResult<()> {
     let Some(company) = company_id else {
-        return if write.open_to_public {
+        return if write.open_to_public || write.selected_user_ids.is_some() {
             Err(AppError::BadRequest(
                 "Library agents have no direct address to open.".into(),
             ))
@@ -309,17 +337,39 @@ pub(super) async fn write_direct_settings_on(
         };
     };
     let updated: Option<Uuid> = sqlx::query_scalar(
-        "UPDATE principals AS principal SET open_to_public = $3, display_label = $4, \
-           settings_revision = principal.settings_revision + CASE WHEN agent.slug::text <> $5 THEN 1 ELSE 0 END, \
+        "UPDATE principals AS principal SET open_to_public = $3, display_label = $4, selected_users_only = $6, \
+           settings_revision = principal.settings_revision + CASE WHEN agent.slug::text <> $5 OR $6 THEN 1 ELSE 0 END, \
            updated_at = CURRENT_TIMESTAMP \
          FROM agents AS agent WHERE principal.company_id = $1 AND principal.agent_id = $2 \
            AND principal.kind = 'agent' AND agent.company_id = principal.company_id \
            AND agent.id = principal.agent_id RETURNING principal.id",
     )
-    .bind(company).bind(id).bind(write.open_to_public).bind(&write.name).bind(&write.slug)
+    .bind(company).bind(id).bind(write.open_to_public).bind(&write.name).bind(&write.slug).bind(write.selected_user_ids.is_some())
     .fetch_optional(&mut **tx).await?;
-    updated
+    let principal = updated
         .ok_or_else(|| AppError::NotFound("Agent principal not found in this company.".into()))?;
+    sqlx::query("DELETE FROM agent_selected_users WHERE company_id=$1 AND principal_id=$2")
+        .bind(company)
+        .bind(principal)
+        .execute(&mut **tx)
+        .await?;
+    if let Some(users) = &write.selected_user_ids {
+        let saved = sqlx::query(
+            "INSERT INTO agent_selected_users(company_id, principal_id, user_id)
+             SELECT $1, $2, member.root_user_id FROM department_members AS member
+             WHERE member.company_id=$1 AND member.root_user_id=ANY($3)",
+        )
+        .bind(company)
+        .bind(principal)
+        .bind(users)
+        .execute(&mut **tx)
+        .await?;
+        if saved.rows_affected() != users.len() as u64 {
+            return Err(AppError::BadRequest(
+                "Select current members of this company.".into(),
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -635,6 +685,14 @@ pub(in crate::adapters::persistence) async fn finish_agent_delete_on(
     // inbound address can reach them.
     if let Some(company_id) = company_id {
         retire_agent_principal_on(transaction, company_id, id).await?;
+        sqlx::query(
+            "DELETE FROM agent_selected_users WHERE company_id=$1 AND principal_id IN
+            (SELECT id FROM principals WHERE company_id=$1 AND agent_id=$2)",
+        )
+        .bind(company_id)
+        .bind(id)
+        .execute(&mut **transaction)
+        .await?;
         sqlx::query!(
             r#"UPDATE principals
                    SET kind = 'external', agent_id = NULL, updated_at = CURRENT_TIMESTAMP
@@ -835,6 +893,7 @@ mod tests {
             native_permissions: "full".into(),
             draft_revision: 1,
             open_to_public: false,
+            selected_user_ids: None,
             id: Uuid::new_v4(),
             company_id: None,
             name: "Broken".into(),

@@ -55,6 +55,8 @@ pub struct Principal {
     pub agent_id: Option<Uuid>,
     pub display_label: String,
     pub open_to_public: bool,
+    #[serde(skip_serializing)]
+    pub selected_principal_ids: Option<Vec<PrincipalId>>,
     pub settings_revision: i64,
     /// Lifetime personal ownership, retained through retirement; never a live authority grant.
     pub historical_person_user_id: Option<Uuid>,
@@ -73,13 +75,21 @@ impl Principal {
             PrincipalKind::Person => {
                 trusted && (context.membership.is_owner() || context.principal_id == Some(self.id))
             }
-            PrincipalKind::Agent => trusted || self.open_to_public,
+            PrincipalKind::Agent => {
+                (trusted && self.admits_selected(context)) || self.open_to_public
+            }
             PrincipalKind::External | PrincipalKind::System => false,
         };
         super::channel::ParticipantAccess {
             authorized,
             trusted,
         }
+    }
+
+    fn admits_selected(&self, context: PrincipalAccessContext) -> bool {
+        self.selected_principal_ids
+            .as_ref()
+            .is_none_or(|ids| context.principal_id.is_some_and(|id| ids.contains(&id)))
     }
 
     /// Public ingress never grants viewing. The owner retains access to archived personal mail.
@@ -112,6 +122,7 @@ impl Principal {
             return true;
         }
         self.kind == PrincipalKind::Agent
+            && self.admits_selected(context)
             && context.membership.is_team()
             && context
                 .principal_id

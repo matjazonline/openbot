@@ -1502,6 +1502,7 @@ fn channel_settings_list_targets_the_pane_and_swaps_out_of_band() {
 fn settings_agent(company_id: Uuid, name: &str, slug: &str) -> Agent {
     Agent {
         open_to_public: false,
+        selected_user_ids: None,
         native_permissions: Default::default(),
         draft_revision: crate::entities::agent_capability::AgentDraftRevision::new(1).unwrap(),
         id: Uuid::new_v4(),

@@ -62,6 +62,15 @@ pub fn router() -> Router<AppState> {
         )
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DirectAccess {
+    #[default]
+    Department,
+    Public,
+    Selected,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct AgentForm {
     pub name: String,
@@ -81,7 +90,8 @@ pub struct AgentForm {
     pub expected_revision: Option<crate::entities::agent_capability::AgentDraftRevision>,
     pub tool_assignments: Option<String>,
     #[serde(default)]
-    pub open_to_public: bool,
+    pub direct_access: DirectAccess,
+    pub selected_user_ids: Option<String>,
     #[serde(default)]
     pub confirm_spam_disabled: bool,
 }
@@ -136,14 +146,29 @@ impl AgentForm {
             .unwrap_or_else(|| slugify(&self.name))
     }
 
+    pub(super) fn selected_ids(&self) -> Result<Vec<Uuid>, String> {
+        parse_uuid_csv(
+            self.selected_user_ids.as_deref(),
+            crate::use_cases::agent::MAX_SELECTED_USERS,
+            "users",
+        )
+    }
+
     pub(super) fn capabilities(&self) -> Result<SubmittedCapabilities, String> {
         let skill_ids = parse_uuid_csv(self.skill_ids.as_deref(), MAX_AGENT_SKILLS, "skills")?;
-        Ok(SubmittedCapabilities { skill_ids })
+        let selected_user_ids = (self.direct_access == DirectAccess::Selected)
+            .then(|| self.selected_ids())
+            .transpose()?;
+        Ok(SubmittedCapabilities {
+            skill_ids,
+            selected_user_ids,
+        })
     }
 }
 
 #[derive(Debug, Clone)]
 pub(super) struct SubmittedCapabilities {
+    pub selected_user_ids: Option<Vec<Uuid>>,
     pub skill_ids: Vec<Uuid>,
 }
 
@@ -201,6 +226,13 @@ pub struct AgentJsonPayload {
     pub avatar_url: Option<String>,
     #[serde(default)]
     pub open_to_public: bool,
+    /// On update, omission preserves the list. Only an explicit null clears the restriction.
+    #[serde(
+        default,
+        deserialize_with = "selected_users",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub selected_user_ids: Option<Option<Vec<Uuid>>>,
     #[serde(default)]
     pub confirm_spam_disabled: bool,
 }
@@ -213,11 +245,19 @@ pub struct CompanyAgentJsonUpdate {
     pub tool_assignments: Option<Vec<crate::application::agent::AgentToolAssignment>>,
 }
 
+fn selected_users<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<Vec<Uuid>>>, D::Error> {
+    Option::<Vec<Uuid>>::deserialize(deserializer).map(Some)
+}
+
 impl AgentJsonPayload {
     pub(super) fn preserve_capabilities(
         &mut self,
         stored: &crate::use_cases::skill::StoredAgentCapabilities,
     ) {
+        self.selected_user_ids
+            .get_or_insert_with(|| stored.agent.selected_user_ids.clone());
         self.skill_ids
             .get_or_insert_with(|| stored.skills.iter().map(|skill| skill.id).collect());
     }
@@ -377,7 +417,8 @@ async fn create_agent_handler(
                     tool_bindings: None,
                     name: form.name.clone(),
                     slug: form.slug(),
-                    open_to_public: form.open_to_public,
+                    open_to_public: form.direct_access == DirectAccess::Public,
+                    selected_user_ids: capabilities.selected_user_ids,
                     confirm_spam_disabled: form.confirm_spam_disabled,
                     provider: form.provider.clone(),
                     model: form.model.clone(),
@@ -648,6 +689,7 @@ async fn create_agent_json(
                 name: payload.name.clone(),
                 slug: payload.slug.clone(),
                 open_to_public: payload.open_to_public,
+                selected_user_ids: payload.selected_user_ids.flatten(),
                 confirm_spam_disabled: payload.confirm_spam_disabled,
                 provider: payload.provider.clone(),
                 model: payload.model.clone(),
@@ -739,6 +781,7 @@ pub(super) async fn update_agent_json(
                     name: payload.name.clone(),
                     slug: payload.slug.clone(),
                     open_to_public: payload.open_to_public,
+                    selected_user_ids: payload.selected_user_ids.flatten(),
                     confirm_spam_disabled: payload.confirm_spam_disabled,
                     provider: payload.provider.clone(),
                     model: payload.model.clone(),
@@ -955,6 +998,7 @@ mod tests {
 
         let agent = Agent {
             open_to_public: false,
+            selected_user_ids: None,
             native_permissions: Default::default(),
             draft_revision: crate::entities::agent_capability::AgentDraftRevision::new(1).unwrap(),
             id: Uuid::new_v4(),

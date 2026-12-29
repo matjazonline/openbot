@@ -71,12 +71,33 @@ Agent and desk slugs share one namespace. A rename moves the agent's canonical a
 not create a forwarding alias. Creating a working agent requires an enabled model with a keyed
 company connection. Library definitions get their address and binding when copied into a company.
 
-**Allow external messages to this agent's direct address** controls `open_to_public`, initially
-false. It is independent of every shared desk the agent staffs. A private agent may answer a
-public desk, using the desk's thread, reply scope and access rules. Another agent or a person of
-the company writes to the direct address when it allows external messages, or when the request
-rules admit them — for an agent, from its asking department; for a person, from any active
-department they belong to ([requests between departments](departments.md#requests-between-departments)).
+Under **Agents → Settings → Agent access**, choose who can use the agent.
+
+- **Department rules** is the default. Company members can write when any active department
+  they belong to can ask the agent's home department. Agents use their asking department.
+- **Public** also admits external messages to the direct address. External senders gain no inbox access.
+- **Selected users** lets the company owner pick 1–100 current company members. They can find
+  the direct inbox and message the agent regardless of department. Each member can read only
+  threads they participate in. The owner can manage the agent and read its direct conversations.
+  Include the owner in the selection to let them send messages too.
+
+Removing someone from the selection revokes access to earlier threads while the restriction
+applies. Leaving the company drops the grant, even if the person later rejoins. If everyone
+leaves, the address stays closed until the owner selects someone or changes the mode.
+
+A selected-users agent answers only through its own direct messages. Other agents, shared desks,
+rooms, schedules, local profiles and manually started workflows cannot use it. Changing an
+existing agent to this mode can therefore stop other workflows that reference it. New saves
+and thread captures go to the agent's personal memory. That memory belongs to the agent and
+can be recalled across its conversations. Changing access moves no existing memories. Use
+separate agents for people who must never share remembered information.
+
+The JSON API accepts an array of company user UUIDs in `selected_user_ids` with
+`open_to_public` false. Omitting the list on update preserves it. Send `null` to return to
+department rules, or send `null` and `open_to_public` true for public access. An empty array,
+a user outside the company or simultaneous selected and public access is rejected.
+
+For department and public access, the settings of each shared desk remain independent.
 An agent's direct threads are read only by their participants and the company owner. When spam scanning is unavailable,
 opening direct access requires the explicit form confirmation. Opening access does not configure
 DNS, inbound provider routing or outbound sender-domain authorization; an already routed company
@@ -92,8 +113,7 @@ consumers refuse deletion, preserving history.
 
 An agent asks another department for work through `channel.call` (synchronous request/response to
 a desk), `message.send`, or a relayed reply to a members-only desk or another agent's direct
-address. Unless the target is public (a public desk, or a direct address with **Allow external
-messages**), the calling run's asking department (its desk's or room's department, or the acting
+address. Unless the target is public (a public desk, or a **Public** direct address), the calling run's asking department (its desk's or room's department, or the acting
 agent's home when deskless) must be allowed to ask the target department — either by default
 (same department, membership or role in the asked department, or heading its parent or a direct
 child) or through a request rule configured on the asked department

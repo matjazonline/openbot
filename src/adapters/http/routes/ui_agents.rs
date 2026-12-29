@@ -670,6 +670,7 @@ impl AgentSettingsView<'_> {
             name: &agent.name,
             slug: &agent.slug,
             open_to_public: agent.open_to_public,
+            selected_user_ids: agent.selected_user_ids.clone(),
             confirm_spam_disabled: false,
             system_prompt: agent.system_prompt.as_deref().unwrap_or(""),
             native_permissions: agent.native_permissions,
@@ -802,7 +803,8 @@ impl SubmittedAgent {
             tool_bindings: None,
             name: self.form.name.clone(),
             slug: self.slug.clone(),
-            open_to_public: self.form.open_to_public,
+            open_to_public: self.form.direct_access == super::agent::DirectAccess::Public,
+            selected_user_ids: capabilities.selected_user_ids,
             confirm_spam_disabled: self.form.confirm_spam_disabled,
             provider: self.form.provider.clone(),
             model: self.form.model.clone(),
@@ -828,11 +830,15 @@ impl SubmittedAgent {
                 .capabilities()
                 .unwrap_or_else(|_| super::agent::SubmittedCapabilities {
                     skill_ids: Vec::new(),
+                    selected_user_ids: (self.form.direct_access
+                        == super::agent::DirectAccess::Selected)
+                        .then(|| self.form.selected_ids().unwrap_or_default()),
                 });
         pages::AgentDraft {
             name: &self.form.name,
             slug: &self.slug,
-            open_to_public: self.form.open_to_public,
+            open_to_public: self.form.direct_access == super::agent::DirectAccess::Public,
+            selected_user_ids: capabilities.selected_user_ids,
             confirm_spam_disabled: self.form.confirm_spam_disabled,
             system_prompt: self.form.system_prompt.as_deref().unwrap_or(""),
             native_permissions: self.form.native_permissions,

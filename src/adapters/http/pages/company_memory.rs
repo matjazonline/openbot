@@ -271,6 +271,9 @@ pub const PRIVACY_TEXT: &str = "Outside a desk or room, an agent saves and captu
 
 /// One agent's memory privacy (gate D2): owner/admin only, each change with a reason.
 fn privacy_form(company: Uuid, agent: &MemoryAgentCapture) -> String {
+    if agent.selected_users_only {
+        return "<p class=\"text-sm\">Selected users only. New saves and captures go to this agent’s personal memory.</p>".into();
+    }
     let privacy = &agent.privacy;
     let id = format!("privacy-{}", agent.agent.simple());
     let state = if privacy.private {
@@ -366,6 +369,7 @@ mod browser_fixtures {
                 problems: Vec::new(),
                 more_problems: false,
                 capture: vec![MemoryAgentCapture {
+                    selected_users_only: false,
                     agent: Uuid::from_u128(6),
                     name: "Support <agent>".into(),
                     policies: vec![

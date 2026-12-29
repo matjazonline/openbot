@@ -982,6 +982,8 @@ CREATE TABLE public.principals (
     agent_id uuid,
     display_label text NOT NULL,
     open_to_public boolean NOT NULL DEFAULT false,
+    selected_users_only boolean NOT NULL DEFAULT false
+        CHECK (NOT selected_users_only OR (kind='agent' AND NOT open_to_public)),
     settings_revision bigint NOT NULL DEFAULT 1 CHECK (settings_revision > 0),
     historical_person_user_id uuid,
     CONSTRAINT principals_public_agent_check CHECK (NOT open_to_public OR kind = 'agent'),
@@ -16965,6 +16967,32 @@ CREATE INDEX department_members_user_company_idx ON public.department_members(ro
     WHERE root_user_id IS NOT NULL;
 CREATE INDEX department_members_principal_idx ON public.department_members USING btree (company_id, principal_id);
 
+-- Keep the mode separate from the grants. Losing the last member must close the address.
+CREATE TABLE public.agent_selected_users (
+    company_id uuid NOT NULL,
+    principal_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    PRIMARY KEY (company_id, principal_id, user_id),
+    FOREIGN KEY (company_id, principal_id) REFERENCES public.principals(company_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (company_id, user_id) REFERENCES public.department_members(company_id, root_user_id) ON DELETE CASCADE
+);
+CREATE INDEX agent_selected_users_member ON public.agent_selected_users(company_id, user_id);
+
+CREATE FUNCTION public.agent_selected_principals(target public.principals)
+RETURNS uuid[] LANGUAGE sql STABLE AS $$
+    SELECT CASE WHEN target.selected_users_only THEN ARRAY(
+        SELECT member.principal_id FROM public.agent_selected_users AS selected
+        JOIN public.department_members AS member
+          ON member.company_id=selected.company_id AND member.root_user_id=selected.user_id
+        WHERE selected.company_id=target.company_id AND selected.principal_id=target.id) END
+$$;
+
+CREATE FUNCTION public.agent_is_restricted(tenant uuid, agent uuid)
+RETURNS boolean LANGUAGE sql STABLE AS $$
+    SELECT EXISTS (SELECT 1 FROM public.principals AS target
+        WHERE target.company_id=tenant AND target.agent_id=agent AND target.selected_users_only)
+$$;
+
 CREATE TABLE public.department_roles (
     company_id uuid NOT NULL,
     department_id uuid NOT NULL,
@@ -17746,7 +17774,8 @@ BEGIN
     -- FOR KEY SHARE waits for a demotion in flight and then reads its outcome.
     SELECT principal.kind, principal.user_id INTO found_kind, found_user
       FROM public.principals AS principal
-     WHERE principal.company_id = NEW.company_id AND principal.id = NEW.principal_id FOR KEY SHARE;
+     WHERE principal.company_id = NEW.company_id AND principal.id = NEW.principal_id
+       AND NOT principal.selected_users_only FOR KEY SHARE;
     IF found_kind = 'person' THEN
         SELECT member.id INTO incarnation FROM public.membership_of(found_user, NEW.company_id) AS member;
     END IF;
@@ -18544,6 +18573,7 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
             WHERE recipient.company_id = tenant
               AND recipient.id = target
               AND recipient.kind = 'agent'
+              AND (NOT recipient.selected_users_only OR actor.id=ANY(public.agent_selected_principals(recipient)))
               AND (actor.kind = 'agent' OR (actor.kind = 'person' AND EXISTS (
                   SELECT 1 FROM public.membership_of(actor.user_id, tenant) AS membership)))
         ))
@@ -18557,7 +18587,9 @@ CREATE FUNCTION public.principal_direct_can_participate(tenant uuid, target uuid
 RETURNS boolean LANGUAGE sql STABLE AS $$
     SELECT COALESCE((
         SELECT CASE recipient.kind
-            WHEN 'agent' THEN recipient.open_to_public OR actor.id = recipient.id OR CASE
+            WHEN 'agent' THEN CASE WHEN recipient.selected_users_only THEN
+                actor.kind='person' AND team.allowed AND actor.id=ANY(public.agent_selected_principals(recipient))
+            ELSE recipient.open_to_public OR actor.id = recipient.id OR CASE
                 WHEN actor.kind = 'agent' THEN public.request_allowance(tenant, actor.id, asking, (
                     SELECT home.department_id FROM public.department_members AS home
                     WHERE home.company_id = tenant AND home.agent_id = recipient.agent_id)) IS NOT NULL
@@ -18576,7 +18608,7 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
                         SELECT home.department_id FROM public.department_members AS home
                         WHERE home.company_id = tenant AND home.agent_id = recipient.agent_id)) IS NOT NULL
                 )
-                ELSE false END
+                ELSE false END END
             WHEN 'person' THEN team.allowed
                 AND (actor.id = recipient.id OR actor.user_id = company.user_id)
             ELSE false END
@@ -18607,6 +18639,7 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
               AND recipient.kind = 'agent'
               AND actor.kind = 'person'
               AND EXISTS (SELECT 1 FROM public.membership_of(actor.user_id, tenant) AS membership)
+              AND (NOT recipient.selected_users_only OR actor.id=ANY(public.agent_selected_principals(recipient)))
               AND (
                   public.principal_direct_can_participate(tenant, recipient.id, actor.id, NULL)
                   OR EXISTS (
@@ -20365,6 +20398,7 @@ RETURNS TABLE(agent_id uuid,principal_id uuid,binding_id uuid,binding_revision b
     JOIN public.channel_bindings AS endpoint ON endpoint.company_id=principal.company_id AND endpoint.principal_id=principal.id
         AND endpoint.transport='email' AND endpoint.installation_id IS NULL AND endpoint.status='active'
     WHERE principal.company_id=checked_company AND principal.id=checked_principal AND principal.kind='agent'
+      AND NOT principal.selected_users_only
 $$;
 
 CREATE FUNCTION public.workflow_escalation_agent_eligible(checked_company uuid, checked_notice uuid) RETURNS boolean
@@ -21501,13 +21535,13 @@ BEGIN
     ELSIF NEW.kind = 'person' THEN
         NEW.historical_person_user_id := NEW.user_id;
     END IF;
-    IF OLD.kind = 'agent' AND NEW.kind <> 'agent' THEN NEW.open_to_public := false; END IF;
+    IF OLD.kind = 'agent' AND NEW.kind <> 'agent' THEN NEW.open_to_public := false; NEW.selected_users_only := false; END IF;
     IF NEW.settings_revision NOT IN (OLD.settings_revision, OLD.settings_revision + 1) THEN
         RAISE EXCEPTION 'invalid principal settings revision'
             USING ERRCODE = '23514', CONSTRAINT = 'principals_settings_revision';
     END IF;
-    IF (NEW.kind, NEW.user_id, NEW.agent_id, NEW.open_to_public)
-        IS DISTINCT FROM (OLD.kind, OLD.user_id, OLD.agent_id, OLD.open_to_public) THEN
+    IF (NEW.kind, NEW.user_id, NEW.agent_id, NEW.open_to_public, NEW.selected_users_only)
+        IS DISTINCT FROM (OLD.kind, OLD.user_id, OLD.agent_id, OLD.open_to_public, OLD.selected_users_only) THEN
         NEW.settings_revision := OLD.settings_revision + 1;
     END IF;
     RETURN NEW;
@@ -22745,7 +22779,8 @@ CREATE FUNCTION public.agent_management_role(
         WHERE member.company_id = checked_company AND member.agent_id = checked_agent
             AND home.archived_at IS NULL))
     WHERE EXISTS (SELECT 1 FROM public.principals
-        WHERE company_id = checked_company AND agent_id = checked_agent AND kind = 'agent')
+        WHERE company_id = checked_company AND agent_id = checked_agent AND kind = 'agent'
+          AND (NOT selected_users_only OR checked_user = (SELECT user_id FROM public.companies WHERE id=checked_company)))
 $$;
 
 CREATE FUNCTION public.workflow_definition_management_role(

@@ -671,7 +671,7 @@ pub(super) async fn agents(
                 agent.native_permissions, principal.open_to_public \
          FROM principals AS principal \
          JOIN agents AS agent ON agent.company_id = principal.company_id AND agent.id = principal.agent_id \
-         WHERE principal.company_id = $1 AND principal.kind = 'agent' AND {filter} \
+         WHERE principal.company_id = $1 AND principal.kind = 'agent' AND NOT principal.selected_users_only AND {filter} \
          ORDER BY agent.slug LIMIT $3"
     ))
     .bind(company)

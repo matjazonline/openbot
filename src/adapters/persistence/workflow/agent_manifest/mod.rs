@@ -24,6 +24,7 @@ pub(super) use storage::{
 };
 
 struct Closure {
+    direct_message_target: Option<Uuid>,
     company: CompanyId,
     actor: WorkflowActor,
     resources: BTreeMap<crate::domain::workflow::ResourceName, RuntimeResourceId>,
@@ -62,6 +63,7 @@ pub(in crate::adapters::persistence::workflow) struct CaptureScope<'a> {
     pub binding: &'a crate::application::workflow::binding::ConfiguredBinding,
     pub association: RelatedAssociation,
     pub scope_root: RunId,
+    pub direct_message_target: Option<Uuid>,
     pub room: Option<RoomCapture>,
 }
 
@@ -99,6 +101,18 @@ impl<'a> CaptureScope<'a> {
             binding: command.binding(),
             association: command.association(),
             scope_root: command.proposed_run_id(),
+            // admission_source::message checks the actual author, independently of run_as.
+            direct_message_target: match (command.admission_claim(), command.trigger().source()) {
+                (
+                    Some(crate::application::workflow::AdmissionClaim::Message(_)),
+                    TriggerSource::Message { .. },
+                ) => command
+                    .association()
+                    .target()
+                    .and_then(|target| target.principal_id())
+                    .map(|id| id.as_uuid()),
+                _ => None,
+            },
             room: matches!(
                 command.admission_claim(),
                 Some(crate::application::workflow::AdmissionClaim::RoomTurn(_))
@@ -115,6 +129,7 @@ pub(in crate::adapters::persistence::workflow) async fn capture_on(
 ) -> AppResult<DependencyManifest> {
     let definition = scope.binding.bundle().compiled().graph().definition();
     let mut closure = Closure {
+        direct_message_target: scope.direct_message_target,
         company: scope.company,
         actor: scope.actor,
         resources: scope.binding.resources().clone(),
@@ -250,6 +265,7 @@ pub(in crate::adapters::persistence::workflow) async fn workflow_edges_for_test(
         agents: BTreeMap::new(),
         workflows: BTreeMap::new(),
         deadline: Instant::now() + Duration::from_secs(5),
+        direct_message_target: None,
         association: RelatedAssociation::Company,
         context_department_id: None,
         room,

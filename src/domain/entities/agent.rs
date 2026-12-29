@@ -16,6 +16,7 @@ pub struct Agent {
     pub slug: String,
     /// Admission to the principal address, independent of any desk this agent staffs.
     pub open_to_public: bool,
+    pub selected_user_ids: Option<Vec<Uuid>>,
     pub provider: Option<String>,
     pub model: Option<String>,
     pub system_prompt: Option<String>,

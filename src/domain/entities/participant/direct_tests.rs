@@ -9,6 +9,7 @@ fn principal(kind: PrincipalKind) -> Principal {
         agent_id: None,
         display_label: "Direct recipient".into(),
         open_to_public: false,
+        selected_principal_ids: None,
         settings_revision: 1,
         historical_person_user_id: None,
         created_at: Utc::now(),

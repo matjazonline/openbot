@@ -87,7 +87,15 @@ async fn selected_with_locks_on(
     let selected: Option<(Uuid, Uuid)> = sqlx::query_as(
         &locks.sql("SELECT ownership.manifest_id,selection.revision_id FROM run_dependency_manifests AS ownership \
          JOIN agent_manifest_revisions AS selection ON selection.company_id=ownership.company_id AND selection.manifest_id=ownership.manifest_id \
-         WHERE ownership.company_id=$1 AND ownership.run_id=$2 AND selection.agent_id=$3 FOR SHARE OF ownership,selection")
+         WHERE ownership.company_id=$1 AND ownership.run_id=$2 AND selection.agent_id=$3
+           AND (NOT agent_is_restricted($1,$3) OR EXISTS (
+             SELECT 1 FROM channel_reply_runs AS reply
+             JOIN workflow_message_intents AS intent ON intent.company_id=$1 AND intent.id=reply.intent_id
+             JOIN messages AS source ON source.company_id=$1 AND source.id=intent.message_id
+             JOIN principals AS target ON target.company_id=$1 AND target.id=intent.principal_id
+             WHERE reply.company_id=$1 AND reply.run_id=$2 AND target.agent_id=$3
+               AND principal_direct_can_participate($1,target.id,source.author_principal_id,NULL)))
+         FOR SHARE OF ownership,selection")
     ).bind(company.as_uuid()).bind(run.as_uuid()).bind(agent.as_uuid()).fetch_optional(&mut *db).await?;
     let (manifest, revision) = selected.ok_or_else(refused)?;
     let scope = AgentPublicationScope {

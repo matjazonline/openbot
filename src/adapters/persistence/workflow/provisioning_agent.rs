@@ -25,7 +25,7 @@ pub(super) async fn provision_agent_on(
     let slug = &provisioning.agent_slug;
     let agent: Option<ProvisioningAgentRow> = sqlx::query_as(
         "SELECT id, slug::text, provider, model FROM agents \
-         WHERE company_id = $1 AND slug = $2 FOR KEY SHARE",
+         WHERE company_id = $1 AND slug = $2 AND NOT agent_is_restricted($1,id) FOR KEY SHARE",
     )
     .bind(company.as_uuid())
     .bind(slug.trim().to_lowercase())

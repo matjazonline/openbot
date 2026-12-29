@@ -94,6 +94,7 @@ fn write(payload: AgentJsonPayload) -> Result<AgentWrite, AppError> {
         name: payload.name,
         slug: payload.slug,
         open_to_public: payload.open_to_public,
+        selected_user_ids: payload.selected_user_ids.flatten(),
         confirm_spam_disabled: payload.confirm_spam_disabled,
         provider: payload.provider,
         model: payload.model,

@@ -48,6 +48,7 @@ struct PrincipalDb {
     agent_id: Option<Uuid>,
     display_label: String,
     open_to_public: bool,
+    selected_principal_ids: Option<Vec<Uuid>>,
     settings_revision: i64,
     historical_person_user_id: Option<Uuid>,
     created_at: DateTime<Utc>,
@@ -68,6 +69,9 @@ impl TryFrom<PrincipalDb> for Principal {
             agent_id: row.agent_id,
             display_label: row.display_label,
             open_to_public: row.open_to_public,
+            selected_principal_ids: row
+                .selected_principal_ids
+                .map(|ids| ids.into_iter().map(PrincipalId::new).collect()),
             settings_revision: row.settings_revision,
             historical_person_user_id: row.historical_person_user_id,
             created_at: row.created_at,
@@ -154,6 +158,7 @@ impl TryFrom<IdentityDb> for PrincipalIdentity {
 
 const PRINCIPAL_SELECT: &str = r#"
     SELECT id, company_id, kind, user_id, agent_id, display_label, created_at, updated_at,
+           agent_selected_principals(principals) AS selected_principal_ids,
            open_to_public, settings_revision, historical_person_user_id
     FROM principals
 "#;
@@ -608,7 +613,7 @@ impl PrincipalAccessPersistence for PostgresPersistence {
         let rows = sqlx::query_as::<_, InboxDb>(
             "SELECT target.id,target.company_id,target.kind,target.user_id,target.agent_id, \
              target.display_label,target.created_at,target.updated_at,target.open_to_public, \
-             target.settings_revision,target.historical_person_user_id,address.slug \
+             agent_selected_principals(target) AS selected_principal_ids, target.settings_revision,target.historical_person_user_id,address.slug \
              FROM principals AS target \
              LEFT JOIN addresses AS address ON address.company_id=target.company_id \
                AND address.principal_id=target.id \
@@ -896,7 +901,7 @@ impl ParticipantIdentityLinker for PostgresPersistence {
         let row = sqlx::query_as::<_, VerifiedRow>(
             r#"SELECT p.id, p.company_id, p.kind, p.user_id, p.agent_id, p.display_label,
                       p.created_at, p.updated_at, p.open_to_public, p.settings_revision,
-                      p.historical_person_user_id, a.slug::text AS slug
+                      agent_selected_principals(p) AS selected_principal_ids, p.historical_person_user_id, a.slug::text AS slug
                  FROM participant_identities AS pi
                  JOIN principals AS p
                    ON (p.company_id, p.id) = (pi.company_id, pi.principal_id)

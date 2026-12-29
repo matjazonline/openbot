@@ -144,7 +144,7 @@ async fn rows_on(
     let rows: Vec<ListedAgent> = sqlx::query_as(
         "SELECT agent.id, agent.slug::text AS slug, agent.name, agent.description, agent.provider, \
            agent.model FROM agents AS agent \
-         WHERE agent.company_id = $1 AND agent_management_role($4,$1,agent.id) IS NOT NULL \
+         WHERE agent.company_id = $1 AND NOT agent_is_restricted($1,agent.id) AND agent_management_role($4,$1,agent.id) IS NOT NULL \
            AND ($2::uuid IS NULL OR EXISTS ( \
            SELECT 1 FROM principals AS principal WHERE principal.company_id = agent.company_id \
              AND principal.agent_id = agent.id AND ( \

@@ -155,6 +155,7 @@ async fn insert_company_agent_identity_on(
         write,
     )
     .await?;
+    super::agent::require_selection_owner_on(tx, company.as_uuid(), actor.user_id(), write).await?;
     insert_agent_on(tx, id, Some(company.as_uuid()), write).await?;
     let principal = create_agent_principal_on(tx, company.as_uuid(), id, &write.name).await?;
     super::department::prepare_new_agent_placement_on(

@@ -676,10 +676,10 @@ pub trait AuthoringReads: Send + Sync {
     /// `author` limits slot connections to those in reach of a unit they manage, where the
     /// desks they may bind are (Plan07); saving still checks the chosen desk's reach.
     async fn binding_options(&self, company: CompanyId, author: Uuid) -> AppResult<BindingOptions>;
-    /// The company's agents by name, at most [`MAX_BINDING_OPTIONS`], and whether there were more:
+    /// The company's shareable agents by name, at most [`MAX_BINDING_OPTIONS`], and whether there were more:
     /// what the runs workspace's agent filter offers.
     async fn agent_options(&self, company: CompanyId) -> AppResult<(Vec<ChoiceOption>, bool)>;
-    /// The agent's ordered workflow tool grants; `None` when the company has no such agent.
+    /// The agent's ordered workflow tool grants. Direct-only and missing agents return `None`.
     async fn agent_tool_grants(
         &self,
         company: CompanyId,

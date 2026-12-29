@@ -63,7 +63,7 @@ pub(super) async fn set_privacy_on(
 ) -> AppResult<()> {
     let id = company.as_uuid();
     super::tenants::lock_authority(db, company, actor).await?;
-    sqlx::query("SELECT agent.id FROM agents AS agent WHERE agent.company_id = $1 AND agent.id = $2 FOR SHARE")
+    sqlx::query("SELECT agent.id FROM agents AS agent WHERE agent.company_id = $1 AND agent.id = $2 AND NOT agent_is_restricted($1,$2) FOR SHARE")
         .bind(id)
         .bind(change.agent)
         .fetch_optional(&mut *db)
@@ -115,12 +115,11 @@ pub(crate) async fn agent_memory_private_on(
     agent: Uuid,
 ) -> AppResult<bool> {
     Ok(sqlx::query_scalar::<_, bool>(
-        "SELECT privacy.private FROM memory_agent_privacy AS privacy \
-         WHERE privacy.company_id = $1 AND privacy.agent_id = $2",
+        "SELECT agent_is_restricted($1,$2) OR EXISTS(SELECT 1 FROM memory_agent_privacy AS privacy \
+         WHERE privacy.company_id = $1 AND privacy.agent_id = $2 AND privacy.private)",
     )
     .bind(company.as_uuid())
     .bind(agent)
-    .fetch_optional(db)
-    .await?
-    .unwrap_or(false))
+    .fetch_one(db)
+    .await?)
 }

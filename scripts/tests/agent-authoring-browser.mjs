@@ -26,6 +26,12 @@ test('agent selectors preserve unsaved input, publication retries and navigation
   }).end(fixture(file));
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
+    if (url.pathname === `/api/companies/${metadata.company}/team`) {
+      response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+        success: true, members: [{ user_id: metadata.company, email: 'selected@example.test' }],
+      }));
+      return;
+    }
     if (url.pathname === '/assets/app.js' || url.pathname === '/assets/theme-init.js') {
       response.writeHead(200, { 'content-type': 'text/javascript' }).end(fixture(url.pathname.split('/').at(-1))); return;
     }
@@ -126,12 +132,16 @@ test('agent selectors preserve unsaved input, publication retries and navigation
     await expect(panel.locator('[name=expected_draft_revision]')).toHaveValue(String(metadata.initial_revision));
     await expect(editor().locator('[name=name]')).toHaveValue('Draft <browser>');
     await expect(editor().locator('[name=system_prompt]')).toHaveValue('browser unsaved prompt marker');
+    await editor().getByRole('combobox', { name: 'Who can use this agent' }).selectOption('selected');
+    await editor().getByRole('checkbox', { name: 'selected@example.test' }).check();
     await editor().getByRole('button', { name: 'Save Changes', exact: true }).click();
     await expect(page.locator('#agent-pane')).toContainText('Reload it before saving');
     await ready();
     await expect(editor().locator('[name=name]')).toHaveValue('Draft <browser>');
     await expect(editor().locator('[name=expected_revision]')).toHaveValue(String(metadata.initial_revision));
     const savedBody = writes.find(item => !item.path.endsWith('/publish')).body;
+    assert.equal(savedBody.get('direct_access'), 'selected');
+    assert.equal(savedBody.get('selected_user_ids'), metadata.company);
     assert.deepEqual(JSON.parse(savedBody.get('tool_assignments')), tools);
     assert.equal(savedBody.get('skill_ids'), `${metadata.alpha},${metadata.zeta}`);
     for (const url of queries) {

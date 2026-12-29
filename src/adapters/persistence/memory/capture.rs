@@ -14,6 +14,7 @@ use sqlx::PgConnection;
 
 #[derive(sqlx::FromRow)]
 struct PolicyRow {
+    selected_users_only: bool,
     agent_id: Uuid,
     name: String,
     kind: Option<String>,
@@ -32,11 +33,12 @@ struct PolicyRow {
 pub(super) async fn capture_view_on(
     db: &mut PgConnection,
     company: Uuid,
+    actor: WorkflowActor,
 ) -> AppResult<(Vec<MemoryAgentCapture>, bool)> {
     let rows = sqlx::query_as::<_, PolicyRow>(
-        "WITH listed AS (SELECT agent.id, agent.name FROM agents AS agent \
-           WHERE agent.company_id = $1 ORDER BY agent.name, agent.id LIMIT $2) \
-         SELECT listed.id AS agent_id, listed.name, policy.kind, policy.enabled, \
+        "WITH listed AS (SELECT agent.id, agent.name, agent_is_restricted($1,agent.id) AS selected_users_only FROM agents AS agent \
+           WHERE agent.company_id = $1 AND (NOT agent_is_restricted($1,agent.id) OR agent_management_role($3,$1,agent.id) IS NOT NULL) ORDER BY agent.name, agent.id LIMIT $2) \
+         SELECT listed.id AS agent_id, listed.name, listed.selected_users_only, policy.kind, policy.enabled, \
            policy.allowance_tokens, policy.max_output_tokens, policy.expiry_hours, \
            policy.revision, policy.changed_by, policy.reason, policy.changed_at \
          FROM listed LEFT JOIN memory_agent_capture AS policy \
@@ -45,6 +47,7 @@ pub(super) async fn capture_view_on(
     )
     .bind(company)
     .bind(MAX_CAPTURE_AGENTS + 1)
+    .bind(actor.user_id())
     .fetch_all(&mut *db)
     .await?;
     let mut agents: Vec<MemoryAgentCapture> = Vec::new();
@@ -55,6 +58,7 @@ pub(super) async fn capture_view_on(
         {
             agents.push(MemoryAgentCapture {
                 agent: row.agent_id,
+                selected_users_only: row.selected_users_only,
                 name: row.name.clone(),
                 policies: MemoryCaptureKind::ALL
                     .into_iter()
@@ -113,9 +117,10 @@ pub(super) async fn set_capture_on(
 ) -> AppResult<()> {
     let id = company.as_uuid();
     super::tenants::lock_authority(db, company, actor).await?;
-    sqlx::query("SELECT agent.id FROM agents AS agent WHERE agent.company_id = $1 AND agent.id = $2 FOR SHARE")
+    sqlx::query("SELECT agent.id FROM agents AS agent WHERE agent.company_id = $1 AND agent.id = $2 AND (NOT agent_is_restricted($1,$2) OR agent_management_role($3,$1,$2) IS NOT NULL) FOR SHARE")
         .bind(id)
         .bind(change.agent)
+        .bind(actor.user_id())
         .fetch_optional(&mut *db)
         .await?
         .ok_or_else(|| AppError::NotFound("Agent not found".into()))?;

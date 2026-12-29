@@ -709,6 +709,7 @@ async fn channel_call_manifest_call_scope_requires_invocation() {
     let manifest = super::super::agent_manifest::capture_on(
         &mut tx,
         super::super::agent_manifest::CaptureScope {
+            direct_message_target: None,
             company: s.company(),
             actor: WorkflowActor::authenticated(s.run_as).unwrap(),
             binding: &state.configuration,

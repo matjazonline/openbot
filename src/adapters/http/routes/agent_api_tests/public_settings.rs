@@ -156,7 +156,7 @@ async fn submit_form(f: &Fixture, id: Uuid, public: bool) {
         .unwrap()
         .unwrap();
     let fields = if public {
-        "&open_to_public=true&confirm_spam_disabled=true"
+        "&direct_access=public&confirm_spam_disabled=true"
     } else {
         ""
     };
@@ -206,15 +206,8 @@ async fn direct_public_settings_form_saves_and_renders_the_current_principal_fla
         )
         .await
         .unwrap();
-        assert!(form.contains("Allow external messages to this agent's direct address"));
-        let checkbox = form
-            .split("name=\"open_to_public\"")
-            .nth(1)
-            .unwrap()
-            .split('>')
-            .next()
-            .unwrap();
-        assert_eq!(checkbox.contains(" checked"), public);
+        assert!(form.contains("Who can use this agent"));
+        assert_eq!(form.contains(r#"value="public" selected"#), public);
     }
     f.cleanup().await;
 }
@@ -271,4 +264,64 @@ async fn direct_public_settings_competing_draft_writers_change_policy_once() {
         current.draft_revision.get() + 1
     );
     f.cleanup().await;
+}
+
+#[tokio::test]
+async fn selected_users_settings_round_trip_and_refuse_invalid_grants_atomically() {
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let other = Fixture::on(f.persistence.pool().clone()).await;
+    let created = f
+        .create(json!({"name":"Private agent","slug":"private-agent",
+        "selected_user_ids":[f.user]}))
+        .await;
+    let id: Uuid = serde_json::from_value(created["agent"]["id"].clone()).unwrap();
+    assert_direct_binding(&f, id).await;
+    assert_eq!(created["agent"]["selected_user_ids"], json!([f.user]));
+    for patch in [
+        json!({"selected_user_ids":[]}),
+        json!({"selected_user_ids":[f.user,other.user]}),
+        json!({"selected_user_ids":[f.user],"open_to_public":true,"confirm_spam_disabled":true}),
+    ] {
+        assert!(matches!(
+            f.update(id, patch).await,
+            Err(AppError::BadRequest(_))
+        ));
+    }
+    let stored = f
+        .agents
+        .get_company_agent(f.user, f.company, id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.selected_user_ids, Some(vec![f.user]));
+    assert_eq!(
+        json!(stored.draft_revision),
+        created["agent"]["draft_revision"]
+    );
+    let Html(form) = edit_agent_form(
+        State(Arc::new(CompanyUseCases::new(f.persistence.clone()))),
+        State(f.agents.clone()),
+        AuthenticatedUser { id: f.user },
+        Path((f.company, id)),
+    )
+    .await
+    .unwrap();
+    assert!(form.contains(r#"value="selected" selected"#));
+    assert!(form.contains(&format!(r#"name="selected_user_ids" value="{}""#, f.user)));
+    let unchanged = f.update(id, json!({})).await.unwrap();
+    assert_eq!(unchanged["agent"]["selected_user_ids"], json!([f.user]));
+    let ordinary = f
+        .update(id, json!({"selected_user_ids":null}))
+        .await
+        .unwrap();
+    assert!(ordinary["agent"]["selected_user_ids"].is_null());
+    let saved = f
+        .update(id, json!({"selected_user_ids":[f.user]}))
+        .await
+        .unwrap();
+    assert_eq!(saved["agent"]["selected_user_ids"], json!([f.user]));
+    f.cleanup().await;
+    other.cleanup().await;
 }

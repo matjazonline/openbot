@@ -389,6 +389,61 @@ pub(crate) const APP_SCRIPT: &str = r##"        function getCachedCompanyId() {
             }
         }
 
+        function syncAgentMembers(group) {
+            const members = group.querySelector('[data-agent-members]');
+            if (!members.querySelector('input')) return;
+            group.querySelector('[name="selected_user_ids"]').value =
+                Array.from(members.querySelectorAll('input:checked'), item => item.value).join(',');
+        }
+
+        async function renderAgentAccess(group) {
+            const mode = group.querySelector('[name="direct_access"]').value;
+            group.querySelector('[data-agent-selection]').hidden = mode !== 'selected';
+            group.querySelector('[data-agent-shared]').hidden = mode === 'selected';
+            group.querySelector('[data-agent-spam]').hidden = mode !== 'public';
+            const list = group.querySelector('[data-agent-members]');
+            if (mode !== 'selected' || list.childElementCount || list.hasAttribute('aria-busy')) return;
+            list.setAttribute('aria-busy', 'true');
+            list.textContent = 'Loading team…';
+            const team = await fetchCompanyTeam(group.dataset.agentAccess);
+            list.removeAttribute('aria-busy');
+            list.textContent = team.length ? '' : 'Team unavailable. Reload to try again.';
+            const selected = group.querySelector('[name="selected_user_ids"]').value.split(',');
+            for (const member of team) {
+                const label = document.createElement('label');
+                label.className = 'flex items-center gap-2 text-sm';
+                const input = document.createElement('input');
+                input.type = 'checkbox';
+                input.className = 'checkbox checkbox-sm';
+                input.autocomplete = 'off';
+                input.value = member.user_id;
+                input.checked = selected.includes(member.user_id);
+                label.append(input, member.email);
+                list.append(label);
+            }
+        }
+
+        function initAgentAccess() {
+            document.querySelectorAll('[data-agent-access]').forEach(renderAgentAccess);
+        }
+        document.addEventListener('change', event => {
+            const group = event.target.closest('[data-agent-access]');
+            if (!group) return;
+            syncAgentMembers(group);
+            renderAgentAccess(group);
+        });
+        document.addEventListener('htmx:configRequest', event => {
+            const group = event.detail.elt.querySelector('[data-agent-access]');
+            if (!group) return;
+            syncAgentMembers(group);
+            for (const field of ['direct_access', 'selected_user_ids']) {
+                event.detail.parameters[field] = group.querySelector('[name="' + field + '"]').value;
+            }
+        });
+        window.addEventListener('pageshow', initAgentAccess);
+        document.addEventListener('DOMContentLoaded', initAgentAccess);
+        document.addEventListener('htmx:afterSwap', initAgentAccess);
+
         document.addEventListener('DOMContentLoaded', initTeamAutocomplete);
         document.addEventListener('htmx:afterSettle', initTeamAutocomplete);"##;
 

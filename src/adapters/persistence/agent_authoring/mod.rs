@@ -61,6 +61,13 @@ pub(in crate::adapters::persistence) async fn save_company_agent_on(
     request: &mut SaveCompanyAgent,
 ) -> AppResult<super::agent::AgentDb> {
     super::agent_publication::LockedAgentPublication::lock(tx, request.scope).await?;
+    super::agent::require_selection_owner_on(
+        tx,
+        request.scope.company.as_uuid(),
+        request.scope.actor.user_id(),
+        &request.write,
+    )
+    .await?;
     let revision: i64 =
         sqlx::query_scalar("SELECT draft_revision FROM agents WHERE company_id=$1 AND id=$2")
             .bind(request.scope.company.as_uuid())

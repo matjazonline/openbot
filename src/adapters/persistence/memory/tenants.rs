@@ -232,6 +232,7 @@ const SUMMARY_COLUMNS: &str = "lifecycle.resource, lifecycle.desired, lifecycle.
 
 async fn tenant_view_on(
     db: &mut PgConnection,
+    actor: WorkflowActor,
     company: Uuid,
 ) -> AppResult<Option<MemoryTenantView>> {
     let Some(row) = sqlx::query_as::<_, TenantViewRow>(
@@ -284,7 +285,7 @@ async fn tenant_view_on(
     .collect();
     let more_problems = problems.len() as i64 > MAX_REPORTED_PROBLEMS;
     problems.truncate(MAX_REPORTED_PROBLEMS as usize);
-    let (mut capture, more_agents) = super::capture::capture_view_on(db, company).await?;
+    let (mut capture, more_agents) = super::capture::capture_view_on(db, company, actor).await?;
     super::privacy::privacy_view_on(db, company, &mut capture).await?;
     Ok(Some(MemoryTenantView {
         state: tenant_state(&row.state)?,
@@ -404,7 +405,7 @@ impl MemorySettingsStore for PostgresPersistence {
     ) -> AppResult<Option<MemoryTenantView>> {
         let mut tx = self.pool().begin().await?;
         lock_authority(&mut tx, company, actor).await?;
-        let view = tenant_view_on(&mut tx, company.as_uuid()).await?;
+        let view = tenant_view_on(&mut tx, actor, company.as_uuid()).await?;
         tx.rollback().await?;
         Ok(view)
     }

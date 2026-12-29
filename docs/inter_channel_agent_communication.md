@@ -21,20 +21,23 @@ department of the desk its sending run runs on, else from its home. A room is ne
 way: it takes only its roster. A desk-only or system relay cannot impersonate an agent or bypass a
 receiving Members desk's grants. Public intake follows its normal admission rule.
 
-Agent direct addresses accept company senders under the request rules: an authenticated internal
+Agents restricted to **Selected users** accept direct messages only from selected company
+members. A relay, a department request rule or ownership alone cannot grant write access.
+The owner retains read access, along with selected participants on their own threads.
+
+Other agent direct addresses accept company senders under the request rules. an authenticated internal
 agent is accepted when the address allows external messages or when its asking department may ask
 the addressed agent's home; a person of the company is accepted when the address allows external
 messages or when any active department they belong to may ask that home (with no owner bypass on a
 private sub-unit agent). A sender of the same department, or one that is a member, role holder or
-head next to that home, needs no rule. Outside senders need that agent's **Allow external messages**
-setting. This control is independent of a desk being public: a private agent can staff a public
+head next to that home, needs no rule. Outside senders need **Public** access to that agent. This control is independent of a desk being public: a department agent can staff a public
 desk without exposing its direct address. Direct submission grants no external read access. Both
 person and agent direct threads are read only by their participants and the company owner.
 
 ### Asking another department: refusal codes and ceiling
 
 - **Relays and `message.send`.** A relay or `message.send` to another department's members-only
-  desk, or a relay to a private agent's direct address, requires the asking department to be
+  desk, or a relay to a department agent's direct address, requires the asking department to be
   admitted by the asked department's request rules (or the one-step defaults above). A relayed
   message between agents — or a `message.send` to another department's desk — carries its run's
   content level, up to the lowest of the sending run's ceiling and the request allowance (`0` for

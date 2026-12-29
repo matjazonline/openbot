@@ -190,6 +190,7 @@ fn fixture() -> ChannelFixture {
         agent_id: None,
         display_label: "Alice".into(),
         open_to_public: false,
+        selected_principal_ids: None,
         settings_revision: 1,
         historical_person_user_id: Some(owner),
         created_at: Utc::now(),

@@ -16,6 +16,7 @@ async fn autonomous_agent_admission_capacity_refuses_before_lookup_or_retaining_
             .map(|_| (VersionId::new(Uuid::new_v4()), workflow))
             .collect(),
         deadline: Instant::now() + Duration::from_secs(5),
+        direct_message_target: None,
         association: RelatedAssociation::Company,
         context_department_id: None,
         room: None,

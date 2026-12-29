@@ -51,6 +51,7 @@ pub(crate) async fn rename_native_agent(
             name: agent.name,
             slug: slug.into(),
             open_to_public: agent.open_to_public,
+            selected_user_ids: agent.selected_user_ids.clone(),
             provider: agent.provider,
             model: agent.model,
             system_prompt: agent.system_prompt,

@@ -64,7 +64,10 @@ impl Inbox {
 #[derive(Debug, Clone)]
 pub enum ReadableInbox {
     Desk(Box<Channel>),
-    Direct(Box<crate::application::ports::participant::DirectInbox>),
+    Direct {
+        direct: Box<crate::application::ports::participant::DirectInbox>,
+        can_compose: bool,
+    },
 }
 
 impl From<Channel> for ReadableInbox {
@@ -73,34 +76,55 @@ impl From<Channel> for ReadableInbox {
     }
 }
 impl ReadableInbox {
+    fn direct(
+        inbox: crate::application::ports::participant::DirectInbox,
+        context: Option<PrincipalAccessContext>,
+    ) -> Self {
+        // The owner retains the address and history even when they cannot write.
+        let can_compose = inbox.slug.is_some()
+            && (inbox.principal.selected_principal_ids.is_none()
+                || context.is_some_and(|viewer| inbox.principal.direct_access(viewer).authorized));
+        Self::Direct {
+            direct: Box::new(inbox),
+            can_compose,
+        }
+    }
+
+    pub fn can_compose(&self) -> bool {
+        match self {
+            Self::Desk(_) => true,
+            Self::Direct { can_compose, .. } => *can_compose,
+        }
+    }
+
     pub fn target(&self) -> AddressTarget {
         match self {
             Self::Desk(desk) => AddressTarget::Desk(desk.id),
-            Self::Direct(direct) => AddressTarget::Principal(direct.principal.id),
+            Self::Direct { direct, .. } => AddressTarget::Principal(direct.principal.id),
         }
     }
     pub fn company_id(&self) -> uuid::Uuid {
         match self {
             Self::Desk(desk) => desk.company_id,
-            Self::Direct(direct) => direct.principal.company_id,
+            Self::Direct { direct, .. } => direct.principal.company_id,
         }
     }
     pub fn name(&self) -> &str {
         match self {
             Self::Desk(desk) => &desk.name,
-            Self::Direct(direct) => &direct.principal.display_label,
+            Self::Direct { direct, .. } => &direct.principal.display_label,
         }
     }
     pub fn slug(&self) -> Option<&ChannelSlug> {
         match self {
             Self::Desk(desk) => Some(&desk.slug),
-            Self::Direct(direct) => direct.slug.as_ref(),
+            Self::Direct { direct, .. } => direct.slug.as_ref(),
         }
     }
     pub fn desk(&self) -> Option<&Channel> {
         match self {
             Self::Desk(desk) => Some(desk),
-            Self::Direct(_) => None,
+            Self::Direct { .. } => None,
         }
     }
     /// A room-kind channel (plan 09): it reads like a desk and renders room parts.
@@ -148,9 +172,17 @@ impl super::ThreadUseCases {
                     .address_for_target(scope.company_id, scope.target)
                     .await?
                     .map(|address| address.slug);
-                ReadableInbox::Direct(Box::new(
+                let context = if principal.selected_principal_ids.is_some() {
+                    self.participant_persistence
+                        .access_context_for_user(scope.company_id, viewer.user_id)
+                        .await?
+                } else {
+                    None
+                };
+                ReadableInbox::direct(
                     crate::application::ports::participant::DirectInbox { principal, slug },
-                ))
+                    context,
+                )
             }
         };
         self.require_readable_inbox(viewer, scope).await?;
@@ -181,7 +213,7 @@ impl super::ThreadUseCases {
                                     == crate::entities::participant::PrincipalKind::Agent)
                     })
             })
-            .map(|inbox| ReadableInbox::Direct(Box::new(inbox)))
+            .map(|inbox| ReadableInbox::direct(inbox, context))
             .collect())
     }
 }

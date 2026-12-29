@@ -335,6 +335,7 @@ async fn write_call_on(
         binding: start.binding,
         association,
         scope_root: child,
+        direct_message_target: None,
         room: super::agent_manifest::room_under_root_on(tx, scope.company, child).await?,
     };
     let manifest = match super::agent_manifest::capture_on(tx, capture).await {

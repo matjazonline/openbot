@@ -312,6 +312,7 @@ impl InMemoryParticipantDirectory {
             user_id: None,
             agent_id: None,
             open_to_public: false,
+            selected_principal_ids: None,
             settings_revision: 1,
             historical_person_user_id: None,
             display_label: identity

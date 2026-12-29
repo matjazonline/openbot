@@ -2140,7 +2140,7 @@ pub(crate) fn selected_when(selected: bool) -> &'static str {
 /// Compose is only meaningful inside a channel, so it lives in that channel's thread column header
 /// and starts its new thread in the channel the column is showing.
 fn compose_button(company_id: Uuid, inbox: &ReadableInbox) -> String {
-    if inbox.slug().is_none() {
+    if !inbox.can_compose() {
         return String::new();
     }
     format!(
@@ -2649,7 +2649,7 @@ const DIAGNOSTICS_DIALOG: &str = r##"
 /// It posts to the same `/ui/reply` endpoint as the header's "New Message" form, so a rejected
 /// message comes back as that fuller form with the text kept and the reason on top.
 fn thread_composer(pane: &MessagePane<'_>) -> String {
-    if pane.inbox.slug().is_none() {
+    if !pane.inbox.can_compose() {
         return String::new();
     }
     let composer = room_composer(pane.company_id, pane.inbox, "thread", None, true);

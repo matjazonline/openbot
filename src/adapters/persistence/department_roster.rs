@@ -387,7 +387,7 @@ async fn roster_on(
                AND principal.id = placed.principal_id \
              JOIN agents AS agent ON agent.company_id = $1 AND agent.id = principal.agent_id \
              {AGENT_ADDRESS} \
-             ORDER BY agent.slug LIMIT $3"
+             WHERE NOT principal.selected_users_only ORDER BY agent.slug LIMIT $3"
     ))
     .bind(addresses.company.as_uuid())
     .bind(owner.id)

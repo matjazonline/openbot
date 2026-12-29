@@ -175,7 +175,7 @@ pub(super) async fn capture_sample_agents_on(
     };
     for (key, uses) in selection.references {
         let id: Uuid =
-            sqlx::query_scalar("SELECT id FROM agents WHERE company_id=$1 AND slug=$2 FOR SHARE")
+            sqlx::query_scalar("SELECT id FROM agents WHERE company_id=$1 AND slug=$2 AND NOT agent_is_restricted($1,id) FOR SHARE")
                 .bind(draft.company().as_uuid())
                 .bind(key.as_str())
                 .fetch_optional(&mut **tx)

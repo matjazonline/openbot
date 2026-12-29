@@ -88,6 +88,7 @@ pub struct AgentDraft<'a> {
     pub expected_revision: Option<crate::entities::agent_capability::AgentDraftRevision>,
     pub tool_assignments: Option<&'a str>,
     pub open_to_public: bool,
+    pub selected_user_ids: Option<Vec<Uuid>>,
     pub confirm_spam_disabled: bool,
 }
 
@@ -439,6 +440,9 @@ pub fn assistant_channel_card(
     agent: &Agent,
     outcome: Option<AssistantChannelOutcome<'_>>,
 ) -> String {
+    if agent.selected_user_ids.is_some() {
+        return String::new();
+    }
     let agent_id = agent.id;
     let banner = match outcome {
         None => String::new(),
@@ -748,7 +752,7 @@ fn agent_fields(fields: &AgentFields<'_>) -> String {
         prompt_textarea =
             agent_prompt_textarea(&id_prefix, draft.system_prompt, FragmentSwap::Inline),
         direct_settings = match fields.scope {
-            AgentFormScope::Company(_) => direct_settings_fields(draft),
+            AgentFormScope::Company(company) => direct_settings_fields(company, draft),
             AgentFormScope::Library => String::new(),
         },
         name = escape_html_text(draft.name),
@@ -759,22 +763,39 @@ fn agent_fields(fields: &AgentFields<'_>) -> String {
     )
 }
 
-pub(super) fn direct_settings_fields(draft: &AgentDraft<'_>) -> String {
-    let public = if draft.open_to_public { " checked" } else { "" };
+pub(super) fn direct_settings_fields(company: Uuid, draft: &AgentDraft<'_>) -> String {
+    let selected = if draft.selected_user_ids.is_some() {
+        " selected"
+    } else {
+        ""
+    };
+    let ids = csv_uuids(draft.selected_user_ids.as_deref().unwrap_or_default());
+    let public = if draft.open_to_public {
+        " selected"
+    } else {
+        ""
+    };
     let confirmed = if draft.confirm_spam_disabled {
         " checked"
     } else {
         ""
     };
     format!(
-        r#"<fieldset class="space-y-2">
-            <legend class="text-sm font-medium">Direct address</legend>
-            <label class="flex items-center gap-2">
-                <input type="checkbox" name="open_to_public" value="true" class="checkbox checkbox-sm"{public}>
-                <span>Allow external messages to this agent's direct address</span>
-            </label>
-            <p class="text-xs opacity-70">This setting is independent of any desk the agent staffs.</p>
-            <label class="flex items-center gap-2">
+        r#"<fieldset class="space-y-2" data-agent-access="{company}">
+            <legend class="text-sm font-medium">Agent access</legend>
+            <select class="select w-full" aria-label="Who can use this agent" name="direct_access" autocomplete="off">
+                <option value="department">Department rules</option>
+                <option value="public"{public}>Public</option>
+                <option value="selected"{selected}>Selected users</option>
+            </select>
+            <p class="text-xs opacity-70" data-agent-shared>Department rules and public access apply to the direct address. Desks have separate settings.</p>
+            <div class="space-y-2" data-agent-selection hidden>
+                <p class="text-xs">Only the company owner can set this up. Choose up to 100 members. The owner can read conversations and must be selected to send messages.</p>
+                <p class="text-xs">This agent answers direct messages only. Shared desks, rooms and other workflows cannot use it. New saves and captures go to the agent’s personal memory.</p>
+                <input type="hidden" name="selected_user_ids" value="{ids}" autocomplete="off">
+                <div class="space-y-2 max-h-48 overflow-y-auto" data-agent-members></div>
+            </div>
+            <label class="flex items-center gap-2" data-agent-spam>
                 <input type="checkbox" name="confirm_spam_disabled" value="true" class="checkbox checkbox-sm"{confirmed}>
                 <span class="text-xs">If spam scanning is unavailable, I accept external mail without scanning.</span>
             </label>
@@ -1063,6 +1084,7 @@ fn stored_draft(agent: &Agent) -> AgentDraft<'_> {
         name: &agent.name,
         slug: &agent.slug,
         open_to_public: agent.open_to_public,
+        selected_user_ids: agent.selected_user_ids.clone(),
         confirm_spam_disabled: false,
         system_prompt: agent.system_prompt.as_deref().unwrap_or(""),
         native_permissions: agent.native_permissions,

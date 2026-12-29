@@ -1215,7 +1215,7 @@ impl DepartmentPersistence for PostgresDepartments {
         // places no other), for a room roster every agent.
         let rows = sqlx::query_as(&format!(
             "{PRINCIPAL_CHOICE} AND (principal.kind = 'person' OR (principal.kind = 'agent' \
-               AND ($4 OR agent_management_role($3, principal.company_id, principal.agent_id) IS NOT NULL))) \
+               AND NOT principal.selected_users_only AND ($4 OR agent_management_role($3, principal.company_id, principal.agent_id) IS NOT NULL))) \
              ORDER BY principal.kind, name, principal.id LIMIT $2"
         ))
         .bind(scope.company.as_uuid())

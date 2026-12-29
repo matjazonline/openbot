@@ -886,3 +886,40 @@ async fn unit_budget_charge_production_agent_settlement_on_a_desk() {
         assert_eq!(spent, cost, "{charged}");
     }
 }
+
+#[tokio::test]
+async fn selected_users_agent_cannot_run_via_an_already_published_workflow() {
+    use crate::application::workflow::reads::AuthoringReads;
+
+    let (origin, server) = server(HTTP_OK).await;
+    let setup = Box::pin(agent_setup(&origin)).await;
+    let p = &setup.fixture.persistence;
+    let service = WorkflowService::new(p.clone(), p.clone(), p.clone(), p.clone(), Preflight);
+    let company = scope(&setup).company.as_uuid();
+    let changed = sqlx::query(
+        "UPDATE principals SET selected_users_only=true WHERE company_id=$1 AND agent_id=$2",
+    )
+    .bind(company)
+    .bind(setup.agent)
+    .execute(p.pool())
+    .await
+    .unwrap();
+    assert_eq!(changed.rows_affected(), 1);
+    let tenant = scope(&setup).company;
+    let (options, _) = p.agent_options(tenant).await.unwrap();
+    assert!(!options.iter().any(|option| option.id == setup.agent));
+    assert!(
+        p.agent_tool_grants(tenant, setup.agent)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let rejected = service
+        .admit(request(&setup, "no-shared-use", Uuid::new_v4()).await)
+        .await;
+    assert!(
+        matches!(rejected, Err(AppError::BadRequest(ref reason)) if reason.contains("dependency graph")),
+        "{rejected:?}"
+    );
+    drop(server);
+}
