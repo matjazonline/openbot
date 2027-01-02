@@ -7,7 +7,7 @@ use crate::{
     },
     application::{
         agent::{
-            AgentDraftPersistence, AgentParameterDigest, AgentPublicationKey,
+            AgentAuthoringReads, AgentDraftPersistence, AgentParameterDigest, AgentPublicationKey,
             AgentPublicationScope, AgentPublications, AgentToolAssignment, AgentToolChoice,
             PublishAgent, SaveCompanyAgent,
         },
@@ -33,6 +33,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 const CHILD_NAME: &str = "setup.historical";
+const REVIEW_NAME: &str = "setup.review-parameters";
 const CALLER: &str = "setup-tool-caller";
 const OTHER: &str = "setup-tool-other";
 
@@ -40,11 +41,12 @@ struct PinnedSource {
     current: WorkflowToolRegistration,
     active: VersionId,
     policy_epoch: u64,
+    reviewer: crate::entities::transport::PrincipalId,
 }
 
 fn tool_source(workflow: WorkflowId, marker: &str) -> String {
     json!({
-        "format_version":1,"workflow_id":workflow.as_uuid(),"input_schema":{"type":"object"},
+        "format_version":1,"workflow_id":workflow.as_uuid(),"input_schema":{"type":"object"},"resources":[],
         "parameter_schema":{"type":"object","properties":{"variant":{"type":"string"}},"required":["variant"]},
         "output_schema":{"type":"object"},"entry":"start","steps":{"start":{"type":"data.map","with":{
             "value":{"literal":{"marker":marker}},"output_schema":{"literal":{"type":"object"}}
@@ -105,6 +107,7 @@ async fn source_setup(pool: &PgPool, source: &Source) -> PinnedSource {
         "format_version: 1\nunit:\n  slug: {root}\n  agents:\n    - slug: {CALLER}\n      name: Workflow caller\n      model: {{provider: {SCRIPTED_PROVIDER}, model: {SCRIPTED_MODEL}}}\n    - slug: {OTHER}\n      name: Unrelated agent\n      model: {{provider: {SCRIPTED_PROVIDER}, model: {SCRIPTED_MODEL}}}\n  procedures:\n    - id: {parent}\n      title: Parent tool caller\n      source: |\n{body}  desks:\n    - slug: setup-workflow-calls\n      name: Local workflow calls\n      access: public\n      bindings:\n        - procedure: {{id: {parent}}}\n          run_as: {seat}\n          schedules: [{{name: workflow-tool-start, every: 3600, timezone: UTC}}]\n"
     );
     reference_cost::apply_document(source, source.root, &yaml, "workflow-tool-source").await;
+    verify_empty_workflow_tools(source, parent).await;
     let workflow = WorkflowId::new(Uuid::new_v4());
     let target = DefinitionTarget {
         company: source.company,
@@ -215,11 +218,114 @@ async fn source_setup(pool: &PgPool, source: &Source) -> PinnedSource {
         .await
         .unwrap();
     assert_eq!(current.revision, 4);
+    let review = Box::pin(register_parameter_review(source, principal, &root, &seat)).await;
+    let mut review_assignment =
+        assignment(review.name, review.workflow, review.version, review.params);
+    review_assignment.alias = AgentToolAlias::parse("run_review").unwrap();
+    let after_publish = p.authoring_state(scope).await.unwrap();
+    p.save_company_agent(SaveCompanyAgent {
+        scope,
+        expected_revision: after_publish.agent.draft_revision,
+        write: agent_write(CALLER, "Workflow caller"),
+        tools: Some(vec![
+            assignment(
+                current.name.clone(),
+                current.workflow,
+                current.version,
+                current.params.clone(),
+            ),
+            review_assignment,
+        ]),
+    })
+    .await
+    .unwrap();
+    let still_active = p.active_agent_revision(scope).await.unwrap().unwrap();
+    assert_eq!(still_active.id, published.id);
+
     PinnedSource {
         current,
         active,
         policy_epoch,
+        reviewer: principal,
     }
+}
+
+async fn register_parameter_review(
+    source: &Source,
+    reviewer: crate::entities::transport::PrincipalId,
+    root: &str,
+    seat: &str,
+) -> WorkflowToolRegistration {
+    let p = &source.service.blueprint.persistence;
+    let engine = WorkflowEngine::for_tests(p.clone());
+    let definitions = engine.services().definitions(vec![], vec![]);
+    let workflow = WorkflowId::new(Uuid::new_v4());
+    let target = DefinitionTarget {
+        company: source.company,
+        actor: source.actor,
+        workflow,
+    };
+    let mut definition: Value = serde_json::from_str(
+        &crate::application::workflow::registry::example("decision.human")
+            .unwrap()
+            .source,
+    )
+    .unwrap();
+    definition["workflow_id"] = json!(workflow);
+    definition["parameter_schema"] = json!({
+        "type":"object", "properties":{"reviewers":true, "literal":{"type":"string"}},
+        "required":["reviewers","literal"], "additionalProperties":false
+    });
+    definition["steps"]["start"]["with"]["reviewers"] = json!({"ref":"/params/reviewers"});
+    let mut next = definition["steps"]["start"].clone();
+    next["routes"]["choices"]["continue"] = json!("$end");
+    next["with"]["reviewers"] = json!({"literal":[{"kind":"principal","id":reviewer.as_uuid()}]});
+    definition["steps"]["start"]["routes"]["choices"]["continue"] = json!("next_review");
+    definition["steps"]["next_review"] = next;
+    definitions
+        .save(SaveDraft {
+            target,
+            expected: None,
+            content: DraftContent {
+                title: "Typed reviewer parameters".into(),
+                description: String::new(),
+                source: definition.to_string(),
+            },
+        })
+        .await
+        .unwrap();
+    let version = VersionId::new(Uuid::new_v4());
+    definitions
+        .publish(PublishDraft {
+            target,
+            expected: DraftRevision::new(1).unwrap(),
+            version,
+            key: IdempotencyKey::parse("setup-review-params-source").unwrap(),
+            practice_moves: Vec::new(),
+        })
+        .await
+        .unwrap();
+    let registered = p
+        .register_workflow_tool(
+            source.company,
+            source.actor,
+            WorkflowToolWrite {
+                name: TypeName::parse(REVIEW_NAME).unwrap(),
+                workflow,
+                version,
+                params: json!({"reviewers":[{"kind":"principal","id":reviewer.as_uuid()}],
+                           "literal":reviewer.as_uuid()}),
+                expected: None,
+            },
+        )
+        .await
+        .unwrap();
+    let params = registered.params.to_string();
+    let yaml = format!(
+        "format_version: 1\nunit:\n  slug: {root}\n  desks:\n    - slug: setup-typed-review\n      name: Typed review probe\n      access: public\n      bindings:\n        - procedure: {{id: {workflow}, parameters: {params}}}\n          run_as: {seat}\n"
+    );
+    reference_cost::apply_document(source, source.root, &yaml, "typed-review-binding-source").await;
+    registered
 }
 
 async fn agent_scope(
@@ -295,6 +401,22 @@ async fn verify_history_and_readonly() {
         .find(|row| row.name == original.current.name)
         .unwrap();
     assert_eq!(clone_registration.params, original.current.params);
+    assert!(matches!(
+        p.revoke_workflow_tool(
+            clone.company,
+            source.actor,
+            clone_registration.name.clone(),
+            clone_registration.revision,
+        )
+        .await,
+        Err(AppError::CloneOnlySetup)
+    ));
+    let changed = sqlx::query(
+        "UPDATE workflow_tool_registrations SET params=$3,revision=revision+1 WHERE company_id=$1 AND name=$2",
+    ).bind(clone.company.as_uuid()).bind(clone_registration.name.as_str())
+        .bind(json!({"variant":"other"})).execute(pool).await.unwrap_err();
+    assert_workflow_write_refusal(changed);
+
     let extra = WorkflowToolWrite {
         name: TypeName::parse("setup.additional").unwrap(),
         workflow: clone_registration.workflow,
@@ -335,6 +457,7 @@ async fn verify_history_and_readonly() {
     assert_eq!(before.draft_revision, after.draft_revision);
     assert_eq!(before.active_revision, after.active_revision);
     assert!(after.definition.tools.is_empty());
+    verify_attested_workflow_tools(&source, clone.company).await;
     let digest = source
         .service
         .freeze(FreezeSandboxSetup {
@@ -376,9 +499,167 @@ async fn verify_history_and_readonly() {
     ).bind(company.as_uuid()).bind(CHILD_NAME).fetch_one(pool).await.unwrap();
     assert_eq!(logical_version, original.active.as_uuid());
     assert_ne!(version, logical_version);
+    for target in [clone.company, attempt.company] {
+        let (local, params): (Uuid, Value) = sqlx::query_as(
+            "SELECT seat.principal_id,registration.params
+               FROM sandbox_standins AS seat
+               JOIN workflow_tool_registrations AS registration ON registration.company_id=seat.company_id
+              WHERE seat.company_id=$1 AND seat.source_principal_id=$2 AND registration.name=$3",
+        ).bind(target.as_uuid()).bind(original.reviewer.as_uuid()).bind(REVIEW_NAME)
+            .fetch_one(pool).await.unwrap();
+        assert_ne!(local, original.reviewer.as_uuid());
+        assert_eq!(params["reviewers"][0]["id"], json!(local));
+        assert_eq!(params["literal"], json!(original.reviewer.as_uuid()));
+        let (body, configured): (String, Value) = sqlx::query_as(
+            "SELECT version.source,config.params FROM addresses AS desk
+             JOIN workflow_bindings AS binding ON (binding.company_id,binding.channel_id)=(desk.company_id,desk.channel_id)
+             JOIN workflow_binding_revisions AS config ON (config.company_id,config.binding_id,config.revision)=
+                 (binding.company_id,binding.id,binding.configuration_revision)
+             JOIN workflow_versions AS version ON (version.company_id,version.id)=(config.company_id,config.version_id)
+             WHERE desk.company_id=$1 AND desk.slug='setup-typed-review'",
+        ).bind(target.as_uuid()).fetch_one(pool).await.unwrap();
+        let body: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(
+            body["steps"]["next_review"]["with"]["reviewers"]["literal"][0]["id"],
+            json!(local)
+        );
+        assert_eq!(configured, params);
+    }
     assert_ne!(local_epoch, original.policy_epoch as i64);
     assert!(local_epoch > 0);
     run_child(p, company, eval, version).await;
+}
+
+async fn verify_empty_workflow_tools(source: &Source, parent: Uuid) {
+    use crate::application::use_cases::company::CompanyPersistence;
+    let p = &source.service.blueprint.persistence;
+    let clone = source
+        .service
+        .clone_setup(source.command("empty-installed-workflow-tools"))
+        .await
+        .unwrap();
+    let (workflow, version): (Uuid, Uuid) = sqlx::query_as(
+        "SELECT version.workflow_id,version.id FROM workflow_versions AS version
+         JOIN sandbox_setup_workflows AS mapping ON (mapping.company_id,mapping.workflow_id)=(version.company_id,version.workflow_id)
+         WHERE version.company_id=$1 AND mapping.logical_workflow_id=$2",
+    )
+    .bind(clone.company.as_uuid())
+    .bind(parent)
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    let name = TypeName::parse("setup.empty").unwrap();
+    let install = WorkflowToolWrite {
+        name: name.clone(),
+        workflow: WorkflowId::new(workflow),
+        version: VersionId::new(version),
+        params: json!({}),
+        expected: None,
+    };
+    assert!(matches!(
+        p.register_workflow_tool(clone.company, source.actor, install)
+            .await,
+        Err(AppError::CloneOnlySetup)
+    ));
+    let raw = sqlx::query(
+        "INSERT INTO workflow_tool_registrations(company_id,name,workflow_id,version_id,params)
+         VALUES($1,$2,$3,$4,'{}')",
+    )
+    .bind(clone.company.as_uuid())
+    .bind(name.as_str())
+    .bind(workflow)
+    .bind(version)
+    .execute(p.pool())
+    .await
+    .unwrap_err();
+    assert_workflow_write_refusal(raw);
+    assert!(
+        p.workflow_tools(clone.company, source.actor)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    CompanyPersistence::delete(p, clone.company.as_uuid())
+        .await
+        .unwrap();
+}
+
+fn assert_workflow_write_refusal(error: sqlx::Error) {
+    assert_eq!(
+        error
+            .as_database_error()
+            .and_then(|error| error.constraint()),
+        Some("sandbox_clone_only_setup"),
+    );
+}
+
+async fn verify_attested_workflow_tools(source: &Source, company: CompanyId) {
+    use crate::application::agent::AgentGrantIdentity;
+
+    let p = &source.service.blueprint.persistence;
+    let caller = agent_scope(p, company, source.actor, CALLER).await;
+    let before = p.authoring_state(caller).await.unwrap();
+    let active = p.active_agent_revision(caller).await.unwrap().unwrap();
+    let binding = active.definition.tools[0].binding.id;
+    assert!(matches!(
+        p.revoke_agent_grant(caller, AgentGrantIdentity::Binding(binding))
+            .await,
+        Err(AppError::CloneOnlySetup)
+    ));
+    assert!(matches!(
+        p.deactivate_agent(caller, Some(active.id)).await,
+        Err(AppError::CloneOnlySetup)
+    ));
+    let extra = sqlx::query(
+        "INSERT INTO agent_capability_bindings(id,company_id,agent_id,alias,kind,workflow_registration,workflow_id,version_id,params)
+         SELECT $4,company_id,agent_id,'setup.other_aligned',kind,workflow_registration,workflow_id,version_id,params
+           FROM agent_capability_bindings WHERE company_id=$1 AND agent_id=$2 AND id=$3",
+    ).bind(company.as_uuid()).bind(caller.agent.as_uuid()).bind(binding.as_uuid())
+        .bind(Uuid::new_v4()).execute(p.pool()).await.unwrap_err();
+    assert_workflow_write_refusal(extra);
+
+    let mut draft = p.pool().begin().await.unwrap();
+    sqlx::query("DELETE FROM agent_draft_bindings WHERE company_id=$1 AND agent_id=$2")
+        .bind(company.as_uuid())
+        .bind(caller.agent.as_uuid())
+        .execute(&mut *draft)
+        .await
+        .unwrap();
+    assert_workflow_write_refusal(draft.commit().await.unwrap_err());
+
+    let mut activation = p.pool().begin().await.unwrap();
+    sqlx::query("DELETE FROM agent_active_revisions WHERE company_id=$1 AND agent_id=$2")
+        .bind(company.as_uuid())
+        .bind(caller.agent.as_uuid())
+        .execute(&mut *activation)
+        .await
+        .unwrap();
+    assert_workflow_write_refusal(activation.commit().await.unwrap_err());
+
+    let mut write = agent_write(CALLER, "Workflow caller");
+    write.system_prompt = Some("An ordinary editable prompt.".into());
+    let saved = p
+        .save_company_agent(SaveCompanyAgent {
+            scope: caller,
+            expected_revision: before.agent.draft_revision,
+            write,
+            tools: None,
+        })
+        .await
+        .unwrap();
+    assert_ne!(saved.draft_revision, before.agent.draft_revision);
+    assert!(matches!(
+        p.publish_agent(PublishAgent {
+            scope: caller,
+            expected_draft_revision: saved.draft_revision,
+            expected_active_revision: Some(active.id),
+            key: AgentPublicationKey::parse("sandbox-denied-changing-historical-pin").unwrap(),
+        })
+        .await,
+        Err(AppError::CloneOnlySetup)
+    ));
+    let after = p.authoring_state(caller).await.unwrap();
+    assert_eq!(after.active.unwrap().id, active.id);
 }
 
 async fn run_child(p: &PostgresPersistence, company: CompanyId, eval: Uuid, version: Uuid) {
@@ -454,4 +735,184 @@ async fn run_child(p: &PostgresPersistence, company: CompanyId, eval: Uuid, vers
     .await
     .unwrap();
     assert_eq!(child, (version, "succeeded".into()));
+}
+
+#[test]
+fn sandbox_clone_procedures_rebases_only_typed_reviewer_scalar_bytes() {
+    use crate::application::workflow::registry::example;
+    use crate::{
+        adapters::workflow_source::WorkflowSourceDecoder,
+        application::workflow::compiler::rebase_setup_reviewers,
+    };
+    use serde_json::{Value, json};
+
+    let original = uuid::Uuid::from_u128(6);
+    let local = uuid::Uuid::from_u128(17);
+    let mut definition: Value =
+        serde_json::from_str(&example("decision.human").unwrap().source).unwrap();
+    definition["steps"]["start"]["with"]["proposal"]["literal"]["summary"] = json!(original);
+    let source = serde_json::to_string_pretty(&definition).unwrap();
+    definition["steps"]["start"]["with"]["reviewers"]["literal"][0]["id"] = json!(local);
+    let mapped = rebase_setup_reviewers(&WorkflowSourceDecoder, &source, |id| {
+        (id == original).then_some(local)
+    })
+    .unwrap();
+    assert_eq!(mapped, serde_json::to_string_pretty(&definition).unwrap());
+    assert_eq!(
+        rebase_setup_reviewers(&WorkflowSourceDecoder, &mapped, |id| (id == local)
+            .then_some(original))
+        .unwrap(),
+        source
+    );
+    let missing = rebase_setup_reviewers(&WorkflowSourceDecoder, &source, |_| None).unwrap_err();
+    assert_eq!(missing.code, "setup.reviewer");
+}
+
+#[test]
+fn sandbox_clone_procedures_rebases_whole_approval_params_and_typed_fallbacks() {
+    use crate::{
+        adapters::workflow_source::{WorkflowSourceDecoder, decode},
+        application::workflow::{
+            compiler::{rebase_setup_reviewers, setup_reviewer_parameter_paths},
+            registry::{compile, example},
+        },
+    };
+
+    let original = Uuid::from_u128(6);
+    let local = Uuid::from_u128(17);
+    let reviewer = json!({"kind":"principal","id":original});
+    let approval = json!({"reviewers":[reviewer.clone()],"deadline":"2099-01-01T00:00:00Z"});
+    let example = example("http.request").unwrap();
+    let mut definition: Value = serde_json::from_str(&example.source).unwrap();
+    definition["parameter_schema"] = json!({"type":"object"});
+    // The full fallback is statically authored. The same source UUID also appears in the
+    // ordinary request input, which the installer must not reinterpret as a reviewer.
+    definition["steps"]["start"]["with"]["approval"] =
+        json!({"default":{"ref":"/params","value":{"literal":approval.clone()}}});
+    definition["steps"]["start"]["with"]["body"] = json!({"literal":original});
+    let source = serde_json::to_string_pretty(&definition).unwrap();
+    let compiled = compile(
+        decode(&source).unwrap(),
+        VersionId::new(Uuid::nil()),
+        &example.facts,
+        &example.dependencies,
+    )
+    .unwrap();
+    let mut paths = setup_reviewer_parameter_paths(compiled.graph().definition());
+    assert_eq!(
+        paths,
+        std::collections::BTreeSet::from(["/reviewers".to_owned()])
+    );
+    paths.insert("/reviewers/0/id".to_owned());
+    let mut params = approval;
+    params["literal"] = json!(original);
+    super::super::responders::map_reviewers(&mut params, &paths, |id| {
+        assert_eq!(id, original);
+        Ok(local)
+    })
+    .unwrap();
+    assert_eq!(params["reviewers"][0]["id"], json!(local));
+    assert_eq!(params["literal"], json!(original));
+
+    let replaced = rebase_setup_reviewers(&WorkflowSourceDecoder, &source, |id| {
+        (id == original).then_some(local)
+    })
+    .unwrap();
+    definition["steps"]["start"]["with"]["approval"]["default"]["value"]["literal"]["reviewers"]
+        [0]["id"] = json!(local);
+    assert_eq!(replaced, serde_json::to_string_pretty(&definition).unwrap());
+}
+
+#[tokio::test]
+async fn sandbox_instantiate_agent_cohort_keeps_distinct_operations() {
+    let Some(database) = crate::adapters::persistence::test_support::own_database().await else {
+        return;
+    };
+    let pool = &database.pool;
+    // Observe the sealed setup agent writes in a dedicated fixture outside the cost measurements.
+    sqlx::raw_sql(
+        "CREATE TABLE setup_agent_operations_test (company_id uuid, agent_id uuid, operation_id uuid NOT NULL);
+         CREATE FUNCTION observe_setup_agent_operation_test() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+             IF EXISTS(SELECT 1 FROM sandbox_companies WHERE company_id=NEW.company_id AND status='creating') THEN
+                 INSERT INTO setup_agent_operations_test VALUES
+                     (NEW.company_id, NEW.id, nullif(current_setting('openbot.administration_operation', true), '')::uuid);
+             END IF;
+             RETURN NEW;
+         END $$;
+         CREATE TRIGGER observe_setup_agent_operation_test AFTER INSERT ON agents
+             FOR EACH ROW EXECUTE FUNCTION observe_setup_agent_operation_test();",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let source = Source::create(pool).await;
+    Box::pin(source_setup(pool, &source)).await;
+    let root: String =
+        sqlx::query_scalar("SELECT slug::text FROM departments WHERE company_id=$1 AND is_root")
+            .bind(source.company.as_uuid())
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    const INDEPENDENT: [&str; 2] = ["setup-cohort-a", "setup-cohort-b"];
+    let yaml = format!(
+        "format_version: 1\nunit:\n  slug: {root}\n  agents:\n    - {{slug: {}, name: First independent agent, model: {{provider: {SCRIPTED_PROVIDER}, model: {SCRIPTED_MODEL}}}}}\n    - {{slug: {}, name: Second independent agent, model: {{provider: {SCRIPTED_PROVIDER}, model: {SCRIPTED_MODEL}}}}}\n",
+        INDEPENDENT[0], INDEPENDENT[1]
+    );
+    reference_cost::apply_document(&source, source.root, &yaml, "agent-cohort-source").await;
+    let sandbox = source
+        .service
+        .clone_setup(source.command("agent-cohort-clone"))
+        .await
+        .unwrap()
+        .company;
+    let digest = source
+        .service
+        .freeze(FreezeSandboxSetup {
+            source: source.company,
+            sandbox,
+            actor: source.actor,
+        })
+        .await
+        .unwrap();
+    let mut read = pool.begin().await.unwrap();
+    let capture = super::super::read_snapshot(&mut read, source.company, &digest, AccessLevel::MAX)
+        .await
+        .unwrap();
+    read.rollback().await.unwrap();
+    use super::super::workflow_graph::Vertex;
+    let order = capture
+        .document
+        .workflow_graph
+        .order(&capture.document.agents)
+        .unwrap();
+    assert!(order.windows(2).any(
+        |step| matches!(step, [Vertex::ActiveAgent(first), Vertex::ActiveAgent(second)]
+        if [first.as_str(), second.as_str()] == INDEPENDENT)
+    ));
+    assert!(
+        order
+            .iter()
+            .any(|vertex| matches!(vertex, Vertex::Workflow(_)))
+    );
+    let attempt = source
+        .service
+        .instantiate(super::simple_attempt(&source, &digest, Uuid::new_v4()))
+        .await
+        .unwrap();
+    let operations: (i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*),count(DISTINCT observed.agent_id),count(DISTINCT observed.operation_id)
+           FROM setup_agent_operations_test AS observed
+           JOIN agent_active_revisions AS active ON (active.company_id,active.agent_id)=(observed.company_id,observed.agent_id)
+          WHERE observed.company_id=$1",
+    )
+    .bind(attempt.company.as_uuid())
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        operations,
+        (4, 4, 4),
+        "each installed agent keeps its own administration operation"
+    );
 }

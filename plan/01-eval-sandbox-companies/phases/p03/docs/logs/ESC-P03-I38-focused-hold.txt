@@ -1,0 +1,20 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::blueprint_apply_hold_sandbox_attempt_abandoned_writers_retain_reservations: test
+adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::blueprint_apply_hold_sandbox_attempt_early_refusal_reuses_only_settled_connection: test
+adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::blueprint_apply_hold_sandbox_attempt_final_source_releases_for_renewal: test
+adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::blueprint_apply_hold_sandbox_attempt_late_quota_preserves_production_renewal: test
+
+4 tests, 0 benchmarks
+
+running 4 tests
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::blueprint_apply_hold_sandbox_attempt_abandoned_writers_retain_reservations ... blueprint_apply hold: abandoned writers settled before queued checkout, original lease renewed in 56.321333ms
+ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::blueprint_apply_hold_sandbox_attempt_early_refusal_reuses_only_settled_connection ... blueprint_apply hold: sandbox early refusal settled in 1.313334667s, lost rollback replaced its connection
+ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::blueprint_apply_hold_sandbox_attempt_final_source_releases_for_renewal ... blueprint_apply_hold renewal: publication attempt returned after 1.503565167s, renewal behind the final source lock 763.406333ms
+ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::blueprint_apply_hold_sandbox_attempt_late_quota_preserves_production_renewal ... blueprint_apply_hold renewal: staged attempt returned after 1.1020735s, renewal while quota held 9.46ms, renewal behind ordinary waiter 13.114375ms
+ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 6597 filtered out; finished in 16.20s
+

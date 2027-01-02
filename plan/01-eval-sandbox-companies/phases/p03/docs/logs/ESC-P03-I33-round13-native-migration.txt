@@ -1,0 +1,33 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+ current_database |                                                           version                                                           
+------------------+-----------------------------------------------------------------------------------------------------------------------------
+ open_bots_test   | PostgreSQL 18.7 (Homebrew) on aarch64-apple-darwin27.2.0, compiled by Apple clang version 21.0.0 (clang-2100.4.1.1), 64-bit
+(1 row)
+
+CREATE DATABASE
+Applied 20260817000000/migrate init schema (638.553291ms)
+NOTICE:  extension "pg_stat_statements" already exists, skipping
+CREATE EXTENSION
+     current_database      |                                                           version                                                           
+---------------------------+-----------------------------------------------------------------------------------------------------------------------------
+ open_bots_esc_p03_round13 | PostgreSQL 18.7 (Homebrew) on aarch64-apple-darwin27.2.0, compiled by Apple clang version 21.0.0 (clang-2100.4.1.1), 64-bit
+(1 row)
+
+                                          schema_sha384                                           
+--------------------------------------------------------------------------------------------------
+ 6c86a1f0fcb9b2af5f216518a35e3fee0b95e499b3a8cba9d74587fb470cc96901e3a09dca7989fb37c91e20a949dd66
+(1 row)
+
+               name                |      setting       
+-----------------------------------+--------------------
+ compute_query_id                  | on
+ fsync                             | on
+ log_parameter_max_length          | 0
+ log_parameter_max_length_on_error | 0
+ pg_stat_statements.track          | top
+ pg_stat_statements.track_utility  | off
+ shared_buffers                    | 16384
+ shared_preload_libraries          | pg_stat_statements
+ synchronous_commit                | on
+(9 rows)
+

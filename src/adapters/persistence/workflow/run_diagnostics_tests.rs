@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use super::channel_call_support::*;
 use super::goal_trail_tests::on_thread;
-use super::support::{admitted_as, lease, new_channel};
+use super::support::{admitted_with_actor, lease, new_channel};
 use super::workflow_tool_support::kind;
 use super::*;
 use crate::app_error::{ExecutionFailure, KNOWLEDGE_AUDIENCE_BELOW_CONTENT};
@@ -85,7 +85,26 @@ async fn admit_and_claim(
     association: RelatedAssociation,
     key: &str,
 ) -> ClaimedWorkflow {
-    let scope = admitted_as(&s.tool.fixture, s.tool.target, association, key).await;
+    admit_and_claim_as(s, association, key, s.tool.fixture.target.actor).await
+}
+
+async fn admit_and_claim_as(
+    s: &CallSetup,
+    association: RelatedAssociation,
+    key: &str,
+    actor: WorkflowActor,
+) -> ClaimedWorkflow {
+    let scope = admitted_with_actor(
+        &s.tool.fixture,
+        BindingTarget {
+            actor,
+            ..s.tool.target
+        },
+        association,
+        key,
+        crate::application::workflow::DeliveryPolicy::Deliver,
+    )
+    .await;
     s.p()
         .claim_io(scope, WorkflowWorkerId(Uuid::new_v4()), lease())
         .await
@@ -1309,15 +1328,18 @@ async fn direct_thread_of(
     }
 }
 
-/// A run started by hand by `user`: it acts as, and works for, that person.
-async fn started_by(s: &CallSetup, claim: &ClaimedWorkflow, user: Uuid) {
-    sqlx::query("UPDATE workflow_runs SET actor_id = $3 WHERE company_id = $1 AND id = $2")
-        .bind(s.company().as_uuid())
-        .bind(claim.fence.scope.run.as_uuid())
-        .bind(user)
-        .execute(s.pool())
-        .await
-        .unwrap();
+async fn assert_manual_actor(s: &CallSetup, claim: &ClaimedWorkflow, user: Uuid) {
+    let (actor, ordinary): (Uuid, bool) = sqlx::query_as(
+        "SELECT actor_id,
+                num_nonnulls(actor_standin_principal_id,actor_standin_membership_id,origin_sandbox_control_id)=0
+           FROM workflow_runs WHERE company_id=$1 AND id=$2",
+    )
+    .bind(s.company().as_uuid())
+    .bind(claim.fence.scope.run.as_uuid())
+    .fetch_one(s.pool())
+    .await
+    .unwrap();
+    assert_eq!((actor, ordinary), (user, true));
 }
 
 /// fix-review 1.1: two people talk to the same agent on its direct address. A run working for
@@ -1331,13 +1353,38 @@ async fn run_diagnostics_tool_reads_only_conversations_its_person_may_open() {
     ))
     .await;
     let agent = agent_principal_of(&s).await;
-    let alice_user = super::support::member(&s.tool.fixture, "member").await;
-    let bob_user = super::support::member(&s.tool.fixture, "member").await;
-    let alice_thread = direct_thread_of(&s, agent, principal_of(&s, alice_user).await).await;
-    let bob_thread = direct_thread_of(&s, agent, principal_of(&s, bob_user).await).await;
+    // Manual admission requires the agent's management role. A nonowner admin
+    // can start the workflow while direct-thread visibility still follows participation.
+    let alice_user = super::support::member(&s.tool.fixture, "admin").await;
+    let bob_user = super::support::member(&s.tool.fixture, "admin").await;
+    let alice_principal = principal_of(&s, alice_user).await;
+    let bob_principal = principal_of(&s, bob_user).await;
+    let alice_thread = direct_thread_of(&s, agent, alice_principal).await;
+    let bob_thread = direct_thread_of(&s, agent, bob_principal).await;
+    let visible: (bool, bool, bool) = sqlx::query_as(
+        "SELECT direct_thread_can_view($1,$2,$3,$5),
+                direct_thread_can_view($1,$2,$4,$5),
+                direct_thread_can_view($1,$2,$4,$6)",
+    )
+    .bind(s.company().as_uuid())
+    .bind(agent.as_uuid())
+    .bind(alice_thread.thread_id().unwrap().as_uuid())
+    .bind(bob_thread.thread_id().unwrap().as_uuid())
+    .bind(alice_principal)
+    .bind(bob_principal)
+    .fetch_one(s.pool())
+    .await
+    .unwrap();
+    assert_eq!(visible, (true, false, true));
 
-    let bob_failed = admit_and_claim(&s, bob_thread, "private-bob-failed").await;
-    started_by(&s, &bob_failed, bob_user).await;
+    let bob_failed = admit_and_claim_as(
+        &s,
+        bob_thread,
+        "private-bob-failed",
+        WorkflowActor::authenticated(bob_user).unwrap(),
+    )
+    .await;
+    assert_manual_actor(&s, &bob_failed, bob_user).await;
     fail_claimed_with_tool_trail(
         &s,
         &bob_failed,
@@ -1349,8 +1396,14 @@ async fn run_diagnostics_tool_reads_only_conversations_its_person_may_open() {
     .await;
     let bob_run = bob_failed.fence.scope.run.as_uuid().to_string();
 
-    let alice_caller = admit_and_claim(&s, alice_thread, "private-alice-caller").await;
-    started_by(&s, &alice_caller, alice_user).await;
+    let alice_caller = admit_and_claim_as(
+        &s,
+        alice_thread,
+        "private-alice-caller",
+        WorkflowActor::authenticated(alice_user).unwrap(),
+    )
+    .await;
+    assert_manual_actor(&s, &alice_caller, alice_user).await;
     let latest = invoke_direct(&s, &alice_caller, json!({"latest_failed": true})).await;
     assert_eq!(
         latest["error"]["code"], RUN_DIAGNOSTICS_NOT_FOUND,

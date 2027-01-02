@@ -69,8 +69,21 @@ impl ScheduleRow {
     }
 }
 
-fn refuse_learning_pass_schedule_mutation(schedule: &ChannelSchedule) -> AppResult<()> {
+async fn refuse_learning_pass_schedule_mutation(
+    tx: &mut Transaction<'_, Postgres>,
+    schedule: &ChannelSchedule,
+) -> AppResult<()> {
     if schedule.learning_department_id.is_some() {
+        let protected: bool = sqlx::query_scalar(
+            "SELECT public.sandbox_setup_managed_pass_protects($1,'schedule',$2)",
+        )
+        .bind(schedule.company_id)
+        .bind(schedule.id)
+        .fetch_one(&mut **tx)
+        .await?;
+        if protected {
+            return Err(AppError::CloneOnlySetup);
+        }
         use crate::application::learning::{MANAGED_PASS_CODE, MANAGED_PASS_MESSAGE};
         return Err(AppError::BadRequest(format!(
             "{MANAGED_PASS_CODE}: {MANAGED_PASS_MESSAGE}"
@@ -452,7 +465,7 @@ pub(in crate::adapters::persistence) async fn update_on(
     write: &ScheduleWrite,
 ) -> AppResult<ChannelSchedule> {
     let existing = managed(tx, company, actor, id).await?;
-    refuse_learning_pass_schedule_mutation(&existing)?;
+    refuse_learning_pass_schedule_mutation(tx, &existing).await?;
     if existing.channel_id != channel_id {
         return Err(AppError::BadRequest(
             "A schedule cannot change its channel".into(),
@@ -497,7 +510,7 @@ pub(in crate::adapters::persistence) async fn set_enabled_on(
     enabled: bool,
 ) -> AppResult<()> {
     let schedule = managed(tx, company, actor, id).await?;
-    refuse_learning_pass_schedule_mutation(&schedule)?;
+    refuse_learning_pass_schedule_mutation(tx, &schedule).await?;
     if enabled {
         require_active_desk_on(tx, company, schedule.channel_id).await?;
         check_binding(tx, company, schedule.binding_id, schedule.channel_id).await?;
@@ -674,7 +687,7 @@ impl SchedulePersistence for PostgresPersistence {
     async fn delete(&self, actor: WorkflowActor, company: CompanyId, id: Uuid) -> AppResult<()> {
         let mut tx = super::management::begin(self, company, actor).await?;
         let existing = managed(&mut tx, company, actor, id).await?;
-        refuse_learning_pass_schedule_mutation(&existing)?;
+        refuse_learning_pass_schedule_mutation(&mut tx, &existing).await?;
         sqlx::query("DELETE FROM channel_schedules WHERE company_id = $1 AND id = $2")
             .bind(company.as_uuid())
             .bind(id)

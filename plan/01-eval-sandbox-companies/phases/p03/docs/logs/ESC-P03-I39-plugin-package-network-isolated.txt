@@ -1,0 +1,15 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+v24.21.0
+11.19.0
+
+> bb-plugin-openbot-local@0.2.0 package
+> node scripts/package.mjs /private/tmp/esc-p02-1227.7JHoCicq/p03-I39-plugin-package.RrlJoU/plugin
+
+built 1 plugin entry
+built 1 plugin entry
+{"filename":"bb-plugin-openbot-local-0.2.0.tgz","sha256":"5cdb500a915d6c36a6c51791816f6553e00e80faf4eb71b9b74dc436c36ac10d"}
+
+added 5 packages in 3s
+
+2 packages are looking for funding
+  run `npm fund` for details

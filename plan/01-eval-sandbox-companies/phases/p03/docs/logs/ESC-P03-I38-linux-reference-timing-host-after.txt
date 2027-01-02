@@ -1,0 +1,25 @@
+2026-12-29T05:13:57+0100
+Darwin 27.2.0 arm64
+hw.ncpu: 10
+hw.memsize: 17179869184
+ 5:13  up 14 days,  7:10, 10 users, load averages: 4.95 8.31 9.99
+Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                                    11053.
+Pages active:                                 165514.
+Pages inactive:                               163213.
+Pages speculative:                               819.
+Pages throttled:                                   0.
+Pages wired down:                             163951.
+Pages purgeable:                                   2.
+"Translation faults":                    24196489879.
+Pages copy-on-write:                       505695524.
+109.4 1218064 com.apple.Virtualization.VirtualMachine
+18.5 57952 Google
+16.6 30800 WindowServer
+8.8 1492976 rustc
+8.8 62304 mds_stores
+8.7 301872 Google
+8.6 219488 Orca
+5.9 15376 mds
+4.6 146576 codex
+4.6 151968 Orca

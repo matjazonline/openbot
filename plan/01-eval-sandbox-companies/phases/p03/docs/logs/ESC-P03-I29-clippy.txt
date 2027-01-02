@@ -1,0 +1,101 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+    Checking open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+error: this function has too many arguments (8/7)
+   --> src/adapters/persistence/blueprint_apply/sandbox_setup/learning.rs:104:1
+    |
+104 | / pub(super) async fn install(
+105 | |     tx: &mut Transaction<'_, Postgres>,
+106 | |     templates: &ProvisioningDeployment,
+107 | |     proof: &BindingSetupAuthority,
+...   |
+112 | |     manifest: &mut CloneManifest,
+113 | | ) -> AppResult<()> {
+    | |__________________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_arguments
+    = note: `-D clippy::too-many-arguments` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::too_many_arguments)]`
+
+error: this function has too many arguments (8/7)
+   --> src/adapters/persistence/blueprint_apply/sandbox_setup/responders.rs:465:1
+    |
+465 | / pub(super) async fn install(
+466 | |     tx: &mut Transaction<'_, Postgres>,
+467 | |     setup: &ApplySetup<'_>,
+468 | |     company: CompanyId,
+...   |
+473 | |     manifest: &mut crate::application::ports::sandbox_setup::CloneManifest,
+474 | | ) -> AppResult<()> {
+    | |__________________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_arguments
+
+error: this function has too many arguments (8/7)
+   --> src/adapters/persistence/blueprint_apply/sandbox_setup/workflow_graph.rs:351:1
+    |
+351 | / pub(super) async fn capture(
+352 | |     db: &mut PgConnection,
+353 | |     company: CompanyId,
+354 | |     state: &crate::application::ports::blueprint::UnitState,
+...   |
+359 | |     extra_roots: impl IntoIterator<Item = Pin>,
+360 | | ) -> AppResult<Graph> {
+    | |_____________________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_arguments
+
+error: this function has too many arguments (8/7)
+   --> src/adapters/persistence/department.rs:536:1
+    |
+536 | / async fn write_placement_on(
+537 | |     tx: &mut Transaction<'_, Postgres>,
+538 | |     company: CompanyId,
+539 | |     actor: WorkflowActor,
+...   |
+544 | |     setup: Option<&BindingSetupAuthority>,
+545 | | ) -> AppResult<Placed> {
+    | |______________________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_arguments
+
+error: needlessly taken reference of left operand
+   --> src/adapters/persistence/knowledge/setup.rs:195:8
+    |
+195 |     if &file.sha256()[..] != document.digest || file.text() != document.text {
+    |        ------------------^^^^^^^^^^^^^^^^^^^
+    |        |
+    |        help: use the left value directly: `file.sha256()[..]`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#op_ref
+    = note: `-D clippy::op-ref` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::op_ref)]`
+
+error: this function has too many arguments (8/7)
+    --> src/adapters/persistence/workflow/decisions.rs:1514:1
+     |
+1514 | / async fn complete_business_on(
+1515 | |     tx: &mut Transaction<'_, Postgres>,
+1516 | |     app_domain: Option<&str>,
+1517 | |     scope: ActivationRequest,
+...    |
+1522 | |     notices: Option<&DecisionNotices>,
+1523 | | ) -> AppResult<batch_commit::CompletionProgress> {
+     | |________________________________________________^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_arguments
+
+error: this function has too many arguments (8/7)
+   --> src/adapters/persistence/workflow/provisioning_blueprint.rs:108:1
+    |
+108 | / pub(in crate::adapters::persistence) async fn provision_setup_responder_on(
+109 | |     tx: &mut Transaction<'_, Postgres>,
+110 | |     templates: &ProvisioningDeployment,
+111 | |     proof: &crate::adapters::persistence::company::sandbox::BindingSetupAuthority,
+...   |
+116 | |     command_key: &str,
+117 | | ) -> AppResult<()> {
+    | |__________________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_arguments
+
+error: could not compile `open_bots` (lib) due to 7 previous errors

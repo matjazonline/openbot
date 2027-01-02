@@ -1,0 +1,114 @@
+⬆ trail 0.29.0 → 0.32.0 available: run `trail upgrade` (restart your agent after).
+⚠ the diff is over 400 KB; only the first 400 KB is checked
+checking 500 changed files against 122 learnings and 5 skills
+
+✗ migrations/20260817000000_init_schema.sql:1020
+  brings back department principal root, which Mac02's learning ruled out
+  Mac02 · Nov 16: Ordering channels, departments and principals is
+  necessary for the root tree but does not order every native and
+  workflow cascade.
+✗ migrations/20260817000000_init_schema.sql:1021
+  brings back production admin sandbox, which Mac02's learning ruled out
+  Mac02 · Dec 4: Keeping production admins as themselves in the sandbox:
+  behavior would depend on who is an admin.
+✗ migrations/20260817000000_init_schema.sql:18950
+  brings back company principal channel, which Mac02's learning ruled out
+  Mac02 · Nov 25: Retirement already holds the company lock and the
+  principal FOR UPDATE before it reaches the channels; ingress takes
+  the shared gate first and then KEY SHARE on principals through its
+  thread-principal foreign keys.
+✗ migrations/20260817000000_init_schema.sql:25518
+  brings back read create table, which Mac02's learning ruled out
+  Mac02 · Dec 14: Reading the `CREATE TABLE public.workflow_runs` block
+  alone: its `workflow_runs_check CHECK (thread_id IS NULL OR
+  channel_id IS NOT NULL)` suggests direct runs never have a thread.
+✗ migrations/20260817000000_init_schema.sql:25543
+  brings back trigger lineage origin, which Mac03's learning ruled out
+  Mac03 · Dec 15: Raising 23514 from the trigger when the lineage origin
+  is missing.
+✗ migrations/20260817000000_init_schema.sql:25627
+  brings back escalation openbot invalid, which Mac02's learning ruled out
+  Mac02 · Nov 14: A literal like `<escalation-{id}@openbot.invalid>`
+  built in persistence breaks the transport boundary in two ways: it
+  is a synthetic `.invalid` identity, and it is an RFC id made outside
+  the email adapter.
+✗ migrations/20260817000000_init_schema.sql:25719
+  brings back column scope explicit, which Mac02's learning ruled out
+  Mac02 · Nov 22: Renaming the column to make the scope explicit: about
+  15 SQL statements would change, while none of them reads it as the
+  budget root.
+✗ migrations/20260817000000_init_schema.sql:25733
+  brings back follow call, which Mac02's learning ruled out
+  Mac02 · Nov 24: Following call edges from the new code only.
+● .github/workflows/ci.yml:138
+  brings back run check test, which Mac03's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac03 · Dec 15: A BEFORE trigger runs before FK checks, so it masked
+  the FK refusals that the rerun-schema and wakeup-parent guard tests
+  assert.
+● migrations/20260817000000_init_schema.sql:1021
+  brings back source fact company, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 15: An inner native source guard with NOWAIT did not
+  prevent the earlier shared facts helper from taking ordinary waiting
+  account/company locks.
+● migrations/20260817000000_init_schema.sql:25598
+  brings back actual drop leav, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 15: The first actual competing drop/shutdown tests and 115
+  focused cases passed while leaving the enqueue/publication interval
+  uncontrolled.
+● migrations/20260817000000_init_schema.sql:25764
+  brings back file mcp cleanup, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 16: A six-file MCP cleanup counterfactual passing did not
+  establish a cleanup protocol cause for a Doop provider-lifetime
+  failure.
+● migrations/20260817000000_init_schema.sql:25911
+  brings back fixture command effect, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 16: A stronger fixture held the real privileged command,
+  tracked its PID and late effect, and exceeded15s with the outer
+  timer alone.
+● plan/01-eval-sandbox-companies/COORDINATION.md:27
+  brings back keep production sandbox, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 4: Keeping production admins as themselves in the sandbox:
+  behavior would depend on who is an admin.
+● plan/01-eval-sandbox-companies/COORDINATION.md:27
+  brings back native source guard, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 15: An inner native source guard with NOWAIT did not
+  prevent the earlier shared facts helper from taking ordinary waiting
+  account/company locks.
+● plan/01-eval-sandbox-companies/COORDINATION.md:27
+  brings back actual test focused, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 15: The first actual competing drop/shutdown tests and 115
+  focused cases passed while leaving the enqueue/publication interval
+  uncontrolled.
+● plan/01-eval-sandbox-companies/COORDINATION.md:27
+  brings back separate real browser, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 16: A separate real-browser preflight looked useful but
+  introduced an unsupervised process owner: the independent reviewer
+  forced created-receipt publication failure and observed that close
+  was never called; a stuck close needed external termination.
+● plan/01-eval-sandbox-companies/COORDINATION.md:28
+  brings back review apply, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 5: A second review after the apply (a pending-review
+  status on versions): it went to the same managers and needed run
+  checks in several places.
+● plan/01-eval-sandbox-companies/COORDINATION.md:37
+  brings back scope explicit, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 22: Renaming the column to make the scope explicit: about
+  15 SQL statements would change, while none of them reads it as the
+  budget root.
+● plan/01-eval-sandbox-companies/COORDINATION.md:48
+  brings back follow call edge, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 24: Following call edges from the new code only.
+
+· 8 conflicts · fix them, or say why in the commit message or PR description

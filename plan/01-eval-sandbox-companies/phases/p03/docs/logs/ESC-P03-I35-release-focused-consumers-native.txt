@@ -1,0 +1,36 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::http::routes::skill_library::http_tests::bundles::skill_bundle_http_import_download_replace_and_asset_metadata: test
+adapters::http::routes::skill_library::http_tests::library_skill_text_writers_refuse_missing_and_stale_revisions: test
+adapters::persistence::company::sandbox::tests::sandbox_credential_wall_keyless_stubs_and_runtime_resolvers: test
+adapters::persistence::department::tests::delegated_administration::administration_audit_unmanaged_placement_is_refused_without_history: test
+adapters::persistence::department::tests::delegated_administration::unit_resources::unit_resource_schema_delete_names_what_to_move_and_teardown_keeps_working: test
+adapters::persistence::skill::tests::bundle_tests::skill_bundle_database_constraints_match_the_domain_and_refuse_direct_invalid_writes: test
+adapters::persistence::skill::tests::deleting_an_in_use_library_skill_is_refused: test
+adapters::persistence::workflow::tests::admission_tests::decision_tests::authority_tests::business_member_tests::workflow_reviewer_principal_visible_ordinary_member_parks_and_submits_business_decision: test
+adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::escalation_refusals::root_department_company_and_account_teardown_remove_tree_documents_and_refusal_history: test
+adapters::persistence::workflow::tests::admission_tests::storage_tests::autonomous_agent_storage_tests::skill_lifetime_tests::autonomous_agent_storage_skill_delete_preserves_history_and_cannot_revive_assignment: test
+adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_fold_replaces_absorbed_learnings_with_a_desk_skill: test
+adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers: test
+adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_interval_validation_authority_next_run_at_and_generic_schedules_protection: test
+adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_reviewed_apply_reads_db_refuses_forged_and_duplicate_enforces_caps_and_clearance: test
+
+14 tests, 0 benchmarks
+
+running 14 tests
+test adapters::http::routes::skill_library::http_tests::bundles::skill_bundle_http_import_download_replace_and_asset_metadata ... ok
+test adapters::http::routes::skill_library::http_tests::library_skill_text_writers_refuse_missing_and_stale_revisions ... ok
+test adapters::persistence::company::sandbox::tests::sandbox_credential_wall_keyless_stubs_and_runtime_resolvers ... ok
+test adapters::persistence::department::tests::delegated_administration::administration_audit_unmanaged_placement_is_refused_without_history ... ok
+test adapters::persistence::department::tests::delegated_administration::unit_resources::unit_resource_schema_delete_names_what_to_move_and_teardown_keeps_working ... ok
+test adapters::persistence::skill::tests::bundle_tests::skill_bundle_database_constraints_match_the_domain_and_refuse_direct_invalid_writes ... ok
+test adapters::persistence::skill::tests::deleting_an_in_use_library_skill_is_refused ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::authority_tests::business_member_tests::workflow_reviewer_principal_visible_ordinary_member_parks_and_submits_business_decision ... ok
+test adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::escalation_refusals::root_department_company_and_account_teardown_remove_tree_documents_and_refusal_history ... ok
+test adapters::persistence::workflow::tests::admission_tests::storage_tests::autonomous_agent_storage_tests::skill_lifetime_tests::autonomous_agent_storage_skill_delete_preserves_history_and_cannot_revive_assignment ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_fold_replaces_absorbed_learnings_with_a_desk_skill ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_model_wall_learning_review_uses_local_script_and_simulated_managers ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_interval_validation_authority_next_run_at_and_generic_schedules_protection ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_reviewed_apply_reads_db_refuses_forged_and_duplicate_enforces_caps_and_clearance ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 6585 filtered out; finished in 26.99s
+

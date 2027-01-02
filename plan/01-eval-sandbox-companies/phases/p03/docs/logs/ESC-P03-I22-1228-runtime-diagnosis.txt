@@ -1,0 +1,28 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_hosted_agent_calls_the_local_desk_with_exact_seats: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_managed_learning_reviews_an_actual_local_signal: test
+
+2 tests, 0 benchmarks
+
+
+running 2 tests
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_hosted_agent_calls_the_local_desk_with_exact_seats ... 
+thread 'adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_hosted_agent_calls_the_local_desk_with_exact_seats' (20060666) panicked at src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:1924:5:
+assertion failed: selected_at_runtime
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+{"case" : "hosted attempt", "state" : "succeeded", "historical_files" : 1, "current_files" : 0, "settled_synthetic_calls" : 2}
+FAILED
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_managed_learning_reviews_an_actual_local_signal ... 
+thread 'adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_managed_learning_reviews_an_actual_local_signal' (20062010) panicked at src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:3425:124:
+called `Result::unwrap()` on an `Err` value: RowNotFound
+FAILED
+
+failures:
+
+failures:
+    adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_hosted_agent_calls_the_local_desk_with_exact_seats
+    adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_managed_learning_reviews_an_actual_local_signal
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 6580 filtered out; finished in 19.38s
+
+Retained diagnostic runner exit=101; distinct committed observations=1

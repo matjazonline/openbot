@@ -1,0 +1,125 @@
+⬆ trail 0.29.0 → 0.32.0 available: run `trail upgrade` (restart your agent after).
+checking 26 changed files against 122 learnings and 5 skills
+
+● plan/01-eval-sandbox-companies/phases/p03/docs/HANDOFF.md:5
+  brings back stop task previously, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 9: Stop only the identified task-owned regeneration,
+  restore the previously unchanged entries, and rerun generation after
+  the other compiler is done.
+● plan/01-eval-sandbox-companies/phases/p03/docs/HANDOFF.md:10
+  sets p02 to 01, which Mac02's learning warned about
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 17: In the code: migrations/20260817000000_init_schema.sql
+  functions agent_history_checkpoint_matches and
+  agent_history_preparation_valid; src/application/workflow/agent.rs
+  PREPARED_AGENT_VERSION;
+  plan/05-scopes/phases/p02/docs/logs/B1-scope-tests-r4.txt,
+  B1-core-schema-refresh-r3.txt and B1-memory-focused-r2.txt (192
+  passed, 8 live checks separately required).
+● plan/01-eval-sandbox-companies/phases/p03/docs/HANDOFF.md:10
+  brings back four native passed, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 16: Treating all four local-call native peers as one
+  cross-owner group then passed both actual teardown paths.
+● plan/01-eval-sandbox-companies/phases/p03/docs/HANDOFF.md:10
+  sets p02 to 01, which Mac02's learning warned about
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 22:
+  plan/agent-workflow-call/phases/p02/docs/logs/AWC-P02-D1-r1-decision.md
+● plan/01-eval-sandbox-companies/phases/p03/docs/HANDOFF.md:10
+  sets p02 to 01, which Mac02's learning warned about
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 9: Historical evidence:
+  plan/04-root-unit/phases/p02/docs/logs/B1-live-reconciliation-plan.{sql,txt},
+  B1-scale-active-query.txt, B1-final-scale.txt and
+  B1-insert-planner-experiment.txt.
+● plan/01-eval-sandbox-companies/phases/p03/docs/TASK.md:306
+  brings back compilation passed sql, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 17: Offline compilation passed while Rust wrote version 8
+  and both SQL readers still required 7.
+● plan/01-eval-sandbox-companies/phases/p03/docs/TASK.md:306
+  brings back order principal root, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 16: Ordering channels, departments and principals is
+  necessary for the root tree but does not order every native and
+  workflow cascade.
+● plan/01-eval-sandbox-companies/phases/p03/docs/TASK.md:306
+  brings back reviewer accepted keep, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 29: Reviewer accepted keeping it.
+● plan/01-eval-sandbox-companies/phases/p03/docs/TASK.md:306
+  brings back recorded user bind, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 9: Always using the recorded department contradicts the
+  user's chosen binding rule.
+● plan/01-eval-sandbox-companies/phases/p03/docs/TASK.md:306
+  brings back lock statement time, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 30: Setting `lock_timeout`/`statement_timeout` to the time
+  remaining at each step's start: both count from each statement's own
+  start, so a step with several statements ran 150 ms past the end in
+  a test that blocked its second statement.
+● plan/01-eval-sandbox-companies/phases/p03/docs/TASK.md:308
+  brings back trigger run check, which Mac03's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac03 · Dec 15: A BEFORE trigger runs before FK checks, so it masked
+  the FK refusals that the rerun-schema and wakeup-parent guard tests
+  assert.
+● plan/01-eval-sandbox-companies/phases/p03/docs/TASK.md:316
+  brings back call edge code, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 24: Following call edges from the new code only.
+● plan/01-eval-sandbox-companies/phases/p03/docs/TASK.md:316
+  brings back already hold company, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 25: Retirement already holds the company lock and the
+  principal FOR UPDATE before it reaches the channels; ingress takes
+  the shared gate first and then KEY SHARE on principals through its
+  thread-principal foreign keys.
+● plan/01-eval-sandbox-companies/phases/p03/docs/TASK.md:316
+  brings back clone failed repeated, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 9: A populated temporary clone failed to reproduce
+  repeated production desk creation because its statistics and
+  generic-plan shape differed.
+● plan/01-eval-sandbox-companies/phases/p03/docs/TASK.md:320
+  brings back patch production, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 4: Patching each worker with a production-only filter:
+  fails open for the next worker.
+● src/adapters/persistence/blueprint_apply/sandbox_setup/capture.rs:320
+  brings back history unit owner, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 24: `model_usage_history` lacked `goal_unit_id`, so
+  retention failed with "usage archive must exactly match its live
+  owner";
+● src/adapters/persistence/blueprint_apply/sandbox_setup/capture.rs:344
+  brings back query check tool, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 9: Do not change source queries or skip the metadata check
+  to work around this tooling race.
+● src/adapters/persistence/blueprint_apply/sandbox_setup/learning.rs:149
+  brings back pass local workflow, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 20: Calling it from every pass configuration made the
+  local lead's update fail with Workflow resource not found.
+● src/adapters/persistence/blueprint_apply/sandbox_setup/learning.rs:151
+  brings back company principal channel, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 25: Retirement already holds the company lock and the
+  principal FOR UPDATE before it reaches the channels; ingress takes
+  the shared gate first and then KEY SHARE on principals through its
+  thread-principal foreign keys.
+● src/adapters/persistence/blueprint_apply/sandbox_setup/responder_tests.rs:141
+  brings back company principal channel, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 25: Retirement already holds the company lock and the
+  principal FOR UPDATE before it reaches the channels; ingress takes
+  the shared gate first and then KEY SHARE on principals through its
+  thread-principal foreign keys.
+
+· no conflicts · 20 worth a look
+
+trail-check-exit=0

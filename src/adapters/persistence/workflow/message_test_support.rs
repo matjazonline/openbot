@@ -346,6 +346,27 @@ pub(super) async fn admitted_with(
     key: &str,
     policy: crate::application::workflow::DeliveryPolicy,
 ) -> ActivationRequest {
+    admitted_with_actor(
+        fixture,
+        BindingTarget {
+            actor: fixture.target.actor,
+            ..target
+        },
+        association,
+        key,
+        policy,
+    )
+    .await
+}
+
+/// Explicit manual actor for a fixture that proves actor-specific production admission.
+pub(in crate::adapters::persistence::workflow::tests) async fn admitted_with_actor(
+    fixture: &Fixture,
+    target: BindingTarget,
+    association: RelatedAssociation,
+    key: &str,
+    policy: crate::application::workflow::DeliveryPolicy,
+) -> ActivationRequest {
     let p = &fixture.persistence;
     let company = fixture.target.company;
     let admission = WorkflowService::new(p.clone(), p.clone(), p.clone(), p.clone(), Preflight)
@@ -353,7 +374,7 @@ pub(super) async fn admitted_with(
             selection: None,
             history_session: None,
             company_id: company,
-            actor: fixture.target.actor,
+            actor: target.actor,
             association,
             trigger: TriggerRef::new(
                 company,

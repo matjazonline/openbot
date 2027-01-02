@@ -1,0 +1,71 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+Mac host SQLx procedure macro: overriding compiler debug stripping only
+   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+error[E0308]: mismatched types
+    --> src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:3482:46
+     |
+3482 |                 expected: DraftRevision::new(draft_revision),
+     |                           ------------------ ^^^^^^^^^^^^^^ expected `u64`, found `i64`
+     |                           |
+     |                           arguments to this function are incorrect
+     |
+note: associated function defined here
+    --> src/domain/workflow/ids.rs:81:20
+     |
+  81 |             pub fn new(value: u64) -> Option<Self> {
+     |                    ^^^ ----------
+...
+  91 | positive_revision!(DraftRevision);
+     | --------------------------------- in this macro invocation
+     = note: this error originates in the macro `positive_revision` (in Nightly builds, run with -Z macro-backtrace for more info)
+help: you can convert an `i64` to a `u64` and panic if the converted value doesn't fit
+     |
+3482 |                 expected: DraftRevision::new(draft_revision.try_into().unwrap()),
+     |                                                            ++++++++++++++++++++
+
+error[E0308]: mismatched types
+    --> src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:3500:53
+     |
+3500 |                 expected: BindingStateRevision::new(binding_revision),
+     |                           ------------------------- ^^^^^^^^^^^^^^^^ expected `u64`, found `i64`
+     |                           |
+     |                           arguments to this function are incorrect
+     |
+note: associated function defined here
+    --> src/domain/workflow/ids.rs:81:20
+     |
+  81 |             pub fn new(value: u64) -> Option<Self> {
+     |                    ^^^ ----------
+...
+  93 | positive_revision!(BindingStateRevision);
+     | ---------------------------------------- in this macro invocation
+     = note: this error originates in the macro `positive_revision` (in Nightly builds, run with -Z macro-backtrace for more info)
+help: you can convert an `i64` to a `u64` and panic if the converted value doesn't fit
+     |
+3500 |                 expected: BindingStateRevision::new(binding_revision.try_into().unwrap()),
+     |                                                                     ++++++++++++++++++++
+
+error[E0308]: mismatched types
+    --> src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:4247:57
+     |
+4247 |                     expected: BindingStateRevision::new(binding_revision).unwrap(),
+     |                               ------------------------- ^^^^^^^^^^^^^^^^ expected `u64`, found `i64`
+     |                               |
+     |                               arguments to this function are incorrect
+     |
+note: associated function defined here
+    --> src/domain/workflow/ids.rs:81:20
+     |
+  81 |             pub fn new(value: u64) -> Option<Self> {
+     |                    ^^^ ----------
+...
+  93 | positive_revision!(BindingStateRevision);
+     | ---------------------------------------- in this macro invocation
+     = note: this error originates in the macro `positive_revision` (in Nightly builds, run with -Z macro-backtrace for more info)
+help: you can convert an `i64` to a `u64` and panic if the converted value doesn't fit
+     |
+4247 |                     expected: BindingStateRevision::new(binding_revision.try_into().unwrap()).unwrap(),
+     |                                                                         ++++++++++++++++++++
+
+For more information about this error, try `rustc --explain E0308`.
+error: could not compile `open_bots` (lib test) due to 3 previous errors

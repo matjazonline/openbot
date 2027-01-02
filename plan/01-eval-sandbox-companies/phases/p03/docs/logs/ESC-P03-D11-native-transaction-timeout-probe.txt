@@ -1,0 +1,19 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+ current_database | current_setting 
+------------------+-----------------
+ open_bots_test   | 18.7 (Homebrew)
+(1 row)
+
+BEGIN
+SET
+ pg_sleep 
+----------
+ 
+(1 row)
+
+FATAL:  terminating connection due to transaction timeout
+server closed the connection unexpectedly
+	This probably means the server terminated abnormally
+	before or while processing the request.
+connection to server was lost
+Expected nonzero connection-exit status: 2

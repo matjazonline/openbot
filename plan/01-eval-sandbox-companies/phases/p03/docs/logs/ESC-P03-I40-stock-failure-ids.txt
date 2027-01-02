@@ -1,0 +1,70 @@
+I40 stock regular database-backed library run
+test result: FAILED. 6520 passed; 32 failed; 51 ignored; 0 measured; 0 filtered out; finished in 6414.89s
+
+adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::repair_tests::gmail_mcp_reply_normalizes_subject_and_rejects_structured_directives
+adapters::persistence::company_invite::access_level_tests::races::access_level_owner_loss_is_rechecked_after_a_waiting_invite_write
+adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::bounds_tests::prior_bounds_tests::workflow_action_reconciliation_bounds_128_prior_consuming_129_total_then_lost_refuses
+adapters::persistence::workflow::tests::local_agent_tests::e2e::cloudroom_e2e_competing_workers_native_thread_followup_controls_and_company_fences
+adapters::persistence::workflow::tests::local_agent_tests::e2e::cloudroom_e2e_cut_points_reconstruct_server_plugin_and_workers_without_blind_native_retry
+adapters::persistence::workflow::tests::local_agent_tests::e2e::early::cloudroom_e2e_committed_delivery_marker_before_socket_never_blindly_dispatches
+adapters::persistence::workflow::tests::local_agent_tests::e2e::early::cloudroom_e2e_crash_after_admission_before_peer_connect_dispatches_once
+adapters::persistence::workflow::tests::local_agent_tests::e2e::early::cloudroom_e2e_crash_before_admission_commit_reconstructs_workers_server_and_peer
+adapters::persistence::workflow::tests::local_agent_tests::retention::peer::cloudroom_lifecycle_real_server_plugin_retention_preserves_prepared_and_unseen_queued_work_once
+adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_conflict_cannot_be_hidden_by_claimed_success
+adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_human_edit_conflict_stops_without_blind_retry_or_false_completion
+adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_imported_instructions_cannot_grant_canvas_creation_or_publication
+adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_observe_policy_keeps_error_observation_available_to_the_model
+adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_observed_human_conflict_retains_business_reason_without_an_edit
+adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_published_editor_approvals_and_worker_restart_reuse_one_canvas
+adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_wrong_identity_or_claimed_success_with_empty_canvas_cannot_complete
+adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::failure_tests::doop_agent_incomplete_provider_stream_cannot_complete_or_duplicate_canvas
+adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::failure_tests::doop_agent_revoked_write_after_approval_never_enters_remote_frame_creation
+adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::policy_tests::doop_agent_saved_mcp_error_refuses_restart_and_saved_final_without_provider_or_write
+adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::recovery_tests::doop_recovery_create_call_timeout_after_acceptance_remains_unknown
+adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::result_tests::doop_result_final_read_foreign_identity_workspace_title_or_error_cannot_deliver
+adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::result_tests::doop_result_ignores_forged_urls_and_preserves_private_message_level
+adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::result_tests::doop_result_native_one_under_step_budget_cannot_publish_success_or_repeat_create
+adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::result_tests::doop_result_removed_recipient_cannot_receive_or_repeat_the_known_create
+adapters::persistence::workflow::tests::mcp_tests::support::renewal::gateway_tests::wire_tests::integration_service_contract_mcp_deadline_cancels_preparation_and_closes_without_dispatch
+adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::blueprint_journey::blueprint_journey_build_for_a_goal
+adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_low_clearance_manager_and_reviewer_only_member_cannot_apply_high_item
+adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_lowered_reviewed_edit_keeps_access_scoped_provenance_after_retention
+adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_manual_and_reviewed_fold_race_forks_a_shared_target_once
+adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_only_registered_pass_can_claim_the_department_queue
+adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_race_two_passes_start_together
+adapters::persistence::workflow::tests::message_tests::request_level_tests::request_level_child_ceiling_is_the_lowest_of_caller_rule_and_run_as
+
+I40 stock 2 MiB stack library run
+test result: FAILED. 6524 passed; 28 failed; 51 ignored; 0 measured; 0 filtered out; finished in 6488.35s
+Stock report: tests failed for a reason unrelated to the stack budget.
+
+adapters::http::routes::ui_integrations::tests::google_tests::calendar_tests::combined_tests::vault_google_e2e_mcp_g07_screen_calendar_mcp_combined_g07_screen
+adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::gmail_mcp_reply_g02_rerun_disabled_for_optional_approval
+adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::integrated_fix_gmail_tests::vault_google_e2e_mcp_fix_gmail_uncertain_draft_expired_lease_recovery
+adapters::persistence::blueprint_apply::hold::tests::blueprint_apply_hold_a_late_cancel_spares_the_next_transaction
+adapters::persistence::department::tests::lead_desks::department_lead_desk_competing_lead_changes_leave_the_holders_agent_answering
+adapters::persistence::local_agents::management::tests::native_mcp_tests::lifecycle_tests::native_mcp_stop_and_archive_commit_without_broker_owner_then_revoke_old_calls_but_allow_new_explicit_input
+adapters::persistence::local_agents::management::tests::native_mcp_tests::limits_tests::native_mcp_operation_capacity_includes_resolved_calls_but_never_blocks_existing_identity_replay
+adapters::persistence::workflow::tests::admission_tests::role_snapshot_tests::reviewer_tests::escalation_recipients::agent_notices::binding_tests::origin_retention_tests::messages::workflow_escalation_origin_native_message_keeps_origin_after_actual_producer_retention
+adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::history_storage::acknowledgement::agent_history_completion_actual_final_commit_ack_loss_replays_without_another_provider_call
+adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::history_storage::acknowledgement::agent_history_storage_ambiguous_enqueue_aborted_keeps_counter_available_for_recovery
+adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::history_storage::acknowledgement::agent_history_storage_ambiguous_enqueue_committed_reuses_one_position_before_checkpoint
+adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::knowledge_search::atomic::knowledge_search_current_grant_revocation_blocks_saved_invocation_before_embedding
+adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::knowledge_search::atomic::knowledge_search_forged_fences_and_changed_arguments_fail_before_embedding
+adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::knowledge_search::memory_tools::memory_integration_agent_memory_details_and_timeline_stay_within_the_ceiling
+adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::knowledge_search::memory_tools::memory_scope_unprovisioned_scope_is_requested_and_refuses_not_ready
+adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::recovery::workflow_agent_run_settlement_pause_and_second_pause_resume_exact_requests
+adapters::persistence::workflow::tests::http_tests::approval_tests::continuation_tests::workflow_action_approval_continuation_ceiling_refuses_without_resetting_failures
+adapters::persistence::workflow::tests::http_tests::approval_tests::continuation_tests::workflow_action_approval_later_submission_competes_with_cancellation
+adapters::persistence::workflow::tests::local_agent_tests::e2e::cloudroom_e2e_competing_workers_native_thread_followup_controls_and_company_fences
+adapters::persistence::workflow::tests::local_agent_tests::e2e::cloudroom_e2e_cut_points_reconstruct_server_plugin_and_workers_without_blind_native_retry
+adapters::persistence::workflow::tests::local_agent_tests::e2e::early::cloudroom_e2e_committed_delivery_marker_before_socket_never_blindly_dispatches
+adapters::persistence::workflow::tests::local_agent_tests::e2e::early::cloudroom_e2e_crash_after_admission_before_peer_connect_dispatches_once
+adapters::persistence::workflow::tests::local_agent_tests::e2e::early::cloudroom_e2e_crash_before_admission_commit_reconstructs_workers_server_and_peer
+adapters::persistence::workflow::tests::local_agent_tests::retention::peer::cloudroom_lifecycle_real_server_plugin_retention_preserves_prepared_and_unseen_queued_work_once
+adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_observe_policy_keeps_error_observation_available_to_the_model
+adapters::persistence::workflow::tests::mcp_tests::doop_setup_tests::document_tests::agent_tests::doop_agent_published_editor_approvals_and_worker_restart_reuse_one_canvas
+adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::blueprint_journey::blueprint_journey_build_for_a_goal
+adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_only_registered_pass_can_claim_the_department_queue
+
+Exact overlap: 10 failure IDs appeared in both runs.

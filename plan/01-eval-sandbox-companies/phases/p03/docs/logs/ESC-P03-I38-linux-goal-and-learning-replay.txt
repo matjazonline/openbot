@@ -1,0 +1,13 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+feca3daaa1e4e2232e1e6cc7376e71e1f2ed0e893ab4d42fc779502d99ef4cd3  target/esc-p03-I38-linux-reference-runner
+adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::blueprint_journey::blueprint_journey_build_for_a_goal: test
+adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_only_registered_pass_can_claim_the_department_queue: test
+
+2 tests, 0 benchmarks
+
+running 2 tests
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::blueprint_journey::blueprint_journey_build_for_a_goal ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_only_registered_pass_can_claim_the_department_queue ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 6599 filtered out; finished in 11.13s
+

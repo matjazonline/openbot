@@ -53,7 +53,14 @@ impl BlueprintReads for PostgresPersistence {
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             .execute(&mut *tx)
             .await?;
-        let state = read(&mut tx, company.as_uuid(), unit, catalogue).await?;
+        let state = read(
+            &mut tx,
+            company.as_uuid(),
+            unit,
+            catalogue,
+            PrincipalProjection::PortableStandIns,
+        )
+        .await?;
         tx.commit().await?;
         Ok(state)
     }
@@ -93,6 +100,12 @@ impl BlueprintReads for PostgresPersistence {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum PrincipalProjection {
+    ConfiguredAddresses,
+    PortableStandIns,
+}
+
 /// The export read on `db`: the caller chooses the snapshot (the action path reads on its own
 /// transaction, under the company row it holds).
 pub(super) async fn read(
@@ -100,6 +113,7 @@ pub(super) async fn read(
     company: Uuid,
     target: DepartmentId,
     catalogue: &crate::application::workflow::templates::TemplateCatalogue,
+    principals: PrincipalProjection,
 ) -> AppResult<UnitState> {
     let departments = units(db, company, target).await?;
     let Some(first) = departments.first() else {
@@ -203,7 +217,13 @@ pub(super) async fn read(
     let http_connection_operations =
         http_connection_operations_for_units(db, company, &ids).await?;
 
-    let principals = addresses(db, company, &referenced(&records, &channels, &bindings)).await?;
+    let principals = addresses(
+        db,
+        company,
+        &referenced(&records, &channels, &bindings),
+        principals,
+    )
+    .await?;
 
     Ok(UnitState {
         units: records,
@@ -985,23 +1005,47 @@ pub(super) async fn addresses(
     db: &mut PgConnection,
     company: Uuid,
     principals: &[Uuid],
+    projection: PrincipalProjection,
 ) -> AppResult<Vec<PrincipalRecord>> {
-    let rows: Vec<(Uuid, Option<String>, bool)> = sqlx::query_as(
-        "SELECT principal.id, COALESCE(seat.address,address.slug)::text, principal.kind = 'agent' \
-         FROM principals AS principal \
-         LEFT JOIN addresses AS address ON address.company_id = principal.company_id \
-          AND address.target_kind = 'principal' AND address.principal_id = principal.id \
-         LEFT JOIN sandbox_standins AS seat ON (seat.company_id,seat.principal_id)=(principal.company_id,principal.id) \
-         WHERE principal.company_id = $1 AND principal.id = ANY($2)",
+    // Match aliases only for the ordinary read of a ready, P03-installed interactive
+    // sandbox. A documentary alias has no row in the routing directory.
+    let rows: Vec<(Uuid, Option<String>, bool, bool)> = sqlx::query_as(
+        "SELECT principal.id, COALESCE(projection.slug,seat.address::text,address.slug::text),
+                principal.kind='agent', conflict.slug IS NOT NULL
+           FROM principals AS principal
+           LEFT JOIN addresses AS address ON address.company_id=principal.company_id
+            AND address.target_kind='principal' AND address.principal_id=principal.id
+           LEFT JOIN sandbox_standins AS seat ON (seat.company_id,seat.principal_id)=(principal.company_id,principal.id)
+           LEFT JOIN sandbox_companies AS lifecycle
+             ON $3 AND (lifecycle.company_id,lifecycle.source_company_id)=(seat.company_id,seat.source_company_id)
+            AND lifecycle.kind='eval_sandbox' AND lifecycle.status='ready'
+           LEFT JOIN sandbox_setup_installs AS setup
+             ON (setup.result_company_id,setup.company_id,setup.source_company_id)
+                =(lifecycle.company_id,lifecycle.company_id,lifecycle.source_company_id)
+            AND setup.kind='eval_sandbox'
+           LEFT JOIN LATERAL (
+                SELECT 'sandbox-person-' || replace(seat.principal_id::text,'-','') AS slug
+                 WHERE setup.company_id IS NOT NULL
+           ) AS projection ON true
+           LEFT JOIN addresses AS conflict
+             ON (conflict.company_id,conflict.slug)=(principal.company_id,projection.slug::citext)
+          WHERE principal.company_id=$1 AND principal.id=ANY($2)",
     )
     .bind(company)
     .bind(principals)
-    .fetch_all(&mut *db)
+    .bind(matches!(projection, PrincipalProjection::PortableStandIns))
+    .fetch_all(db)
     .await?;
-    let mut found: HashMap<Uuid, (Option<String>, bool)> = rows
-        .into_iter()
-        .map(|(id, slug, agent)| (id, (slug, agent)))
-        .collect();
+    let mut found = HashMap::new();
+    for (id, slug, agent, occupied) in rows {
+        if occupied {
+            return Err(AppError::Conflict(
+                "blueprint.standin_alias_conflict: A sandbox stand-in's export alias belongs to an existing address"
+                    .into(),
+            ));
+        }
+        found.insert(id, (slug, agent));
+    }
     Ok(principals
         .iter()
         .map(|principal| {

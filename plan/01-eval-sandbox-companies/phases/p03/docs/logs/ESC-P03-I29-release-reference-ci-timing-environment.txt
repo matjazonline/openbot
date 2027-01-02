@@ -1,0 +1,11 @@
+2026-12-28T19:27:13+0100
+19:27  up 13 days, 21:23, 14 users, load averages: 3.87 4.66 5.21
+vm.swapusage: total = 5120.00M  used = 4003.06M  free = 1116.94M  (encrypted)
+ %CPU    RSS COMM
+ 79.2  92352 /Volumes/ssd1tb/dev/orca-workspaces/bizi44/ad-auto/target/debug/deps/platform-3569c31443442a80
+ 20.1 312688 /Applications/Orca.app/Contents/Frameworks/Orca Helper (Renderer).app/Contents/MacOS/Orca Helper (Renderer)
+ 13.7  37232 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 10.2  62640 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
+  9.7  47744 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper
+  7.2  19088 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds
+  6.0 327328 /Applications/Orca.app/Contents/MacOS/Orca

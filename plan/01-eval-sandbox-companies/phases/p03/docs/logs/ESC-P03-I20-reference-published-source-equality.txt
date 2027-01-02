@@ -1,0 +1,6 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+     kind     | carried_workflows | unchanged_current_publications 
+--------------+-------------------+--------------------------------
+ eval_sandbox |                16 |                             16
+(1 row)
+

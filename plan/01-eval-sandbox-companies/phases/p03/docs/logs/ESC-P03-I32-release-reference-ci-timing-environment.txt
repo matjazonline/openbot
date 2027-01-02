@@ -1,0 +1,11 @@
+2026-12-28T22:43:20+0100
+22:43  up 14 days, 39 mins, 10 users, load averages: 4.80 5.16 5.40
+vm.swapusage: total = 5120.00M  used = 3423.00M  free = 1697.00M  (encrypted)
+ %CPU    RSS COMM
+102.6 201824 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 67.2 2453184 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 17.6  49280 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 17.0  98144 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.109/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)
+  9.1 150384 /tmp/esc-p02-1227.7JHoCicq/ci-db/bin/limactl
+  7.7  46320 /System/Library/Frameworks/CoreSpotlight.framework/spotlightknowledged
+  7.4 373808 /Applications/Orca.app/Contents/MacOS/Orca

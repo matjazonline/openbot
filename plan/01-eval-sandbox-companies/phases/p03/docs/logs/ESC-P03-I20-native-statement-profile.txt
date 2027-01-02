@@ -1,0 +1,18 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+   dbid   | statements | calls | planning_ms | execution_ms 
+----------+------------+-------+-------------+--------------
+ 37116414 |        299 | 40255 |         0.0 |       3280.8
+(1 row)
+
+             category             | calls | execution_ms 
+----------------------------------+-------+--------------
+ remaining queries                | 29861 |       1550.1
+ frozen data and skill revisions  |   534 |        684.3
+ deletion statements              |     4 |        457.9
+ authority, locks and membership  |  4834 |        195.5
+ binding, schedule and readback   |  2458 |        194.0
+ measurement and census           |    24 |        119.4
+ transaction settings             |   883 |         66.1
+ active and draft agent revisions |  1657 |         13.7
+(8 rows)
+

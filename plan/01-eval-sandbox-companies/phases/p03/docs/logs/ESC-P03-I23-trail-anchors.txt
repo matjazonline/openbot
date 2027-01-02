@@ -1,0 +1,21 @@
+Conflict anchors in the unmodified stopped schema, compared by exact git blame line.
+5218e65e891b78accbf76a320b0f30a5228b238d 1020 1020 1
+	-- Eligibility is independent of whether the operator has entered and acquired a local principal.
+5218e65e891b78accbf76a320b0f30a5228b238d 1021 1021 1
+	CREATE FUNCTION public.sandbox_operator_allowed(checked_user uuid, checked_company uuid)
+5218e65e891b78accbf76a320b0f30a5228b238d 18950 18950 1
+	    SELECT CASE WHEN public.company_is_production(company) THEN
+5218e65e891b78accbf76a320b0f30a5228b238d 25518 25518 1
+	ALTER TABLE public.companies ADD CONSTRAINT companies_production_source_fk
+5218e65e891b78accbf76a320b0f30a5228b238d 25543 25543 1
+	CREATE FUNCTION public.guard_sandbox_company_identity() RETURNS trigger LANGUAGE plpgsql AS $$
+5218e65e891b78accbf76a320b0f30a5228b238d 25627 25627 1
+	    address public.citext GENERATED ALWAYS AS ('standin-' || principal_id::text || '@sandbox.invalid') STORED,
+5218e65e891b78accbf76a320b0f30a5228b238d 25719 25719 1
+	    ADD COLUMN sandbox_standin boolean NOT NULL DEFAULT false,
+5218e65e891b78accbf76a320b0f30a5228b238d 25733 25733 1
+	-- Content levels follow the company at the persistence boundary, even for worker writes.
+
+Selected output from the rebuilt graph.
+✓ wiring: 50734 nodes (32770 function, 5124 struct, 3156 module, 3038 file, 2411 constant, 2090 method, 1248 enum, 328 type, 294 class, 275 interface), 81443 edges, 3038 cards [javascript, python, rust, typescript]
+  parsed: 0 of 3038 files (3038 replayed from cache)

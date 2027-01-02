@@ -1,0 +1,34 @@
+
+> openbots@1.0.0 check:css
+> bash scripts/check-css.sh
+
+≈ tailwindcss v4.1.12
+
+(node:16199) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+/*! 🌼 daisyUI 5.0.50 */
+Done in 490ms
+
+> openbots@1.0.0 test:run-counts
+> node --test scripts/tests/run-counts.mjs
+
+✔ channel: snapshot before pane, OOB list, competing reads, reconnect and navigation (1694.039458ms)
+✔ channel: pane before first snapshot stays uninitialized and then hydrates (410.260583ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2434.180208
+......
+----------------------------------------------------------------------
+Ran 6 tests in 0.048s
+
+OK
+......................
+----------------------------------------------------------------------
+Ran 22 tests in 0.029s
+
+OK

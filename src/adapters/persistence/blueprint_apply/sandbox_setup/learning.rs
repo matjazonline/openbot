@@ -12,7 +12,10 @@ use crate::{
         workflow::provisioning::ProvisioningDeployment,
     },
     app_error::AppResult,
-    application::{ports::sandbox_setup::CloneManifest, workflow::WorkflowActor},
+    application::{
+        ports::{department::DepartmentScope, sandbox_setup::CloneManifest},
+        workflow::{RelatedAssociation, RelatedChannelId},
+    },
     domain::workflow::CompanyId,
     entities::{
         department::DepartmentId, learning::LearningMode, transport::PrincipalId,
@@ -102,12 +105,12 @@ pub(super) async fn install(
     tx: &mut Transaction<'_, Postgres>,
     templates: &ProvisioningDeployment,
     proof: &BindingSetupAuthority,
-    company: CompanyId,
-    actor: WorkflowActor,
+    scope: DepartmentScope,
     department: DepartmentId,
     pass: ManagedPass,
     manifest: &mut CloneManifest,
 ) -> AppResult<()> {
+    let DepartmentScope { company, actor } = scope;
     let standin = pass.seat.and_then(|source| {
         manifest
             .standins
@@ -143,6 +146,22 @@ pub(super) async fn install(
         ));
         return Ok(());
     };
+    if !super::eligible_seat_on(
+        tx,
+        company,
+        standin.local_principal,
+        RelatedAssociation::Channel(RelatedChannelId::new(desk)),
+    )
+    .await?
+    {
+        manifest.omissions.push(document::loss(
+            &pass.desk,
+            "No eligible mapped learning seat",
+            true,
+            1,
+        ));
+        return Ok(());
+    }
     let workflow = install_setup_pass_on(
         tx,
         templates,

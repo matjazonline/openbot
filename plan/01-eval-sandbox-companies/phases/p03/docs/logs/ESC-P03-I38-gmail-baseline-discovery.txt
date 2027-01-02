@@ -1,0 +1,5 @@
+target/debug/deps/open_bots-88e963ee157f2b28: OK
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::gmail_mcp_reply_g02_rerun_disabled_for_optional_approval: test
+
+1 test, 0 benchmarks

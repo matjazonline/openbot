@@ -1,5 +1,7 @@
 #[path = "responder_tests.rs"]
 mod responder_tests;
+#[path = "skill_history_tests.rs"]
+mod skill_history_tests;
 #[path = "workflow_tool_tests.rs"]
 mod workflow_tool_tests;
 
@@ -10,6 +12,7 @@ use crate::adapters::persistence::{
 };
 use crate::application::workflow::IdempotencyKey;
 use sqlx::PgPool;
+use std::time::Duration;
 
 struct Source {
     service: PostgresSandboxSetup,
@@ -52,7 +55,7 @@ impl Source {
             source: self.company,
             root: self.root,
             actor: self.actor,
-            key: IdempotencyKey::parse(key.to_owned()).unwrap(),
+            key: IdempotencyKey::parse(key).unwrap(),
             label: "Evaluation candidate".to_owned(),
             ttl: chrono::Duration::minutes(10),
             knowledge: Vec::new(),
@@ -148,7 +151,15 @@ async fn sandbox_snapshot_instantiate_source_owned_replay_has_distinct_physical_
         label: "Attempt".to_owned(),
         ttl: chrono::Duration::minutes(5),
     };
-    let attempt = source.service.instantiate(command()).await.unwrap();
+    let (left, right) = tokio::join!(
+        source.service.instantiate(command()),
+        source.service.instantiate(command())
+    );
+    let left = left.unwrap();
+    let right = right.unwrap();
+    assert_ne!(left.replayed, right.replayed);
+    assert_eq!(left.company, right.company);
+    let attempt = if left.replayed { right } else { left };
     assert_ne!(attempt.company, clone.company);
     assert_eq!(attempt.base_blueprint_digest, clone.base_blueprint_digest);
     let replay = source.service.instantiate(command()).await.unwrap();
@@ -205,8 +216,450 @@ async fn sandbox_snapshot_instantiate_source_owned_replay_has_distinct_physical_
     assert!(!interactive);
 }
 
+fn simple_attempt(source: &Source, digest: &str, eval_run: Uuid) -> InstantiateAttemptSetup {
+    InstantiateAttemptSetup {
+        source: source.company,
+        actor: source.actor,
+        eval_run,
+        snapshot_digest: digest.into(),
+        label: "Quota contender".into(),
+        ttl: chrono::Duration::minutes(10),
+    }
+}
+
+#[tokio::test]
+async fn sandbox_snapshot_instantiate_expired_queue_wait_can_retry_the_same_key() {
+    let Some(pool) = test_pool().await else {
+        return;
+    };
+    let source = Source::create(&pool).await;
+    let clone = source
+        .service
+        .clone_setup(source.command("expired-attempt-queue"))
+        .await
+        .unwrap();
+    let digest = source
+        .service
+        .freeze(FreezeSandboxSetup {
+            source: source.company,
+            sandbox: clone.company,
+            actor: source.actor,
+        })
+        .await
+        .unwrap();
+    let permits = source.service.admission.acquire_many(2).await.unwrap();
+    let run = Uuid::new_v4();
+    let started = Arc::new(std::sync::OnceLock::new());
+    let command = || simple_attempt(&source, &digest, run);
+    let result = ATTEMPT_WRITE_START
+        .scope(Some(started.clone()), source.service.instantiate(command()))
+        .await;
+    assert!(matches!(result, Err(AppError::Conflict(reason)) if reason.contains("busy")));
+    assert!(started.get().is_none());
+    let staged: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sandbox_companies WHERE locked_by_eval_run_id=$1)
+              OR EXISTS(SELECT 1 FROM sandbox_setup_installs WHERE eval_run_id=$1)",
+    )
+    .bind(run)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(!staged);
+    drop(permits);
+    let result = source.service.instantiate(command()).await.unwrap();
+    assert!(!result.replayed);
+}
+
+async fn simple_snapshot(source: &Source) -> String {
+    let sandbox = source
+        .service
+        .clone_setup(source.command("quota-fixture"))
+        .await
+        .unwrap()
+        .company;
+    source
+        .service
+        .freeze(FreezeSandboxSetup {
+            source: source.company,
+            sandbox,
+            actor: source.actor,
+        })
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn sandbox_snapshot_instantiates_distinct_attempts_with_private_concurrent_staging() {
+    Box::pin(verify_concurrent_attempt_staging()).await;
+}
+
+async fn verify_concurrent_attempt_staging() {
+    let Some(database) = crate::adapters::persistence::test_support::own_database().await else {
+        return;
+    };
+    let pool = &database.pool;
+    let source = Source::create(pool).await;
+    let digest = simple_snapshot(&source).await;
+    let mut held = pool.begin().await.unwrap();
+    let blocker = sqlx::query_scalar::<_, i32>("SELECT pg_backend_pid()")
+        .fetch_one(&mut *held)
+        .await
+        .unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('openbot sandbox creation',0))")
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let [first, second] = [Uuid::new_v4(), Uuid::new_v4()].map(|eval| {
+        let service = source.service.clone();
+        let command = simple_attempt(&source, &digest, eval);
+        tokio::spawn(async move { service.instantiate(command).await })
+    });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let count: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()
+                    AND $1 = ANY(pg_blocking_pids(pid))",
+            )
+            .bind(blocker)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            if count == 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("two distinct private attempts reached the real late quota gate together");
+    let visible: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sandbox_companies WHERE source_company_id=$1 AND kind='eval_attempt')
+          OR EXISTS(SELECT 1 FROM sandbox_setup_installs WHERE source_company_id=$1 AND kind='eval_attempt')",
+    ).bind(source.company.as_uuid()).fetch_one(pool).await.unwrap();
+    assert!(!visible);
+    held.rollback().await.unwrap();
+    let (first, second) = tokio::join!(first, second);
+    let first = first.unwrap().unwrap();
+    let second = second.unwrap().unwrap();
+    assert_ne!(first.company, second.company);
+    let published: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sandbox_setup_installs AS install JOIN sandbox_companies AS attempt
+           ON attempt.company_id=install.company_id AND attempt.source_company_id=install.source_company_id
+          WHERE install.source_company_id=$1 AND install.kind='eval_attempt' AND attempt.status='ready'",
+    ).bind(source.company.as_uuid()).fetch_one(pool).await.unwrap();
+    assert_eq!(published, 2);
+}
+
+#[tokio::test]
+async fn sandbox_auth_staged_attempt_nowait_preserves_an_ordinary_source_writer() {
+    Box::pin(verify_attempt_source_upgrade_refusal()).await;
+}
+
+async fn verify_attempt_source_upgrade_refusal() {
+    let Some(database) = crate::adapters::persistence::test_support::own_database().await else {
+        return;
+    };
+    let pool = &database.pool;
+    let source = Source::create(pool).await;
+    let digest = simple_snapshot(&source).await;
+    let mut writer = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM companies WHERE id=$1 FOR NO KEY UPDATE")
+        .bind(source.company.as_uuid())
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    let eval = Uuid::new_v4();
+    let error = tokio::time::timeout(
+        Duration::from_secs(5),
+        source
+            .service
+            .instantiate(simple_attempt(&source, &digest, eval)),
+    )
+    .await
+    .expect("NOWAIT returns while the ordinary source writer is still holding its lock")
+    .unwrap_err();
+    assert!(
+        matches!(error, AppError::Conflict(ref detail) if detail.contains("production company is busy")),
+        "{error}"
+    );
+    let visible: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sandbox_companies WHERE source_company_id=$1 AND kind='eval_attempt')
+          OR EXISTS(SELECT 1 FROM sandbox_setup_installs WHERE source_company_id=$1 AND eval_run_id=$2)",
+    ).bind(source.company.as_uuid()).bind(eval).fetch_one(pool).await.unwrap();
+    assert!(!visible);
+    writer.rollback().await.unwrap();
+    let installed = source
+        .service
+        .instantiate(simple_attempt(&source, &digest, eval))
+        .await
+        .unwrap();
+    assert!(!installed.replayed);
+}
+
+#[tokio::test]
+async fn sandbox_quota_frozen_attempt_and_ordinary_creator_compete_for_eighth_slot() {
+    Box::pin(verify_staged_quota(false)).await;
+}
+
+#[tokio::test]
+async fn sandbox_quota_frozen_attempt_and_ordinary_creator_compete_for_global_slot() {
+    Box::pin(verify_staged_quota(true)).await;
+}
+
+async fn verify_staged_quota(global: bool) {
+    use crate::adapters::persistence::test_support::own_database;
+    use crate::application::ports::sandbox::{GLOBAL_SANDBOX_LIMIT, SandboxPersistence};
+    use crate::application::use_cases::company::CompanyPersistence;
+
+    let Some(database) = own_database().await else {
+        return;
+    };
+    let pool = &database.pool;
+    let source = Source::create(pool).await;
+    let digest = simple_snapshot(&source).await;
+    let persistence = &source.service.blueprint.persistence;
+    let create = |source: &Source| CreateSandbox {
+        source: source.company,
+        creator: source.actor.user_id(),
+        kind: SandboxKind::Attempt,
+        label: "Ordinary quota claimant".into(),
+        ttl: chrono::Duration::minutes(10),
+        ceiling: AccessLevel::PUBLIC,
+    };
+    let source_slots = SandboxKind::Attempt.per_source_limit();
+    let ordinary;
+    let challenger = if global {
+        // The authorized interactive clone already occupies one committed deployment row.
+        let mut remaining = GLOBAL_SANDBOX_LIMIT - 2;
+        while remaining > 0 {
+            let filler = Source::create(pool).await;
+            let count = remaining.min(source_slots);
+            for _ in 0..count {
+                persistence.create_sandbox(&create(&filler)).await.unwrap();
+            }
+            remaining -= count;
+        }
+        ordinary = Source::create(pool).await;
+        &ordinary
+    } else {
+        for _ in 0..source_slots - 1 {
+            persistence.create_sandbox(&create(&source)).await.unwrap();
+        }
+        &source
+    };
+    let mut held = pool.begin().await.unwrap();
+    let blocker = sqlx::query_scalar::<_, i32>("SELECT pg_backend_pid()")
+        .fetch_one(&mut *held)
+        .await
+        .unwrap();
+    let (competing, _) = company::sandbox::create_sandbox_on(&mut held, &create(challenger))
+        .await
+        .unwrap();
+    let eval = Uuid::new_v4();
+    let (service, command) = (
+        source.service.clone(),
+        simple_attempt(&source, &digest, eval),
+    );
+    let attempt = tokio::spawn(async move { service.instantiate(command).await });
+    wait_for_attempt_blocked_by(pool, blocker).await;
+    held.commit().await.unwrap();
+    let error = attempt.await.unwrap().unwrap_err();
+    let expected = if global { "deployment" } else { "company" };
+    assert!(
+        matches!(error, AppError::Conflict(ref detail) if detail.contains(expected)),
+        "{error}"
+    );
+    let leaked: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM companies WHERE source_company_id=$1 AND name=$2)
+             OR EXISTS(SELECT 1 FROM sandbox_setup_installs WHERE source_company_id=$1 AND eval_run_id=$3)",
+    ).bind(source.company.as_uuid()).bind("Quota contender").bind(eval).fetch_one(pool).await.unwrap();
+    assert!(!leaked);
+    let count: i64 = if global {
+        sqlx::query_scalar("SELECT count(*) FROM sandbox_companies")
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    } else {
+        sqlx::query_scalar("SELECT count(*) FROM sandbox_companies WHERE source_company_id=$1 AND kind='eval_attempt'")
+            .bind(source.company.as_uuid()).fetch_one(pool).await.unwrap()
+    };
+    assert_eq!(
+        count,
+        if global {
+            GLOBAL_SANDBOX_LIMIT
+        } else {
+            source_slots
+        }
+    );
+    persistence.delete(competing.id).await.unwrap();
+    let retry = source
+        .service
+        .instantiate(simple_attempt(&source, &digest, eval))
+        .await
+        .unwrap();
+    assert!(!retry.replayed);
+}
+
+async fn wait_for_attempt_blocked_by(pool: &PgPool, blocker: i32) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                    AND $1 = ANY(pg_blocking_pids(pid)))",
+            )
+            .bind(blocker)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            if waiting {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the private attempt reached the controlled global quota gate");
+}
+
+#[tokio::test]
+async fn sandbox_auth_staged_frozen_attempt_rechecks_source_access_before_publication() {
+    Box::pin(verify_staged_source_demotion()).await;
+}
+
+async fn verify_staged_source_demotion() {
+    use crate::adapters::persistence::test_support::{insert_root_member, own_database};
+    use crate::application::use_cases::company_invite::CompanyInviteUseCases;
+    use crate::entities::company_member::CompanyAccessRole;
+    use std::sync::Arc;
+
+    let Some(database) = own_database().await else {
+        return;
+    };
+    let pool = &database.pool;
+    let source = Source::create(pool).await;
+    let digest = simple_snapshot(&source).await;
+    let admin = Uuid::new_v4();
+    let name = format!("staged-source-admin-{}", admin.simple());
+    sqlx::query("INSERT INTO users (id,username,email,email_verified_at) VALUES($1,$2,$3,now())")
+        .bind(admin)
+        .bind(&name)
+        .bind(format!("{name}@example.test"))
+        .execute(pool)
+        .await
+        .unwrap();
+    insert_root_member(
+        pool,
+        source.company,
+        admin,
+        CompanyAccessRole::Admin,
+        AccessLevel::MAX,
+    )
+    .await;
+    let mut held = pool.begin().await.unwrap();
+    let blocker = sqlx::query_scalar::<_, i32>("SELECT pg_backend_pid()")
+        .fetch_one(&mut *held)
+        .await
+        .unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('openbot sandbox creation',0))")
+        .execute(&mut *held)
+        .await
+        .unwrap();
+
+    let eval = Uuid::new_v4();
+    let mut command = simple_attempt(&source, &digest, eval);
+    command.actor = WorkflowActor::authenticated(admin).unwrap();
+    let service = source.service.clone();
+    let attempt = tokio::spawn(async move { service.instantiate(command).await });
+    wait_for_attempt_blocked_by(pool, blocker).await;
+    let p = Arc::new(source.service.blueprint.persistence.clone());
+    let team = CompanyInviteUseCases::new(p.clone(), p);
+    team.update_company_team_member_role(
+        source.actor.user_id(),
+        source.company.as_uuid(),
+        admin,
+        CompanyAccessRole::Member,
+    )
+    .await
+    .unwrap();
+    held.rollback().await.unwrap();
+    assert!(matches!(attempt.await.unwrap(), Err(AppError::NotFound(_))));
+    let leaked: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM companies WHERE source_company_id=$1 AND kind='eval_attempt')
+          OR EXISTS(SELECT 1 FROM sandbox_setup_installs WHERE source_company_id=$1 AND eval_run_id=$2)",
+    ).bind(source.company.as_uuid()).bind(eval).fetch_one(pool).await.unwrap();
+    assert!(!leaked);
+    assert!(
+        !source
+            .service
+            .instantiate(simple_attempt(&source, &digest, eval))
+            .await
+            .unwrap()
+            .replayed
+    );
+}
+
+#[tokio::test]
+async fn sandbox_quota_frozen_attempt_refuses_when_staging_slots_are_full() {
+    Box::pin(verify_staging_slots()).await;
+}
+
+async fn verify_staging_slots() {
+    let Some(database) = crate::adapters::persistence::test_support::own_database().await else {
+        return;
+    };
+    let pool = &database.pool;
+    let source = Source::create(pool).await;
+    let digest = simple_snapshot(&source).await;
+    for (namespace, limit) in [
+        (
+            format!("openbot attempt stage source {}", source.company.as_uuid()),
+            SandboxKind::Attempt.per_source_limit(),
+        ),
+        (
+            "openbot attempt stage deployment".into(),
+            crate::application::ports::sandbox::GLOBAL_SANDBOX_LIMIT,
+        ),
+    ] {
+        let mut held = pool.begin().await.unwrap();
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended($2 || ':' || slot::text,0))
+                       FROM generate_series(1::bigint,$1) AS slot",
+        )
+        .bind(limit)
+        .bind(namespace)
+        .execute(&mut *held)
+        .await
+        .unwrap();
+        let eval = Uuid::new_v4();
+        let result = source
+            .service
+            .instantiate(simple_attempt(&source, &digest, eval))
+            .await;
+        assert!(
+            matches!(result, Err(AppError::Conflict(detail)) if detail.contains("setup is at capacity"))
+        );
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM sandbox_setup_installs WHERE eval_run_id=$1)",
+        )
+        .bind(eval)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        assert!(!exists);
+        held.rollback().await.unwrap();
+        let installed = source
+            .service
+            .instantiate(simple_attempt(&source, &digest, eval))
+            .await
+            .unwrap();
+        assert!(!installed.replayed);
+    }
+}
+
 #[tokio::test]
 async fn sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance() {
+    use crate::application::{use_cases::mcp::McpPersistence, workflow::http::HttpConnections};
+
     let Some(pool) = test_pool().await else {
         return;
     };
@@ -345,6 +798,41 @@ async fn sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance() {
     .await
     .unwrap();
     assert_eq!(remaining, [clone.company.as_uuid(); 3]);
+    let p = &source.service.blueprint.persistence;
+    for (tenant, expected_readonly) in [(clone.company, true), (source.company, false)] {
+        let (http_id,http_revision,mcp_id,mcp_revision,unit): (Uuid,i64,Uuid,i64,Uuid) = sqlx::query_as(
+            "SELECT http.id,http.revision,mcp.id,mcp.revision,unit.id
+               FROM workflow_http_connections AS http
+               JOIN company_mcp_connections AS mcp ON mcp.company_id=http.company_id
+               JOIN departments AS unit ON (unit.company_id,unit.id)=(http.company_id,http.unit_id)
+              WHERE http.company_id=$1 AND http.slug='safe-http' AND mcp.slug='catalog' AND unit.is_root",
+        ).bind(tenant.as_uuid()).fetch_one(&pool).await.unwrap();
+        let http_change = p
+            .set_http_enabled(tenant, source.actor, http_id, http_revision, false)
+            .await;
+        let mcp_change = p
+            .delete_mcp_connection(tenant.as_uuid(), unit, mcp_id, mcp_revision)
+            .await;
+        if expected_readonly {
+            assert!(matches!(http_change, Err(AppError::CloneOnlySetup)));
+            assert!(matches!(mcp_change, Err(AppError::CloneOnlySetup)));
+            let retained: (bool, bool) = sqlx::query_as(
+                "SELECT http.enabled,mcp.enabled FROM workflow_http_connections AS http
+                 JOIN company_mcp_connections AS mcp ON mcp.company_id=http.company_id
+                 WHERE http.company_id=$1 AND http.id=$2 AND mcp.id=$3 AND mcp.deleted_at IS NULL",
+            )
+            .bind(tenant.as_uuid())
+            .bind(http_id)
+            .bind(mcp_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(retained, (true, true));
+        } else {
+            assert!(!http_change.unwrap().enabled);
+            mcp_change.unwrap();
+        }
+    }
 }
 
 #[tokio::test]
@@ -387,6 +875,134 @@ async fn sandbox_clone_bounds_refuses_an_overwide_source_atomically() {
     .await
     .unwrap();
     assert_eq!(persisted, (0, 0));
+
+    let removed = sqlx::query("DELETE FROM departments WHERE company_id=$1 AND slug=$2")
+        .bind(source.company.as_uuid())
+        .bind(format!("unit-{}", count - 1))
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(removed.rows_affected(), 1);
+    let clone = source
+        .service
+        .clone_setup(source.command("over-limit"))
+        .await
+        .unwrap();
+    assert!(!clone.replayed);
+    let installed: i64 = sqlx::query_scalar("SELECT count(*) FROM departments WHERE company_id=$1")
+        .bind(clone.company.as_uuid())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(installed, count as i64);
+}
+
+fn empty_setup_document_for_bounds() -> document::SetupDocument {
+    use crate::application::blueprint::parse::{Encoding, parse};
+
+    let blueprint = parse(
+        b"format_version: 1\nunit:\n  slug: setup-bound\n",
+        Encoding::Yaml,
+    )
+    .unwrap();
+    document::SetupDocument {
+        format: document::VERSION,
+        source: CompanyId::new(Uuid::new_v4()),
+        ceiling: AccessLevel::PUBLIC.as_i16(),
+        base_blueprint_digest: canonical::document_digest(&blueprint).unwrap(),
+        blueprint,
+        people: Vec::new(),
+        stubs: Vec::new(),
+        agents: BTreeMap::new(),
+        learning: Vec::new(),
+        bindings: Vec::new(),
+        responders: Vec::new(),
+        workflow_graph: workflow_graph::Graph::default(),
+        inherited_losses: Vec::new(),
+        assets: BTreeMap::new(),
+    }
+}
+
+#[test]
+fn sandbox_clone_bounds_limits_encoded_extension_metadata() {
+    use crate::{
+        adapters::persistence::department::tests::blueprint_carried::schedulable,
+        application::blueprint::{document::ProcedureSpec, parse::MAX_DOCUMENT_BYTES},
+        domain::workflow::{VersionId, WorkflowId},
+    };
+
+    let mut setup = empty_setup_document_for_bounds();
+    let unit = setup.blueprint.unit.slug.clone();
+    for _ in 0..128 {
+        let workflow = Uuid::new_v4();
+        let mut source = schedulable(workflow, "Received.");
+        source.push('#');
+        setup
+            .workflow_graph
+            .versions
+            .push(workflow_graph::CapturedVersion {
+                pin: workflow_graph::Pin {
+                    workflow: WorkflowId::new(workflow),
+                    version: VersionId::new(Uuid::new_v4()),
+                },
+                unit: unit.clone(),
+                source: ProcedureSpec {
+                    id: workflow,
+                    title: "Acknowledge".into(),
+                    description: String::new(),
+                    source,
+                    operations: None,
+                },
+                children: Vec::new(),
+                agents: Vec::new(),
+                owner: None,
+                previous: None,
+                current: true,
+            });
+    }
+    let mut captured = document::Capture::new(setup, BTreeMap::new()).unwrap();
+    let remaining = document::MAX_SETUP_BYTES - captured.bytes().unwrap().len();
+    let versions = &mut captured.document.workflow_graph.versions;
+    let count = versions.len();
+    for (index, version) in versions.iter_mut().enumerate() {
+        let surplus = remaining / count + usize::from(index < remaining % count);
+        version
+            .source
+            .source
+            .extend(std::iter::repeat_n('x', surplus));
+        assert!(version.source.source.len() < MAX_DOCUMENT_BYTES);
+    }
+    assert_eq!(captured.bytes().unwrap().len(), document::MAX_SETUP_BYTES);
+    captured.document.workflow_graph.versions[0]
+        .source
+        .source
+        .push('x');
+    assert_eq!(
+        captured.bytes().unwrap_err().to_string(),
+        document::bound("clone setup metadata", document::MAX_SETUP_BYTES).to_string()
+    );
+}
+
+#[test]
+fn sandbox_clone_bounds_limits_encoded_snapshot_assets() {
+    let mut asset = vec![b' '; document::MAX_ASSET_BYTES + 1];
+    asset[..2].copy_from_slice(b"[]");
+    asset.truncate(document::MAX_ASSET_BYTES);
+    let mut captured = document::Capture::new(
+        empty_setup_document_for_bounds(),
+        BTreeMap::from([("skills".to_owned(), asset)]),
+    )
+    .expect("an encoded snapshot asset exactly at the byte limit fits");
+    let asset = captured.assets.get_mut("skills").unwrap();
+    asset.push(b' ');
+    captured
+        .document
+        .assets
+        .insert("skills".into(), document::asset_digest(asset));
+    assert_eq!(
+        captured.validate().unwrap_err().to_string(),
+        document::bound("snapshot asset bytes", document::MAX_ASSET_BYTES).to_string()
+    );
 }
 
 #[test]
@@ -525,7 +1141,7 @@ mod reference_cost {
             Arc::new(persistence),
             Arc::new(source.service.blueprint.clone()),
             SpamScanning::Available,
-            provisioning_templates().blueprint(),
+            source.service.blueprint.templates.blueprint(),
         )
     }
 
@@ -679,6 +1295,22 @@ mod reference_cost {
             .await
             .unwrap();
         assert_census(pool, clone.company).await;
+        for (kind, expected) in [("binding", 16), ("schedule", 8)] {
+            let count = clone
+                .manifest
+                .objects
+                .iter()
+                .filter(|entry| {
+                    entry.kind == kind
+                        && entry.class
+                            == crate::application::ports::sandbox_setup::SetupClass::Promotable
+                })
+                .count();
+            assert_eq!(
+                count, expected,
+                "reference {kind} entries match installed objects"
+            );
+        }
         verify_unchanged_source(pool, &source, clone.company).await;
         let digest = source
             .service
@@ -810,7 +1442,36 @@ mod reference_cost {
         Ok(())
     }
 
+    async fn assert_no_tenant_rows(pool: &PgPool, company: CompanyId) {
+        let scan: String = sqlx::query_scalar(
+            "SELECT string_agg(
+                    format('SELECT %L::text WHERE EXISTS (SELECT 1 FROM %I.%I WHERE company_id=$1)',
+                           relation.relname, namespace.nspname, relation.relname),
+                    ' UNION ALL ' ORDER BY relation.relname)
+               FROM pg_class AS relation
+               JOIN pg_namespace AS namespace ON namespace.oid=relation.relnamespace
+               JOIN pg_attribute AS column_info ON column_info.attrelid=relation.oid
+              WHERE namespace.nspname='public' AND relation.relkind IN ('r','p')
+                AND column_info.attname='company_id' AND column_info.atttypid='uuid'::regtype
+                AND NOT column_info.attisdropped",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        assert!(!scan.is_empty());
+        let remaining: Vec<String> = sqlx::query_scalar(&scan)
+            .bind(company.as_uuid())
+            .fetch_all(pool)
+            .await
+            .unwrap();
+        assert!(
+            remaining.is_empty(),
+            "company-owned rows remain in {remaining:?}"
+        );
+    }
+
     async fn sample(pool: &PgPool, source: &Source, digest: &str) -> Option<super::cost::Pair> {
+        let invocation = Instant::now();
         let result = async {
             let input = command(source, digest);
             let start = Instant::now();
@@ -829,7 +1490,10 @@ mod reference_cost {
         match result {
             Ok(timing) => Some(timing),
             Err(error) => {
-                eprintln!("reference attempt pair failed: {error}");
+                eprintln!(
+                    "reference attempt pair failed after {:?}: {error}",
+                    invocation.elapsed()
+                );
                 None
             }
         }
@@ -871,17 +1535,19 @@ mod reference_cost {
         for index in 1..=3 {
             let input = command(&source, &digest);
             let before = statements(&pool).await;
+            let start = Instant::now();
             let (attempt, rows) = Box::pin(super::cost::measured_rows(
                 source.service.instantiate(input),
             ))
             .await;
+            let elapsed = start.elapsed();
             let after = statements(&pool).await;
             let attempt = attempt.unwrap();
             assert_eq!(before.1, after.1, "query statistics deallocated entries");
             let statements = after.0 - before.0;
             let row_writes = rows.inserted + rows.updated + rows.deleted;
             eprintln!(
-                "reference install {index}: {rows:?}, {row_writes} row writes, {statements} top-level application statements"
+                "reference install {index}: {rows:?}, {row_writes} row writes, {statements} top-level application statements, {elapsed:?} invocation to commit with suite hold"
             );
             assert!(rows.inserted >= 1 && rows.updated >= 1 && statements >= 1);
             assert!(
@@ -895,10 +1561,11 @@ mod reference_cost {
             assert_census(&pool, attempt.company).await;
             delete_attempt(&source, attempt.company).await.unwrap();
             verify_absent(&pool, attempt.company).await.unwrap();
+            assert_no_tenant_rows(&pool, attempt.company).await;
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
     #[ignore = "dedicated quiet PostgreSQL CI-class timing run"]
     async fn sandbox_instantiate_cost_reference_timing() {
         let pool = test_pool().await.expect("a private reference database");
@@ -909,16 +1576,37 @@ mod reference_cost {
             .templates
             .clone()
             .with_hold(crate::adapters::persistence::blueprint_apply::HoldLimits::PRODUCTION);
+        assert!(pool.options().get_max_connections() >= 8);
+        let workers = futures::future::try_join_all((0..8).map(|_| pool.acquire()))
+            .await
+            .expect("warm eight independent PostgreSQL connections");
+        assert_eq!(workers.len(), 8);
+        drop(workers);
         let warm = Box::pin(sample(&pool, &source, &digest)).await;
         eprintln!("discarded warmup: {warm:?}");
         let mut solo = Vec::new();
         for _ in 0..32 {
             solo.push(Box::pin(sample(&pool, &source, &digest)).await);
         }
+        // `serve_runtime` runs independent requests on a multithreaded runtime. Spawn each
+        // request so its client-side SQL and planning work can progress on separate workers.
+        let source = Arc::new(source);
         let mut parallel = Vec::new();
         for _ in 0..4 {
-            let wave = (0..8).map(|_| Box::pin(sample(&pool, &source, &digest)));
-            parallel.extend(futures::future::join_all(wave).await);
+            let start = Arc::new(tokio::sync::Barrier::new(8));
+            let wave = (0..8).map(|_| {
+                let (pool, source, digest) = (pool.clone(), source.clone(), digest.clone());
+                let start = start.clone();
+                tokio::spawn(async move {
+                    start.wait().await;
+                    Box::pin(sample(&pool, &source, &digest)).await
+                })
+            });
+            parallel.extend(
+                futures::future::try_join_all(wave)
+                    .await
+                    .expect("reference workers completed"),
+            );
         }
         for (label, pairs) in [("solo", &solo), ("eight concurrent", &parallel)] {
             let failed = pairs.iter().filter(|sample| sample.is_none()).count();
@@ -1227,7 +1915,7 @@ async fn verify_installed_final_reply_policy() {
         decisions::{DecisionCommandKey, DecisionDisposition, DecisionId},
         sandbox_control::{
             EvalAttemptControl, SandboxController, SandboxDecision, SandboxDecisionStore,
-            SandboxInject, inject,
+            SandboxInject,
         },
     };
     use crate::domain::workflow::WorkflowBindingId;
@@ -1448,7 +2136,7 @@ async fn verify_installed_final_reply_policy() {
                 Some(capability) => SandboxController::Attempt(capability),
                 None => SandboxController::Operator(source.actor),
             };
-            let input = inject(&persistence, &threads, controller(), SandboxInject {
+            let input = threads.inject_sandbox(&persistence, controller(), SandboxInject {
                 company, target: AddressTarget::Desk(target), author, target_thread_id: None, reply_to: None,
                 subject: Some("Review fixture".to_owned()), body: "Answer in the sandbox".to_owned(),
                 content_level:AccessLevel::PUBLIC, mentions: Vec::new(),
@@ -1582,13 +2270,15 @@ async fn verify_installed_hosted_agent_call() {
         department::tests::blueprint_carried::{indented, schedulable},
         test_support::{insert_root_member, own_database, thread_use_cases},
     };
-    use crate::application::services::test_support::{SCRIPTED_MODEL, SCRIPTED_PROVIDER};
+    use crate::application::services::test_support::{
+        SCRIPTED_MODEL, SCRIPTED_PROVIDER, register_scripted_agent_base_url, scripted_llm,
+    };
     use crate::application::workflow::{
         channel_reply::{ChannelReplies, ConfigureChannelReply, ConfigureResponder},
         message_admission::{MessageAdmissions, MessageIntentWorkerId},
         sandbox_control::{
             EvalAttemptControl, SandboxController, SandboxFixtureScope, SandboxFixtureStore,
-            SandboxInject, inject,
+            SandboxInject,
         },
         triggers::MessageTriggerInput,
     };
@@ -1604,6 +2294,7 @@ async fn verify_installed_hosted_agent_call() {
     let pool = &database.pool;
     let source = Source::create(pool).await;
     let p = source.service.blueprint.persistence.clone();
+    let original_skill = skill_history_tests::source_v1(&p, &source).await;
     let mut seats = Vec::new();
     for _ in 0..3 {
         let user = Uuid::new_v4();
@@ -1659,9 +2350,10 @@ async fn verify_installed_hosted_agent_call() {
     let caller_source = indented(&serde_json::to_string_pretty(&caller).unwrap(), 8);
     let response_source = indented(&schedulable(responder_workflow, "An answer."), 8);
     let blueprint = format!(
-        "format_version: 1\nunit:\n  slug: {root}\n  agents:\n    - slug: attempt-caller\n      name: Attempt caller\n      model: {{provider: {SCRIPTED_PROVIDER}, model: {SCRIPTED_MODEL}}}\n      tools: [{{builtin: channel.call}}]\n  procedures:\n    - id: {caller_workflow}\n      title: Call a local desk\n      source: |\n{caller_source}    - id: {responder_workflow}\n      title: Return a local result\n      source: |\n{response_source}  desks:\n    - slug: local-caller\n      name: Caller\n      access: public\n      bindings:\n        - procedure: {{id: {caller_workflow}}}\n          run_as: {caller_slug}\n    - slug: local-responder\n      name: Responder\n      access: public\n      bindings:\n        - procedure: {{id: {responder_workflow}}}\n          run_as: {responder_slug}\n  rooms: [{{slug: caller-authors, name: Authors, roster: [{author_slug}]}}]\n"
+        "format_version: 1\nunit:\n  slug: {root}\n  agents:\n    - slug: attempt-caller\n      name: Attempt caller\n      model: {{provider: {SCRIPTED_PROVIDER}, model: {SCRIPTED_MODEL}}}\n      tools: [{{builtin: channel.call}}]\n      skills: [call-playbook]\n    - slug: second-caller\n      name: Second caller\n      model: {{provider: {SCRIPTED_PROVIDER}, model: {SCRIPTED_MODEL}}}\n      skills: [call-playbook]\n  units: [{{slug: skill-child, name: Skill child}}]\n  procedures:\n    - id: {caller_workflow}\n      title: Call a local desk\n      source: |\n{caller_source}    - id: {responder_workflow}\n      title: Return a local result\n      source: |\n{response_source}  desks:\n    - slug: local-caller\n      name: Caller\n      access: public\n      bindings:\n        - procedure: {{id: {caller_workflow}}}\n          run_as: {caller_slug}\n    - slug: local-responder\n      name: Responder\n      access: public\n      bindings:\n        - procedure: {{id: {responder_workflow}}}\n          run_as: {responder_slug}\n  rooms: [{{slug: caller-authors, name: Authors, roster: [{author_slug}]}}]\n"
     );
     reference_cost::apply_document(&source, source.root, &blueprint, "real-call-source").await;
+    let current_skill = skill_history_tests::advance_source(&p, &source, &original_skill).await;
     let (destination, responder): (Uuid, Uuid) = sqlx::query_as(
         "SELECT binding.channel_id,binding.id FROM workflow_bindings AS binding
          JOIN addresses AS address ON (address.company_id,address.channel_id)=(binding.company_id,binding.channel_id)
@@ -1697,6 +2389,8 @@ async fn verify_installed_hosted_agent_call() {
         .clone_setup(source.command("real-call-candidate"))
         .await
         .unwrap();
+    let cloned_skill =
+        skill_history_tests::verify_install(pool, clone.company, &original_skill).await;
     let frozen = source
         .service
         .freeze(FreezeSandboxSetup {
@@ -1713,13 +2407,16 @@ async fn verify_installed_hosted_agent_call() {
             source: source.company,
             actor: source.actor,
             eval_run: eval,
-            snapshot_digest: frozen,
+            snapshot_digest: frozen.clone(),
             label: "Real installed call".to_owned(),
             ttl: chrono::Duration::minutes(10),
         })
         .await
         .unwrap();
     let company = attempt.company;
+    let attempt_skill = skill_history_tests::verify_install(pool, company, &original_skill).await;
+    assert_ne!(cloned_skill.skill_id, attempt_skill.skill_id);
+    assert_ne!(cloned_skill.revision_id, attempt_skill.revision_id);
     let mapped = |original| {
         attempt
             .manifest
@@ -1739,7 +2436,8 @@ async fn verify_installed_hosted_agent_call() {
                 (SELECT count(*) FROM agent_binding_grants WHERE company_id=revision.company_id AND agent_id=revision.agent_id AND revoked_at IS NULL)
          FROM agent_active_revisions AS active JOIN agent_revisions AS revision
            ON (revision.company_id,revision.agent_id,revision.id)=(active.company_id,active.agent_id,active.revision_id)
-         WHERE active.company_id=$1",
+         JOIN agents AS agent ON (agent.company_id,agent.id)=(active.company_id,active.agent_id)
+         WHERE active.company_id=$1 AND agent.slug='attempt-caller'",
     ).bind(company.as_uuid()).fetch_one(pool).await.unwrap();
     assert_eq!(
         native.2, 1,
@@ -1751,25 +2449,42 @@ async fn verify_installed_hosted_agent_call() {
     let origin = destinations[0].1;
     let destination = destinations[1].1;
     let capability = EvalAttemptControl::for_fixture(company, eval);
-    let input = inject(
-        &p,
-        &thread_use_cases(&p, "agents.test"),
-        SandboxController::Attempt(&capability),
-        SandboxInject {
-            company,
-            target: AddressTarget::Desk(origin),
-            author,
-            target_thread_id: None,
-            reply_to: None,
-            subject: Some("Attempt call".to_owned()),
-            body: "Ask the local desk".to_owned(),
-            content_level: AccessLevel::PUBLIC,
-            mentions: vec![],
-            key: IdempotencyKey::parse("actual-attempt-call").unwrap(),
-        },
-    )
-    .await
-    .unwrap();
+    assert_eq!(
+        captured_attempt_digest(&source, company, &capability)
+            .await
+            .unwrap(),
+        frozen,
+    );
+    let outbound = scripted_llm(Vec::new()).await;
+    register_scripted_agent_base_url(native.0, &outbound.base_url);
+    let message = || SandboxInject {
+        company,
+        target: AddressTarget::Desk(origin),
+        author,
+        target_thread_id: None,
+        reply_to: None,
+        subject: Some("Attempt call".to_owned()),
+        body: "Ask the local desk".to_owned(),
+        content_level: AccessLevel::PUBLIC,
+        mentions: vec![],
+        key: IdempotencyKey::parse("actual-attempt-call").unwrap(),
+    };
+    let threads = thread_use_cases(&p, "agents.test");
+    for invalid in [
+        EvalAttemptControl::for_fixture(company, Uuid::new_v4()),
+        EvalAttemptControl::for_fixture(clone.company, eval),
+    ] {
+        assert!(matches!(
+            threads
+                .inject_sandbox(&p, SandboxController::Attempt(&invalid), message())
+                .await,
+            Err(AppError::NotFound(_))
+        ));
+    }
+    let input = threads
+        .inject_sandbox(&p, SandboxController::Attempt(&capability), message())
+        .await
+        .unwrap();
     assert!(input.accepted);
     let engine = WorkflowEngine::for_tests(p.clone());
     let messages = MessageAdmissions::new(p.clone(), engine.services().service(), p.clone());
@@ -1851,6 +2566,80 @@ async fn verify_installed_hosted_agent_call() {
     .await
     .unwrap();
     assert_eq!(output, json!("The installed desk answered"));
+    let selected_at_runtime: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM run_dependency_manifests AS run
+            JOIN agent_manifest_revisions AS agent ON (agent.company_id,agent.manifest_id)=(run.company_id,run.manifest_id)
+            JOIN agent_revision_skills AS skill ON (skill.company_id,skill.agent_id,skill.revision_id)=(agent.company_id,agent.agent_id,agent.revision_id)
+            WHERE run.company_id=$1 AND run.run_id=$2 AND agent.agent_id=$3 AND agent.revision_id=$4
+              AND skill.skill_revision_id=$5)",
+    ).bind(company.as_uuid()).bind(run).bind(native.0).bind(native.1).bind(attempt_skill.revision_id)
+        .fetch_one(pool).await.unwrap();
+    assert!(selected_at_runtime);
+    assert_synthetic_model_calls(pool, company, run, execution, native.0, 2).await;
+    assert_eq!(outbound.finish().await.unwrap(), 0);
+    sqlx::query("UPDATE sandbox_companies SET expires_at=statement_timestamp()+interval '20 milliseconds' WHERE company_id=$1")
+        .bind(company.as_uuid()).execute(pool).await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        loop {
+            let expired: bool = sqlx::query_scalar(
+                "SELECT expires_at<=clock_timestamp() FROM sandbox_companies WHERE company_id=$1",
+            )
+            .bind(company.as_uuid())
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            if expired {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(matches!(
+        threads
+            .inject_sandbox(&p, SandboxController::Attempt(&capability), message())
+            .await,
+        Err(AppError::NotFound(_))
+    ));
+    let receipt_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM sandbox_control_receipts WHERE company_id=$1")
+            .bind(company.as_uuid())
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(receipt_count, 1);
+    skill_history_tests::verify_ready_head(&p, &source, clone.company, &cloned_skill).await;
+    skill_history_tests::verify_production_and_delete(
+        &p,
+        &source,
+        &original_skill,
+        &current_skill,
+        clone.company,
+        company,
+    )
+    .await;
+}
+
+async fn assert_synthetic_model_calls(
+    pool: &sqlx::PgPool,
+    company: CompanyId,
+    run: Uuid,
+    execution: Uuid,
+    agent: Uuid,
+    turns: usize,
+) {
+    let calls: Vec<(Option<Uuid>, bool, bool)> = sqlx::query_as(
+        "SELECT agent_id, synthetic, settled_at IS NOT NULL FROM model_usage_calls
+         WHERE company_id=$1 AND run_id=$2 AND execution_id=$3",
+    )
+    .bind(company.as_uuid())
+    .bind(run)
+    .bind(execution)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(calls, vec![(Some(agent), true, true); turns]);
 }
 
 #[tokio::test]
@@ -2251,9 +3040,7 @@ async fn verify_declared_memory_seeds() {
         application::{
             memory::MemoryDetail,
             ports::sandbox_setup::DeclareSandboxMemorySeed,
-            workflow::sandbox_control::{
-                EvalAttemptControl, SandboxController, SandboxInject, inject,
-            },
+            workflow::sandbox_control::{EvalAttemptControl, SandboxController, SandboxInject},
         },
         entities::{address::AddressTarget, company_member::CompanyAccessRole},
         use_cases::company_invite::{CompanyInvitePersistence, RemoveCompanyMember},
@@ -2415,25 +3202,25 @@ async fn verify_declared_memory_seeds() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    let noise = inject(
-        p,
-        &thread_use_cases(p, "agents.test"),
-        SandboxController::Operator(source.actor),
-        SandboxInject {
-            company: sandbox.company,
-            target: AddressTarget::Desk(desk),
-            author: standin,
-            target_thread_id: None,
-            reply_to: None,
-            subject: Some("Runtime noise".into()),
-            body: "Noise outside the frozen setup".into(),
-            content_level: AccessLevel::PUBLIC,
-            mentions: Vec::new(),
-            key: IdempotencyKey::parse("seed-source-runtime").unwrap(),
-        },
-    )
-    .await
-    .unwrap();
+    let noise = thread_use_cases(p, "agents.test")
+        .inject_sandbox(
+            p,
+            SandboxController::Operator(source.actor),
+            SandboxInject {
+                company: sandbox.company,
+                target: AddressTarget::Desk(desk),
+                author: standin,
+                target_thread_id: None,
+                reply_to: None,
+                subject: Some("Runtime noise".into()),
+                body: "Noise outside the frozen setup".into(),
+                content_level: AccessLevel::PUBLIC,
+                mentions: Vec::new(),
+                key: IdempotencyKey::parse("seed-source-runtime").unwrap(),
+            },
+        )
+        .await
+        .unwrap();
     assert!(noise.accepted);
     let freeze = || FreezeSandboxSetup {
         source: source.company,
@@ -2560,18 +3347,22 @@ async fn verify_restored_memory_seed_dispatch() {
             workflow::{
                 RelatedAssociation, RelatedChannelId,
                 activation::{ActivationRequest, WorkflowActivation, WorkflowJobId},
+                lease::{LeasePolicy, WorkflowWorkerId},
                 lifecycle::{
-                    BindingTarget, ConfigureBinding, DefinitionTarget, DraftContent, PublishDraft,
-                    SaveDraft, SetBindingActivity,
+                    BindingTarget, ConfigureBinding, DefinitionTarget, DraftContent,
+                    LifecycleError, PublishDraft, SaveDraft, SetBindingActivity,
                 },
+                polling::{PollCandidate, PollPolicy, PollWork},
                 sandbox_control::{
                     EvalAttemptControl, SandboxController, SandboxFixtureScope,
                     SandboxFixtureStore, SandboxScheduleFire,
                 },
+                worker::WorkflowWorker,
             },
         },
         domain::workflow::{
-            DraftRevision, ExecutionId, RunId, VersionId, WorkflowBindingId, WorkflowId,
+            BindingStateRevision, DraftRevision, ExecutionId, RunId, VersionId, WorkflowBindingId,
+            WorkflowId,
         },
         entities::{
             company_member::CompanyAccessRole,
@@ -2724,6 +3515,45 @@ async fn verify_restored_memory_seed_dispatch() {
         })
         .await
         .unwrap();
+    let parent = WorkflowId::new(Uuid::new_v4());
+    let mut parent_source: serde_json::Value = serde_json::from_str(
+        &crate::application::workflow::registry::example("workflow.call")
+            .unwrap()
+            .source,
+    )
+    .unwrap();
+    parent_source["workflow_id"] = json!(parent.as_uuid());
+    let entry = parent_source["entry"].as_str().unwrap().to_owned();
+    parent_source["steps"][&entry]["child_workflow_id"] = json!(workflow.as_uuid());
+    parent_source["steps"][&entry]["child_version_id"] = json!(version.as_uuid());
+    parent_source["steps"][&entry]["with"] = json!({"input":{"literal":{}}});
+    let parent_target = DefinitionTarget {
+        company: source.company,
+        actor: source.actor,
+        workflow: parent,
+    };
+    definitions
+        .save(SaveDraft {
+            target: parent_target,
+            expected: None,
+            content: DraftContent {
+                title: "Caller of pinned memory procedure".into(),
+                description: String::new(),
+                source: parent_source.to_string(),
+            },
+        })
+        .await
+        .unwrap();
+    definitions
+        .publish(PublishDraft {
+            target: parent_target,
+            expected: DraftRevision::new(1).unwrap(),
+            version: VersionId::new(Uuid::new_v4()),
+            key: IdempotencyKey::parse("production-pinned-memory-parent").unwrap(),
+            practice_moves: Vec::new(),
+        })
+        .await
+        .unwrap();
     let binding = WorkflowBindingId::new(Uuid::new_v4());
     let binding_target = BindingTarget {
         company: source.company,
@@ -2731,6 +3561,7 @@ async fn verify_restored_memory_seed_dispatch() {
         binding,
     };
     let bindings = services.bindings();
+    let escalation = serde_json::from_value(json!({"notify":"lead","hops":2})).unwrap();
     let configured = bindings
         .configure(ConfigureBinding {
             target: binding_target,
@@ -2741,7 +3572,7 @@ async fn verify_restored_memory_seed_dispatch() {
             resources: Default::default(),
             run_as: Some(seat),
             message_trigger: None,
-            escalation: None,
+            escalation: Some(escalation),
         })
         .await
         .unwrap();
@@ -2774,6 +3605,105 @@ async fn verify_restored_memory_seed_dispatch() {
         .clone_setup(source.command("seed-memory-candidate"))
         .await
         .unwrap();
+    use crate::application::ports::sandbox_setup::SetupClass;
+    let (definition_id, draft_revision, cloned_source, local_binding, binding_revision, published_version, local_desk, saved_escalation):
+        (Uuid,i64,String,Uuid,i64,Uuid,Uuid,serde_json::Value) = sqlx::query_as(
+        "SELECT definition.id,definition.revision,definition.source,binding.id,binding.state_revision,version.id,binding.channel_id,configuration.escalation
+           FROM sandbox_setup_workflows AS mapping
+           JOIN workflow_definitions AS definition ON (definition.company_id,definition.id)=(mapping.company_id,mapping.workflow_id)
+           JOIN sandbox_setup_workflow_versions AS installed ON (installed.company_id,installed.workflow_id)=(definition.company_id,definition.id)
+           JOIN workflow_versions AS version ON (version.company_id,version.id)=(installed.company_id,installed.version_id)
+           JOIN workflow_binding_revisions AS configuration ON (configuration.company_id,configuration.version_id)=(version.company_id,version.id)
+           JOIN workflow_bindings AS binding ON (binding.company_id,binding.id,binding.configuration_revision)=
+                (configuration.company_id,configuration.binding_id,configuration.revision)
+          WHERE mapping.company_id=$1 AND mapping.logical_workflow_id=$2 AND installed.logical_version_id=$3",
+    ).bind(clone.company.as_uuid()).bind(workflow.as_uuid()).bind(version.as_uuid()).fetch_one(pool).await.unwrap();
+    assert_eq!(saved_escalation, json!({"notify":"lead","hops":2}));
+    for (kind, logical_name) in [
+        ("procedure", definition_id.to_string()),
+        ("binding escalation", "seed-memory-desk".into()),
+    ] {
+        assert!(
+            clone.manifest.objects.iter().any(|entry| entry.kind == kind
+                && entry.class == SetupClass::CloneOnly
+                && entry.logical_name == logical_name),
+            "missing clone-only {kind}"
+        );
+    }
+    assert!(matches!(
+        definitions
+            .save(SaveDraft {
+                target: DefinitionTarget {
+                    company: clone.company,
+                    actor: source.actor,
+                    workflow: WorkflowId::new(definition_id)
+                },
+                expected: Some(DraftRevision::new(draft_revision.try_into().unwrap()).unwrap()),
+                content: DraftContent {
+                    title: "Edit protected procedure".into(),
+                    description: String::new(),
+                    source: cloned_source
+                },
+            })
+            .await,
+        Err(LifecycleError::Application(AppError::CloneOnlySetup))
+    ));
+    assert!(matches!(
+        bindings
+            .configure(ConfigureBinding {
+                target: BindingTarget {
+                    company: clone.company,
+                    actor: source.actor,
+                    binding: WorkflowBindingId::new(local_binding)
+                },
+                expected: Some(
+                    BindingStateRevision::new(binding_revision.try_into().unwrap()).unwrap(),
+                ),
+                association: RelatedAssociation::Channel(RelatedChannelId::new(local_desk)),
+                version: VersionId::new(published_version),
+                params: json!({}),
+                resources: Default::default(),
+                run_as: None,
+                message_trigger: None,
+                escalation: None,
+            })
+            .await,
+        Err(LifecycleError::Application(AppError::CloneOnlySetup))
+    ));
+    definitions
+        .save(SaveDraft {
+            target,
+            expected: DraftRevision::new(1),
+            content: DraftContent {
+                title: "Edit ordinary procedure".into(),
+                description: String::new(),
+                source: definition.to_string(),
+            },
+        })
+        .await
+        .unwrap();
+    let current = crate::adapters::persistence::workflow::provisioning::binding_state_on(
+        &mut pool.begin().await.unwrap(),
+        source.company,
+        binding,
+    )
+    .await
+    .unwrap();
+    let ordinary_binding = bindings
+        .configure(ConfigureBinding {
+            target: binding_target,
+            expected: Some(current.revision),
+            association: RelatedAssociation::Channel(RelatedChannelId::new(desk)),
+            version,
+            params: json!({}),
+            resources: Default::default(),
+            run_as: Some(seat),
+            message_trigger: None,
+            escalation: None,
+        })
+        .await
+        .unwrap();
+    assert!(ordinary_binding.configuration.escalation().is_none());
     let root = company::root_on(&mut pool.acquire().await.unwrap(), clone.company)
         .await
         .unwrap();
@@ -2895,29 +3825,40 @@ async fn verify_restored_memory_seed_dispatch() {
     p.attach_declared_memory_seed(controller(), scope, &key)
         .await
         .unwrap();
-    let stop = CancellationToken::new();
-    let workers = engine.spawn(&stop);
-    let state = tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            let state: String =
-                sqlx::query_scalar("SELECT state FROM workflow_runs WHERE company_id=$1 AND id=$2")
-                    .bind(company.as_uuid())
-                    .bind(run)
-                    .fetch_one(pool)
-                    .await
-                    .unwrap();
-            if matches!(state.as_str(), "succeeded" | "failed" | "cancelled") {
-                break state;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await;
-    stop.cancel();
-    for (_, worker) in workers {
-        worker.await.unwrap();
-    }
-    assert_eq!(state.unwrap(), "succeeded");
+    // Run this actual workflow job without starting unrelated production tenant provisioning.
+    let worker = WorkflowWorker {
+        port: &p,
+        handler: engine.handler(),
+        notices: None,
+        worker: WorkflowWorkerId(Uuid::new_v4()),
+        lease: LeasePolicy::new(Duration::from_secs(30)).unwrap(),
+        poll: PollPolicy::new(Duration::from_millis(50), 8).unwrap(),
+        active_jobs: None,
+        monitoring: None,
+    };
+    worker
+        .process(
+            PollCandidate {
+                work: PollWork::Job,
+                scope: ActivationRequest {
+                    company,
+                    run: scope.run,
+                    execution: scope.execution,
+                    job: WorkflowJobId(job),
+                },
+            },
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    let state: String =
+        sqlx::query_scalar("SELECT state FROM workflow_runs WHERE company_id=$1 AND id=$2")
+            .bind(company.as_uuid())
+            .bind(run)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(state, "succeeded");
     let captured: (serde_json::Value, String) = sqlx::query_as(
         "SELECT payload->'result',payload->>'outcome' FROM sandbox_intercepted_effects
          WHERE company_id=$1 AND source_execution_id=$2 AND kind='memory' AND operation='memory.load'",
@@ -2954,7 +3895,7 @@ mod installed_learning {
                     EvalAttemptControl, SandboxController, SandboxDecision, SandboxDecisionStore,
                     SandboxFixtureScope, SandboxFixtureStore, SandboxScheduleFire,
                 },
-                worker::WorkflowWorker,
+                worker::{WorkDisposition, WorkflowWorker},
             },
         },
         domain::workflow::{ExecutionId, RunId},
@@ -2995,7 +3936,13 @@ mod installed_learning {
         (user, principal, address)
     }
 
-    async fn configure_source(pool: &PgPool, source: &Source, manager: Uuid, seat: &str) {
+    async fn configure_source(
+        pool: &PgPool,
+        source: &Source,
+        manager: Uuid,
+        seat: &str,
+        reviewer: &str,
+    ) {
         use crate::adapters::persistence::department::tests::blueprint_carried::indented;
         use crate::application::services::test_support::{SCRIPTED_MODEL, SCRIPTED_PROVIDER};
         let root: String = sqlx::query_scalar(
@@ -3018,8 +3965,17 @@ mod installed_learning {
         .unwrap();
         definition["workflow_id"] = json!(workflow);
         let body = indented(&definition.to_string(), 8);
+        let desks = [
+            ("setup-a-public", "Earlier evidence", "public"),
+            ("setup-learning", "Evidence source", "members"),
+            ("setup-z-public", "Later evidence", "public"),
+        ]
+        .map(|(slug, name, access)| {
+            format!("    - slug: {slug}\n      name: {name}\n      access: {access}\n      bindings:\n        - procedure: {{id: {workflow}}}\n          run_as: {seat}\n          schedules: [{{name: {name}, every: 3600, timezone: UTC}}]\n          webhooks: [{{slug: {slug}-hook, verifier: stripe_v1}}]\n")
+        })
+        .concat();
         let yaml = format!(
-            "format_version: 1\nunit:\n  slug: {root}\n  agents:\n    - slug: setup-analyst\n      name: Setup analyst\n      model: {{provider: {SCRIPTED_PROVIDER}, model: {SCRIPTED_MODEL}}}\n  procedures:\n    - id: {workflow}\n      title: Learning evidence source\n      source: |\n{body}  desks:\n    - slug: setup-learning\n      name: Learning evidence\n      access: members\n      bindings:\n        - procedure: {{id: {workflow}}}\n          run_as: {seat}\n          schedules: [{{name: Evidence source, every: 3600, timezone: UTC}}]\n"
+            "format_version: 1\nunit:\n  slug: {root}\n  agents:\n    - slug: setup-analyst\n      name: Setup analyst\n      model: {{provider: {SCRIPTED_PROVIDER}, model: {SCRIPTED_MODEL}}}\n  procedures:\n    - id: {workflow}\n      title: Learning evidence source\n      source: |\n{body}  desks:\n{desks}  rooms: [{{slug: learning-review-roster, name: Learning reviewers, roster: [{reviewer}]}}]\n"
         );
         reference_cost::apply_document(source, source.root, &yaml, "managed-learning-source").await;
         let analyst: Uuid = sqlx::query_scalar(
@@ -3060,12 +4016,15 @@ mod installed_learning {
         pool: &'a PgPool,
         persistence: &'a PostgresPersistence,
         engine: &'a WorkflowEngine,
-        capability: EvalAttemptControl,
+        controller: SandboxController<'a>,
     }
 
     impl Runtime<'_> {
         fn controller(&self) -> SandboxController<'_> {
-            SandboxController::Attempt(&self.capability)
+            match &self.controller {
+                SandboxController::Operator(actor) => SandboxController::Operator(*actor),
+                SandboxController::Attempt(control) => SandboxController::Attempt(control),
+            }
         }
 
         async fn fire(&self, schedule: Uuid, key: &str) -> RunId {
@@ -3099,10 +4058,11 @@ mod installed_learning {
             stop_step: Option<&str>,
             stop_state: &str,
         ) -> Option<ExecutionId> {
+            let services = self.engine.services();
             let worker = WorkflowWorker {
                 port: self.persistence,
                 handler: self.engine.handler(),
-                notices: None,
+                notices: Some(services.decision_notices()),
                 worker: WorkflowWorkerId(Uuid::new_v4()),
                 lease: LeasePolicy::new(Duration::from_secs(30)).unwrap(),
                 poll: PollPolicy::new(Duration::from_millis(50), 8).unwrap(),
@@ -3132,7 +4092,7 @@ mod installed_learning {
                 if stop_step.is_some_and(|step| step == job.0) {
                     return Some(execution);
                 }
-                worker
+                let outcome = worker
                     .process(
                         PollCandidate {
                             work: PollWork::Job,
@@ -3147,8 +4107,9 @@ mod installed_learning {
                     )
                     .await
                     .unwrap();
+                assert_ne!(outcome, WorkDisposition::Unsupported, "step {}", job.0);
             }
-            panic!("expected learning run transition did not occur");
+            panic!("expected learning run to reach {stop_state}");
         }
     }
 
@@ -3159,8 +4120,145 @@ mod installed_learning {
         let pool = &database.pool;
         let source = Source::create(pool).await;
         let (manager_id, manager_original, manager_address) = manager(pool, source.company).await;
-        let (_, reviewer_original, _) = manager(pool, source.company).await;
-        configure_source(pool, &source, manager_id, &manager_address).await;
+        let (_, reviewer_original, reviewer_address) = manager(pool, source.company).await;
+        configure_source(
+            pool,
+            &source,
+            manager_id,
+            &manager_address,
+            &reviewer_address,
+        )
+        .await;
+        let hidden = source
+            .service
+            .clone_setup(source.command("managed-learning-no-local-view"))
+            .await
+            .unwrap();
+        for reason in [
+            "No eligible mapped learning seat",
+            document::UNAVAILABLE_BINDING_SEAT,
+            document::UNAVAILABLE_SCHEDULE_BINDING,
+            document::UNAVAILABLE_WEBHOOK_BINDING,
+        ] {
+            assert!(hidden.manifest.omissions.iter().any(|entry| {
+                entry.object == "setup-learning"
+                    && entry.reason == reason
+                    && entry.unfaithful
+                    && entry.count == 1
+            }));
+        }
+        let missing: bool = sqlx::query_scalar(
+            "SELECT learning_pass_binding_id IS NULL AND learning_pass_schedule_id IS NULL
+               FROM departments WHERE company_id=$1 AND is_root",
+        )
+        .bind(hidden.company.as_uuid())
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        assert!(missing);
+        let surviving_schedules: Vec<(String, String, String, Uuid)> = sqlx::query_as(
+            "SELECT schedule.name, scheduled_desk.slug::text, binding_desk.slug::text,
+                    seat.source_principal_id
+               FROM channel_schedules AS schedule
+               JOIN workflow_bindings AS binding ON (binding.company_id,binding.id) =
+                    (schedule.company_id,schedule.binding_id)
+               JOIN workflow_binding_revisions AS config ON (config.company_id,config.binding_id,config.revision) =
+                    (binding.company_id,binding.id,binding.configuration_revision)
+               JOIN sandbox_standins AS seat ON (seat.company_id,seat.principal_id) =
+                    (binding.company_id,config.run_as_standin_principal_id)
+               JOIN addresses AS scheduled_desk ON scheduled_desk.company_id=schedule.company_id
+                    AND scheduled_desk.channel_id=schedule.channel_id AND scheduled_desk.is_primary
+               JOIN addresses AS binding_desk ON binding_desk.company_id=binding.company_id
+                    AND binding_desk.channel_id=binding.channel_id AND binding_desk.is_primary
+              WHERE schedule.company_id=$1 ORDER BY schedule.name",
+        )
+        .bind(hidden.company.as_uuid())
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            surviving_schedules,
+            [
+                ("Earlier evidence", "setup-a-public"),
+                ("Later evidence", "setup-z-public"),
+            ]
+            .map(|(name, desk)| (
+                name.to_owned(),
+                desk.to_owned(),
+                desk.to_owned(),
+                manager_original.as_uuid()
+            ))
+        );
+        let surviving_webhooks: Vec<(String, String, String, String)> = sqlx::query_as(
+            "SELECT webhook.slug::text, trigger_desk.slug::text, binding_desk.slug::text,
+                    webhook.status::text
+               FROM workflow_webhook_triggers AS webhook
+               JOIN workflow_bindings AS binding ON (binding.company_id,binding.id) =
+                    (webhook.company_id,webhook.workflow_binding_id)
+               JOIN addresses AS trigger_desk ON trigger_desk.company_id=webhook.company_id
+                    AND trigger_desk.channel_id=webhook.channel_id AND trigger_desk.is_primary
+               JOIN addresses AS binding_desk ON binding_desk.company_id=binding.company_id
+                    AND binding_desk.channel_id=binding.channel_id AND binding_desk.is_primary
+              WHERE webhook.company_id=$1 ORDER BY webhook.slug",
+        )
+        .bind(hidden.company.as_uuid())
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            surviving_webhooks,
+            ["setup-a-public", "setup-z-public"].map(|desk| (
+                format!("{desk}-hook"),
+                desk.to_owned(),
+                desk.to_owned(),
+                "paused".to_owned()
+            ))
+        );
+        let hidden_bindings: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM workflow_bindings AS binding
+               JOIN addresses AS address ON (address.company_id,address.channel_id) =
+                    (binding.company_id,binding.channel_id)
+              WHERE binding.company_id=$1 AND address.is_primary AND address.slug='setup-learning'",
+        )
+        .bind(hidden.company.as_uuid())
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        assert_eq!(hidden_bindings, 0);
+        let mut listed_schedules = hidden
+            .manifest
+            .objects
+            .iter()
+            .filter(|entry| entry.kind == "schedule")
+            .map(|entry| entry.logical_name.as_str())
+            .collect::<Vec<_>>();
+        listed_schedules.sort_unstable();
+        assert_eq!(listed_schedules, ["Earlier evidence", "Later evidence"]);
+        let mut listed_webhooks = hidden
+            .manifest
+            .objects
+            .iter()
+            .filter(|entry| entry.kind == "webhook")
+            .map(|entry| entry.logical_name.as_str())
+            .collect::<Vec<_>>();
+        listed_webhooks.sort_unstable();
+        assert_eq!(
+            listed_webhooks,
+            ["setup-a-public-hook", "setup-z-public-hook"]
+        );
+        let root_slug: String = sqlx::query_scalar(
+            "SELECT slug::text FROM departments WHERE company_id=$1 AND is_root",
+        )
+        .bind(source.company.as_uuid())
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        reference_cost::apply_document(
+            &source, source.root,
+            &format!("format_version: 1\nunit:\n  slug: {root_slug}\n  desks: [{{slug: setup-learning, name: Learning evidence, access: public}}]\n"),
+            "managed-learning-visible-source",
+        ).await;
+
         let clone = source
             .service
             .clone_setup(source.command("managed-learning"))
@@ -3188,15 +4286,277 @@ mod installed_learning {
             })
             .await
             .unwrap();
-        let company = attempt.company;
         let p = &source.service.blueprint.persistence;
         let engine = WorkflowEngine::for_tests(p.clone());
-        let runtime = Runtime {
-            company,
+        let capability = EvalAttemptControl::for_fixture(attempt.company, eval);
+        for (company, controller) in [
+            (clone.company, SandboxController::Operator(source.actor)),
+            (attempt.company, SandboxController::Attempt(&capability)),
+        ] {
+            let runtime = Runtime {
+                company,
+                pool,
+                persistence: p,
+                engine: &engine,
+                controller,
+            };
+            Box::pin(verify_reviewed(
+                runtime,
+                manager_original,
+                reviewer_original,
+            ))
+            .await;
+        }
+        Box::pin(verify_readonly(
+            &source,
+            clone.company,
             pool,
-            persistence: p,
-            engine: &engine,
-            capability: EvalAttemptControl::for_fixture(company, eval),
+            &engine,
+            manager_id,
+        ))
+        .await;
+        for company in [clone.company, attempt.company] {
+            crate::application::use_cases::company::CompanyPersistence::delete(
+                p,
+                company.as_uuid(),
+            )
+            .await
+            .unwrap();
+            let remains: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM sandbox_setup_protections WHERE company_id=$1)",
+            )
+            .bind(company.as_uuid())
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            assert!(!remains);
+        }
+    }
+
+    async fn verify_readonly(
+        source: &Source,
+        company: CompanyId,
+        pool: &PgPool,
+        engine: &WorkflowEngine,
+        production_manager: Uuid,
+    ) {
+        use crate::application::{
+            learning::SetDeskMode,
+            workflow::lifecycle::{BindingTarget, LifecycleError, SetBindingActivity},
+        };
+        use crate::domain::workflow::{BindingStateRevision, WorkflowBindingId};
+        use crate::use_cases::schedule::SchedulePersistence;
+
+        let p = &source.service.blueprint.persistence;
+        let (unit, mode_revision, binding, binding_revision, schedule, desk, desk_revision):
+            (Uuid, i64, Uuid, i64, Uuid, Uuid, i64) = sqlx::query_as(
+            "SELECT unit.id,unit.learning_revision,binding.id,binding.state_revision,unit.learning_pass_schedule_id,
+                    desk.id,desk.learning_revision
+               FROM departments AS unit
+               JOIN workflow_bindings AS binding ON (binding.company_id,binding.id)=(unit.company_id,unit.learning_pass_binding_id)
+               JOIN channels AS desk ON (desk.company_id,desk.id)=(binding.company_id,binding.channel_id)
+              WHERE unit.company_id=$1 AND unit.is_root AND unit.learning_mode='review'",
+        ).bind(company.as_uuid()).fetch_one(pool).await.unwrap();
+        let user = source.actor.user_id();
+        let mode = SetDepartmentMode {
+            mode: LearningMode::Off,
+            expected_revision: mode_revision,
+            reason: "Pause reviews".into(),
+        };
+        assert!(matches!(
+            p.set_department_mode(user, company, DepartmentId::new(unit), mode)
+                .await,
+            Err(AppError::CloneOnlySetup)
+        ));
+        assert!(matches!(
+            p.set_desk_mode(
+                user,
+                company,
+                desk,
+                SetDeskMode {
+                    mode: Some(LearningMode::Off),
+                    expected_revision: desk_revision,
+                    reason: "Pause reviews on this desk".into(),
+                }
+            )
+            .await,
+            Err(AppError::CloneOnlySetup)
+        ));
+        assert!(matches!(
+            p.configure_pass(
+                user,
+                company,
+                DepartmentId::new(unit),
+                ConfigureLearningPass {
+                    interval_seconds: Some(21600),
+                    analyst_agent_id: None,
+                }
+            )
+            .await,
+            Err(AppError::CloneOnlySetup)
+        ));
+        assert!(matches!(
+            engine
+                .services()
+                .bindings()
+                .deactivate(SetBindingActivity {
+                    target: BindingTarget {
+                        company,
+                        actor: source.actor,
+                        binding: WorkflowBindingId::new(binding)
+                    },
+                    expected: BindingStateRevision::new(binding_revision.try_into().unwrap())
+                        .unwrap(),
+                })
+                .await,
+            Err(LifecycleError::Application(AppError::CloneOnlySetup))
+        ));
+        assert!(matches!(
+            SchedulePersistence::set_enabled(p, source.actor, company, schedule, false).await,
+            Err(AppError::CloneOnlySetup)
+        ));
+        assert!(matches!(
+            SchedulePersistence::delete(p, source.actor, company, schedule).await,
+            Err(AppError::CloneOnlySetup)
+        ));
+        for (statement, id) in [
+            (
+                "UPDATE departments SET learning_mode='off' WHERE company_id=$1 AND id=$2",
+                unit,
+            ),
+            (
+                "UPDATE channels SET learning_mode='off' WHERE company_id=$1 AND id=$2",
+                desk,
+            ),
+            (
+                "UPDATE workflow_bindings SET state_revision=state_revision+1 WHERE company_id=$1 AND id=$2",
+                binding,
+            ),
+            (
+                "UPDATE channel_schedules SET interval_seconds=21600 WHERE company_id=$1 AND id=$2",
+                schedule,
+            ),
+        ] {
+            let error = sqlx::query(statement)
+                .bind(company.as_uuid())
+                .bind(id)
+                .execute(pool)
+                .await
+                .unwrap_err();
+            assert_eq!(
+                error
+                    .as_database_error()
+                    .and_then(|error| error.constraint()),
+                Some("sandbox_clone_only_setup")
+            );
+        }
+        verify_readonly_render(p, engine, source, company, unit, mode_revision).await;
+
+        let other: Uuid = sqlx::query_scalar(
+            "SELECT id FROM channel_schedules WHERE company_id=$1 AND name='Earlier evidence'",
+        )
+        .bind(company.as_uuid())
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        SchedulePersistence::set_enabled(p, source.actor, company, other, false)
+            .await
+            .unwrap();
+        SchedulePersistence::set_enabled(p, source.actor, company, other, true)
+            .await
+            .unwrap();
+        let live = p
+            .configure_pass(
+                production_manager,
+                source.company,
+                source.root,
+                ConfigureLearningPass {
+                    interval_seconds: Some(21600),
+                    analyst_agent_id: None,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(live.pass_config.unwrap().interval_seconds, Some(21600));
+        let paused = p
+            .set_department_mode(
+                production_manager,
+                source.company,
+                source.root,
+                SetDepartmentMode {
+                    mode: LearningMode::Off,
+                    expected_revision: live.revision,
+                    reason: "Pause live reviews".into(),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(paused.mode, LearningMode::Off);
+        assert!(!paused.pass_config.unwrap().schedule_enabled);
+    }
+
+    async fn verify_readonly_render(
+        p: &PostgresPersistence,
+        engine: &WorkflowEngine,
+        source: &Source,
+        company: CompanyId,
+        unit: Uuid,
+        mode_revision: i64,
+    ) {
+        use crate::{
+            adapters::http::routes::learning::{LearningRouteState, router_for},
+            application::{
+                learning::LearningUseCases,
+                session::{SessionId, VerifiedSession},
+            },
+            use_cases::skill::SkillUseCases,
+        };
+        use axum::{
+            body::{Body, to_bytes},
+            http::{Request, StatusCode},
+        };
+        use std::sync::Arc;
+        use tower::ServiceExt;
+
+        let p = Arc::new(p.clone());
+        let app = router_for::<LearningRouteState>().with_state(LearningRouteState {
+            learning_use_cases: Arc::new(LearningUseCases::new(p.clone())),
+            skill_use_cases: Arc::new(SkillUseCases::new(p.clone(), p.clone(), p)),
+            workflow: engine.services(),
+        });
+        let mut request = Request::post(format!(
+            "/ui/departments/{unit}/learning-mode?company_id={company}"
+        ))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(Body::from(format!(
+            "mode=off&expected_revision={mode_revision}&reason=Pause+reviews"
+        )))
+        .unwrap();
+        request.extensions_mut().insert(VerifiedSession {
+            user_id: source.actor.user_id(),
+            session_id: SessionId(Uuid::new_v4()),
+        });
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        assert!(
+            std::str::from_utf8(&bytes)
+                .unwrap()
+                .contains(&AppError::CloneOnlySetup.to_string())
+        );
+    }
+
+    async fn verify_reviewed(
+        runtime: Runtime<'_>,
+        manager_original: PrincipalId,
+        reviewer_original: PrincipalId,
+    ) {
+        let company = runtime.company;
+        let pool = runtime.pool;
+        let p = runtime.persistence;
+        let expected_controller = match runtime.controller() {
+            SandboxController::Operator(actor) => (Some(actor.user_id()), None),
+            SandboxController::Attempt(control) => (None, Some(control.eval_run())),
         };
         let (department, pass_schedule, analyst, active, seat, reviewer): (Uuid,Uuid,Uuid,Uuid,Uuid,Uuid) = sqlx::query_as(
             "SELECT unit.id,unit.learning_pass_schedule_id,unit.learning_analyst_agent_id,active.revision_id,
@@ -3247,6 +4607,8 @@ mod installed_learning {
         .await
         .unwrap();
         runtime.drive(pass, None, "waiting").await;
+        assert_synthetic_model_calls(pool, company, pass.as_uuid(), propose.as_uuid(), analyst, 1)
+            .await;
         let (decision, revision, artifact):(Uuid,i64,String) = sqlx::query_as(
             "SELECT id,revision,proposal_digest FROM workflow_decisions WHERE company_id=$1 AND run_id=$2 AND submitted_at IS NULL AND subject_kind='business'",
         ).bind(company.as_uuid()).bind(pass.as_uuid()).fetch_one(pool).await.unwrap();
@@ -3273,15 +4635,30 @@ mod installed_learning {
             .unwrap();
         assert!(accepted.successor.is_some());
         runtime.drive(pass, None, "succeeded").await;
-        let outcome:(Uuid,Uuid,bool) = sqlx::query_as(
-            "SELECT run.actor_standin_principal_id,receipt.author_principal_id,
-                    EXISTS(SELECT 1 FROM sandbox_intercepted_effects WHERE company_id=$1 AND source_execution_id=$4 AND kind='model')
-             FROM learnings AS learning JOIN workflow_runs AS run ON (run.company_id,run.id)=(learning.company_id,learning.pass_run_id)
+        let outcome: (Uuid, Uuid, Uuid, Uuid, Option<Uuid>, Option<Uuid>) = sqlx::query_as(
+            "SELECT run.actor_standin_principal_id,receipt.author_principal_id,event.actor_standin_principal_id,
+                    evidence.signal_id,receipt.operator_user_id,receipt.eval_run_id
+             FROM learnings AS learning
              JOIN workflow_decisions AS decision ON (decision.company_id,decision.id)=(learning.company_id,learning.decision_id)
+             JOIN workflow_runs AS run ON (run.company_id,run.id)=(decision.company_id,decision.run_id)
              JOIN sandbox_control_receipts AS receipt ON (receipt.company_id,receipt.id)=(decision.company_id,decision.sandbox_control_id)
-             WHERE learning.company_id=$1 AND run.id=$2 AND decision.id=$3 AND learning.text='Keep the local setup evidence'",
-        ).bind(company.as_uuid()).bind(pass.as_uuid()).bind(decision).bind(propose.as_uuid()).fetch_one(pool).await.unwrap();
-        assert_eq!(outcome, (seat, reviewer, true));
+             JOIN workflow_run_events AS event ON (event.company_id,event.run_id,event.execution_id,event.sandbox_control_id)=
+                  (decision.company_id,decision.run_id,decision.execution_id,receipt.id) AND event.event_kind='decision_submitted'
+             JOIN learning_sources AS evidence ON (evidence.company_id,evidence.learning_id)=(learning.company_id,learning.id)
+             WHERE learning.company_id=$1 AND run.id=$2 AND decision.id=$3 AND learning.text='Keep the local setup evidence'
+               AND learning.origin='reviewed' AND learning.state='active'",
+        ).bind(company.as_uuid()).bind(pass.as_uuid()).bind(decision).fetch_one(pool).await.unwrap();
+        assert_eq!(
+            outcome,
+            (
+                seat,
+                reviewer,
+                reviewer,
+                signal,
+                expected_controller.0,
+                expected_controller.1
+            )
+        );
         let pinned: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM run_dependency_manifests AS run
             JOIN agent_manifest_revisions AS agent ON (agent.company_id,agent.manifest_id)=(run.company_id,run.manifest_id)
             WHERE run.company_id=$1 AND run.run_id=$2 AND agent.agent_id=$3 AND agent.revision_id=$4)")
@@ -3289,4 +4666,103 @@ mod installed_learning {
         assert!(pinned);
         assert_eq!(external.finish().await.unwrap(), 0);
     }
+}
+
+#[tokio::test]
+async fn sandbox_clone_blueprint_late_completion_refusal_rolls_back_the_install() {
+    Box::pin(verify_late_install_rollback()).await;
+}
+
+async fn verify_late_install_rollback() {
+    let Some(database) = crate::adapters::persistence::test_support::own_database().await else {
+        return;
+    };
+    let pool = &database.pool;
+    let source = Source::create(pool).await;
+    let user = Uuid::new_v4();
+    let name = format!("rollback-seat-{}", user.simple());
+    sqlx::query("INSERT INTO users (id,username,email,email_verified_at) VALUES($1,$2,$3,now())")
+        .bind(user)
+        .bind(&name)
+        .bind(format!("{name}@example.test"))
+        .execute(pool)
+        .await
+        .unwrap();
+    let principal = crate::adapters::persistence::test_support::insert_root_member(
+        pool,
+        source.company,
+        user,
+        crate::entities::company_member::CompanyAccessRole::Admin,
+        AccessLevel::MAX,
+    )
+    .await;
+    let seat: String = sqlx::query_scalar(
+        "SELECT slug::text FROM addresses WHERE company_id=$1 AND principal_id=$2 AND is_primary",
+    )
+    .bind(source.company.as_uuid())
+    .bind(principal.as_uuid())
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let root: String =
+        sqlx::query_scalar("SELECT slug::text FROM departments WHERE company_id=$1 AND is_root")
+            .bind(source.company.as_uuid())
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    let yaml = format!(
+        "format_version: 1\nunit:\n  slug: {root}\n  units: [{{slug: failure-team, name: Failure test team, members: [{seat}]}}]\n"
+    );
+    reference_cost::apply_document(&source, source.root, &yaml, "setup-rollback-source").await;
+    let baseline: (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM companies),(SELECT count(*) FROM departments),
+                (SELECT count(*) FROM sandbox_standins),(SELECT count(*) FROM sandbox_setup_installs)",
+    ).fetch_one(pool).await.unwrap();
+    let original = principal.as_uuid();
+    sqlx::raw_sql(&format!(
+        "CREATE FUNCTION fail_final_setup_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+             IF NOT EXISTS (SELECT 1 FROM sandbox_companies WHERE company_id=NEW.company_id AND status='creating')
+                 OR NOT EXISTS (
+                     SELECT 1 FROM departments AS unit
+                     JOIN department_members AS member ON (member.company_id,member.department_id) =
+                          (unit.company_id,unit.id)
+                     JOIN sandbox_standins AS seat ON (seat.company_id,seat.principal_id) =
+                          (member.company_id,member.principal_id)
+                     WHERE unit.company_id=NEW.company_id AND unit.slug='failure-team'
+                          AND seat.source_principal_id='{original}'::uuid)
+             THEN
+                 RAISE EXCEPTION 'fixture expected real staged company resources';
+             END IF;
+             RAISE EXCEPTION 'fixture refused completion' USING ERRCODE='23514',CONSTRAINT='sandbox_clone_only_setup';
+         END $$;
+         CREATE TRIGGER fail_final_setup_receipt BEFORE INSERT ON sandbox_setup_installs
+             FOR EACH ROW EXECUTE FUNCTION fail_final_setup_receipt()",
+    )).execute(pool).await.unwrap();
+    let refused = source
+        .service
+        .clone_setup(source.command("late-install-rollback"))
+        .await;
+    assert!(
+        matches!(refused, Err(AppError::CloneOnlySetup)),
+        "{refused:?}"
+    );
+    let after: (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM companies),(SELECT count(*) FROM departments),
+                (SELECT count(*) FROM sandbox_standins),(SELECT count(*) FROM sandbox_setup_installs)",
+    ).fetch_one(pool).await.unwrap();
+    assert_eq!(after, baseline);
+    sqlx::raw_sql(
+        "DROP TRIGGER fail_final_setup_receipt ON sandbox_setup_installs;
+         DROP FUNCTION fail_final_setup_receipt()",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let installed = source
+        .service
+        .clone_setup(source.command("late-install-rollback"))
+        .await
+        .unwrap();
+    assert!(!installed.replayed);
 }

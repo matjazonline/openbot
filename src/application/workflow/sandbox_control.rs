@@ -4,10 +4,7 @@ use async_trait::async_trait;
 use uuid::Uuid;
 
 use crate::{
-    app_error::{AppError, AppResult},
-    application::use_cases::thread::{
-        CanonicalMessageIngress, InboundIngestResult, IngressOrigin, ThreadUseCases,
-    },
+    app_error::AppResult,
     domain::workflow::CompanyId,
     entities::{
         access_level::AccessLevel,
@@ -15,7 +12,6 @@ use crate::{
         room_addressing::MentionSpan,
         transport::{PrincipalId, QualifiedIdentity},
     },
-    transport::{CanonicalContent, ReplyDelivery},
 };
 
 use super::{IdempotencyKey, WorkflowActor};
@@ -184,41 +180,4 @@ pub trait SandboxInjectionStore: Send + Sync {
         controller: SandboxController<'_>,
         command: &SandboxInject,
     ) -> AppResult<(SandboxIngressProof, QualifiedIdentity)>;
-}
-
-pub async fn inject(
-    store: &dyn SandboxInjectionStore,
-    threads: &ThreadUseCases,
-    controller: SandboxController<'_>,
-    command: SandboxInject,
-) -> AppResult<InboundIngestResult> {
-    let _ = CanonicalContent::parse(
-        command.subject.as_deref().unwrap_or_default(),
-        &command.body,
-    )?;
-    if command.mentions.len() > 64 {
-        return Err(AppError::BadRequest("Too many sandbox mentions".into()));
-    }
-    let (proof, address) = store.reserve_injection(controller, &command).await?;
-    let ingress = CanonicalMessageIngress {
-        company_id: command.company.as_uuid(),
-        target: command.target,
-        target_thread_id: command.target_thread_id,
-        reply_to_message_id: command.reply_to,
-        author: address,
-        subject: command.subject,
-        text_body: command.body,
-        attachments: Vec::new(),
-        reply_delivery: ReplyDelivery::InAppOnly,
-        disposition: if command.reply_to.is_some() {
-            crate::transport::MessageDisposition::FileOnly
-        } else {
-            crate::transport::MessageDisposition::Answer
-        },
-        origin: IngressOrigin::Sandbox(proof),
-        idempotency: Some(proof.receipt()),
-        correlation_id: Some(proof.receipt().into()),
-        mentions: command.mentions,
-    };
-    threads.ingest_canonical(ingress).await
 }

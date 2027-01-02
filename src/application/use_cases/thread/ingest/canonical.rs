@@ -1,7 +1,12 @@
 //! Canonicalization consumes the submitted ingress payload, not a classified viewer projection.
 //! Trusted canonical ingress; transport syntax remains behind the renderer port.
 use super::super::*;
-use crate::transport::ingress::MAX_REPLY_CANDIDATES;
+use crate::{
+    application::workflow::sandbox_control::{
+        SandboxController, SandboxInject, SandboxInjectionStore,
+    },
+    transport::ingress::MAX_REPLY_CANDIDATES,
+};
 struct Target {
     company: Company,
     inbox: Inbox,
@@ -15,6 +20,44 @@ struct EmailHeaders {
     extension: ProtocolExtension,
 }
 impl ThreadUseCases {
+    /// Admit a reserved sandbox injection through canonical ingress.
+    pub async fn inject_sandbox(
+        &self,
+        store: &dyn SandboxInjectionStore,
+        controller: SandboxController<'_>,
+        command: SandboxInject,
+    ) -> AppResult<InboundIngestResult> {
+        let _ = CanonicalContent::parse(
+            command.subject.as_deref().unwrap_or_default(),
+            &command.body,
+        )?;
+        if command.mentions.len() > 64 {
+            return Err(AppError::BadRequest("Too many sandbox mentions".into()));
+        }
+        let (proof, address) = store.reserve_injection(controller, &command).await?;
+        let ingress = CanonicalMessageIngress {
+            company_id: command.company.as_uuid(),
+            target: command.target,
+            target_thread_id: command.target_thread_id,
+            reply_to_message_id: command.reply_to,
+            author: address,
+            subject: command.subject,
+            text_body: command.body,
+            attachments: Vec::new(),
+            reply_delivery: ReplyDelivery::InAppOnly,
+            disposition: if command.reply_to.is_some() {
+                crate::transport::MessageDisposition::FileOnly
+            } else {
+                crate::transport::MessageDisposition::Answer
+            },
+            origin: IngressOrigin::Sandbox(proof),
+            idempotency: Some(proof.receipt()),
+            correlation_id: Some(proof.receipt().into()),
+            mentions: command.mentions,
+        };
+        self.ingest_canonical(ingress).await
+    }
+
     /// Validate tenant/conversation scope and ingest the canonical message through the same commit.
     pub async fn ingest_canonical(
         &self,

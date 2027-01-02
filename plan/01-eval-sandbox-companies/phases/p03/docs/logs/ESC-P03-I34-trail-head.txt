@@ -1,0 +1,114 @@
+⬆ trail 0.29.0 → 0.32.0 available: run `trail upgrade` (restart your agent after).
+⚠ the diff is over 400 KB; only the first 400 KB is checked
+checking 57 changed files against 123 learnings and 5 skills
+
+✗ migrations/20260817000000_init_schema.sql:27007
+  brings back read create workflow, which Mac02's learning ruled out
+  Mac02 · Dec 14: Reading the `CREATE TABLE public.workflow_runs` block
+  alone: its `workflow_runs_check CHECK (thread_id IS NULL OR
+  channel_id IS NOT NULL)` suggests direct runs never have a thread.
+✗ src/adapters/persistence/blueprint_apply/hold.rs:126
+  brings back lock timeout statement, which Mac02's learning ruled out
+  Mac02 · Nov 30: Setting `lock_timeout`/`statement_timeout` to the time
+  remaining at each step's start: both count from each statement's own
+  start, so a step with several statements ran 150 ms past the end in
+  a test that blocked its second statement.
+● migrations/20260817000000_init_schema.sql:27007
+  brings back department edit analyst, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 20: Homing the default in the first department lets its
+  leads edit the analyst used by sibling departments.
+● migrations/20260817000000_init_schema.sql:27007
+  brings back company workflow language, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 21: Trusting the "Operator starters and company copies"
+  section of the workflow language doc to see whether copying is
+  wired.
+● plan/01-eval-sandbox-companies/COORDINATION.md:97
+  brings back follow call, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 24: Following call edges from the new code only.
+● plan/01-eval-sandbox-companies/COORDINATION.md:98
+  brings back keep production sandbox, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 4: Keeping production admins as themselves in the sandbox:
+  behavior would depend on who is an admin.
+● plan/01-eval-sandbox-companies/COORDINATION.md:98
+  brings back keep local call, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 16: Keeping local-call native peers immediate after fixing
+  only the dispatch edge still failed on the real profile FK.
+● plan/01-eval-sandbox-companies/COORDINATION.md:108
+  brings back call every local, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 20: Calling it from every pass configuration made the
+  local lead's update fail with Workflow resource not found.
+● plan/01-eval-sandbox-companies/COORDINATION.md:109
+  brings back scope explicit, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 22: Renaming the column to make the scope explicit: about
+  15 SQL statements would change, while none of them reads it as the
+  budget root.
+● plan/01-eval-sandbox-companies/phases/p03/docs/HANDOFF.md:17
+  brings back concurrent database transaction, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 20: Expecting both concurrent first enables to return
+  immediately also failed with the database lock timeout while the
+  initial provisioning transaction committed.
+● plan/01-eval-sandbox-companies/phases/p03/docs/HANDOFF.md:17
+  brings back keep local native, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 16: Keeping local-call native peers immediate after fixing
+  only the dispatch edge still failed on the real profile FK.
+● plan/01-eval-sandbox-companies/phases/p03/docs/TASK.md:306
+  brings back provision root pass, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 20: Provisioning the root analyst before transferring pass
+  authority to a local lead was necessary but insufficient.
+● plan/01-eval-sandbox-companies/phases/p03/docs/TASK.md:306
+  brings back sett lock timeout, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 30: Setting `lock_timeout`/`statement_timeout` to the time
+  remaining at each step's start: both count from each statement's own
+  start, so a step with several statements ran 150 ms past the end in
+  a test that blocked its second statement.
+● plan/01-eval-sandbox-companies/phases/p03/docs/TASK.md:306
+  brings back apply dispatch, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 29: Splitting the apply dispatch (`apply_step`) to meet
+  the function-length rule: it is one exhaustive match of single-call
+  arms; a split needs an `unreachable!()` arm and loses compile-time
+  exhaustiveness.
+● plan/01-eval-sandbox-companies/phases/p03/docs/TASK.md:306
+  brings back order department principal, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 16: Ordering channels, departments and principals is
+  necessary for the root tree but does not order every native and
+  workflow cascade.
+● plan/01-eval-sandbox-companies/phases/p03/docs/TASK.md:306
+  brings back trigger origin miss, which Mac03's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac03 · Dec 15: Raising 23514 from the trigger when the lineage origin
+  is missing.
+● plan/01-eval-sandbox-companies/phases/p03/docs/TASK.md:306
+  brings back offline compilation passed, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 17: Offline compilation passed while Rust wrote version 8
+  and both SQL readers still required 7.
+● plan/01-eval-sandbox-companies/phases/p03/docs/TASK.md:312
+  brings back first department edit, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 20: Homing the default in the first department lets its
+  leads edit the analyst used by sibling departments.
+● plan/01-eval-sandbox-companies/phases/p03/docs/TASK.md:312
+  brings back rollback directly returned, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 23: Propagating `rollback().await` directly returned
+  before custody cleanup when PostgreSQL rolled back but the host lost
+  the reply.
+● plan/01-eval-sandbox-companies/phases/p03/docs/TASK.md:316
+  brings back follow call edge, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 24: Following call edges from the new code only.
+
+· 2 conflicts · fix them, or say why in the commit message or PR description

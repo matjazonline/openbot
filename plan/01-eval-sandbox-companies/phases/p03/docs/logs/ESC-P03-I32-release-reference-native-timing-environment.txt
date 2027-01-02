@@ -1,0 +1,11 @@
+2026-12-28T22:42:06+0100
+22:42  up 14 days, 38 mins, 10 users, load averages: 4.79 5.15 5.42
+vm.swapusage: total = 5120.00M  used = 3431.00M  free = 1689.00M  (encrypted)
+ %CPU    RSS COMM
+114.0 206080 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 26.8  97984 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.109/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)
+ 23.3  48320 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 13.1 214704 codex
+ 13.0 368800 /Applications/Orca.app/Contents/MacOS/Orca
+ 10.3 379424 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.109/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+  9.2 195680 codex

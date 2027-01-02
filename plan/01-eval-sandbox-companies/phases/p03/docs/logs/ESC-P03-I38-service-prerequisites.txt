@@ -1,0 +1,11 @@
+Optional service prerequisites on the native verification host
+docker unavailable on PATH
+podman unavailable on PATH
+nerdctl unavailable on PATH
+manifest ok: intfloat/multilingual-e5-small@614241f622f53c4eeff9890bdc4f31cfecc418b3/fp32/mean/384
+zsh:4: read-only variable: status
+
+Completed native preflight
+manifest ok: intfloat/multilingual-e5-small@614241f622f53c4eeff9890bdc4f31cfecc418b3/fp32/mean/384
+Memory model manifest exit=0
+Memory model local artifact verification exit=0

@@ -1,0 +1,21 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing: test
+
+1 test, 0 benchmarks
+
+running 1 test
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing ... 
+thread 'adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing' (20507660) panicked at src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:1081:9:
+assertion `left == right` failed: each installed agent keeps its own administration operation
+  left: (0, 0)
+ right: (24, 24)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6589 filtered out; finished in 2.40s
+

@@ -5,7 +5,6 @@
 use super::*;
 use crate::application::workflow::{
     activation::*,
-    binding::ConfiguredBinding,
     decisions::*,
     waits::{ParkedWorkflow, WaitFailureReason},
 };
@@ -1482,8 +1481,10 @@ async fn submit_business_on(
         app_domain,
         scope,
         run,
-        &binding,
-        &activation,
+        batch_commit::CompletedStep {
+            activated: &activation,
+            graph: binding.bundle().compiled().graph(),
+        },
         &completion,
         notices,
     )
@@ -1516,14 +1517,13 @@ async fn complete_business_on(
     app_domain: Option<&str>,
     scope: ActivationRequest,
     run: &waits::WaitRun,
-    binding: &ConfiguredBinding,
-    activation: &ActivatedExecution,
+    step: batch_commit::CompletedStep<'_>,
     completion: &crate::application::workflow::batch::PureCompletion,
     notices: Option<&DecisionNotices>,
 ) -> AppResult<batch_commit::CompletionProgress> {
     let max_steps = u64::try_from(run.max_steps).map_err(|_| invalid())?;
-    if activation.ordinal > max_steps
-        || (activation.ordinal >= max_steps
+    if step.activated.ordinal > max_steps
+        || (step.activated.ordinal >= max_steps
             && matches!(completion.target, TransitionTarget::Step(_)))
     {
         wait_commit::fail(tx, scope, WaitFailureReason::ActivationLimit).await?;
@@ -1537,10 +1537,7 @@ async fn complete_business_on(
         tx,
         app_domain,
         scope,
-        batch_commit::CompletedStep {
-            activated: activation,
-            graph: binding.bundle().compiled().graph(),
-        },
+        step,
         completion,
         run.max_steps,
         completion_job::CompletionOwner::Parked(WaitId::new(source_wait)),

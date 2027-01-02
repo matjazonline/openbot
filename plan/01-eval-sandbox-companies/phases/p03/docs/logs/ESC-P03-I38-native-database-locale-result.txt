@@ -1,0 +1,22 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+                    datname                     | datlocprovider | datcollate | datctype | datlocale 
+------------------------------------------------+----------------+------------+----------+-----------
+ open_bots_test                                 | c              | C          | C        | 
+ openbot_check_deeeb4e9a84c46bc8ce8a68edf918c8b | c              | C          | C        | 
+ template1                                      | c              | C          | C        | 
+(3 rows)
+
+ native_unicode_case_equivalent 
+--------------------------------
+ f
+(1 row)
+
+    collname     | collprovider 
+-----------------+--------------
+ en_US           | c
+ en_US           | c
+ en_US           | c
+ pg_unicode_fast | b
+ und-x-icu       | i
+(5 rows)
+

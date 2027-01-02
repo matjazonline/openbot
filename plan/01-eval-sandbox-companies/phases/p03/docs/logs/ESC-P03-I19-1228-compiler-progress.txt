@@ -1,0 +1,19 @@
+2026-12-28T11:21:49+01:00
+  PID  PPID ELAPSED      TIME  %CPU    RSS STAT COMM
+73610 73603   27:21   7:58.84  16.8 957216 R    /Users/mac03/.rustup/toolchains/stable-aarch64-apple-darwin/bin/rustc
+vm.swapusage: total = 25600.00M  used = 24468.50M  free = 1131.50M  (encrypted)
+        5       _RINvMNtCsjyYdnxwoVDe_16rustc_query_impl9executionINtB3_14ActiveJobGuardINtNtCscEq5eiIf6FI_13rustc_type_ir9canonical19CanonicalQueryInputNtNtNtCs34rqt0DxsLx_12rustc_middle2ty7context6TyCtxtINtB2e_11ParamEnvAndNtNtB2e_9predicate9PredicateEEE8completeINtNtNtB2g_5query6caches12DefaultCacheB17_INtNtB43_5erase10ErasedDataAhj2_EEEB5_  (in librustc_driver-451a19fa7a19fc36.dylib) + 0  [0x1081da6b4]
+        5       _RINvNtCsjyYdnxwoVDe_16rustc_query_impl9execution17try_execute_queryINtNtNtCs34rqt0DxsLx_12rustc_middle5query6caches12DefaultCacheINtNtCscEq5eiIf6FI_13rustc_type_ir9canonical19CanonicalQueryInputNtNtNtB1a_2ty7context6TyCtxtINtB3a_11ParamEnvAndNtNtB3a_9predicate9PredicateEEINtNtB18_5erase10ErasedDataAhj2_EEKb0_EB4_  (in librustc_driver-451a19fa7a19fc36.dylib) + 3488  [0x1082919e8]
+        5       _RNvMs1x_NtNtCs34rqt0DxsLx_12rustc_middle2ty7contextNtB6_6TyCtxt12mk_type_list  (in librustc_driver-451a19fa7a19fc36.dylib) + 0  [0x10791d5cc]
+        5       _RNvMs2_NtNtCs34rqt0DxsLx_12rustc_middle2ty7contextNtB5_13CtxtInterners9intern_ty  (in librustc_driver-451a19fa7a19fc36.dylib) + 256  [0x107926a80]
+        5       _RNvNtCslPXyNHiKbaF_18rustc_monomorphize11mono_checks15check_mono_item  (in librustc_driver-451a19fa7a19fc36.dylib) + 3940  [0x107dfc3ac]
+        5       _RNvNtCslPXyNHiKbaF_18rustc_monomorphize9collector17items_of_instance  (in librustc_driver-451a19fa7a19fc36.dylib) + 3052  [0x107e0ed44]
+        5       _RNvXNvNtCslPXyNHiKbaF_18rustc_monomorphize9collector25check_normalization_errorNtB2_20NormalizationCheckerINtNtCscEq5eiIf6FI_13rustc_type_ir5visit11TypeVisitorNtNtNtCs34rqt0DxsLx_12rustc_middle2ty7context6TyCtxtE8visit_ty  (in librustc_driver-451a19fa7a19fc36.dylib) + 0  [0x107e188c0]
+        5       _RNvXsR_NtCscEq5eiIf6FI_13rustc_type_ir7ty_kindINtB5_6TyKindNtNtNtCs34rqt0DxsLx_12rustc_middle2ty7context6TyCtxtENtNtCs3bJEMBXHbwl_4core3cmp9PartialEq2eqB11_  (in librustc_driver-451a19fa7a19fc36.dylib) + 0  [0x107a16f34]
+        _RINvXNvNtCs34rqt0DxsLx_12rustc_middle3mirsh_1__NtB5_4BodyINtNtCscEq5eiIf6FI_13rustc_type_ir5visit13TypeVisitableNtNtNtB7_2ty7context6TyCtxtE10visit_withNtNvNtCslPXyNHiKbaF_18rustc_monomorphize9collector25check_normalization_error20NormalizationCheckerEB2w_  (in librustc_driver-451a19fa7a19fc36.dylib)        16
+        _RINvMNtCsjyYdnxwoVDe_16rustc_query_impl9executionINtB3_14ActiveJobGuardINtNtCscEq5eiIf6FI_13rustc_type_ir9canonical19CanonicalQueryInputNtNtNtCs34rqt0DxsLx_12rustc_middle2ty7context6TyCtxtINtB2e_11ParamEnvAndNtNtB2e_9predicate9PredicateEEE8completeINtNtNtB2g_5query6caches12DefaultCacheB17_INtNtB43_5erase10ErasedDataAhj2_EEEB5_  (in librustc_driver-451a19fa7a19fc36.dylib)        6
+        _RNvMs1x_NtNtCs34rqt0DxsLx_12rustc_middle2ty7contextNtB6_6TyCtxt12mk_type_list  (in librustc_driver-451a19fa7a19fc36.dylib)        5
+        _RNvXNvNtCslPXyNHiKbaF_18rustc_monomorphize9collector25check_normalization_errorNtB2_20NormalizationCheckerINtNtCscEq5eiIf6FI_13rustc_type_ir5visit11TypeVisitorNtNtNtCs34rqt0DxsLx_12rustc_middle2ty7context6TyCtxtE8visit_ty  (in librustc_driver-451a19fa7a19fc36.dylib)        5
+        _RNvXsR_NtCscEq5eiIf6FI_13rustc_type_ir7ty_kindINtB5_6TyKindNtNtNtCs34rqt0DxsLx_12rustc_middle2ty7context6TyCtxtENtNtCs3bJEMBXHbwl_4core3cmp9PartialEq2eqB11_  (in librustc_driver-451a19fa7a19fc36.dylib)        5
+       0x106028000 -        0x109b9732f +librustc_driver-451a19fa7a19fc36.dylib (0) <DC878C3C-DD33-3279-A0D9-DD579E7D7F47> /Users/*/librustc_driver-451a19fa7a19fc36.dylib
+       0x2d7f77000 -        0x2d805424f  libcompression.dylib (212.41.1) <0003DDED-DD4E-3A6E-8F6D-949115215149> /usr/lib/libcompression.dylib

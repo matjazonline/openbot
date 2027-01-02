@@ -1,0 +1,34 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_managed_learning_reviews_an_actual_local_signal: test
+
+1 test, 0 benchmarks
+
+
+running 1 test
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_managed_learning_reviews_an_actual_local_signal ... {"kind" : "evidence run", "run" : "succeeded", "step" : "start", "route" : "success", "target" : "$end", "job" : "completed", "retries" : 0, "job_delayed" : false, "attempt" : null, "failure" : null, "stop_reason" : null, "script_attached" : false, "model_calls" : 0, "decision" : false}
+{"kind" : "learning pass", "run" : "queued", "step" : "gather", "route" : null, "target" : null, "job" : "pending", "retries" : 0, "job_delayed" : false, "attempt" : null, "failure" : null, "stop_reason" : null, "script_attached" : false, "model_calls" : 0, "decision" : false}
+{"kind" : "learning pass", "run" : "running", "step" : "gather", "route" : null, "target" : null, "job" : "processing", "retries" : 0, "job_delayed" : false, "attempt" : "processing", "failure" : null, "stop_reason" : null, "script_attached" : false, "model_calls" : 0, "decision" : false}
+{"kind" : "learning pass", "run" : "running", "step" : "gather", "route" : "success", "target" : "check_gather", "job" : "completed", "retries" : 0, "job_delayed" : false, "attempt" : "completed", "failure" : null, "stop_reason" : "completed", "script_attached" : false, "model_calls" : 0, "decision" : false}
+{"kind" : "learning pass", "run" : "running", "step" : "check_gather", "route" : "choice:ready", "target" : "propose", "job" : "completed", "retries" : 0, "job_delayed" : false, "attempt" : null, "failure" : null, "stop_reason" : null, "script_attached" : false, "model_calls" : 0, "decision" : false}
+{"kind" : "learning pass", "run" : "running", "step" : "propose", "route" : null, "target" : null, "job" : "pending", "retries" : 0, "job_delayed" : false, "attempt" : null, "failure" : null, "stop_reason" : null, "script_attached" : true, "model_calls" : 0, "decision" : false}
+{"kind" : "learning pass", "run" : "running", "step" : "propose", "route" : null, "target" : null, "job" : "processing", "retries" : 0, "job_delayed" : false, "attempt" : "processing", "failure" : null, "stop_reason" : null, "script_attached" : true, "model_calls" : 0, "decision" : false}
+{"kind" : "learning pass", "run" : "running", "step" : "propose", "route" : "choice:propose_changes", "target" : "apply_auto", "job" : "completed", "retries" : 0, "job_delayed" : false, "attempt" : "completed", "failure" : null, "stop_reason" : "completed", "script_attached" : true, "model_calls" : 1, "decision" : false}
+{"kind" : "learning pass", "run" : "running", "step" : "apply_auto", "route" : null, "target" : null, "job" : "pending", "retries" : 0, "job_delayed" : false, "attempt" : null, "failure" : null, "stop_reason" : null, "script_attached" : false, "model_calls" : 0, "decision" : false}
+{"kind" : "learning pass", "run" : "running", "step" : "apply_auto", "route" : null, "target" : null, "job" : "processing", "retries" : 0, "job_delayed" : false, "attempt" : "processing", "failure" : null, "stop_reason" : null, "script_attached" : false, "model_calls" : 0, "decision" : false}
+{"kind" : "learning pass", "run" : "running", "step" : "apply_auto", "route" : "success", "target" : "check", "job" : "completed", "retries" : 0, "job_delayed" : false, "attempt" : "completed", "failure" : null, "stop_reason" : "completed", "script_attached" : false, "model_calls" : 0, "decision" : false}
+{"kind" : "learning pass", "run" : "running", "step" : "check", "route" : "choice:needs_review", "target" : "review", "job" : "completed", "retries" : 0, "job_delayed" : false, "attempt" : null, "failure" : null, "stop_reason" : null, "script_attached" : false, "model_calls" : 0, "decision" : false}
+{"kind" : "learning pass", "run" : "running", "step" : "review", "route" : null, "target" : null, "job" : "pending", "retries" : 0, "job_delayed" : false, "attempt" : null, "failure" : null, "stop_reason" : null, "script_attached" : false, "model_calls" : 0, "decision" : false}
+
+thread 'adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_managed_learning_reviews_an_actual_local_signal' (20421719) panicked at src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:3282:13:
+expected learning run transition did not occur
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_managed_learning_reviews_an_actual_local_signal
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6582 filtered out; finished in 3.46s
+
+Retained diagnostic runner exit=101; distinct committed observations=13

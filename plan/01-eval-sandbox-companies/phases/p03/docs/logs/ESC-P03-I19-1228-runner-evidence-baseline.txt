@@ -1,0 +1,6 @@
+Evidence file in stopped checkpoint and original phase base.
+7141cd0535de31ea9799c56e6b6a37bdcd5e48894072fbc135e2a99871250f47  -
+7141cd0535de31ea9799c56e6b6a37bdcd5e48894072fbc135e2a99871250f47  plan/.archive/departments/11-access-rules/phases/p02/docs/logs/11A-P02-clippy.txt
+11A-P02-B1-R1.evidence.json PASS ad1531af80cea3735c04fa95427326b49e280115ee3427aa9ea09a2f20fdec84
+11A-P02-B1-R2.evidence.json PASS 246a3da61b50de10c76b46387b9e6a1db1d6899ab6bf541a5b00846165bb2377
+11A-P02-B1-R3.evidence.json PASS 7141cd0535de31ea9799c56e6b6a37bdcd5e48894072fbc135e2a99871250f47

@@ -1,0 +1,36 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::gmail_mcp_reply_g02_rerun_disabled_for_optional_approval: test
+
+1 test, 0 benchmarks
+
+running 1 test
+test adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::gmail_mcp_reply_g02_rerun_disabled_for_optional_approval ... 2026-12-29T01:19:42Z
+{"jobs": null, "runs": null, "entries": 0, "intents": null, "attempts": null, "receipts": 0}
+2026-12-29T01:19:45Z
+{"jobs": [["read", "pending", 0, 0, false]], "runs": [["queued", null]], "entries": 0, "intents": null, "attempts": null, "receipts": 0}
+2026-12-29T01:19:45Z
+{"jobs": [["read", "processing", 0, 0, false]], "runs": [["running", null]], "entries": 0, "intents": null, "attempts": [["read", 1, "processing", null, null, null, null, null]], "receipts": 0}
+2026-12-29T01:19:46Z
+{"jobs": [["read", "processing", 0, 0, false]], "runs": [["running", null]], "entries": 0, "intents": ["get_message"], "attempts": [["read", 1, "processing", null, null, null, null, null]], "receipts": 0}
+2026-12-29T01:19:48Z
+{"jobs": [["read", "processing", 0, 0, false]], "runs": [["running", null]], "entries": 1, "intents": ["get_message"], "attempts": [["read", 1, "processing", null, null, null, null, null]], "receipts": 0}
+2026-12-29T01:19:48Z
+{"jobs": [["read", "processing", 0, 0, false]], "runs": [["running", null]], "entries": 1, "intents": ["get_message"], "attempts": [["read", 1, "processing", null, null, null, null, null]], "receipts": 1}
+2026-12-29T01:19:48Z
+{"jobs": [["read", "completed", 0, 0, false], ["compose", "pending", 0, 0, false]], "runs": [["running", null]], "entries": 1, "intents": ["get_message"], "attempts": [["read", 1, "completed", "completed", null, null, null, null]], "receipts": 1}
+2026-12-29T01:19:49Z
+{"jobs": [["read", "completed", 0, 0, false], ["compose", "processing", 0, 0, false]], "runs": [["running", null]], "entries": 1, "intents": ["get_message"], "attempts": [["read", 1, "completed", "completed", null, null, null, null], ["compose", 1, "processing", null, null, null, null, null]], "receipts": 1}
+2026-12-29T01:19:49Z
+{"jobs": [["read", "completed", 0, 0, false], ["compose", "completed", 0, 0, false], ["reply", "pending", 0, 0, false]], "runs": [["running", null]], "entries": 1, "intents": ["get_message"], "attempts": [["read", 1, "completed", "completed", null, null, null, null], ["compose", 1, "completed", "completed", null, null, null, null]], "receipts": 1}
+2026-12-29T01:19:50Z
+{"jobs": [["read", "completed", 0, 0, false], ["compose", "completed", 0, 0, false], ["reply", "completed", 0, 0, false], ["save", "processing", 0, 0, false]], "runs": [["running", null]], "entries": 1, "intents": ["get_message"], "attempts": [["read", 1, "completed", "completed", null, null, null, null], ["compose", 1, "completed", "completed", null, null, null, null], ["save", 1, "processing", null, null, null, null, null]], "receipts": 1}
+2026-12-29T01:19:50Z
+{"jobs": [["read", "completed", 0, 0, false], ["compose", "completed", 0, 0, false], ["reply", "completed", 0, 0, false], ["save", "processing", 0, 0, false]], "runs": [["running", null]], "entries": 1, "intents": ["get_message", "create_draft"], "attempts": [["read", 1, "completed", "completed", null, null, null, null], ["compose", 1, "completed", "completed", null, null, null, null], ["save", 1, "processing", null, null, null, null, null]], "receipts": 1}
+2026-12-29T01:19:52Z
+{"jobs": [["read", "completed", 0, 0, false], ["compose", "completed", 0, 0, false], ["reply", "completed", 0, 0, false], ["save", "processing", 0, 0, false]], "runs": [["running", null]], "entries": 2, "intents": ["get_message", "create_draft"], "attempts": [["read", 1, "completed", "completed", null, null, null, null], ["compose", 1, "completed", "completed", null, null, null, null], ["save", 1, "processing", null, null, null, null, null]], "receipts": 1}
+2026-12-29T01:19:53Z
+{"jobs": [["read", "completed", 0, 0, false], ["compose", "completed", 0, 0, false], ["reply", "completed", 0, 0, false], ["save", "failed", 1, 0, false]], "runs": [["waiting", "reconciliation"]], "entries": 2, "intents": ["get_message", "create_draft"], "attempts": [["read", 1, "completed", "completed", null, null, null, null], ["compose", 1, "completed", "completed", null, null, null, null], ["save", 1, "failed", null, "retryable", "mcp.unresolved", "unknown", "live"]], "receipts": 1}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6517 filtered out; finished in 13.33s
+

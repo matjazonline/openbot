@@ -1,0 +1,11 @@
+2026-12-28T19:25:53+0100
+19:25  up 13 days, 21:22, 14 users, load averages: 4.19 4.96 5.37
+vm.swapusage: total = 8192.00M  used = 6728.81M  free = 1463.19M  (encrypted)
+ %CPU    RSS COMM
+ 91.4 262752 node
+ 22.2  33280 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd
+ 22.1 2180112 /Users/mac03/.rustup/toolchains/stable-aarch64-apple-darwin/bin/rustc
+ 20.0 161216 /Applications/Orca.app/Contents/Frameworks/Orca Helper (Renderer).app/Contents/MacOS/Orca Helper (Renderer)
+ 14.4  30656 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 10.7  36800 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper
+  7.6 161408 /Applications/Orca.app/Contents/MacOS/Orca

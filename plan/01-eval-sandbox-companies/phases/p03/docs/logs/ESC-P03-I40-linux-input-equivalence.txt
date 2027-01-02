@@ -1,0 +1,6 @@
+I39 Linux input manifest SHA-256 3ef82179cfbc1000026c01775e4775dd29dbb5ce3d24e740b783d74db4f4f0be
+2,874 verified files, 2,873 unchanged in I40.
+src/adapters/persistence/blueprint_portability_tests.rs
+I39 37285c60589d423ad5d1d5873274933ab682dfab7b3ed01438a84ce01cf4e769
+I40 8f64446d25e7706b895f67614461380ff7df674443e71f3609704310ed88628f
+The changed file is the native test fixture. The production library and cost reference inputs match.

@@ -1,0 +1,359 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+Instrumented PostgreSQL activity diagnostic. Exclude these durations from the decision.
+adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing: test
+
+1 test, 0 benchmarks
+
+Private staging diagnostic holds 98 deployment advisory slots. The remaining 2 attempts can stage at once. Capacity refusals here are deliberately induced.
+
+running 1 test
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing ... {"elapsed_seconds": 0.039, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 0.121, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 0.213, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 0.303, "active": 0, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 0.388, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 0.478, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 0.565, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 0.656, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 0.746, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 0.837, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 0.927, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 1.014, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 1.105, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 1.191, "active": 0, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 1.281, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 1.365, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 1.452, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 1.532, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 1.613, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 1.703, "active": 0, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 1.791, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 1.88, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 1.961, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 2.051, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 2.142, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 2.232, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 2.323, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 2.413, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 2.499, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 2.59, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 2.68, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 2.765, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 2.855, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 2.937, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 3.028, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 3.118, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 3.201, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+discarded warmup: Some(Pair { instantiate: 466.414875ms, teardown: 68.106291ms })
+{"elapsed_seconds": 3.291, "active": 0, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 3.382, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 3.472, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 3.563, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 3.653, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 3.741, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 3.832, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 3.914, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 4.005, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 4.095, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 4.184, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 4.266, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 4.356, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 4.446, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 4.537, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 4.627, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 4.717, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 4.807, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 4.898, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 4.988, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 5.079, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 5.169, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 5.259, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 5.346, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 5.434, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 5.524, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 5.614, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 5.697, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 5.788, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 5.872, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 5.953, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 6.044, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 6.131, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 6.221, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 6.312, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 6.399, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 6.489, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 6.57, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 6.661, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 6.747, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 6.838, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 6.928, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 7.018, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 7.109, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 7.199, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 7.29, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 7.38, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 7.47, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 7.554, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 7.644, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 7.734, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 7.825, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 7.911, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 8.002, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 8.088, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 8.175, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 8.258, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 8.342, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 8.429, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 8.52, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 8.609, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 8.696, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 8.787, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 8.869, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 8.954, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 9.042, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 9.132, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 9.222, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 9.305, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 9.388, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 9.477, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 9.562, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 9.653, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 9.743, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 9.828, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 9.909, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 9.999, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 10.09, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 10.18, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 10.268, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 10.358, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 10.448, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 10.539, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 10.625, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 10.716, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 10.801, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 10.891, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 10.982, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 11.072, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 11.163, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 11.253, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 11.343, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 11.434, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 11.521, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 11.612, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 11.702, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 11.784, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 11.874, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 11.961, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 12.052, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 12.142, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 12.225, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 12.314, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 12.404, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 12.488, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 12.579, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 12.669, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 12.76, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 12.846, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 12.936, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 13.027, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 13.114, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 13.205, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 13.295, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 13.385, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 13.47, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 13.56, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 13.65, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 13.741, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 13.829, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 13.92, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 14.01, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 14.101, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 14.187, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 14.275, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 14.366, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 14.451, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 14.541, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 14.625, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 14.716, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 14.806, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 14.897, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 14.987, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 15.077, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 15.162, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 15.252, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 15.338, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 15.422, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 15.513, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 15.603, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 15.694, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 15.784, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 15.874, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 15.96, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 16.05, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 16.141, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 16.227, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 16.313, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 16.404, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 16.494, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 16.584, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 16.675, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 16.764, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 16.854, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 16.945, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 17.035, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 17.117, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 17.204, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 17.288, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 17.374, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 17.463, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 17.553, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 17.644, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 17.734, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 17.825, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 17.915, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 18.005, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 18.096, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 18.176, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 18.267, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 18.357, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 18.439, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 18.529, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+reference attempt pair failed after 34.334209ms: Conflict: Sandbox attempt setup is at capacity. Retry the same request.
+reference attempt pair failed after 34.385292ms: Conflict: Sandbox attempt setup is at capacity. Retry the same request.
+reference attempt pair failed after 37.8185ms: Conflict: Sandbox attempt setup is at capacity. Retry the same request.
+reference attempt pair failed after 47.116083ms: Conflict: Sandbox attempt setup is at capacity. Retry the same request.
+reference attempt pair failed after 47.355042ms: Conflict: Sandbox attempt setup is at capacity. Retry the same request.
+reference attempt pair failed after 47.978334ms: Conflict: Sandbox attempt setup is at capacity. Retry the same request.
+{"elapsed_seconds": 18.613, "active": 2, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 2, "receipt": 0}
+{"elapsed_seconds": 18.702, "active": 2, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 2, "receipt": 0}
+{"elapsed_seconds": 18.791, "active": 1, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 18.879, "active": 0, "idle_in_txn": 3, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 18.963, "active": 1, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 19.054, "active": 0, "idle_in_txn": 3, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 19.144, "active": 2, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 2, "receipt": 0}
+reference attempt pair failed after 28.876375ms: Conflict: Sandbox attempt setup is at capacity. Retry the same request.
+reference attempt pair failed after 30.035541ms: Conflict: Sandbox attempt setup is at capacity. Retry the same request.
+reference attempt pair failed after 30.348416ms: Conflict: Sandbox attempt setup is at capacity. Retry the same request.
+reference attempt pair failed after 30.347875ms: Conflict: Sandbox attempt setup is at capacity. Retry the same request.
+reference attempt pair failed after 30.741875ms: Conflict: Sandbox attempt setup is at capacity. Retry the same request.
+reference attempt pair failed after 30.794917ms: Conflict: Sandbox attempt setup is at capacity. Retry the same request.
+{"elapsed_seconds": 19.234, "active": 0, "idle_in_txn": 3, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 19.315, "active": 1, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 19.406, "active": 2, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 2, "receipt": 0}
+{"elapsed_seconds": 19.489, "active": 1, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 19.577, "active": 1, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 19.667, "active": 1, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 19.751, "active": 0, "idle_in_txn": 3, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 19.836, "active": 0, "idle_in_txn": 3, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 19.922, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+reference attempt pair failed after 36.019958ms: Conflict: Sandbox attempt setup is at capacity. Retry the same request.
+reference attempt pair failed after 36.06025ms: Conflict: Sandbox attempt setup is at capacity. Retry the same request.
+reference attempt pair failed after 36.734916ms: Conflict: Sandbox attempt setup is at capacity. Retry the same request.
+reference attempt pair failed after 36.898917ms: Conflict: Sandbox attempt setup is at capacity. Retry the same request.
+reference attempt pair failed after 36.910167ms: Conflict: Sandbox attempt setup is at capacity. Retry the same request.
+reference attempt pair failed after 43.252458ms: Conflict: Sandbox attempt setup is at capacity. Retry the same request.
+{"elapsed_seconds": 20.006, "active": 0, "idle_in_txn": 3, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 20.094, "active": 2, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 2, "receipt": 0}
+{"elapsed_seconds": 20.176, "active": 1, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 20.263, "active": 1, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 20.346, "active": 0, "idle_in_txn": 3, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 20.429, "active": 0, "idle_in_txn": 3, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 20.517, "active": 1, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 20.601, "active": 0, "idle_in_txn": 9, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+reference attempt pair failed after 26.414583ms: Conflict: Sandbox attempt setup is at capacity. Retry the same request.
+reference attempt pair failed after 26.529083ms: Conflict: Sandbox attempt setup is at capacity. Retry the same request.
+reference attempt pair failed after 26.965625ms: Conflict: Sandbox attempt setup is at capacity. Retry the same request.
+reference attempt pair failed after 27.355375ms: Conflict: Sandbox attempt setup is at capacity. Retry the same request.
+reference attempt pair failed after 27.376709ms: Conflict: Sandbox attempt setup is at capacity. Retry the same request.
+reference attempt pair failed after 35.250333ms: Conflict: Sandbox attempt setup is at capacity. Retry the same request.
+{"elapsed_seconds": 20.686, "active": 0, "idle_in_txn": 3, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 20.772, "active": 2, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 2, "receipt": 0}
+{"elapsed_seconds": 20.855, "active": 1, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+{"elapsed_seconds": 20.946, "active": 0, "idle_in_txn": 3, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 21.027, "active": 0, "idle_in_txn": 3, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 21.124, "active": 2, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 2, "receipt": 0}
+{"elapsed_seconds": 21.211, "active": 0, "idle_in_txn": 2, "advisory_lock": 0, "other_lock": 0, "executing": 0, "receipt": 0}
+{"elapsed_seconds": 21.294, "active": 1, "idle_in_txn": 1, "advisory_lock": 0, "other_lock": 0, "executing": 1, "receipt": 0}
+solo: 32 successful, 0 failed
+solo pair 1: Some(Pair { instantiate: 516.261375ms, teardown: 90.477583ms })
+solo pair 2: Some(Pair { instantiate: 528.360416ms, teardown: 91.176542ms })
+solo pair 3: Some(Pair { instantiate: 457.165791ms, teardown: 31.580958ms })
+solo pair 4: Some(Pair { instantiate: 441.872291ms, teardown: 32.033292ms })
+solo pair 5: Some(Pair { instantiate: 440.836625ms, teardown: 32.737083ms })
+solo pair 6: Some(Pair { instantiate: 434.59725ms, teardown: 30.136584ms })
+solo pair 7: Some(Pair { instantiate: 441.884333ms, teardown: 33.321791ms })
+solo pair 8: Some(Pair { instantiate: 445.321583ms, teardown: 31.532625ms })
+solo pair 9: Some(Pair { instantiate: 434.033125ms, teardown: 29.921708ms })
+solo pair 10: Some(Pair { instantiate: 434.23075ms, teardown: 30.05075ms })
+solo pair 11: Some(Pair { instantiate: 432.066166ms, teardown: 29.446334ms })
+solo pair 12: Some(Pair { instantiate: 434.418083ms, teardown: 31.443084ms })
+solo pair 13: Some(Pair { instantiate: 427.173208ms, teardown: 30.646333ms })
+solo pair 14: Some(Pair { instantiate: 433.128625ms, teardown: 29.364625ms })
+solo pair 15: Some(Pair { instantiate: 433.530125ms, teardown: 29.969208ms })
+solo pair 16: Some(Pair { instantiate: 432.809458ms, teardown: 30.943375ms })
+solo pair 17: Some(Pair { instantiate: 433.724083ms, teardown: 30.443916ms })
+solo pair 18: Some(Pair { instantiate: 430.049458ms, teardown: 29.1535ms })
+solo pair 19: Some(Pair { instantiate: 436.233958ms, teardown: 29.13575ms })
+solo pair 20: Some(Pair { instantiate: 434.683208ms, teardown: 28.736666ms })
+solo pair 21: Some(Pair { instantiate: 428.476291ms, teardown: 28.628417ms })
+solo pair 22: Some(Pair { instantiate: 453.434416ms, teardown: 28.144125ms })
+solo pair 23: Some(Pair { instantiate: 434.501417ms, teardown: 28.512542ms })
+solo pair 24: Some(Pair { instantiate: 434.759167ms, teardown: 29.271167ms })
+solo pair 25: Some(Pair { instantiate: 436.323875ms, teardown: 27.413792ms })
+solo pair 26: Some(Pair { instantiate: 436.038417ms, teardown: 28.399625ms })
+solo pair 27: Some(Pair { instantiate: 441.00775ms, teardown: 28.960958ms })
+solo pair 28: Some(Pair { instantiate: 459.249291ms, teardown: 30.241ms })
+solo pair 29: Some(Pair { instantiate: 446.080209ms, teardown: 28.837292ms })
+solo pair 30: Some(Pair { instantiate: 432.465667ms, teardown: 28.544458ms })
+solo pair 31: Some(Pair { instantiate: 437.901917ms, teardown: 29.064958ms })
+solo pair 32: Some(Pair { instantiate: 442.644292ms, teardown: 28.716584ms })
+solo nearest-rank distributions: Some(Distribution { instantiate: Percentiles { median: 434.759167ms, p95: 516.261375ms }, teardown: Percentiles { median: 29.446334ms, p95: 90.477583ms }, paired: Percentiles { median: 464.438042ms, p95: 606.738958ms } })
+eight concurrent: 8 successful, 24 failed
+eight concurrent pair 1: None
+eight concurrent pair 2: None
+eight concurrent pair 3: None
+eight concurrent pair 4: Some(Pair { instantiate: 558.249083ms, teardown: 91.553417ms })
+eight concurrent pair 5: None
+eight concurrent pair 6: None
+eight concurrent pair 7: None
+eight concurrent pair 8: Some(Pair { instantiate: 565.382292ms, teardown: 66.249083ms })
+eight concurrent pair 9: Some(Pair { instantiate: 689.494875ms, teardown: 64.944208ms })
+eight concurrent pair 10: None
+eight concurrent pair 11: None
+eight concurrent pair 12: None
+eight concurrent pair 13: None
+eight concurrent pair 14: None
+eight concurrent pair 15: None
+eight concurrent pair 16: Some(Pair { instantiate: 661.128916ms, teardown: 28.782542ms })
+eight concurrent pair 17: Some(Pair { instantiate: 544.036625ms, teardown: 90.764292ms })
+eight concurrent pair 18: Some(Pair { instantiate: 576.157791ms, teardown: 28.664125ms })
+eight concurrent pair 19: None
+eight concurrent pair 20: None
+eight concurrent pair 21: None
+eight concurrent pair 22: None
+eight concurrent pair 23: None
+eight concurrent pair 24: None
+eight concurrent pair 25: None
+eight concurrent pair 26: None
+eight concurrent pair 27: Some(Pair { instantiate: 696.02225ms, teardown: 28.351041ms })
+eight concurrent pair 28: None
+eight concurrent pair 29: None
+eight concurrent pair 30: None
+eight concurrent pair 31: None
+eight concurrent pair 32: Some(Pair { instantiate: 509.53225ms, teardown: 51.038041ms })
+eight concurrent nearest-rank distributions: None
+paired p95 threshold classification for this environment: None
+
+thread 'adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing' (21125102) panicked at src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:1455:9:
+all measured pairs must complete
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6595 filtered out; finished in 21.29s
+
+sampled activity patterns Counter({(0, 2, 0, 0, 0, 0): 120, (1, 1, 0, 0, 1, 0): 75, (1, 1, 0, 0, 0, 0): 14, (0, 3, 0, 0, 0, 0): 11, (1, 2, 0, 0, 1, 0): 9, (2, 1, 0, 0, 2, 0): 7, (0, 1, 0, 0, 0, 0): 4, (1, 2, 0, 0, 0, 0): 1, (0, 9, 0, 0, 0, 0): 1})

@@ -1,0 +1,11 @@
+2026-12-28T19:21:31+0100
+19:21  up 13 days, 21:18, 14 users, load averages: 4.27 5.60 5.70
+vm.swapusage: total = 10240.00M  used = 8885.81M  free = 1354.19M  (encrypted)
+ %CPU    RSS COMM
+ 67.5 2300608 /Users/mac03/.rustup/toolchains/stable-aarch64-apple-darwin/bin/rustc
+ 43.9   5488 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+ 24.3 160752 /Applications/Orca.app/Contents/Frameworks/Orca Helper (Renderer).app/Contents/MacOS/Orca Helper (Renderer)
+ 22.2   6944 /usr/libexec/syspolicyd
+ 15.2  14128 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds
+ 14.8  28448 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 13.1 613872 /Users/mac03/.rustup/toolchains/stable-aarch64-apple-darwin/bin/clippy-driver

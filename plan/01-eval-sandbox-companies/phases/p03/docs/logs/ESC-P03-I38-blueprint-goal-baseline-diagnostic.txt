@@ -1,0 +1,22 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::blueprint_journey::blueprint_journey_build_for_a_goal: test
+
+1 test, 0 benchmarks
+
+running 1 test
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::blueprint_journey::blueprint_journey_build_for_a_goal ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::blueprint_journey::blueprint_journey_build_for_a_goal stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::blueprint_journey::blueprint_journey_build_for_a_goal' (21939571) panicked at src/adapters/persistence/workflow/blueprint_journey_tests.rs:287:5:
+{"content":"{\"error\":{\"code\":\"blueprint.too_large\",\"message\":\"The apply ran past its time bound and changed nothing. This approval is spent: propose part of the document first.\"}}","role":"tool","tool_call_id":"call_2"}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::blueprint_journey::blueprint_journey_build_for_a_goal
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6517 filtered out; finished in 18.96s
+

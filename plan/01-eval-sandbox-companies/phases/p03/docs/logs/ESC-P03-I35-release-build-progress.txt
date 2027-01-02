@@ -1,0 +1,6 @@
+2026-12-29T00:14:56+0100
+  PID ELAPSED      TIME STAT    RSS COMM
+24948   48:27  41:58.94 R    1211280 /Users/mac03/.rustup/toolchains/1.95.0-aarch64-apple-darwin/bin/rustc
+Completed own release Rust code-generation objects observed:       14
+vm.swapusage: total = 11264.00M  used = 9559.19M  free = 1704.81M  (encrypted)
+The one-second compiler sample placed the linked test target in ThinLTO object emission. The source and guarded replay queue remained stable.

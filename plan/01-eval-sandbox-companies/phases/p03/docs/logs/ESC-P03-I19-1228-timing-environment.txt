@@ -1,0 +1,11 @@
+2026-12-28T11:54:40+01:00
+11:54  up 13 days, 13:51, 12 users, load averages: 2.21 2.26 2.71
+vm.swapusage: total = 11264.00M  used = 9665.38M  free = 1598.62M  (encrypted)
+  7.0 2470352 /Users/mac03/.rustup/toolchains/stable-aarch64-apple-darwin/bin/rustc
+  6.8  35008 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  4.6 249760 /Applications/Orca.app/Contents/MacOS/Orca
+  3.8 152624 /Applications/Orca.app/Contents/Frameworks/Orca Helper (Renderer).app/Contents/MacOS/Orca Helper (Renderer)
+  2.5  45264 /Users/mac03/Library/Application Support/orca/daemon-host/macos/terminal-host-99204cf0054f2ef97ceaeeb5e5f477672fda5a24/app.noindex/Orca Agents.app/Contents/MacOS/Orca Agents
+  2.5 172528 codex
+  2.2  34288 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper
+  2.2  38624 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN

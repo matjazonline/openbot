@@ -1,0 +1,136 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing: test
+
+1 test, 0 benchmarks
+
+running 1 test
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing ... discarded warmup: Some(Pair { instantiate: 1.155799417s, teardown: 78.790833ms })
+reference attempt pair failed after 1.294268208s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.290352125s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.301216542s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.282863541s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.290870416s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.29375225s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.290160375s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.288377458s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.285347666s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.28479475s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.297374167s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.303574667s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.28543325s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.290668375s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.290421125s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.390105416s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.391461041s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.396847334s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.409859375s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.412027292s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.430718042s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.433015875s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.44034025s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.438633667s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.442719875s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.475167834s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.479832458s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.492902625s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.497162792s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.505282417s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.510414167s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.474988917s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.47617025s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.490465833s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.493876875s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.496965625s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.526705834s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.526885666s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.529540625s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.445927625s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.447022209s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.458885458s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.462230208s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.539043125s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.544085417s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.632135666s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.640508667s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+solo: 17 successful, 15 failed
+solo pair 1: Some(Pair { instantiate: 1.132498917s, teardown: 68.186917ms })
+solo pair 2: Some(Pair { instantiate: 1.124108583s, teardown: 78.198ms })
+solo pair 3: Some(Pair { instantiate: 1.136358s, teardown: 29.358125ms })
+solo pair 4: Some(Pair { instantiate: 1.134504s, teardown: 30.645667ms })
+solo pair 5: Some(Pair { instantiate: 1.136231542s, teardown: 30.493209ms })
+solo pair 6: Some(Pair { instantiate: 1.14964375s, teardown: 29.525041ms })
+solo pair 7: Some(Pair { instantiate: 1.143476792s, teardown: 28.857ms })
+solo pair 8: Some(Pair { instantiate: 1.131655792s, teardown: 29.752416ms })
+solo pair 9: Some(Pair { instantiate: 1.13971625s, teardown: 26.964667ms })
+solo pair 10: Some(Pair { instantiate: 1.190558958s, teardown: 27.10725ms })
+solo pair 11: Some(Pair { instantiate: 1.067123167s, teardown: 28.369708ms })
+solo pair 12: Some(Pair { instantiate: 1.2718395s, teardown: 34.725625ms })
+solo pair 13: None
+solo pair 14: None
+solo pair 15: None
+solo pair 16: Some(Pair { instantiate: 1.125339709s, teardown: 27.439667ms })
+solo pair 17: Some(Pair { instantiate: 1.144626084s, teardown: 33.031166ms })
+solo pair 18: Some(Pair { instantiate: 1.122447375s, teardown: 32.523458ms })
+solo pair 19: None
+solo pair 20: None
+solo pair 21: None
+solo pair 22: None
+solo pair 23: None
+solo pair 24: None
+solo pair 25: None
+solo pair 26: None
+solo pair 27: None
+solo pair 28: Some(Pair { instantiate: 1.25953075s, teardown: 35.176292ms })
+solo pair 29: Some(Pair { instantiate: 1.125597666s, teardown: 37.420917ms })
+solo pair 30: None
+solo pair 31: None
+solo pair 32: None
+solo nearest-rank distributions: None
+eight concurrent: 0 successful, 32 failed
+eight concurrent pair 1: None
+eight concurrent pair 2: None
+eight concurrent pair 3: None
+eight concurrent pair 4: None
+eight concurrent pair 5: None
+eight concurrent pair 6: None
+eight concurrent pair 7: None
+eight concurrent pair 8: None
+eight concurrent pair 9: None
+eight concurrent pair 10: None
+eight concurrent pair 11: None
+eight concurrent pair 12: None
+eight concurrent pair 13: None
+eight concurrent pair 14: None
+eight concurrent pair 15: None
+eight concurrent pair 16: None
+eight concurrent pair 17: None
+eight concurrent pair 18: None
+eight concurrent pair 19: None
+eight concurrent pair 20: None
+eight concurrent pair 21: None
+eight concurrent pair 22: None
+eight concurrent pair 23: None
+eight concurrent pair 24: None
+eight concurrent pair 25: None
+eight concurrent pair 26: None
+eight concurrent pair 27: None
+eight concurrent pair 28: None
+eight concurrent pair 29: None
+eight concurrent pair 30: None
+eight concurrent pair 31: None
+eight concurrent pair 32: None
+eight concurrent nearest-rank distributions: None
+paired p95 threshold classification for this environment: None
+
+thread 'adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing' (21115740) panicked at src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:1455:9:
+all measured pairs must complete
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6595 filtered out; finished in 51.69s
+

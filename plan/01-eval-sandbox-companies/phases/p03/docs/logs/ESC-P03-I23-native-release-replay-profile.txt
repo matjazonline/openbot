@@ -1,0 +1,25 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds: test
+
+1 test, 0 benchmarks
+
+
+running 1 test
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds ... reference install 1: InstallRows { inserted: 702, updated: 328, deleted: 7 }, 1037 row writes, 4564 top-level application statements, 684.478459ms invocation to commit with suite hold
+reference install 2: InstallRows { inserted: 700, updated: 328, deleted: 7 }, 1035 row writes, 4564 top-level application statements, 641.464333ms invocation to commit with suite hold
+reference install 3: InstallRows { inserted: 701, updated: 329, deleted: 699 }, 1729 row writes, 4564 top-level application statements, 569.844084ms invocation to commit with suite hold
+
+thread 'adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds' (20426321) panicked at src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:923:13:
+reference install used 1729 row writes, limit 1200
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6582 filtered out; finished in 6.75s
+
+Retained deterministic runner exit=101, profile database OID=38721747
+No successful isolated profile run.

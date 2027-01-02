@@ -11,10 +11,10 @@ use crate::{
     adapters::persistence::workflow::{
         binding_rows, save_setup_binding_on, validate_reply_reviewers,
     },
-    app_error::{AppError, AppResult},
+    app_error::AppResult,
     application::{
         blueprint::document::TriggerSpec,
-        ports::blueprint::UnitState,
+        ports::{blueprint::UnitState, department::DepartmentScope},
         workflow::{
             RelatedAssociation, WorkflowActor,
             binding::{BindingRunAs, ConfiguredBinding},
@@ -358,60 +358,59 @@ fn normalize_person(scope: CaptureScope<'_>, person: Uuid) -> AppResult<Uuid> {
 }
 
 fn reviewer_parameters(configuration: &ConfiguredBinding) -> BTreeSet<String> {
-    use crate::domain::workflow::Binding;
-    let mut paths = BTreeSet::new();
-    for step in configuration
-        .bundle()
-        .compiled()
-        .graph()
-        .definition()
-        .steps
-        .values()
-    {
-        let reviewers = match step.step_type.as_str() {
-            "decision.human" => step.inputs.get("reviewers"),
-            "agent.run" => match step.inputs.get("approval") {
-                Some(Binding::Object(fields)) => fields.get("reviewers"),
-                _ => None,
-            },
-            _ => None,
-        };
-        paths.extend(
-            reviewers
-                .into_iter()
-                .flat_map(Binding::references)
-                .filter_map(|reference| {
-                    reference
-                        .as_str()
-                        .strip_prefix("/params/")
-                        .map(|path| format!("/{path}"))
-                }),
-        );
-    }
-    paths
+    reviewer_parameter_paths(configuration.bundle().compiled().graph().definition())
 }
 
-fn map_reviewers(
+pub(super) use crate::application::workflow::compiler::setup_reviewer_parameter_paths as reviewer_parameter_paths;
+
+pub(super) fn map_reviewers(
     params: &mut Value,
     paths: &BTreeSet<String>,
     mut map: impl FnMut(Uuid) -> AppResult<Uuid>,
 ) -> AppResult<()> {
+    // A selector may be used both as a complete object and as its explicit ID. Map each
+    // concrete leaf once, while keeping equal literal bytes in unrelated fields intact.
+    let mut leaves = BTreeSet::new();
     for path in paths {
-        if let Some(value) = params.pointer_mut(path) {
-            if value.is_string() {
-                map_person(value, &mut map)?;
-            } else if let Some(selectors) = value.as_array_mut() {
-                for selector in selectors {
-                    if selector["kind"] == "principal" {
-                        map_person(&mut selector["id"], &mut map)?;
-                    }
+        let Some(value) = params.pointer(path) else {
+            continue;
+        };
+        if value.is_string() {
+            leaves.insert(path.clone());
+        } else if let Some(selectors) = value.as_array() {
+            for (index, selector) in selectors.iter().enumerate() {
+                if selector["kind"] == "principal" {
+                    leaves.insert(format!("{path}/{index}/id"));
                 }
-            } else if value["kind"] == "principal" {
-                map_person(&mut value["id"], &mut map)?;
             }
+        } else if value["kind"] == "principal" {
+            leaves.insert(format!("{path}/id"));
+        }
+    }
+    for path in leaves {
+        if let Some(value) = params.pointer_mut(&path) {
+            map_person(value, &mut map)?;
         }
     }
     Ok(())
+}
+
+pub(in crate::adapters::persistence::blueprint_apply) async fn rebase_binding_reviewers_on(
+    db: &mut sqlx::PgConnection,
+    company: CompanyId,
+    version: crate::domain::workflow::VersionId,
+    params: &mut Value,
+    map: impl FnMut(Uuid) -> AppResult<Uuid>,
+) -> AppResult<()> {
+    if params.as_object().is_none_or(serde_json::Map::is_empty) {
+        return Ok(());
+    }
+    let bundle =
+        crate::adapters::persistence::workflow::selectable_version_on(db, company, version)
+            .await?
+            .ok_or_else(|| document::invalid("a binding configuration has no scoped version"))?;
+    let paths = reviewer_parameter_paths(bundle.compiled().graph().definition());
+    map_reviewers(params, &paths, map)
 }
 
 fn map_person(value: &mut Value, map: &mut impl FnMut(Uuid) -> AppResult<Uuid>) -> AppResult<()> {
@@ -466,8 +465,7 @@ async fn capture_resources(
 pub(super) async fn install(
     tx: &mut Transaction<'_, Postgres>,
     setup: &ApplySetup<'_>,
-    company: CompanyId,
-    actor: WorkflowActor,
+    scope: DepartmentScope,
     responders: Vec<Responder>,
     pins: &PinMap,
     bound: &super::Bound,
@@ -489,7 +487,13 @@ pub(super) async fn install(
     for responder in responders {
         let name = responder.target.name().to_owned();
         let installed = Box::pin(install_selected(
-            tx, setup, company, actor, responder, pins, bound,
+            tx,
+            setup,
+            scope.company,
+            scope.actor,
+            responder,
+            pins,
+            bound,
         ))
         .await?;
         if installed {
@@ -529,17 +533,8 @@ async fn install_selected(
     };
     let (address, member) = local_target(&responder.target, bound)?;
     let association = RelatedAssociation::inbox(address);
-    match crate::adapters::persistence::workflow::check_sandbox_binding_seat_on(
-        tx,
-        company,
-        seat,
-        association,
-    )
-    .await
-    {
-        Ok(_) => {}
-        Err(AppError::NotFound(_) | AppError::Forbidden(_)) => return Ok(false),
-        Err(error) => return Err(error),
+    if !super::eligible_seat_on(tx, company, seat, association).await? {
+        return Ok(false);
     }
     let pin = pins
         .get(&responder.pin)

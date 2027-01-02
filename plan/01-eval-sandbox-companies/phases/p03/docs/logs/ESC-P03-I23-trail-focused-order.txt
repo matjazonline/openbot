@@ -1,0 +1,125 @@
+⬆ trail 0.29.0 → 0.32.0 available: run `trail upgrade` (restart your agent after).
+⚠ the diff is over 400 KB; only the first 400 KB is checked
+checking 500 changed files against 122 learnings and 5 skills
+
+● src/adapters/persistence/blueprint_apply/agents.rs:85
+  brings back model history unit, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 24: `model_usage_history` lacked `goal_unit_id`, so
+  retention failed with "usage archive must exactly match its live
+  owner";
+● src/adapters/persistence/blueprint_apply/agents.rs:86
+  brings back publication check write, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 20: The first-publication helper checks management even
+  when it ultimately writes nothing.
+● src/adapters/persistence/blueprint_apply/agents.rs:93
+  brings back native source company, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 15: An inner native source guard with NOWAIT did not
+  prevent the earlier shared facts helper from taking ordinary waiting
+  account/company locks.
+● src/adapters/persistence/blueprint_apply/bindings.rs:161
+  brings back create workflow run, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 14: Reading the `CREATE TABLE public.workflow_runs` block
+  alone: its `workflow_runs_check CHECK (thread_id IS NULL OR
+  channel_id IS NOT NULL)` suggests direct runs never have a thread.
+● src/adapters/persistence/blueprint_apply/bindings.rs:162
+  brings back timeout provision transaction, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 20: Expecting both concurrent first enables to return
+  immediately also failed with the database lock timeout while the
+  initial provisioning transaction committed.
+● src/adapters/persistence/blueprint_apply/bindings.rs:165
+  brings back json bound, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 29: A compact-JSON bound (3072, then 2048) sized from the
+  record's other fields. `jsonb` text adds a space after every `:` and
+  `,` (up to 1.5x), and it renders numbers in full: `1e300` is 7
+  compact bytes and 303 stored.
+● src/adapters/persistence/blueprint_apply/bindings.rs:168
+  brings back provision authority local, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 20: Provisioning the root analyst before transferring pass
+  authority to a local lead was necessary but insufficient.
+● src/adapters/persistence/blueprint_apply/bindings.rs:172
+  brings back trigger run refusal, which Mac03's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac03 · Dec 15: A BEFORE trigger runs before FK checks, so it masked
+  the FK refusals that the rerun-schema and wakeup-parent guard tests
+  assert.
+● src/adapters/persistence/blueprint_apply/bindings.rs:172
+  brings back company principal channel, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 25: Retirement already holds the company lock and the
+  principal FOR UPDATE before it reaches the channels; ingress takes
+  the shared gate first and then KEY SHARE on principals through its
+  thread-principal foreign keys.
+● src/adapters/persistence/blueprint_apply/channels.rs:137
+  brings back company principal channel, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 25: Retirement already holds the company lock and the
+  principal FOR UPDATE before it reaches the channels; ingress takes
+  the shared gate first and then KEY SHARE on principals through its
+  thread-principal foreign keys.
+● src/adapters/persistence/blueprint_apply/procedures.rs:50
+  brings back provision authority local, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 20: Provisioning the root analyst before transferring pass
+  authority to a local lead was necessary but insufficient.
+● src/adapters/persistence/blueprint_apply/sandbox_setup/assets.rs:2
+  brings back decode validated hash, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 16: Decode already validated the definition, and hashing
+  validated it again.
+● src/adapters/persistence/blueprint_apply/sandbox_setup/assets.rs:5
+  brings back json bound, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 29: A compact-JSON bound (3072, then 2048) sized from the
+  record's other fields. `jsonb` text adds a space after every `:` and
+  `,` (up to 1.5x), and it renders numbers in full: `1e300` is 7
+  compact bytes and 303 stored.
+● src/adapters/persistence/blueprint_apply/sandbox_setup/binding_setup.rs:1
+  brings back source fact ordinary, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 15: An inner native source guard with NOWAIT did not
+  prevent the earlier shared facts helper from taking ordinary waiting
+  account/company locks.
+● src/adapters/persistence/blueprint_apply/sandbox_setup/binding_setup.rs:2
+  brings back channel principal tree, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 16: Ordering channels, departments and principals is
+  necessary for the root tree but does not order every native and
+  workflow cascade.
+● src/adapters/persistence/blueprint_apply/sandbox_setup/binding_setup.rs:6
+  brings back lock timeout transaction, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 20: Expecting both concurrent first enables to return
+  immediately also failed with the database lock timeout while the
+  initial provisioning transaction committed.
+● src/adapters/persistence/blueprint_apply/sandbox_setup/binding_setup.rs:13
+  brings back unit match live, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 24: `model_usage_history` lacked `goal_unit_id`, so
+  retention failed with "usage archive must exactly match its live
+  owner";
+● src/adapters/persistence/blueprint_apply/sandbox_setup/binding_setup.rs:14
+  brings back configuration local workflow, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 20: Calling it from every pass configuration made the
+  local lead's update fail with Workflow resource not found.
+● src/adapters/persistence/blueprint_apply/sandbox_setup/binding_setup.rs:16
+  brings back company lock principal, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Nov 25: Retirement already holds the company lock and the
+  principal FOR UPDATE before it reaches the channels; ingress takes
+  the shared gate first and then KEY SHARE on principals through its
+  thread-principal foreign keys.
+● src/adapters/persistence/blueprint_apply/sandbox_setup/binding_setup.rs:59
+  brings back production filter, which Mac02's learning ruled out
+  worth a look, can't fail the check: not about this file
+  Mac02 · Dec 4: Patching each worker with a production-only filter:
+  fails open for the next worker.
+
+· no conflicts · 20 worth a look

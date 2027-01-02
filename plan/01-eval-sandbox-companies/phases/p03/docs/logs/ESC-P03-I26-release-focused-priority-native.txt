@@ -1,0 +1,46 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::blueprint_apply::sandbox_setup::tests::responder_tests::sandbox_clone_principals_installs_selected_direct_and_room_responders: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_hosted_agent_calls_the_local_desk_with_exact_seats: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_managed_learning_reviews_an_actual_local_signal: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_late_completion_refusal_rolls_back_the_install: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_declared_seed_used_by_actual_local_memory_load: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::skill_history_tests::sandbox_clone_bounds_counts_every_distinct_selected_skill_bundle: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::skill_history_tests::sandbox_clone_readonly_skill_pin_stays_in_its_exact_creating_scope: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_clone_procedures_preserves_workflow_tool_history_and_protects_the_collection: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_clone_procedures_rebases_only_typed_reviewer_scalar_bytes: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_clone_procedures_rebases_whole_approval_params_and_typed_fallbacks: test
+adapters::persistence::blueprint_plan::tests::sandbox_clone_procedures_planner_reuses_only_exact_publication: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::google_mcp_oauth::sandbox_clone_stubs_installed_reviewed_google_operation_uses_the_local_dispatcher: test
+
+13 tests, 0 benchmarks
+
+running 13 tests
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::responder_tests::sandbox_clone_principals_installs_selected_direct_and_room_responders ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_hosted_agent_calls_the_local_desk_with_exact_seats ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_managed_learning_reviews_an_actual_local_signal ... FAILED
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_late_completion_refusal_rolls_back_the_install ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_declared_seed_used_by_actual_local_memory_load ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::skill_history_tests::sandbox_clone_bounds_counts_every_distinct_selected_skill_bundle ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::skill_history_tests::sandbox_clone_readonly_skill_pin_stays_in_its_exact_creating_scope ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_clone_procedures_preserves_workflow_tool_history_and_protects_the_collection ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_clone_procedures_rebases_only_typed_reviewer_scalar_bytes ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_clone_procedures_rebases_whole_approval_params_and_typed_fallbacks ... ok
+test adapters::persistence::blueprint_plan::tests::sandbox_clone_procedures_planner_reuses_only_exact_publication ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::google_mcp_oauth::sandbox_clone_stubs_installed_reviewed_google_operation_uses_the_local_dispatcher ... ok
+
+failures:
+
+---- adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_managed_learning_reviews_an_actual_local_signal stdout ----
+
+thread 'adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_managed_learning_reviews_an_actual_local_signal' (20507422) panicked at src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:3897:93:
+called `Result::unwrap()` on an `Err` value: RowNotFound
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_managed_learning_reviews_an_actual_local_signal
+
+test result: FAILED. 12 passed; 1 failed; 0 ignored; 0 measured; 6577 filtered out; finished in 20.03s
+

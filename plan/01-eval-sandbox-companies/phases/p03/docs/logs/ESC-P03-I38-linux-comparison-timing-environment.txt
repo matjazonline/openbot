@@ -1,0 +1,17 @@
+2026-12-29T06:13:11+01:00
+Linux 6.8.0-155-generic aarch64
+ 06:13:11 up 0 min,  1 user,  load average: 1.00, 0.25, 0.08
+               total        used        free      shared  buff/cache   available
+Mem:            5911         419        4591          19        1078        5492
+Swap:          19455           0       19455
+%CPU   RSS COMMAND
+ 2.8 12860 systemd
+ 2.0 24436 lima-guestagent
+ 1.0 45292 buildkitd
+ 0.5 10840 systemd
+ 0.4 12232 systemd-journal
+ 0.3 40300 containerd
+ 0.3  4712 dbus-daemon
+ 0.3 33312 postgres
+ 0.3 22152 unattended-upgr
+feca3daaa1e4e2232e1e6cc7376e71e1f2ed0e893ab4d42fc779502d99ef4cd3  target/esc-p03-I38-linux-reference-runner

@@ -1,0 +1,57 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::commit_final_tests::workflow_action_reconciliation_commit_final_positive: test
+adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::eligibility_tests::claim_sql_tests::candidate_tests::workflow_action_reconciliation_claim_sql_multiple_applicable_candidates: test
+adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::receipt_sql_tests::company_tests::command_probe_tests::audit_sql_tests::workflow_action_reconciliation_audit_sql_genuine_foreign_company: test
+adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::receipt_sql_tests::company_tests::command_probe_tests::audit_sql_tests::workflow_action_reconciliation_audit_sql_genuine_foreign_run: test
+
+4 tests, 0 benchmarks
+
+running 4 tests
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::commit_final_tests::workflow_action_reconciliation_commit_final_positive ... FAILED
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::eligibility_tests::claim_sql_tests::candidate_tests::workflow_action_reconciliation_claim_sql_multiple_applicable_candidates ... FAILED
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::receipt_sql_tests::company_tests::command_probe_tests::audit_sql_tests::workflow_action_reconciliation_audit_sql_genuine_foreign_company ... FAILED
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::receipt_sql_tests::company_tests::command_probe_tests::audit_sql_tests::workflow_action_reconciliation_audit_sql_genuine_foreign_run ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::commit_final_tests::workflow_action_reconciliation_commit_final_positive stdout ----
+
+thread 'adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::commit_final_tests::workflow_action_reconciliation_commit_final_positive' (21757229) panicked at src/adapters/persistence/workflow/action_reconciliation_commit_final_tests.rs:375:20:
+called `Result::unwrap()` on an `Err` value: Database("error returned from database: row3e observer: exact actor audit")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::eligibility_tests::claim_sql_tests::candidate_tests::workflow_action_reconciliation_claim_sql_multiple_applicable_candidates stdout ----
+
+thread 'adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::eligibility_tests::claim_sql_tests::candidate_tests::workflow_action_reconciliation_claim_sql_multiple_applicable_candidates' (21757800) panicked at src/adapters/persistence/workflow/action_reconciliation_claim_sql_candidate_support.rs:107:5:
+assertion `left == right` failed
+  left: ["guard_workflow_run_transition", "native_mcp_run_discriminator", "workflow_action_capture_claim_retirement", "workflow_action_capture_state_witness", "workflow_allocate_wakeup", "workflow_execution_seat_scope", "workflow_parent_immutable", "workflow_run_finished", "workflow_run_knowledge", "workflow_run_revision", "workflow_run_snapshot_immutable", "workflow_runs_active_unit", "workflow_runs_goal_fixed", "workflow_runs_preserve_association", "zz_sandbox_content_ceiling"]
+ right: ["guard_workflow_run_transition", "native_mcp_run_discriminator", "workflow_action_capture_claim_retirement", "workflow_action_capture_state_witness", "workflow_allocate_wakeup", "workflow_parent_immutable", "workflow_run_finished", "workflow_run_knowledge", "workflow_run_revision", "workflow_run_snapshot_immutable", "workflow_runs_active_unit", "workflow_runs_goal_fixed", "workflow_runs_preserve_association"]
+
+---- adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::receipt_sql_tests::company_tests::command_probe_tests::audit_sql_tests::workflow_action_reconciliation_audit_sql_genuine_foreign_company stdout ----
+service_COMMIT_positive company=4fa97412-8a94-4b53-8b65-157dec226d66 run=9e5e0da8-975f-4791-b2cc-bba103066c25 execution=e9ed0fa5-cd97-4930-a582-9eacf4027c36 evidence=495d38f8-a0b4-40e9-a71f-2a4dba08a714 revision=10
+service_COMMIT_positive company=78e5fc92-4644-4bd9-9656-e43b9361939c run=53381a1d-8527-4f1a-811f-d3813f031a26 execution=671fa626-7905-466b-80f9-3c8b6191f803 evidence=ba22788d-2229-48b1-b6dc-3465164f4763 revision=10
+native_catalog={"deferrable":true,"deferred":true,"definition":"FOREIGN KEY (company_id, run_id, execution_id) REFERENCES workflow_executions(company_id, run_id, id) DEFERRABLE INITIALLY DEFERRED","enabled":true,"name":"workflow_run_event_execution_fk","oid":64654617,"relation":"workflow_run_events","type":"f","valid":true}
+
+thread 'adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::receipt_sql_tests::company_tests::command_probe_tests::audit_sql_tests::workflow_action_reconciliation_audit_sql_genuine_foreign_company' (21757853) panicked at src/adapters/persistence/workflow/action_reconciliation_audit_sql_tests.rs:281:13:
+assertion `left == right` failed
+  left: 13
+ right: 11
+
+---- adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::receipt_sql_tests::company_tests::command_probe_tests::audit_sql_tests::workflow_action_reconciliation_audit_sql_genuine_foreign_run stdout ----
+service_COMMIT_positive company=3a649bad-ca6e-491b-88e7-ef1ba909b5bc run=85e8befd-b348-46a7-8dc8-74fb45b10d77 execution=d89b4426-ee9d-45ae-952d-eb19f4fc8bbc evidence=8e4ecb50-0fa4-4928-9797-99dd668f999e revision=10
+native_catalog={"deferrable":true,"deferred":true,"definition":"FOREIGN KEY (company_id, run_id, execution_id) REFERENCES workflow_executions(company_id, run_id, id) DEFERRABLE INITIALLY DEFERRED","enabled":true,"name":"workflow_run_event_execution_fk","oid":64701022,"relation":"workflow_run_events","type":"f","valid":true}
+
+thread 'adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::receipt_sql_tests::company_tests::command_probe_tests::audit_sql_tests::workflow_action_reconciliation_audit_sql_genuine_foreign_run' (21757934) panicked at src/adapters/persistence/workflow/action_reconciliation_audit_sql_tests.rs:281:13:
+assertion `left == right` failed
+  left: 13
+ right: 11
+
+
+failures:
+    adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::commit_final_tests::workflow_action_reconciliation_commit_final_positive
+    adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::eligibility_tests::claim_sql_tests::candidate_tests::workflow_action_reconciliation_claim_sql_multiple_applicable_candidates
+    adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::receipt_sql_tests::company_tests::command_probe_tests::audit_sql_tests::workflow_action_reconciliation_audit_sql_genuine_foreign_company
+    adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::sibling_tests::receipt_sql_tests::company_tests::command_probe_tests::audit_sql_tests::workflow_action_reconciliation_audit_sql_genuine_foreign_run
+
+test result: FAILED. 0 passed; 4 failed; 0 ignored; 0 measured; 6597 filtered out; finished in 18.63s
+

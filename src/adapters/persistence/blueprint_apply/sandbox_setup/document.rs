@@ -100,6 +100,7 @@ pub(in crate::adapters::persistence::blueprint_apply) struct WorkflowToolPolicy 
 #[serde(deny_unknown_fields)]
 pub(in crate::adapters::persistence::blueprint_apply) struct ActiveSkill {
     pub slug: String,
+    pub historical: Option<usize>,
     pub content_digest: String,
 }
 
@@ -322,7 +323,16 @@ pub(super) fn clone_omissions(omissions: &[Omission]) -> AppResult<Vec<SetupLoss
     })).collect()
 }
 
-pub(super) fn loss(
+pub(in crate::adapters::persistence::blueprint_apply) const UNAVAILABLE_BINDING_SEAT: &str =
+    "No eligible mapped run-as seat";
+pub(in crate::adapters::persistence::blueprint_apply) const UNAVAILABLE_SCHEDULE_BINDING: &str =
+    "Schedule omitted with its ineligible binding";
+pub(in crate::adapters::persistence::blueprint_apply) const UNAVAILABLE_WEBHOOK_BINDING: &str =
+    "Webhook omitted with its ineligible binding";
+pub(in crate::adapters::persistence::blueprint_apply) const UNAVAILABLE_WATCHER_BINDING: &str =
+    "Change watcher omitted with its ineligible binding";
+
+pub(in crate::adapters::persistence::blueprint_apply) fn loss(
     object: &impl ToString,
     reason: &str,
     unfaithful: bool,

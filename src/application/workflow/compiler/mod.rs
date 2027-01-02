@@ -21,9 +21,11 @@ mod shape;
 pub(crate) mod sheets;
 pub mod sheets_edit;
 mod source;
-pub(crate) use rebase::rebase_setup_workflow_pins;
 pub use rebase::{
     MAX_SOURCE_BYTES, SourceDecoder, SourceEncoder, rebase_workflow_id, retarget_agent,
+};
+pub(crate) use rebase::{
+    rebase_setup_reviewers, rebase_setup_workflow_pins, setup_reviewer_parameter_paths,
 };
 mod syntax;
 mod wire;

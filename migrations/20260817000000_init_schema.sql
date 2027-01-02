@@ -25296,8 +25296,7 @@ CREATE TABLE public.skill_revisions (
     CONSTRAINT skill_revisions_created_by_shape_check CHECK (public.valid_creation_provenance(created_by)),
     CONSTRAINT skill_revisions_decision_company_check CHECK ((decision_id IS NULL) OR (company_id IS NOT NULL)),
     CONSTRAINT skill_revisions_restored_self_check CHECK ((restored_from_id IS NULL) OR (restored_from_id <> id)),
-    CONSTRAINT skill_revisions_company_fk FOREIGN KEY (company_id)
-        REFERENCES public.companies(id) ON DELETE CASCADE,
+    -- Company teardown reaches revisions through their owning skill, after its row is deleted.
     CONSTRAINT skill_revisions_skill_fk FOREIGN KEY (skill_id)
         REFERENCES public.skills(id) ON DELETE CASCADE,
     CONSTRAINT skill_revisions_company_skill_fk FOREIGN KEY (company_id, skill_id)
@@ -27005,8 +27004,64 @@ CREATE TRIGGER sandbox_protected_knowledge_chunk BEFORE INSERT OR UPDATE OR DELE
 CREATE TRIGGER sandbox_protected_definition BEFORE UPDATE OR DELETE ON public.workflow_definitions
     FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_owned_row('workflow','id');
 
+-- A cloned managed pass has a protected workflow and one owning department, desk, binding and
+-- schedule. Ordinary edits cannot use one of those other owners to change the installed pass.
+CREATE FUNCTION public.sandbox_setup_managed_pass_protects(tenant uuid, category text, object uuid) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM public.sandbox_setup_protections AS protection
+        JOIN public.departments AS unit ON (unit.company_id,unit.learning_pass_workflow_id) =
+            (protection.company_id,protection.object_id)
+        WHERE protection.company_id=tenant AND protection.kind='workflow'
+          AND public.sandbox_setup_is_protected(tenant,'workflow',protection.object_id)
+          AND CASE category
+            WHEN 'unit' THEN unit.id=object
+            WHEN 'binding' THEN unit.learning_pass_binding_id=object
+            WHEN 'schedule' THEN unit.learning_pass_schedule_id=object
+            WHEN 'desk' THEN EXISTS (
+                SELECT 1 FROM public.workflow_bindings AS binding
+                WHERE binding.company_id=tenant AND binding.id=unit.learning_pass_binding_id
+                  AND binding.channel_id=object)
+            ELSE false
+          END)
+$$;
+
+CREATE FUNCTION public.guard_sandbox_setup_managed_pass() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE tenant uuid; object uuid;
+BEGIN
+    IF TG_OP='INSERT' THEN
+        tenant:=NEW.company_id;
+        object:=NEW.binding_id;
+    ELSE
+        tenant:=OLD.company_id;
+        object:=OLD.id;
+    END IF;
+    IF public.sandbox_setup_managed_pass_protects(tenant,TG_ARGV[0],object) THEN
+        RAISE EXCEPTION 'Clone-only setup is read-only' USING ERRCODE='23514',CONSTRAINT='sandbox_clone_only_setup';
+    END IF;
+    RETURN COALESCE(NEW,OLD);
+END $$;
+CREATE TRIGGER sandbox_protected_learning_unit BEFORE UPDATE OF
+    learning_mode,learning_revision,learning_mode_changed_by,learning_mode_changed_at,learning_mode_change_reason,
+    learning_pass_workflow_id,learning_pass_version_id,learning_pass_binding_id,learning_pass_schedule_id,learning_analyst_agent_id
+    OR DELETE ON public.departments
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_managed_pass('unit');
+CREATE TRIGGER sandbox_protected_learning_desk BEFORE UPDATE OF
+    learning_mode,learning_revision,learning_mode_changed_by,learning_mode_changed_at,learning_mode_change_reason
+    OR DELETE ON public.channels
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_managed_pass('desk');
+CREATE TRIGGER sandbox_protected_learning_binding BEFORE UPDATE OR DELETE ON public.workflow_bindings
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_managed_pass('binding');
+CREATE TRIGGER sandbox_protected_learning_binding_revision BEFORE INSERT ON public.workflow_binding_revisions
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_managed_pass('binding');
+-- Runtime occurrence bookkeeping is allowed. Only authored schedule fields and deletion are fenced.
+CREATE TRIGGER sandbox_protected_learning_schedule BEFORE UPDATE OF
+    company_id,id,channel_id,binding_id,binding_channel_id,name,schedule_type,interval_seconds,timezone,enabled
+    OR DELETE ON public.channel_schedules
+    FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_managed_pass('schedule');
+
 CREATE FUNCTION public.guard_sandbox_setup_attachment() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE tenant uuid; skill uuid; current_files jsonb;
+DECLARE tenant uuid; skill uuid; current_revision uuid;
 BEGIN
     IF TG_TABLE_NAME='skills' THEN
         tenant:=OLD.company_id;
@@ -27019,14 +27074,27 @@ BEGIN
         RETURN COALESCE(NEW,OLD);
     END IF;
     IF TG_TABLE_NAME='skills' THEN
-        IF TG_OP='UPDATE' AND NEW.unit_id IS NOT DISTINCT FROM OLD.unit_id THEN
+        IF TG_OP='UPDATE'
+            AND (NEW.company_id,NEW.id,NEW.unit_id) IS NOT DISTINCT FROM (OLD.company_id,OLD.id,OLD.unit_id)
+            AND (NEW.current_revision_id=OLD.current_revision_id OR EXISTS (
+                SELECT 1 FROM public.skill_revisions AS prior
+                JOIN public.skill_revisions AS next
+                  ON (next.company_id,next.skill_id)=(prior.company_id,prior.skill_id)
+                WHERE (prior.company_id,prior.skill_id,prior.id)=(tenant,skill,OLD.current_revision_id)
+                  AND next.id=NEW.current_revision_id AND next.number::bigint=prior.number::bigint+1
+                  AND next.files=prior.files
+            ))
+        THEN
             RETURN NEW;
         END IF;
     ELSE
-        SELECT revision.files INTO current_files FROM public.skills JOIN public.skill_revisions AS revision
-            ON (revision.company_id,revision.skill_id,revision.id)=(skills.company_id,skills.id,skills.current_revision_id)
-            WHERE skills.company_id=tenant AND skills.id=skill;
-        IF current_files=NEW.files THEN
+        SELECT current_revision_id INTO current_revision
+          FROM public.skills WHERE company_id=tenant AND id=skill FOR UPDATE;
+        IF EXISTS (
+            SELECT 1 FROM public.skill_revisions AS prior
+            WHERE (prior.company_id,prior.skill_id,prior.id)=(tenant,skill,current_revision)
+              AND NEW.number::bigint=prior.number::bigint+1 AND NEW.files=prior.files
+        ) THEN
             RETURN NEW;
         END IF;
     END IF;
@@ -27036,6 +27104,29 @@ CREATE TRIGGER sandbox_protected_skill BEFORE UPDATE OR DELETE ON public.skills
     FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_attachment();
 CREATE TRIGGER sandbox_protected_skill_files BEFORE INSERT ON public.skill_revisions
     FOR EACH ROW EXECUTE FUNCTION public.guard_sandbox_setup_attachment();
+
+-- A ready protected skill may advance through the ordinary owner. That transaction must also
+-- select its last append so it leaves no detached revision reserving the next sequence number.
+CREATE FUNCTION public.check_sandbox_setup_attachment_head() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF public.sandbox_setup_is_protected(NEW.company_id,'attachment',NEW.skill_id)
+        AND NOT EXISTS (
+            SELECT 1 FROM public.skills AS skill WHERE skill.company_id=NEW.company_id
+              AND skill.id=NEW.skill_id AND skill.current_revision_id=(
+                SELECT revision.id FROM public.skill_revisions AS revision
+                WHERE revision.company_id=NEW.company_id AND revision.skill_id=NEW.skill_id
+                ORDER BY revision.number DESC LIMIT 1
+              )
+        )
+    THEN
+        RAISE EXCEPTION 'Clone-only setup is read-only' USING ERRCODE='23514',CONSTRAINT='sandbox_clone_only_setup';
+    END IF;
+    RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER sandbox_protected_skill_files_head AFTER INSERT ON public.skill_revisions
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+    WHEN (public.sandbox_setup_is_protected(NEW.company_id,'attachment',NEW.skill_id))
+    EXECUTE FUNCTION public.check_sandbox_setup_attachment_head();
 
 CREATE FUNCTION public.guard_sandbox_setup_stub() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE facts jsonb:=to_jsonb(COALESCE(OLD,NEW)); tenant uuid; target uuid;

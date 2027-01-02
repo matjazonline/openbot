@@ -155,11 +155,9 @@ fn production_calls() -> BTreeSet<(String, String, String)> {
     found
 }
 
-/// Production company-agent rows come only from `create_company_agent_on` and its identity phase:
-/// outside that constructor, the two
-/// insert primitives are called only where no company agent is created -- the library inserts in
-/// `persistence/agent.rs` (`company_id = None`) and the lazy principal of an existing agent in
-/// `thread/message.rs`. `AgentPersistence::create` is `#[cfg(test)]`, so it is not production.
+/// Ordinary and scoped setup creation both use the same company-agent identity writer.
+/// The library in `persistence/agent.rs` inserts agents without a company. The message adapter
+/// creates a principal for an existing agent. `AgentPersistence::create` exists only in tests.
 #[test]
 fn agent_default_desk_company_agents_have_one_creation_path() {
     let expected: BTreeSet<(String, String, String)> = [

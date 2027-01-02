@@ -1,0 +1,29 @@
+Tue Dec 29 05:41:27 CET 2026
+Private PostgreSQL for memory service gates, no system installation. Homebrew/homebrew-core f3d5fdf44d7e6e044fba16bb715b2bc4dc2b6cf4 Formula/p/pgvector.rb
+class Pgvector < Formula
+  desc "Open-source vector similarity search for Postgres"
+  homepage "https://github.com/pgvector/pgvector"
+  url "https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.7.tar.gz"
+  sha256 "cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85"
+cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85  pgvector-0.8.7.tar.gz
+de88824c7ab6cbea17ed92186ccd9dc557d1c59690b57234c6a0c3defaf9c473  root/lib/postgresql@18/vector.dylib
+PostgreSQL 18.7 (Homebrew)
+/private/tmp/esc-p02-1227.7JHoCicq/pg-vector/root/Cellar/postgresql@18/18.7/bin
+/private/tmp/esc-p02-1227.7JHoCicq/pg-vector/root/share/postgresql@18
+/private/tmp/esc-p02-1227.7JHoCicq/pg-vector/root/lib/postgresql@18
+ listen_addresses 
+------------------
+ 
+(1 row)
+
+CREATE EXTENSION
+ extname | extversion 
+---------+------------
+ vector  | 0.8.7
+(1 row)
+
+ l2 
+----
+  1
+(1 row)
+

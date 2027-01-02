@@ -1,0 +1,32 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::test_support::tests::a_fresh_database_applies_only_the_init_schema: test
+adapters::persistence::tests::the_memory_provider_schema_is_gone: test
+
+2 tests, 0 benchmarks
+
+running 2 tests
+test adapters::persistence::test_support::tests::a_fresh_database_applies_only_the_init_schema ... FAILED
+test adapters::persistence::tests::the_memory_provider_schema_is_gone ... FAILED
+
+failures:
+
+---- adapters::persistence::test_support::tests::a_fresh_database_applies_only_the_init_schema stdout ----
+
+thread 'adapters::persistence::test_support::tests::a_fresh_database_applies_only_the_init_schema' (21721356) panicked at src/adapters/persistence/test_support.rs:1202:9:
+the init schema seeds no rows: ["sandbox_message_claim_gate"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::tests::the_memory_provider_schema_is_gone stdout ----
+
+thread 'adapters::persistence::tests::the_memory_provider_schema_is_gone' (21721562) panicked at src/adapters/persistence/mod.rs:478:9:
+assertion `left == right` failed: memory functions are exactly the client's own
+  left: ["cancel_memory_deliveries_of_run", "guard_memory_namespace_owner", "guard_sandbox_setup_memory_seed", "memory_lock_namespace_owner"]
+ right: ["cancel_memory_deliveries_of_run", "guard_memory_namespace_owner", "memory_lock_namespace_owner"]
+
+
+failures:
+    adapters::persistence::test_support::tests::a_fresh_database_applies_only_the_init_schema
+    adapters::persistence::tests::the_memory_provider_schema_is_gone
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 6599 filtered out; finished in 5.52s
+

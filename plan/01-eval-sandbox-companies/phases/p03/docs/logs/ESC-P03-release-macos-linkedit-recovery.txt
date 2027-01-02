@@ -1,0 +1,6 @@
+50b0e3db2eb8c173dcc723f94250e5f992e95e579c528093cff012ef78e17542  target/release/deps/libsqlx_macros-ebec412573eabfe0.dylib
+4558d622c2a343be0f92ee475bd5b12ee82391f9315eaf87accff224f0a91bc8  /tmp/esc-p02-1227.7JHoCicq/libsqlx_macros-ebec412573eabfe0.loader-failure.dylib
+string offset 8647984 modulo eight 0
+Rebuilt macro code signature verified
+3:Mac host SQLx procedure macro: overriding compiler debug stripping only
+4:   Compiling sqlx v0.8.6

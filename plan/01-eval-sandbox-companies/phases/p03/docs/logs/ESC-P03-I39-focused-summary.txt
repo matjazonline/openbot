@@ -1,0 +1,4 @@
+p03-I39-native-focused.sh exit=101
+p03-company-agent-owner-replay.sh exit=0
+p03-I39-reconciliation-replays.sh exit=0
+p03-I39-stack-only-replays.sh exit=0

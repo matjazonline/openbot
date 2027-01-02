@@ -1,0 +1,42 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::gmail_mcp_reply_g02_rerun_disabled_for_optional_approval: test
+adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_receipt_tests::uncertainty_tests::workflow_action_uncertainty_parked_deadline_cancel_and_late_receipt_truth: test
+adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::commit_conflict::workflow_action_reconciliation_commit_conflict_native_chronology: test
+adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::commit_conflict::workflow_action_reconciliation_commit_conflict_observer_calibration: test
+adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::commit_conflict::workflow_action_reconciliation_commit_conflict_positive: test
+
+5 tests, 0 benchmarks
+
+running 5 tests
+test adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::gmail_mcp_reply_g02_rerun_disabled_for_optional_approval ... FAILED
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_receipt_tests::uncertainty_tests::workflow_action_uncertainty_parked_deadline_cancel_and_late_receipt_truth ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::commit_conflict::workflow_action_reconciliation_commit_conflict_native_chronology ... FAILED
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::commit_conflict::workflow_action_reconciliation_commit_conflict_observer_calibration ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::commit_conflict::workflow_action_reconciliation_commit_conflict_positive ... FAILED
+
+failures:
+
+---- adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::gmail_mcp_reply_g02_rerun_disabled_for_optional_approval stdout ----
+
+thread 'adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::gmail_mcp_reply_g02_rerun_disabled_for_optional_approval' (21746501) panicked at src/adapters/mcp/preparation_test_server.rs:59:10:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::commit_conflict::workflow_action_reconciliation_commit_conflict_native_chronology stdout ----
+
+thread 'adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::commit_conflict::workflow_action_reconciliation_commit_conflict_native_chronology' (21747584) panicked at src/adapters/persistence/workflow/action_reconciliation_commit_conflict_tests.rs:386:13:
+complete new conflict proposal reached gate: Err(Database("error returned from database: row3e observer: exact actor audit"))
+
+---- adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::commit_conflict::workflow_action_reconciliation_commit_conflict_positive stdout ----
+
+thread 'adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::commit_conflict::workflow_action_reconciliation_commit_conflict_positive' (21747888) panicked at src/adapters/persistence/workflow/action_reconciliation_commit_conflict_tests.rs:380:20:
+called `Result::unwrap()` on an `Err` value: Database("error returned from database: row3e observer: exact actor audit")
+
+
+failures:
+    adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::gmail_mcp_reply_g02_rerun_disabled_for_optional_approval
+    adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::commit_conflict::workflow_action_reconciliation_commit_conflict_native_chronology
+    adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::commit_conflict::workflow_action_reconciliation_commit_conflict_positive
+
+test result: FAILED. 2 passed; 3 failed; 0 ignored; 0 measured; 6596 filtered out; finished in 44.48s
+

@@ -18,7 +18,7 @@ use crate::application::{
         message_admission::{MessageAdmissions, MessageIntentWorkerId},
         sandbox_control::{
             EvalAttemptControl, SandboxController, SandboxEffectFixture, SandboxFixtureScope,
-            SandboxFixtureStore, SandboxInject, inject,
+            SandboxFixtureStore, SandboxInject,
         },
     },
 };
@@ -667,7 +667,8 @@ async fn verify_setup(kind: SandboxKind, exercise_control: bool) {
     }
     setup.publish().await.unwrap();
     tx.commit().await.unwrap();
-    let rows: Vec<(String, Uuid, Option<String>, Uuid, Option<Uuid>, Uuid, bool)> = sqlx::query_as(
+    type BindingEventRecord = (String, Uuid, Option<String>, Uuid, Option<Uuid>, Uuid, bool);
+    let rows: Vec<BindingEventRecord> = sqlx::query_as(
         "SELECT event.event_kind,event.actor_id,event.acting_role,event.setup_source_company_id,
                 config.run_as_user_id,config.run_as_standin_principal_id,config.run_as_standin_membership_id=member.id
            FROM workflow_binding_events AS event JOIN workflow_binding_revisions AS config
@@ -725,25 +726,25 @@ async fn verify_setup(kind: SandboxKind, exercise_control: bool) {
     } else {
         SandboxController::Operator(actor)
     };
-    let accepted = inject(
-        p,
-        &thread_use_cases(p, "agents.test"),
-        controller,
-        SandboxInject {
-            company,
-            target: AddressTarget::Desk(desk),
-            author,
-            target_thread_id: None,
-            reply_to: None,
-            subject: Some("Setup reply".into()),
-            body: "Answer this fixture".into(),
-            content_level: AccessLevel::PUBLIC,
-            mentions: Vec::new(),
-            key: IdempotencyKey::parse("setup-control").unwrap(),
-        },
-    )
-    .await
-    .unwrap();
+    let accepted = thread_use_cases(p, "agents.test")
+        .inject_sandbox(
+            p,
+            controller,
+            SandboxInject {
+                company,
+                target: AddressTarget::Desk(desk),
+                author,
+                target_thread_id: None,
+                reply_to: None,
+                subject: Some("Setup reply".into()),
+                body: "Answer this fixture".into(),
+                content_level: AccessLevel::PUBLIC,
+                mentions: Vec::new(),
+                key: IdempotencyKey::parse("setup-control").unwrap(),
+            },
+        )
+        .await
+        .unwrap();
     assert!(accepted.accepted, "{:?}", accepted.rejection);
     let service = WorkflowService::new(p.clone(), p.clone(), p.clone(), p.clone(), Preflight);
     let messages = MessageAdmissions::new(p.clone(), service, p.clone());
@@ -946,25 +947,25 @@ async fn sandbox_identity_scripted_attempt_decision_requires_its_bound_eval_run(
     tx.commit().await.unwrap();
 
     let capability = EvalAttemptControl::for_fixture(company, eval);
-    let accepted = inject(
-        p,
-        &thread_use_cases(p, "agents.test"),
-        SandboxController::Attempt(&capability),
-        SandboxInject {
-            company,
-            target: AddressTarget::Desk(desk),
-            author,
-            target_thread_id: None,
-            reply_to: None,
-            subject: Some("Attempt decision".into()),
-            body: "Read this sandbox-only input".into(),
-            content_level: AccessLevel::PUBLIC,
-            mentions: vec![],
-            key: IdempotencyKey::parse("attempt-review-fixture").unwrap(),
-        },
-    )
-    .await
-    .unwrap();
+    let accepted = thread_use_cases(p, "agents.test")
+        .inject_sandbox(
+            p,
+            SandboxController::Attempt(&capability),
+            SandboxInject {
+                company,
+                target: AddressTarget::Desk(desk),
+                author,
+                target_thread_id: None,
+                reply_to: None,
+                subject: Some("Attempt decision".into()),
+                body: "Read this sandbox-only input".into(),
+                content_level: AccessLevel::PUBLIC,
+                mentions: vec![],
+                key: IdempotencyKey::parse("attempt-review-fixture").unwrap(),
+            },
+        )
+        .await
+        .unwrap();
     assert!(accepted.accepted);
     let service = WorkflowService::new(p.clone(), p.clone(), p.clone(), p.clone(), Preflight);
     let messages = MessageAdmissions::new(p.clone(), service, p.clone());
@@ -1161,25 +1162,25 @@ async fn verify_attempt_cross_desk_call() {
     tx.commit().await.unwrap();
 
     let capability = EvalAttemptControl::for_fixture(company, eval);
-    let input = inject(
-        p,
-        &thread_use_cases(p, "agents.test"),
-        SandboxController::Attempt(&capability),
-        SandboxInject {
-            company,
-            target: AddressTarget::Desk(origin),
-            author,
-            target_thread_id: None,
-            reply_to: None,
-            subject: Some("Attempt cross-desk request".into()),
-            body: "Ask the configured desk".into(),
-            content_level: AccessLevel::PUBLIC,
-            mentions: vec![],
-            key: IdempotencyKey::parse("attempt-call-input").unwrap(),
-        },
-    )
-    .await
-    .unwrap();
+    let input = thread_use_cases(p, "agents.test")
+        .inject_sandbox(
+            p,
+            SandboxController::Attempt(&capability),
+            SandboxInject {
+                company,
+                target: AddressTarget::Desk(origin),
+                author,
+                target_thread_id: None,
+                reply_to: None,
+                subject: Some("Attempt cross-desk request".into()),
+                body: "Ask the configured desk".into(),
+                content_level: AccessLevel::PUBLIC,
+                mentions: vec![],
+                key: IdempotencyKey::parse("attempt-call-input").unwrap(),
+            },
+        )
+        .await
+        .unwrap();
     assert!(input.accepted);
     let admission = WorkflowService::new(p.clone(), p.clone(), p.clone(), p.clone(), Preflight);
     let messages = MessageAdmissions::new(p.clone(), admission, p.clone());
@@ -1252,7 +1253,8 @@ async fn verify_attempt_cross_desk_call() {
         terminal.expect("the attempt's cross-desk workflow settles")
     });
     assert_eq!(state, "succeeded");
-    let calls: Vec<(Uuid, Uuid, Uuid, Option<Uuid>, Uuid, bool, bool, String)> = sqlx::query_as(
+    type AttemptCallRecord = (Uuid, Uuid, Uuid, Option<Uuid>, Uuid, bool, bool, String);
+    let calls: Vec<AttemptCallRecord> = sqlx::query_as(
         "SELECT receipt.author_principal_id, parent.actor_standin_principal_id,
                 child.actor_standin_principal_id, receipt.operator_user_id, receipt.eval_run_id,
                 call.sandbox_control_id=parent.origin_sandbox_control_id AND
@@ -1624,29 +1626,29 @@ async fn verify_room_seats(kind: SandboxKind) {
     } else {
         SandboxController::Operator(actor)
     };
-    let result = inject(
-        p,
-        &thread_use_cases(p, "agents.test"),
-        controller,
-        SandboxInject {
-            company,
-            target: AddressTarget::Desk(room),
-            author,
-            target_thread_id: None,
-            reply_to: None,
-            subject: Some("Fixture discussion".into()),
-            body: "@fixture-helper Answer here".into(),
-            content_level: AccessLevel::PUBLIC,
-            mentions: vec![MentionSpan {
-                start: 0,
-                end: "@fixture-helper".len(),
-                principal: agent,
-            }],
-            key: IdempotencyKey::parse("sandbox-room-root").unwrap(),
-        },
-    )
-    .await
-    .unwrap();
+    let result = thread_use_cases(p, "agents.test")
+        .inject_sandbox(
+            p,
+            controller,
+            SandboxInject {
+                company,
+                target: AddressTarget::Desk(room),
+                author,
+                target_thread_id: None,
+                reply_to: None,
+                subject: Some("Fixture discussion".into()),
+                body: "@fixture-helper Answer here".into(),
+                content_level: AccessLevel::PUBLIC,
+                mentions: vec![MentionSpan {
+                    start: 0,
+                    end: "@fixture-helper".len(),
+                    principal: agent,
+                }],
+                key: IdempotencyKey::parse("sandbox-room-root").unwrap(),
+            },
+        )
+        .await
+        .unwrap();
     assert!(result.accepted, "{:?}", result.rejection);
     let service = || WorkflowService::new(p.clone(), p.clone(), p.clone(), p.clone(), Preflight);
     let messages = MessageAdmissions::new(p.clone(), service(), p.clone());
@@ -1766,7 +1768,6 @@ async fn sandbox_auth_creating_binding_writer_rejects_reuse_and_mismatched_facts
         setup.save_binding(&configure).await,
         Err(AppError::NotFound(_))
     ));
-    drop(setup);
     tx.rollback().await.unwrap();
     assert!(
         p.company_access(actor.user_id(), company.as_uuid())

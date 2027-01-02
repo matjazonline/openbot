@@ -324,6 +324,25 @@ pub(super) async fn reconcile_department_pass_on(
     Ok(())
 }
 
+/// A live learning pass remains editable through its ordinary owner. A pass installed as
+/// clone-only setup keeps its current configuration even when its local operator edits the unit.
+pub(super) async fn require_editable_pass_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    department: DepartmentId,
+) -> AppResult<()> {
+    let protected: bool =
+        sqlx::query_scalar("SELECT public.sandbox_setup_managed_pass_protects($1,'unit',$2)")
+            .bind(company.as_uuid())
+            .bind(department.as_uuid())
+            .fetch_one(&mut **tx)
+            .await?;
+    if protected {
+        return Err(AppError::CloneOnlySetup);
+    }
+    Ok(())
+}
+
 /// Updates a department's learning pass interval (1h/6h/24h) and/or selected analyst agent under
 /// `manages_unit`. Recomputes `next_run_at` without starting or cancelling any in-progress pass.
 pub(super) async fn configure_pass(
@@ -370,6 +389,7 @@ pub(super) async fn configure_pass(
         ));
     }
 
+    require_editable_pass_on(&mut tx, company, department).await?;
     let any_enabled = dept.learning_mode != "off"
         || sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS ( \

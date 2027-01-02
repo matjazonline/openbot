@@ -1,0 +1,69 @@
+4ff802d4382a634df0e8ed903d5c0b34a32e523780c9fa08c4218d1cc76f4602  target/debug/deps/open_bots-c5619a10125f30c1
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::http::routes::agent::api_tests::agent_default_desk_json_create_places_the_agent: test
+adapters::http::routes::onboarding::authorization_tests::sandbox_visibility_production_onboarding_refuses_a_current_sandbox_owner: test
+adapters::persistence::agent_publication::tests::native::autonomous_agent_native_permissions_round_trip_freeze_and_library_copy: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::responder_tests::sandbox_clone_principals_installs_selected_direct_and_room_responders: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_hosted_agent_calls_the_local_desk_with_exact_seats: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_managed_learning_reviews_an_actual_local_signal: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_final_reply_installed_policy_is_controlled_through_mounted_operator_and_attempt: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_declared_seed_used_by_actual_local_memory_load: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_only_declared_memory_seeds_from_current_operators: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_instantiate_agent_cohort_keeps_distinct_operations: test
+adapters::persistence::company_agent::tests::agent_default_desk_company_agents_have_one_creation_path: test
+adapters::persistence::department::tests::agent_desks::agent_direct_address_library_definitions_have_none_and_copies_do: test
+adapters::persistence::department::tests::blueprint_apply_origin::blueprint_apply_origin_an_agents_apply_records_its_run_and_proposer: test
+adapters::persistence::department::tests::blueprint_portability::blueprint_integration_portability_e2e_across_units_and_companies: test
+adapters::persistence::onboarding::tests::agent_default_desk_onboarding_creates_and_replays_the_first_department: test
+adapters::persistence::onboarding::tests::agent_default_desk_onboarding_names_the_department_on_a_resubmission: test
+adapters::persistence::onboarding::tests::agent_default_desk_onboarding_taken_address_rejects_and_commits_nothing: test
+adapters::persistence::onboarding::tests::agent_default_desk_onboarding_without_a_keyed_model_is_rejected: test
+adapters::persistence::test_support::tests::a_fresh_database_applies_only_the_init_schema: test
+adapters::persistence::tests::the_memory_provider_schema_is_gone: test
+adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_controlled_review_replays_one_submission_and_successor: test
+adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::builder::agent_address_create_builder_places_the_agent_in_a_department: test
+adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::builder::agent_address_create_competing_builder_claimants_make_one_direct_binding: test
+adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::autonomous_provisioning::autonomous_agent_provisioning_library_install_failure_rolls_back_portable_skills_and_principal: test
+adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::builder_provisions_an_assistant_for_a_signed_in_admin: test
+adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_interval_validation_authority_next_run_at_and_generic_schedules_protection: test
+adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_controlled_execution_keeps_binding_seat_and_controller_distinct: test
+adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_room_turn_uses_agreed_local_standin: test
+adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_message_claim_error_cannot_lose_production_claim: test
+adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_message_claims_bound_siblings_and_preserve_production: test
+
+30 tests, 0 benchmarks
+
+running 30 tests
+test adapters::http::routes::agent::api_tests::agent_default_desk_json_create_places_the_agent ... ok
+test adapters::http::routes::onboarding::authorization_tests::sandbox_visibility_production_onboarding_refuses_a_current_sandbox_owner ... ok
+test adapters::persistence::agent_publication::tests::native::autonomous_agent_native_permissions_round_trip_freeze_and_library_copy ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::responder_tests::sandbox_clone_principals_installs_selected_direct_and_room_responders ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_hosted_agent_calls_the_local_desk_with_exact_seats ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_managed_learning_reviews_an_actual_local_signal ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_final_reply_installed_policy_is_controlled_through_mounted_operator_and_attempt ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_declared_seed_used_by_actual_local_memory_load ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_only_declared_memory_seeds_from_current_operators ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_instantiate_agent_cohort_keeps_distinct_operations ... ok
+test adapters::persistence::company_agent::tests::agent_default_desk_company_agents_have_one_creation_path ... ok
+test adapters::persistence::department::tests::agent_desks::agent_direct_address_library_definitions_have_none_and_copies_do ... ok
+test adapters::persistence::department::tests::blueprint_apply_origin::blueprint_apply_origin_an_agents_apply_records_its_run_and_proposer ... ok
+test adapters::persistence::department::tests::blueprint_portability::blueprint_integration_portability_e2e_across_units_and_companies ... ok
+test adapters::persistence::onboarding::tests::agent_default_desk_onboarding_creates_and_replays_the_first_department ... ok
+test adapters::persistence::onboarding::tests::agent_default_desk_onboarding_names_the_department_on_a_resubmission ... ok
+test adapters::persistence::onboarding::tests::agent_default_desk_onboarding_taken_address_rejects_and_commits_nothing ... ok
+test adapters::persistence::onboarding::tests::agent_default_desk_onboarding_without_a_keyed_model_is_rejected ... ok
+test adapters::persistence::test_support::tests::a_fresh_database_applies_only_the_init_schema ... ok
+test adapters::persistence::tests::the_memory_provider_schema_is_gone ... ok
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_controlled_review_replays_one_submission_and_successor ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::builder::agent_address_create_builder_places_the_agent_in_a_department ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::provisioning_dispatch_tests::builder::agent_address_create_competing_builder_claimants_make_one_direct_binding ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::autonomous_provisioning::autonomous_agent_provisioning_library_install_failure_rolls_back_portable_skills_and_principal ... ok
+test adapters::persistence::workflow::tests::message_tests::ingress_tests::provisioning_runtime_tests::builder_provisions_an_assistant_for_a_signed_in_admin ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_pass_tests::learning_pass_interval_validation_authority_next_run_at_and_generic_schedules_protection ... ok
+test adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_controlled_execution_keeps_binding_seat_and_controller_distinct ... ok
+test adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_room_turn_uses_agreed_local_standin ... ok
+test adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_message_claim_error_cannot_lose_production_claim ... ok
+test adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_message_claims_bound_siblings_and_preserve_production ... ok
+
+test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 6573 filtered out; finished in 137.26s
+

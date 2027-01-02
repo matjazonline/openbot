@@ -1,0 +1,38 @@
+2026-12-28T14:59:41+0100
+Guarded I23 release application compile after host SQLx macro recovery.
+ 1532  1409       11:30   0:00.93   0.0   6096 /Users/mac03/.rustup/toolchains/1.95.0-aarch64-apple-darwin/bin/cargo
+ 4142  1532       10:16   6:32.06  34.0 1035344 /Users/mac03/.rustup/toolchains/1.95.0-aarch64-apple-darwin/bin/rustc
+vm.swapusage: total = 13312.00M  used = 12381.44M  free = 930.56M  (encrypted)
+14:59  up 13 days, 16:56, 12 users, load averages: 9.57 9.91 10.20
+Application object files emitted:        0
+Latest compiler output:
+   Compiling oauth2 v5.0.0
+   Compiling mail-parser v0.9.4
+   Compiling secrecy v0.10.3
+   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+2026-12-28T15:09:52+0100
+Guarded I23 release application compile second sample.
+ 1532  1409       21:41   0:00.97   0.0   2768 /Users/mac03/.rustup/toolchains/1.95.0-aarch64-apple-darwin/bin/cargo
+ 4142  1532       20:27  10:26.93  79.9 3006720 /Users/mac03/.rustup/toolchains/1.95.0-aarch64-apple-darwin/bin/rustc
+vm.swapusage: total = 7168.00M  used = 6039.56M  free = 1128.44M  (encrypted)
+15:09  up 13 days, 17:06, 12 users, load averages: 8.96 8.99 9.41
+Application object files emitted:        0
+2026-12-28T15:19:46+0100
+Guarded I23 release app compiler sample exit=0
+ 1532  1409       31:35   0:01.00   0.0   2640 /Users/mac03/.rustup/toolchains/1.95.0-aarch64-apple-darwin/bin/cargo
+ 4142  1532       30:21  18:02.60  84.3 596096 /Users/mac03/.rustup/toolchains/1.95.0-aarch64-apple-darwin/bin/rustc
+vm.swapusage: total = 15360.00M  used = 14781.50M  free = 578.50M  (encrypted)
+Application object files emitted:        0
+    +               25 _RNvMNtCsgKW1skyBQM4_15rustc_interface7queriesNtB2_6Linker24codegen_and_build_linker  (in librustc_driver-eea6b8737cd03a8e.dylib) + 1816  [0x11083f5c4]
+    +                 25 _RNvXs3_Cs7yLPHUDyWF_18rustc_codegen_llvmNtB5_18LlvmCodegenBackendNtNtNtCsgoBgwdC3uf8_17rustc_codegen_ssa6traits7backend14CodegenBackend13codegen_crate  (in librustc_driver-eea6b8737cd03a8e.dylib) + 172  [0x10fbee68c]
+    +                   25 _RINvNtCsgoBgwdC3uf8_17rustc_codegen_ssa4base13codegen_crateNtCs7yLPHUDyWF_18rustc_codegen_llvm18LlvmCodegenBackendEBX_  (in librustc_driver-eea6b8737cd03a8e.dylib) + 11904  [0x10fafdbc4]
+    +                     25 _RNvMsg_NtNtCsg55jX0GwzBC_3std4sync4mpmcINtB5_8ReceiverNtNtNtCsgoBgwdC3uf8_17rustc_codegen_ssa4back5write10CguMessageE4recvCs7yLPHUDyWF_18rustc_codegen_llvm  (in librustc_driver-eea6b8737cd03a8e.dylib) + 464  [0x10fb6f8b4]
+    +                       25 _RNCNvMs1_NtNtNtCsg55jX0GwzBC_3std4sync4mpmc4listINtB7_7ChannelINtNtNtCsgoBgwdC3uf8_17rustc_codegen_ssa4back5write7MessageNtCs7yLPHUDyWF_18rustc_codegen_llvm18LlvmCodegenBackendEE4recvs_0B1X_  (in librustc_driver-eea6b8737cd03a8e.dylib) + 184  [0x10fb40b90]
+    +       25 _RNSNvYNCINvNtNtCsg55jX0GwzBC_3std6thread9lifecycle15spawn_uncheckedNCINvXs0_Cs7yLPHUDyWF_18rustc_codegen_llvmNtB1c_18LlvmCodegenBackendNtNtNtCsgoBgwdC3uf8_17rustc_codegen_ssa6traits7backend19ExtraBackendMethods18spawn_named_threadNCINvNtNtB2f_4back5write20start_executing_workB1J_Es2_0INtNtCsl8K0bEFm1U0_4core6result6ResultINtB3L_15MaybeLtoModulesB1J_EuEE0B4z_Es_0INtNtNtB4E_3ops8function6FnOnceuE9call_once6vtableB1c_  (in librustc_driver-eea6b8737cd03a8e.dylib) + 348  [0x10fb47aac]
+    +         25 _RINvNtNtCsg55jX0GwzBC_3std3sys9backtrace28___rust_begin_short_backtraceNCINvXs0_Cs7yLPHUDyWF_18rustc_codegen_llvmNtB1g_18LlvmCodegenBackendNtNtNtCsgoBgwdC3uf8_17rustc_codegen_ssa6traits7backend19ExtraBackendMethods18spawn_named_threadNCINvNtNtB2j_4back5write20start_executing_workB1N_Es2_0INtNtCsl8K0bEFm1U0_4core6result6ResultINtB3P_15MaybeLtoModulesB1N_EuEE0B4D_EB1g_  (in librustc_driver-eea6b8737cd03a8e.dylib) + 72  [0x10fb11178]
+    +           25 _RNCINvNtNtCsgoBgwdC3uf8_17rustc_codegen_ssa4back5write20start_executing_workNtCs7yLPHUDyWF_18rustc_codegen_llvm18LlvmCodegenBackendEs2_0B1e_  (in librustc_driver-eea6b8737cd03a8e.dylib) + 3384  [0x10fb3babc]
+    +             25 _RNCNvMs1_NtNtNtCsg55jX0GwzBC_3std4sync4mpmc4listINtB7_7ChannelINtNtNtCsgoBgwdC3uf8_17rustc_codegen_ssa4back5write7MessageNtCs7yLPHUDyWF_18rustc_codegen_llvm18LlvmCodegenBackendEE4recvs_0B1X_  (in librustc_driver-eea6b8737cd03a8e.dylib) + 184  [0x10fb40b90]
+            25 _RNSNvYNCINvNtNtCsg55jX0GwzBC_3std6thread9lifecycle15spawn_uncheckedNCINvXs0_Cs7yLPHUDyWF_18rustc_codegen_llvmNtB1c_18LlvmCodegenBackendNtNtNtCsgoBgwdC3uf8_17rustc_codegen_ssa6traits7backend19ExtraBackendMethods18spawn_named_threadNCINvNtNtB2f_4back5write10spawn_workB1J_E0uE0uEs_0INtNtNtCsl8K0bEFm1U0_4core3ops8function6FnOnceuE9call_once6vtableB1c_  (in librustc_driver-eea6b8737cd03a8e.dylib) + 140  [0x10fb47650]
+              25 _RINvNtNtCsg55jX0GwzBC_3std3sys9backtrace28___rust_begin_short_backtraceNCINvXs0_Cs7yLPHUDyWF_18rustc_codegen_llvmNtB1g_18LlvmCodegenBackendNtNtNtCsgoBgwdC3uf8_17rustc_codegen_ssa6traits7backend19ExtraBackendMethods18spawn_named_threadNCINvNtNtB2j_4back5write10spawn_workB1N_E0uE0uEB1g_  (in librustc_driver-eea6b8737cd03a8e.dylib) + 316  [0x10fb101e4]
+                25 _RNvXs1_Cs7yLPHUDyWF_18rustc_codegen_llvmNtB5_18LlvmCodegenBackendNtNtNtCsgoBgwdC3uf8_17rustc_codegen_ssa6traits5write19WriteBackendMethods8optimize  (in librustc_driver-eea6b8737cd03a8e.dylib) + 1112  [0x10fbd4854]
+                  25 _RNvNtNtCs7yLPHUDyWF_18rustc_codegen_llvm4back5write13llvm_optimize  (in librustc_driver-eea6b8737cd03a8e.dylib) + 2732  [0x10fb96f9c]

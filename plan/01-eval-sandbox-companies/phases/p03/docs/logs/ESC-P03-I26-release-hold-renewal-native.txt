@@ -1,0 +1,14 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::blueprint_apply_hold_sandbox_attempt_final_source_releases_for_renewal: test
+adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::blueprint_apply_hold_sandbox_attempt_late_quota_preserves_production_renewal: test
+
+2 tests, 0 benchmarks
+
+running 2 tests
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::blueprint_apply_hold_sandbox_attempt_final_source_releases_for_renewal ... blueprint_apply_hold renewal: publication attempt returned after 1.034498042s, renewal behind the final source lock 1.019743625s
+ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::blueprint_apply_hold_sandbox_attempt_late_quota_preserves_production_renewal ... blueprint_apply_hold renewal: staged attempt returned after 1.025521292s, renewal while quota held 7.613833ms, renewal behind ordinary waiter 1.736584ms
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 6588 filtered out; finished in 4.37s
+

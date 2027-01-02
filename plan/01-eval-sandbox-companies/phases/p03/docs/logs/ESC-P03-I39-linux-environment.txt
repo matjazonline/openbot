@@ -1,0 +1,44 @@
+I39 snapshot bdae3598344cc314b415b1ea8722d3cf72d24ba069680184675b7024f50bbe09
+Same isolated Linux environment as ESC-P03-I38-linux-environment.txt.
+Prior manifest 3a857f0b672ee7c572b92665b18996850dcf940c320ff2aea9538b2df0f13f5e; synchronized 31 changed inputs of 2874
+src/adapters/http/routes/blueprint_route_tests.rs
+src/adapters/http/routes/department.rs
+src/adapters/http/routes/sandbox_control.rs
+src/adapters/http/routes/ui_message.rs
+src/adapters/persistence/blueprint.rs
+src/adapters/persistence/blueprint_apply/sandbox_setup/capture.rs
+src/adapters/persistence/blueprint_apply/sandbox_setup/responder_tests.rs
+src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs
+src/adapters/persistence/blueprint_plan.rs
+src/adapters/persistence/blueprint_portability_tests.rs
+src/adapters/persistence/company_agent.rs
+src/adapters/persistence/company_agent_tests.rs
+src/adapters/persistence/mod.rs
+src/adapters/persistence/test_support.rs
+src/adapters/persistence/workflow/action_reconciliation_audit_sql_tests.rs
+src/adapters/persistence/workflow/action_reconciliation_claim_sql_candidate_support.rs
+src/adapters/persistence/workflow/action_reconciliation_commit_conflict_fixture.sql
+src/adapters/persistence/workflow/action_reconciliation_commit_final_fixture.sql
+src/adapters/persistence/workflow/action_reconciliation_commit_fixture.sql
+src/adapters/persistence/workflow/action_reconciliation_control_serialization_tests.rs
+src/adapters/persistence/workflow/action_reconciliation_native_coverage_assertions.rs
+src/adapters/persistence/workflow/channel_call_snapshot_tests.rs
+src/adapters/persistence/workflow/message_test_support.rs
+src/adapters/persistence/workflow/provisioning_blueprint_tools.rs
+src/adapters/persistence/workflow/run_diagnostics_tests.rs
+src/adapters/persistence/workflow/sandbox_binding_setup_tests.rs
+src/adapters/persistence/workflow/sandbox_learning_tests.rs
+src/adapters/persistence/workflow/sandbox_reviewer_tests.rs
+src/adapters/persistence/workflow/sandbox_room_fairness_tests.rs
+src/application/use_cases/thread/ingest/canonical.rs
+src/application/workflow/sandbox_control.rs
+3ef82179cfbc1000026c01775e4775dd29dbb5ce3d24e740b783d74db4f4f0be  input.sha256
+Temporary tunnel closed 06:14:52 CET after matching round14 migration. I38 sources and runner preserved under work-I38. Reusing the pinned release build and dependencies with 19 GiB guest swap and 8 GiB additional build-only swap.
+3ef82179cfbc1000026c01775e4775dd29dbb5ce3d24e740b783d74db4f4f0be  input.sha256
+2ab2d17de59f8bd5c5353d48173220d3b75b2cf7d93c4e8cf1f6a0b656d2216c  ../build.sh
+2874 input.sha256
+Tue Dec 29 06:17:24 CET 2026
+LISTEN 0      200        127.0.0.1:5432       0.0.0.0:*          
+NAME                       TYPE SIZE USED PRIO
+/home/mac03.guest/p03/swap file  19G   0B   -2
+Synchronized and verified all inputs

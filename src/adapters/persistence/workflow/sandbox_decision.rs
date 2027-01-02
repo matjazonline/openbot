@@ -231,8 +231,10 @@ impl SandboxDecisionStore for PostgresPersistence {
             self.app_domain(),
             scope,
             &run,
-            &binding,
-            &activation,
+            batch_commit::CompletedStep {
+                activated: &activation,
+                graph: binding.bundle().compiled().graph(),
+            },
             &completion,
             self.channel_reply_notices(),
         )

@@ -1,0 +1,67 @@
+The files belonging to this database system will be owned by user "mac03".
+This user must also own the server process.
+
+The database cluster will be initialized with locale "en_US.UTF-8".
+The default text search configuration will be set to "english".
+
+Data page checksums are enabled.
+
+creating directory /tmp/esc-p02-1227.7JHoCicq/native-unicode/data ... ok
+creating subdirectories ... ok
+selecting dynamic shared memory implementation ... posix
+selecting default "max_connections" ... 100
+selecting default "shared_buffers" ... 128MB
+selecting default time zone ... Europe/Berlin
+creating configuration files ... ok
+running bootstrap script ... ok
+performing post-bootstrap initialization ... ok
+syncing data to disk ... ok
+
+Success. You can now start the database server using:
+
+    '/opt/homebrew/opt/postgresql@18/bin/pg_ctl' -D /tmp/esc-p02-1227.7JHoCicq/native-unicode/data -l logfile start
+
+waiting for server to start.... done
+server started
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+CREATE DATABASE
+ current_database |                                                           version                                                           
+------------------+-----------------------------------------------------------------------------------------------------------------------------
+ postgres         | PostgreSQL 18.7 (Homebrew) on aarch64-apple-darwin27.2.0, compiled by Apple clang version 21.0.0 (clang-2100.4.1.1), 64-bit
+(1 row)
+
+    datname     | datlocprovider | datcollate  |  datctype   
+----------------+----------------+-------------+-------------
+ open_bots_test | c              | en_US.UTF-8 | en_US.UTF-8
+ template0      | c              | en_US.UTF-8 | en_US.UTF-8
+ template1      | c              | en_US.UTF-8 | en_US.UTF-8
+(3 rows)
+
+ lowercase_umlaut | lowercase_accents 
+------------------+-------------------
+ t                | t
+(1 row)
+
+               name                |      setting       
+-----------------------------------+--------------------
+ compute_query_id                  | on
+ fsync                             | on
+ listen_addresses                  | 127.0.0.1
+ log_parameter_max_length          | 0
+ log_parameter_max_length_on_error | 0
+ pg_stat_statements.track          | top
+ pg_stat_statements.track_utility  | off
+ port                              | 65354
+ shared_buffers                    | 16384
+ shared_preload_libraries          | pg_stat_statements
+ synchronous_commit                | on
+(11 rows)
+
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+ current_database | case_equivalence_inherited 
+------------------+----------------------------
+ open_bots_test   | t
+(1 row)
+
+waiting for server to shut down.... done
+server stopped

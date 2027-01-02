@@ -25,7 +25,13 @@ pub(crate) async fn place_in_department_on(
         decider: false,
     });
     let placed = write_placement_on(
-        tx, company, actor, department, principal, true, assignment, None,
+        tx,
+        DepartmentScope { company, actor },
+        department,
+        principal,
+        true,
+        assignment,
+        None,
     )
     .await?;
     if placed.member_added {

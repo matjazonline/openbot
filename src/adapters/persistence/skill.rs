@@ -147,6 +147,9 @@ fn write_error(error: sqlx::Error) -> AppError {
     let Some(database) = error.as_database_error() else {
         return AppError::from(error);
     };
+    if database.constraint() == Some("sandbox_clone_only_setup") {
+        return AppError::from(error);
+    }
     if super::refused_for_archived_unit(&error) {
         return AppError::UnitArchived;
     }
@@ -192,13 +195,162 @@ async fn fetch_skill_on(tx: &mut Transaction<'_, Postgres>, skill_id: Uuid) -> A
     row.try_into()
 }
 
+/// The portable content of a selected older public revision. Owning and publication identities
+/// are assigned locally by the installer.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::adapters::persistence) struct SetupSkillRevision {
+    pub slug: crate::domain::workflow::TypeName,
+    pub name: String,
+    pub description: String,
+    pub instructions: String,
+    pub files: Vec<crate::entities::skill_bundle::SkillFile>,
+    pub required_tools: Vec<crate::domain::workflow::TypeName>,
+}
+
+impl SetupSkillRevision {
+    pub(in crate::adapters::persistence) fn from_snapshot(
+        skill: &crate::application::agent::SkillSnapshot,
+    ) -> Self {
+        Self {
+            slug: skill.name.clone(),
+            name: skill.display_name.clone(),
+            description: skill.description.clone(),
+            instructions: skill.instructions.clone(),
+            files: skill.files.clone(),
+            required_tools: skill.required_tools.clone(),
+        }
+    }
+
+    pub(in crate::adapters::persistence) fn validated_write(&self) -> AppResult<SkillWrite> {
+        let mut write = SkillWrite {
+            slug: self.slug.to_string(),
+            name: self.name.clone(),
+            description: self.description.clone(),
+            instructions: self.instructions.clone(),
+            files: Some(self.files.clone()),
+            required_tools: Some(self.required_tools.clone()),
+            access_level: Some(AccessLevel::PUBLIC),
+            created_by: None,
+        };
+        write.normalize()?;
+        if write.slug != self.slug.as_str()
+            || write.name != self.name
+            || write.description != self.description
+            || write.instructions != self.instructions
+            || write.required_tools.as_ref() != Some(&self.required_tools)
+            || write.files.as_ref() != Some(&self.files)
+        {
+            return Err(AppError::BadRequest(
+                "A selected skill revision is not canonical.".into(),
+            ));
+        }
+        Ok(write)
+    }
+}
+
+/// The installed identity used by the installer and checked against a historical selection.
+pub(in crate::adapters::persistence) struct SkillIdentity {
+    pub id: Uuid,
+    current_revision_id: Uuid,
+    unit_id: Option<Uuid>,
+}
+
+impl From<&Skill> for SkillIdentity {
+    fn from(skill: &Skill) -> Self {
+        Self {
+            id: skill.id,
+            current_revision_id: skill.current_revision_id,
+            unit_id: skill.unit_id,
+        }
+    }
+}
+
+/// A selected older revision minted by the owner from a brand-new local skill. The witness
+/// expires with its installation and can only resolve a verified assignment of that skill.
+pub(in crate::adapters::persistence) struct SetupSkillPin {
+    company: CompanyId,
+    unit: DepartmentId,
+    skill: Uuid,
+    current: Uuid,
+    revision: Uuid,
+    transaction: String,
+}
+
+impl SetupSkillPin {
+    pub(in crate::adapters::persistence) fn skill(&self) -> Uuid {
+        self.skill
+    }
+
+    pub(in crate::adapters::persistence) fn revision(&self) -> Uuid {
+        self.revision
+    }
+
+    pub(in crate::adapters::persistence) async fn load_on(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        company: CompanyId,
+        expected: &SkillIdentity,
+    ) -> AppResult<SkillDb> {
+        if self.company != company
+            || self.skill != expected.id
+            || self.current != expected.current_revision_id
+            || Some(self.unit.as_uuid()) != expected.unit_id
+        {
+            return Err(setup_skill_unavailable());
+        }
+        sqlx::query_as(
+            "SELECT skill.id, skill.company_id, skill.unit_id, revision.slug::text AS slug,
+                    revision.id AS current_revision_id, revision.number AS revision_number,
+                    revision.access_level::smallint AS access_level, revision.name,
+                    revision.description, revision.instructions, revision.files,
+                    revision.required_tools, skill.created_by, skill.created_at, skill.updated_at
+               FROM skills AS skill JOIN skill_revisions AS revision
+                 ON (revision.company_id,revision.skill_id)=(skill.company_id,skill.id)
+               JOIN sandbox_companies AS setup ON setup.company_id=skill.company_id
+              WHERE skill.company_id=$1 AND skill.id=$2 AND skill.current_revision_id=$3
+                AND skill.unit_id=$4 AND revision.id=$5 AND revision.id<>skill.current_revision_id
+                AND revision.access_level=0 AND setup.status='creating'
+                AND setup.creation_xact=pg_current_xact_id_if_assigned()
+                AND setup.creation_xact::text=$6 AND setup.expires_at>clock_timestamp()",
+        )
+        .bind(company.as_uuid())
+        .bind(self.skill)
+        .bind(self.current)
+        .bind(self.unit.as_uuid())
+        .bind(self.revision)
+        .bind(&self.transaction)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(setup_skill_unavailable)
+    }
+}
+
+fn setup_skill_unavailable() -> AppError {
+    AppError::BadRequest("A sandbox skill revision selection is no longer available.".into())
+}
+
 async fn insert_skill_on(
     tx: &mut Transaction<'_, Postgres>,
     owner: Option<(Uuid, Uuid)>,
     write: &SkillWrite,
 ) -> AppResult<Skill> {
+    let (skill, _) = insert_initial_history_on(tx, owner, write, &[]).await?;
+    fetch_skill_on(tx, skill.id).await
+}
+
+async fn insert_initial_history_on(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: Option<(Uuid, Uuid)>,
+    write: &SkillWrite,
+    history: &[SetupSkillRevision],
+) -> AppResult<(SkillIdentity, Vec<Uuid>)> {
     let mut validated = write.clone();
     validated.normalize()?;
+    let history = history
+        .iter()
+        .map(SetupSkillRevision::validated_write)
+        .collect::<AppResult<Vec<_>>>()?;
     let provenance = validated
         .created_by
         .clone()
@@ -214,16 +366,12 @@ async fn insert_skill_on(
             "Library skills must be public.".into(),
         ));
     }
-    let required_tools: Vec<String> = validated
-        .required_tools
-        .as_ref()
-        .map(|names| names.iter().map(|n| n.as_str().to_owned()).collect())
-        .unwrap_or_default();
-    let files_json = serde_json::to_value(validated.files.as_deref().unwrap_or_default())
-        .map_err(|_| AppError::BadRequest("Invalid skill assets".into()))?;
-
+    let final_number = i32::try_from(history.len())
+        .ok()
+        .and_then(|history| history.checked_add(1))
+        .ok_or_else(setup_skill_unavailable)?;
     sqlx::query(
-        "INSERT INTO skills (id, company_id, unit_id, slug, current_revision_id, created_by) \
+        "INSERT INTO skills (id, company_id, unit_id, slug, current_revision_id, created_by)
          VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(skill_id)
@@ -236,27 +384,86 @@ async fn insert_skill_on(
     .await
     .map_err(write_error)?;
 
-    sqlx::query(
-        "INSERT INTO skill_revisions \
-            (id, company_id, skill_id, number, name, description, instructions, files, required_tools, created_by, slug, access_level) \
-         VALUES ($1, $2, $3, 1, $4, $5, $6, $7, $8, $9, $10, $11)",
+    let mut revisions: Vec<Uuid> = Vec::with_capacity(history.len());
+    for (number, item) in (1..final_number).zip(&history) {
+        let historical = Uuid::new_v4();
+        insert_initial_revision_on(
+            tx,
+            company_id,
+            skill_id,
+            historical,
+            number,
+            item,
+            &created_by,
+        )
+        .await?;
+        revisions.push(historical);
+    }
+    insert_initial_revision_on(
+        tx,
+        company_id,
+        skill_id,
+        revision_id,
+        final_number,
+        &validated,
+        &created_by,
     )
-    .bind(revision_id)
-    .bind(company_id)
-    .bind(skill_id)
+    .await?;
+    Ok((
+        SkillIdentity {
+            id: skill_id,
+            current_revision_id: revision_id,
+            unit_id,
+        },
+        revisions,
+    ))
+}
+
+async fn insert_initial_revision_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: Option<Uuid>,
+    skill: Uuid,
+    revision: Uuid,
+    number: i32,
+    validated: &SkillWrite,
+    provenance: &serde_json::Value,
+) -> AppResult<()> {
+    let required_tools: Vec<_> = validated
+        .required_tools
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .map(|name| name.as_str())
+        .collect();
+    let files_json = serde_json::to_value(validated.files.as_deref().unwrap_or_default())
+        .map_err(|_| AppError::BadRequest("Invalid skill assets".into()))?;
+    sqlx::query(
+        "INSERT INTO skill_revisions
+            (id, company_id, skill_id, number, name, description, instructions, files,
+             required_tools, created_by, slug, access_level)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+    )
+    .bind(revision)
+    .bind(company)
+    .bind(skill)
+    .bind(number)
     .bind(&validated.name)
     .bind(&validated.description)
     .bind(&validated.instructions)
     .bind(files_json)
     .bind(required_tools)
-    .bind(&created_by)
+    .bind(provenance)
     .bind(&validated.slug)
-    .bind(access_level.as_i16())
+    .bind(
+        validated
+            .access_level
+            .unwrap_or(AccessLevel::PUBLIC)
+            .as_i16(),
+    )
     .execute(&mut **tx)
     .await
     .map_err(write_error)?;
-
-    fetch_skill_on(tx, skill_id).await
+    Ok(())
 }
 
 pub(in crate::adapters::persistence) async fn create_setup_skill_on(
@@ -266,9 +473,34 @@ pub(in crate::adapters::persistence) async fn create_setup_skill_on(
     company: CompanyId,
     unit: DepartmentId,
     write: &SkillWrite,
-) -> AppResult<Skill> {
+    history: &[SetupSkillRevision],
+) -> AppResult<(SkillIdentity, Vec<SetupSkillPin>)> {
     authority.verify_unit_on(tx, company, actor, unit).await?;
-    insert_skill_on(tx, Some((company.as_uuid(), unit.as_uuid())), write).await
+    let (skill, ids) = insert_initial_history_on(
+        tx,
+        Some((company.as_uuid(), unit.as_uuid())),
+        write,
+        history,
+    )
+    .await?;
+    if ids.is_empty() {
+        return Ok((skill, Vec::new()));
+    }
+    let transaction: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
+        .fetch_one(&mut **tx)
+        .await?;
+    let pins = ids
+        .into_iter()
+        .map(|revision| SetupSkillPin {
+            company,
+            unit,
+            skill: skill.id,
+            current: skill.current_revision_id,
+            revision,
+            transaction: transaction.clone(),
+        })
+        .collect();
+    Ok((skill, pins))
 }
 
 fn copied_slug(original: &str, suffix: u8) -> String {

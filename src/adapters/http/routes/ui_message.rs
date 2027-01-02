@@ -4,7 +4,7 @@ use crate::{
     adapters::persistence::PostgresPersistence,
     application::workflow::{
         IdempotencyKey, WorkflowActor,
-        sandbox_control::{SandboxController, SandboxInject, inject},
+        sandbox_control::{SandboxController, SandboxInject},
     },
     domain::workflow::CompanyId,
     entities::{access_level::AccessLevel, transport::PrincipalId},
@@ -116,25 +116,25 @@ pub(super) async fn sandbox_reply(
         )
         .await?
         .ok_or_else(|| AppError::NotFound("Message not found in this thread".into()))?;
-    let outcome = inject(
-        &PostgresPersistence::new(pool),
-        &threads,
-        SandboxController::Operator(WorkflowActor::authenticated(viewer.user_id)?),
-        SandboxInject {
-            company: CompanyId::new(company.id),
-            target: inbox.target(),
-            author: PrincipalId::new(form.author),
-            target_thread_id: Some(query.thread_id),
-            reply_to: Some(message),
-            subject: None,
-            body: form.body,
-            content_level: AccessLevel::try_from(form.content_level)
-                .map_err(|error| AppError::BadRequest(error.into()))?,
-            mentions: vec![],
-            key: IdempotencyKey::parse(form.command_key)?,
-        },
-    )
-    .await?;
+    let outcome = threads
+        .inject_sandbox(
+            &PostgresPersistence::new(pool),
+            SandboxController::Operator(WorkflowActor::authenticated(viewer.user_id)?),
+            SandboxInject {
+                company: CompanyId::new(company.id),
+                target: inbox.target(),
+                author: PrincipalId::new(form.author),
+                target_thread_id: Some(query.thread_id),
+                reply_to: Some(message),
+                subject: None,
+                body: form.body,
+                content_level: AccessLevel::try_from(form.content_level)
+                    .map_err(|error| AppError::BadRequest(error.into()))?,
+                mentions: vec![],
+                key: IdempotencyKey::parse(form.command_key)?,
+            },
+        )
+        .await?;
     if !outcome.accepted {
         return Err(AppError::NotFound(
             "Eligible sandbox reply not found".into(),

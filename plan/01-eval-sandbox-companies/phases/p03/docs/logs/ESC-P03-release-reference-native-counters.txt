@@ -1,0 +1,13 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds: test
+
+1 test, 0 benchmarks
+
+running 1 test
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds ... reference install 1: InstallRows { inserted: 702, updated: 328, deleted: 7 }, 1037 row writes, 4564 top-level application statements, 899.375416ms invocation to commit with suite hold
+reference install 2: InstallRows { inserted: 700, updated: 328, deleted: 7 }, 1035 row writes, 4564 top-level application statements, 993.805292ms invocation to commit with suite hold
+reference install 3: InstallRows { inserted: 700, updated: 328, deleted: 7 }, 1035 row writes, 4564 top-level application statements, 893.8995ms invocation to commit with suite hold
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6582 filtered out; finished in 8.47s
+

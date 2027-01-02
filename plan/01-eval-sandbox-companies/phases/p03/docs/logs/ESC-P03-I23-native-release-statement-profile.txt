@@ -1,0 +1,15 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+ current_database | deallocated_entries 
+------------------+---------------------
+ open_bots_test   |                5786
+(1 row)
+
+   dbid   |          first_seen           |         newest_query          | install_receipts 
+----------+-------------------------------+-------------------------------+------------------
+ 36169987 | 2026-12-28 12:32:24.270438+01 | 2026-12-28 12:32:24.270438+01 |              123
+(1 row)
+
+ family | calls | server_ms 
+--------+-------+-----------
+(0 rows)
+

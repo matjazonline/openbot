@@ -192,7 +192,7 @@ pub(in crate::adapters::persistence) async fn install(
         &format!("{}_{}", document.level, document.name),
         document.text.as_bytes().to_vec(),
     )?;
-    if &file.sha256()[..] != document.digest || file.text() != document.text {
+    if file.sha256()[..] != document.digest || file.text() != document.text {
         return Err(invalid());
     }
     let model = document.chunks.first().ok_or_else(invalid)?.model.clone();

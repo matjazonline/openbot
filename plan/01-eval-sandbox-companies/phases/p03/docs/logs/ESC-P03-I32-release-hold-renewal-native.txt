@@ -1,0 +1,17 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::blueprint_apply_hold_sandbox_attempt_early_refusal_reuses_only_settled_connection: test
+adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::blueprint_apply_hold_sandbox_attempt_final_source_releases_for_renewal: test
+adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::blueprint_apply_hold_sandbox_attempt_late_quota_preserves_production_renewal: test
+
+3 tests, 0 benchmarks
+
+running 3 tests
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::blueprint_apply_hold_sandbox_attempt_early_refusal_reuses_only_settled_connection ... blueprint_apply hold: sandbox early refusal settled in 1.292638708s, lost rollback replaced its connection
+ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::blueprint_apply_hold_sandbox_attempt_final_source_releases_for_renewal ... blueprint_apply_hold renewal: publication attempt returned after 1.501104917s, renewal behind the final source lock 814.178625ms
+ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::blueprint_apply_hold_sandbox_attempt_late_quota_preserves_production_renewal ... blueprint_apply_hold renewal: staged attempt returned after 1.034851208s, renewal while quota held 6.703292ms, renewal behind ordinary waiter 2.328208ms
+ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 6593 filtered out; finished in 9.94s
+

@@ -1,0 +1,11 @@
+2026-12-28T16:31:59+0100
+16:31  up 13 days, 18:28, 12 users, load averages: 6.98 5.84 5.83
+vm.swapusage: total = 6144.00M  used = 4502.81M  free = 1641.19M  (encrypted)
+ %CPU    RSS COMM
+110.1 2949344 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 58.5 196576 /Volumes/ssd1tb/dev/orca-workspaces/openbot/meta-ads-p08/target/meta-p08-resume/w4/W4-R2-OpenBot-build-6.bin
+ 16.7 256432 /tmp/esc-p02-1227.7JHoCicq/ci-db/bin/limactl
+ 15.0  66736 postgres: meta_w4_test open_bots_own_febc730766a5465aa3740ed5b852e040 127.0.0.1(62796) idle
+ 12.2  77520 postgres: meta_w4_test open_bots_own_febc730766a5465aa3740ed5b852e040 127.0.0.1(62794) idle
+  8.8  74848 postgres: meta_w4_test open_bots_own_febc730766a5465aa3740ed5b852e040 127.0.0.1(62795) idle
+  6.6  51680 postgres: meta_w4_test open_bots_own_febc730766a5465aa3740ed5b852e040 127.0.0.1(62797) BIND

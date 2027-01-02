@@ -1,0 +1,49 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::validation_tests::native_bounds_tests::native_evidence_tests::native_diagnostic_tests::native_attribution_tests::native_coverage_tests::workflow_action_reconciliation_native_coverage_applied_membership: test
+adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::validation_tests::native_bounds_tests::native_evidence_tests::native_diagnostic_tests::native_command_tests::workflow_action_reconciliation_native_command_dispatch: test
+adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::commit_tests::injected::workflow_action_reconciliation_commit_applied_injected_receipt: test
+adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::cancellation_order_tests::workflow_action_cancellation_return_lost_owner_precedes_denied_authority: test
+
+4 tests, 0 benchmarks
+
+running 4 tests
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::validation_tests::native_bounds_tests::native_evidence_tests::native_diagnostic_tests::native_attribution_tests::native_coverage_tests::workflow_action_reconciliation_native_coverage_applied_membership ... FAILED
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::validation_tests::native_bounds_tests::native_evidence_tests::native_diagnostic_tests::native_command_tests::workflow_action_reconciliation_native_command_dispatch ... FAILED
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::commit_tests::injected::workflow_action_reconciliation_commit_applied_injected_receipt ... FAILED
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::cancellation_order_tests::workflow_action_cancellation_return_lost_owner_precedes_denied_authority ... ok
+
+failures:
+
+---- adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::validation_tests::native_bounds_tests::native_evidence_tests::native_diagnostic_tests::native_attribution_tests::native_coverage_tests::workflow_action_reconciliation_native_coverage_applied_membership stdout ----
+native_coverage target=membership mode=rejected state=23514 message=invalid workflow action evidence provenance
+
+thread 'adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::validation_tests::native_bounds_tests::native_evidence_tests::native_diagnostic_tests::native_attribution_tests::native_coverage_tests::workflow_action_reconciliation_native_coverage_applied_membership' (21774785) panicked at src/adapters/persistence/workflow/action_reconciliation_native_coverage_assertions.rs:236:5:
+assertion `left == right` failed
+  left: Object {"actor_id": String("2425cc91-767b-493b-8520-8875232a3560"), "actor_standin_principal_id": Null, "company_id": String("ce2f94b4-2565-4c35-826d-9a1197c46aac"), "created_at": String("2026-12-29T01:19:50.026542+00:00"), "decision_id": Null, "event_kind": String("action_reconciled"), "execution_id": String("d77a13da-b0fe-453d-933a-856a3c2c8aa6"), "run_id": String("75c1f7f9-507e-41d0-ab47-43afa6bf33ea"), "sandbox_control_id": Null, "sequence": Number(3), "terminal_execution_id": Null, "terminal_state": Null, "wait_id": Null}
+ right: Object {"actor_id": String("2425cc91-767b-493b-8520-8875232a3560"), "company_id": String("ce2f94b4-2565-4c35-826d-9a1197c46aac"), "created_at": String("2026-12-29T01:19:50.026542+00:00"), "decision_id": Null, "event_kind": String("action_reconciled"), "execution_id": String("d77a13da-b0fe-453d-933a-856a3c2c8aa6"), "run_id": String("75c1f7f9-507e-41d0-ab47-43afa6bf33ea"), "sequence": Number(3), "terminal_execution_id": Null, "terminal_state": Null, "wait_id": Null}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::validation_tests::native_bounds_tests::native_evidence_tests::native_diagnostic_tests::native_command_tests::workflow_action_reconciliation_native_command_dispatch stdout ----
+native_diagnostic rollback_quiescent owner=755 observer=756 database=open_bots_own_95eca45cbbc942f789faaf2d26311e21
+native_command target=Dispatch cell=Orphan ordinary_commit=false
+native_diagnostic rollback_quiescent owner=858 observer=842 database=open_bots_own_2f30f88f52924f638654819212fe0068
+native_command target=Dispatch cell=Foreign ordinary_commit=false
+native_diagnostic rollback_quiescent owner=912 observer=901 database=open_bots_own_07b41733f56d457c88485c98684e907b
+native_command target=Dispatch cell=Accepted ordinary_commit=false
+
+thread 'adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::validation_tests::native_bounds_tests::native_evidence_tests::native_diagnostic_tests::native_command_tests::workflow_action_reconciliation_native_command_dispatch' (21775081) panicked at src/adapters/persistence/workflow/action_reconciliation_native_command_tests.rs:216:16:
+called `Result::unwrap()` on an `Err` value: Database("error returned from database: row3e observer: exact actor audit")
+
+---- adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::commit_tests::injected::workflow_action_reconciliation_commit_applied_injected_receipt stdout ----
+
+thread 'adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::commit_tests::injected::workflow_action_reconciliation_commit_applied_injected_receipt' (21776130) panicked at src/adapters/persistence/workflow/action_reconciliation_commit_injected_tests.rs:125:5:
+complete proposal reached final gate: Err(Database("error returned from database: row3e observer: exact actor audit"))
+
+
+failures:
+    adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::validation_tests::native_bounds_tests::native_evidence_tests::native_diagnostic_tests::native_attribution_tests::native_coverage_tests::workflow_action_reconciliation_native_coverage_applied_membership
+    adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::authority_tests::proof_tests::validation_tests::native_bounds_tests::native_evidence_tests::native_diagnostic_tests::native_command_tests::workflow_action_reconciliation_native_command_dispatch
+    adapters::persistence::workflow::tests::admission_tests::lease_tests::action_dispatch_tests::action_reconciliation_receipt_tests::provider_tests::commit_tests::injected::workflow_action_reconciliation_commit_applied_injected_receipt
+
+test result: FAILED. 1 passed; 3 failed; 0 ignored; 0 measured; 6597 filtered out; finished in 32.71s
+

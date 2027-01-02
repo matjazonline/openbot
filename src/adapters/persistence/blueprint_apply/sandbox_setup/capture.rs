@@ -1,20 +1,25 @@
 //! Capture the ordinary root export and a bounded, credential-free extension in one view.
 use std::collections::{BTreeMap, HashMap};
 
-use sqlx::{PgConnection, Postgres, Transaction};
+use sqlx::{PgConnection, Postgres, Transaction, types::Json};
 use uuid::Uuid;
 
 use crate::{
-    adapters::persistence::{blueprint, company, workflow::provisioning::ProvisioningDeployment},
+    adapters::persistence::{
+        blueprint, company, skill::SetupSkillRevision,
+        workflow::provisioning::ProvisioningDeployment,
+    },
     app_error::{AppError, AppResult},
     application::{
+        agent::{ResolvedAgentDefinition, ResolvedAgentSkill, SkillSnapshot},
         blueprint::{canonical, export},
+        ports::blueprint::{SkillRecord, UnitState},
         workflow::WorkflowActor,
     },
-    domain::workflow::CompanyId,
+    domain::workflow::{CompanyId, TypeName},
     entities::{
-        access_level::AccessLevel, department::DepartmentId, transport::PrincipalId,
-        value_objects::DepartmentSlug,
+        access_level::AccessLevel, department::DepartmentId, skill_bundle::SkillFile,
+        transport::PrincipalId, value_objects::DepartmentSlug,
     },
 };
 
@@ -128,7 +133,14 @@ pub(super) async fn production(
     if company::root_on(tx, company).await? != root {
         return Err(missing());
     }
-    let state = blueprint::read(tx, company.as_uuid(), root, templates.catalogue()).await?;
+    let state = blueprint::read(
+        tx,
+        company.as_uuid(),
+        root,
+        templates.catalogue(),
+        blueprint::PrincipalProjection::ConfiguredAddresses,
+    )
+    .await?;
     let blueprint = export::export(&state)?;
     let base_blueprint_digest = canonical::document_digest(&blueprint)?;
     let mut named: Vec<Uuid> = state
@@ -177,23 +189,29 @@ pub(super) async fn production(
     );
     let people = capture_people(tx, company, root, &named).await?;
     let stubs = super::stubs::capture(tx, company, &units, true, lock).await?;
-    let agents = capture_active_agents(tx, company, &state.agents, false, lock).await?;
+    let active = capture_active_agents(tx, company, &state, false, lock).await?;
     let workflow_graph = super::workflow_graph::capture(
         tx,
         company,
         &state,
         &units,
-        &agents,
-        false,
-        lock,
+        &active.selected,
+        super::workflow_graph::CaptureMode::Production { lock },
         responders
             .iter()
             .filter(|responder| responder.seat.is_some())
             .map(|responder| responder.pin),
     )
     .await?;
-    let (assets, content_level) =
-        super::assets::capture(tx, company, actor, &state, selected_knowledge).await?;
+    let (assets, content_level) = super::assets::capture(
+        tx,
+        company,
+        actor,
+        &state,
+        selected_knowledge,
+        active.skill_history,
+    )
+    .await?;
     let ceiling = stubs
         .iter()
         .map(|stub| stub.connection.level())
@@ -212,7 +230,7 @@ pub(super) async fn production(
             blueprint,
             people,
             stubs,
-            agents,
+            agents: active.selected,
             learning,
             bindings,
             responders,
@@ -224,25 +242,34 @@ pub(super) async fn production(
     )
 }
 
+struct ActiveAgents {
+    selected: BTreeMap<String, Option<document::ActiveAgent>>,
+    skill_history: BTreeMap<String, Vec<SetupSkillRevision>>,
+}
+
 async fn capture_active_agents(
     db: &mut PgConnection,
     company: CompanyId,
-    agents: &[crate::application::ports::blueprint::AgentRecord],
+    state: &UnitState,
     local: bool,
     lock: bool,
-) -> AppResult<BTreeMap<String, Option<document::ActiveAgent>>> {
-    let ids: Vec<_> = agents.iter().map(|agent| agent.id.as_uuid()).collect();
+) -> AppResult<ActiveAgents> {
+    let ids: Vec<_> = state
+        .agents
+        .iter()
+        .map(|agent| agent.id.as_uuid())
+        .collect();
     let rows: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT active.agent_id,revision.content FROM agent_active_revisions AS active
          JOIN agent_revisions AS revision ON (revision.company_id,revision.agent_id,revision.id)=(active.company_id,active.agent_id,active.revision_id)
          WHERE active.company_id=$1 AND active.agent_id=ANY($2)",
     ).bind(company.as_uuid()).bind(&ids).fetch_all(&mut *db).await?;
     let mut revisions: HashMap<_, _> = rows.into_iter().collect();
-    let mut result = BTreeMap::new();
-    for agent in agents {
+    let mut skill_agents = Vec::new();
+    let mut definitions = Vec::with_capacity(state.agents.len());
+    for agent in &state.agents {
         let active = if let Some(bytes) = revisions.remove(&agent.id.as_uuid()) {
-            let decoded =
-                crate::application::agent::ResolvedAgentDefinition::decode(bytes.as_bytes())?;
+            let decoded = ResolvedAgentDefinition::decode(bytes.as_bytes())?;
             if decoded.company_id != company || decoded.agent_id != agent.id {
                 return Err(document::invalid("immutable agent revision scope changed"));
             }
@@ -251,13 +278,228 @@ async fn capture_active_agents(
             } else {
                 check_projected_grants(db, &decoded).await?;
             }
-            Some(Box::pin(projected_agent(db, decoded, local)).await?)
+            if !decoded.skills.is_empty() {
+                crate::adapters::persistence::unit_resources::check_agent_reach_on(
+                    db,
+                    company,
+                    crate::adapters::persistence::unit_resources::ReachFrom::Agent(
+                        agent.id.as_uuid(),
+                    ),
+                    &[],
+                    &decoded.skills,
+                    crate::app_error::UnitCheckStage::Publication,
+                )
+                .await?;
+                skill_agents.push(agent.id.as_uuid());
+            }
+            Some(decoded)
         } else {
             None
         };
-        result.insert(agent.slug.to_string(), active);
+        definitions.push((agent.slug.as_str(), active));
     }
-    Ok(result)
+    let (mut pins, skill_history) =
+        capture_skill_history(db, company, &state.skills, &skill_agents).await?;
+    let mut selected = BTreeMap::new();
+    for (slug, active) in definitions {
+        let active = if let Some(decoded) = active {
+            let skills = decoded
+                .skills
+                .iter()
+                .enumerate()
+                .map(|(position, assigned)| {
+                    let position = i16::try_from(position).map_err(|_| unknown_skill())?;
+                    let key = (decoded.agent_id.as_uuid(), position);
+                    pins.remove(&key).ok_or_else(unknown_skill)?.check(assigned)
+                })
+                .collect::<AppResult<_>>()?;
+            Some(Box::pin(projected_agent(db, decoded, skills, local)).await?)
+        } else {
+            None
+        };
+        selected.insert(slug.to_owned(), active);
+    }
+    if !pins.is_empty() {
+        return Err(unknown_skill());
+    }
+    Ok(ActiveAgents {
+        selected,
+        skill_history,
+    })
+}
+
+fn unknown_skill() -> AppError {
+    document::invalid("a published skill revision is unavailable in the exported tree")
+}
+
+#[derive(sqlx::FromRow)]
+struct SkillPinRow {
+    agent_id: Uuid,
+    position: i16,
+    assignment_id: Uuid,
+    skill_id: Uuid,
+    unit_id: Uuid,
+    owner_slug: String,
+    current_revision_id: Uuid,
+    revision_id: Uuid,
+    revision_number: i32,
+    revision_slug: String,
+    name: String,
+    description: String,
+    instructions: String,
+    files: Json<Vec<SkillFile>>,
+    required_tools: Vec<String>,
+}
+
+struct CapturedSkillPin {
+    owner_slug: String,
+    assignment_id: Uuid,
+    skill_id: Uuid,
+    revision_id: Uuid,
+    revision_number: i32,
+    historical: Option<usize>,
+    content_digest: String,
+}
+
+impl CapturedSkillPin {
+    fn check(self, selected: &ResolvedAgentSkill) -> AppResult<document::ActiveSkill> {
+        if self.assignment_id != selected.assignment_id.as_uuid()
+            || self.skill_id != selected.skill.skill_id
+            || self.revision_id != selected.skill.revision_id
+            || self.revision_number != selected.skill.revision_number
+        {
+            return Err(unknown_skill());
+        }
+        let projection = projected_skill(&selected.skill, self.owner_slug, self.historical)?;
+        if projection.content_digest != self.content_digest {
+            return Err(unknown_skill());
+        }
+        Ok(projection)
+    }
+}
+
+type SkillPins = BTreeMap<(Uuid, i16), CapturedSkillPin>;
+type SkillHistory = BTreeMap<String, Vec<SetupSkillRevision>>;
+
+async fn capture_skill_history(
+    db: &mut PgConnection,
+    company: CompanyId,
+    visible: &[SkillRecord],
+    agents: &[Uuid],
+) -> AppResult<(SkillPins, SkillHistory)> {
+    if agents.is_empty() {
+        return Ok((BTreeMap::new(), BTreeMap::new()));
+    }
+    let visible: HashMap<_, _> = visible
+        .iter()
+        .map(|skill| (skill.current_revision_id, skill))
+        .collect();
+    let heads: Vec<_> = visible.keys().copied().collect();
+    let rows = read_skill_pins(db, company, &heads, agents).await?;
+    let mut pins = BTreeMap::new();
+    let mut history: SkillHistory = BTreeMap::new();
+    let mut historical_positions = HashMap::new();
+    for row in rows {
+        let owner = visible
+            .get(&row.current_revision_id)
+            .ok_or_else(unknown_skill)?;
+        if owner.unit.as_uuid() != row.unit_id || owner.slug.as_str() != row.owner_slug {
+            return Err(unknown_skill());
+        }
+        let content = SetupSkillRevision {
+            slug: TypeName::parse(&row.revision_slug).map_err(|_| unknown_skill())?,
+            name: row.name,
+            description: row.description,
+            instructions: row.instructions,
+            files: row.files.0,
+            required_tools: row
+                .required_tools
+                .iter()
+                .map(|name| TypeName::parse(name).map_err(|_| unknown_skill()))
+                .collect::<AppResult<_>>()?,
+        };
+        let content_digest = canonical::digest_of(&content)?;
+        let historical = if row.revision_id == row.current_revision_id {
+            None
+        } else {
+            let index = historical_positions
+                .entry(row.revision_id)
+                .or_insert_with(|| {
+                    let revisions = history.entry(row.owner_slug.clone()).or_default();
+                    let index = revisions.len();
+                    revisions.push(content);
+                    index
+                });
+            Some(*index)
+        };
+        let key = (row.agent_id, row.position);
+        if pins
+            .insert(
+                key,
+                CapturedSkillPin {
+                    owner_slug: row.owner_slug,
+                    assignment_id: row.assignment_id,
+                    skill_id: row.skill_id,
+                    revision_id: row.revision_id,
+                    revision_number: row.revision_number,
+                    historical,
+                    content_digest,
+                },
+            )
+            .is_some()
+        {
+            return Err(unknown_skill());
+        }
+    }
+    Ok((pins, history))
+}
+
+async fn read_skill_pins(
+    db: &mut PgConnection,
+    company: CompanyId,
+    heads: &[Uuid],
+    agents: &[Uuid],
+) -> AppResult<Vec<SkillPinRow>> {
+    Ok(sqlx::query_as(
+        "SELECT member.agent_id,member.position,member.assignment_id,member.skill_id,
+                skill.unit_id,skill.slug::text AS owner_slug,skill.current_revision_id,
+                revision.id AS revision_id,revision.number AS revision_number,
+                revision.slug::text AS revision_slug,revision.name,revision.description,
+                revision.instructions,revision.files,revision.required_tools
+           FROM agent_active_revisions AS active
+           JOIN agent_revision_skills AS member ON
+                (member.company_id,member.agent_id,member.revision_id)=
+                (active.company_id,active.agent_id,active.revision_id)
+           JOIN skills AS skill ON (skill.company_id,skill.id)=(member.company_id,member.skill_id)
+           JOIN skill_revisions AS revision ON (revision.company_id,revision.skill_id,revision.id)=
+                (member.company_id,member.skill_id,member.skill_revision_id)
+           WHERE active.company_id=$1 AND active.agent_id=ANY($2)
+             AND skill.current_revision_id=ANY($3) AND revision.access_level=0
+           ORDER BY skill.id,revision.number,member.agent_id,member.position",
+    )
+    .bind(company.as_uuid())
+    .bind(agents)
+    .bind(heads)
+    .fetch_all(db)
+    .await?)
+}
+
+pub(in crate::adapters::persistence::blueprint_apply) fn projected_skill(
+    skill: &SkillSnapshot,
+    slug: String,
+    historical: Option<usize>,
+) -> AppResult<document::ActiveSkill> {
+    if skill.access_level != AccessLevel::PUBLIC {
+        return Err(AppError::Forbidden(
+            "Blueprints require public skill revisions.".into(),
+        ));
+    }
+    let content_digest = canonical::digest_of(&SetupSkillRevision::from_snapshot(skill))?;
+    Ok(document::ActiveSkill {
+        slug,
+        historical,
+        content_digest,
+    })
 }
 
 async fn check_projected_grants(
@@ -297,6 +539,7 @@ async fn check_projected_grants(
 pub(in crate::adapters::persistence::blueprint_apply) async fn projected_agent(
     db: &mut PgConnection,
     decoded: crate::application::agent::ResolvedAgentDefinition,
+    skills: Vec<document::ActiveSkill>,
     local: bool,
 ) -> AppResult<document::ActiveAgent> {
     use crate::entities::agent_capability::AgentBindingSource;
@@ -336,22 +579,25 @@ pub(in crate::adapters::persistence::blueprint_apply) async fn projected_agent(
                         "a workflow tool lacks trusted publication evidence",
                     ));
                 }
-                let pin = super::workflow_graph::normalized_pin(
+                let physical = super::workflow_graph::Pin {
+                    workflow: *workflow,
+                    version: *version,
+                };
+                let logical =
+                    super::workflow_graph::normalized_pin(db, decoded.company_id, physical, local)
+                        .await?;
+                let selection = super::workflow_graph::captured_selection(
                     db,
                     decoded.company_id,
-                    super::workflow_graph::Pin {
-                        workflow: *workflow,
-                        version: *version,
-                    },
+                    registration.clone(),
+                    physical,
+                    logical,
+                    params.clone(),
                     local,
                 )
                 .await?;
                 document::ActiveToolSource::Workflow {
-                    selection: super::workflow_graph::WorkflowSelection {
-                        name: registration.clone(),
-                        pin,
-                        params: params.clone(),
-                    },
+                    selection,
                     policy: document::WorkflowToolPolicy {
                         capability: tool.policy.capability.clone(),
                         effect: tool.policy.effect,
@@ -378,31 +624,6 @@ pub(in crate::adapters::persistence::blueprint_apply) async fn projected_agent(
             contract_digest,
         });
     }
-    let skills = decoded
-        .skills
-        .iter()
-        .map(|assigned| {
-            let skill = &assigned.skill;
-            if skill.access_level != AccessLevel::PUBLIC {
-                return Err(AppError::Forbidden(
-                    "Blueprints require public skill revisions.".into(),
-                ));
-            }
-            let content_digest = canonical::digest_of(&(
-                &skill.name,
-                &skill.display_name,
-                &skill.instructions,
-                &skill.description,
-                &skill.files,
-                &skill.required_tools,
-                skill.access_level,
-            ))?;
-            Ok(document::ActiveSkill {
-                slug: skill.name.to_string(),
-                content_digest,
-            })
-        })
-        .collect::<AppResult<_>>()?;
     Ok(document::ActiveAgent {
         model: decoded.model,
         instructions: decoded.instructions,
@@ -462,7 +683,14 @@ pub(super) async fn sandbox_authorized(
     let (base, original_root, manifest): (String, String, sqlx::types::Json<crate::application::ports::sandbox_setup::CloneManifest>) = sqlx::query_as(
         "SELECT base_digest,original_root_slug,manifest FROM sandbox_setup_installs WHERE source_company_id=$1 AND company_id=$2",
     ).bind(command.source.as_uuid()).bind(company.as_uuid()).fetch_optional(&mut **tx).await?.ok_or_else(missing)?;
-    let mut state = blueprint::read(tx, company.as_uuid(), root, templates.catalogue()).await?;
+    let mut state = blueprint::read(
+        tx,
+        company.as_uuid(),
+        root,
+        templates.catalogue(),
+        blueprint::PrincipalProjection::ConfiguredAddresses,
+    )
+    .await?;
     let mut units: HashMap<Uuid, DepartmentSlug> = state
         .units
         .iter()
@@ -478,9 +706,11 @@ pub(super) async fn sandbox_authorized(
          WHERE seat.company_id=$1 AND member.department_id=$2 ORDER BY seat.source_principal_id LIMIT $3",
     ).bind(company.as_uuid()).bind(root.as_uuid()).bind(document::MAX_PEOPLE + 1).fetch_all(&mut **tx).await?;
     let mut addresses = HashMap::new();
+    let mut reviewer_origins = HashMap::new();
     let people = rows
         .into_iter()
         .map(|(original, local, label, root_level, root_admin)| {
+            reviewer_origins.insert(local, original);
             let original = PrincipalId::new(original);
             let normalized = format!("sandbox-person-{}", original.as_uuid().simple());
             addresses.insert(PrincipalId::new(local), normalized.clone());
@@ -504,6 +734,27 @@ pub(super) async fn sandbox_authorized(
             principal.slug = Some(address.clone().into());
         }
     }
+    for binding in &mut state.bindings {
+        use crate::application::ports::blueprint::LiveBindingForm;
+        if matches!(
+            binding.form,
+            LiveBindingForm::Procedure | LiveBindingForm::Template { .. }
+        ) && !binding.superseded
+        {
+            super::responders::rebase_binding_reviewers_on(
+                tx,
+                company,
+                crate::domain::workflow::VersionId::new(binding.version),
+                &mut binding.params,
+                |id| {
+                    reviewer_origins.get(&id).copied().ok_or_else(|| {
+                        document::invalid("an installed binding reviewer has no source mapping")
+                    })
+                },
+            )
+            .await?;
+        }
+    }
     let mut blueprint = export::export(&state)?;
     document::clone_omissions(&blueprint.omitted)?;
     let physical_root = std::mem::replace(&mut blueprint.unit.slug, original_root.clone());
@@ -520,6 +771,9 @@ pub(super) async fn sandbox_authorized(
     super::mapping::rewrite_workflows(&mut blueprint.unit, &workflow_ids)?;
     let pins = super::workflow_graph::mapping_on(tx, company, true).await?;
     super::workflow_graph::rebase_children(&mut blueprint.unit, &pins)?;
+    super::mapping::rebase_procedure_reviewers(&mut blueprint.unit, &|id| {
+        reviewer_origins.get(&id).copied()
+    })?;
     blueprint.omitted.clear();
     let bindings = super::binding_setup::indexed(
         super::binding_setup::capture(tx, company, &state, command.actor, false, false).await?,
@@ -528,7 +782,7 @@ pub(super) async fn sandbox_authorized(
     .into_values()
     .collect();
     let stubs = super::stubs::capture(tx, company, &units, false, false).await?;
-    let agents = capture_active_agents(tx, company, &state.agents, true, false).await?;
+    let active = capture_active_agents(tx, company, &state, true, false).await?;
     let responders =
         super::responders::capture(tx, company, command.actor, &state, true, false).await?;
     let workflow_graph = super::workflow_graph::capture(
@@ -536,16 +790,23 @@ pub(super) async fn sandbox_authorized(
         company,
         &state,
         &units,
-        &agents,
-        true,
-        false,
+        &active.selected,
+        super::workflow_graph::CaptureMode::Sandbox,
         responders
             .iter()
             .filter(|responder| responder.seat.is_some())
             .map(|responder| responder.pin),
     )
     .await?;
-    let (mut assets, _) = super::assets::capture(tx, company, command.actor, &state, &[]).await?;
+    let (mut assets, _) = super::assets::capture(
+        tx,
+        company,
+        command.actor,
+        &state,
+        &[],
+        active.skill_history,
+    )
+    .await?;
     if let Some(selected) = super::assets::installed_knowledge(tx, company, &units, ceiling).await?
     {
         assets.insert("knowledge".to_owned(), selected);
@@ -562,7 +823,7 @@ pub(super) async fn sandbox_authorized(
             blueprint,
             people,
             stubs,
-            agents,
+            agents: active.selected,
             learning,
             bindings,
             responders,

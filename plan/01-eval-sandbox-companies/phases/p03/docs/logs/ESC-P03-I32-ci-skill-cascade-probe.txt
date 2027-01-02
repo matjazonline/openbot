@@ -1,0 +1,53 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+BEGIN
+                                                             version                                                              |     current_database      
+----------------------------------------------------------------------------------------------------------------------------------+---------------------------
+ PostgreSQL 18.6 (Debian 18.6-1.pgdg12+2) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit | open_bots_esc_p03_round12
+(1 row)
+
+ target_revisions_before 
+-------------------------
+                       8
+(1 row)
+
+      installed_trigger       |          conname           
+------------------------------+----------------------------
+ RI_ConstraintTrigger_a_71687 | skills_company_id_fkey
+ RI_ConstraintTrigger_a_78908 | skill_revisions_company_fk
+(2 rows)
+
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+      diagnostic_trigger       |          conname           
+-------------------------------+----------------------------
+ RI_ConstraintTrigger_a_111329 | skill_revisions_company_fk
+ RI_ConstraintTrigger_a_111334 | skills_company_id_fkey
+(2 rows)
+
+SAVEPOINT
+psql:/tmp/esc-p02-1227.7JHoCicq/p03-I32-skill-cascade-diagnostic-order.sql:35: ERROR:  23514: skill revisions are immutable
+CONTEXT:  PL/pgSQL function guard_skill_revision_immutable() line 6 at RAISE
+SQL statement "DELETE FROM ONLY "public"."skill_revisions" WHERE $1 OPERATOR(pg_catalog.=) "company_id""
+LOCATION:  exec_stmt_raise, pl_exec.c:3909
+ROLLBACK
+ forced_original_order_sqlstate 
+--------------------------------
+ 23514
+(1 row)
+
+ immutable_refusal_confirmed 
+-----------------------------
+                           1
+(1 row)
+
+ALTER TABLE
+DELETE 1
+SET CONSTRAINTS
+ company_absent | skills_absent | revisions_absent | source_revisions_retained 
+----------------+---------------+------------------+---------------------------
+ t              | t             | t                | t
+(1 row)
+
+ROLLBACK

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-use super::{Bound, Context, channels, unbound};
+use super::{Bound, BoundBinding, Context, channels, unbound};
 use crate::adapters::persistence::agent_publication::publish_initial_on;
 use crate::adapters::persistence::blueprint_bindings::reply_mode;
 use crate::adapters::persistence::company_agent::refusal_error;
@@ -19,11 +19,11 @@ use crate::app_error::{AppError, AppResult};
 use crate::application::agent::AgentPublicationScope;
 use crate::application::blueprint::document::TriggerSpec;
 use crate::application::blueprint::operation::{
-    BindingChanges, BindingTarget, ChannelRef, PrincipalRef, ResolvedBindingResource,
+    BindingChanges, BindingRef, BindingTarget, ChannelRef, PrincipalRef, ResolvedBindingResource,
 };
 use crate::application::ports::blueprint::LiveBindingForm;
-use crate::application::workflow::WorkflowActor;
 use crate::application::workflow::lifecycle::StatedConfiguration;
+use crate::application::workflow::{RelatedAssociation, RelatedChannelId, WorkflowActor};
 use crate::domain::workflow::{
     CompanyId, MessageTrigger, ResourceName, RuntimeResourceId, VersionId, WorkflowBindingId,
 };
@@ -40,6 +40,39 @@ pub(super) struct NewBinding<'a> {
     pub trigger: Option<TriggerSpec>,
     pub run_as: Option<PrincipalId>,
     pub active: bool,
+}
+
+pub(super) fn resolve_dependent_binding(
+    context: &Context<'_>,
+    bound: &mut Bound,
+    binding: BindingRef,
+    omitted_reason: &str,
+) -> AppResult<Option<(Uuid, Uuid)>> {
+    match binding {
+        BindingRef::Existing(id) => {
+            let live = context
+                .inputs
+                .bindings
+                .iter()
+                .find(|candidate| candidate.id == id)
+                .ok_or_else(unbound)?;
+            Ok(Some((id, live.desk)))
+        }
+        BindingRef::New(index) => match bound.bindings.get(index as usize).ok_or_else(unbound)? {
+            BoundBinding::Installed(binding, desk) => Ok(Some((*binding, *desk))),
+            BoundBinding::Omitted(desk) => {
+                bound
+                    .setup_losses
+                    .push(super::sandbox_setup::document::loss(
+                        desk,
+                        omitted_reason,
+                        true,
+                        1,
+                    ));
+                Ok(None)
+            }
+        },
+    }
 }
 
 pub(super) async fn create(
@@ -64,7 +97,9 @@ pub(super) async fn create(
             // Provisioned as desk provisioning leaves it: its reply mode's parameters, the
             // `direct` trigger the plan states, run as the actor.
             let id = responder_on(tx, context, bound, desk, agent, *reply, steps).await?;
-            bound.bindings.push((id.as_uuid(), desk));
+            bound
+                .bindings
+                .push(BoundBinding::Installed(id.as_uuid(), desk));
             if binding.run_as.is_none() && binding.resources.is_empty() {
                 return set_binding_active_on(
                     tx,
@@ -99,7 +134,9 @@ pub(super) async fn create(
         ),
     };
     if !matches!(binding.target, BindingTarget::Responder { .. }) {
-        bound.bindings.push((id.as_uuid(), desk));
+        bound
+            .bindings
+            .push(BoundBinding::Installed(id.as_uuid(), desk));
     }
     configure_binding_on(
         tx,
@@ -156,6 +193,25 @@ async fn create_setup_on(
     .bind(desk)
     .fetch_one(&mut **tx)
     .await?;
+    if !super::sandbox_setup::eligible_seat_on(
+        tx,
+        context.company(),
+        principal,
+        RelatedAssociation::Channel(RelatedChannelId::new(desk)),
+    )
+    .await?
+    {
+        bound
+            .setup_losses
+            .push(super::sandbox_setup::document::loss(
+                &desk_slug,
+                super::sandbox_setup::document::UNAVAILABLE_BINDING_SEAT,
+                true,
+                1,
+            ));
+        bound.bindings.push(BoundBinding::Omitted(desk_slug));
+        return Ok(());
+    }
     let detail;
     let escalation;
     match planned.target {
@@ -193,7 +249,6 @@ async fn create_setup_on(
                 binding.stated.params =
                     serde_json::json!({"reviewer": reviewer.as_uuid().to_string()});
             }
-            let command_key = format!("sandbox:{}:{}", desk, agent_id.as_uuid());
             let responder = Responder {
                 company: context.company(),
                 actor: context.actor(),
@@ -210,7 +265,6 @@ async fn create_setup_on(
                 binding,
                 planned.active,
                 escalation,
-                &command_key,
             )
             .await?;
         }
@@ -231,6 +285,24 @@ async fn create_setup_on(
             if let Some(detail) = detail {
                 binding.stated.message_trigger = detail.trigger.map(MessageTrigger::from);
             }
+            super::sandbox_setup::responders::rebase_binding_reviewers_on(
+                tx,
+                context.company(),
+                binding.version,
+                &mut binding.stated.params,
+                |id| {
+                    setup
+                        .people
+                        .get(&PrincipalId::new(id))
+                        .map(|principal| principal.as_uuid())
+                        .ok_or_else(|| {
+                            AppError::BadRequest(
+                                "The binding reviewer has no eligible local stand-in.".into(),
+                            )
+                        })
+                },
+            )
+            .await?;
             configure_setup_binding_on(tx, setup.authority, binding, planned.active, escalation)
                 .await?;
         }
@@ -241,6 +313,24 @@ async fn create_setup_on(
             if let Some(detail) = detail {
                 binding.stated.message_trigger = detail.trigger.map(MessageTrigger::from);
             }
+            super::sandbox_setup::responders::rebase_binding_reviewers_on(
+                tx,
+                context.company(),
+                binding.version,
+                &mut binding.stated.params,
+                |id| {
+                    setup
+                        .people
+                        .get(&PrincipalId::new(id))
+                        .map(|principal| principal.as_uuid())
+                        .ok_or_else(|| {
+                            AppError::BadRequest(
+                                "The binding reviewer has no eligible local stand-in.".into(),
+                            )
+                        })
+                },
+            )
+            .await?;
             configure_setup_binding_on(tx, setup.authority, binding, planned.active, escalation)
                 .await?;
         }
@@ -264,7 +354,9 @@ async fn create_setup_on(
         super::sandbox_setup::assets::protect(tx, context.company(), "escalation", id.as_uuid())
             .await?;
     }
-    bound.bindings.push((id.as_uuid(), desk));
+    bound
+        .bindings
+        .push(BoundBinding::Installed(id.as_uuid(), desk));
     Ok(())
 }
 

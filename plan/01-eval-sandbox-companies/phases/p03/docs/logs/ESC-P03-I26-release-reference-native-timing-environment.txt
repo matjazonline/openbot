@@ -1,0 +1,11 @@
+2026-12-28T17:40:33+0100
+17:40  up 13 days, 19:37, 12 users, load averages: 2.05 2.58 2.86
+vm.swapusage: total = 6144.00M  used = 4778.19M  free = 1365.81M  (encrypted)
+ %CPU    RSS COMM
+ 19.7 317040 /Applications/Orca.app/Contents/MacOS/Orca
+  7.3 216144 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.109/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+  4.6  48928 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  4.3 323888 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.109/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)
+  4.2   7424 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+  3.7 305344 /Applications/Orca.app/Contents/Frameworks/Orca Helper (Renderer).app/Contents/MacOS/Orca Helper (Renderer)
+  1.7  44896 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper

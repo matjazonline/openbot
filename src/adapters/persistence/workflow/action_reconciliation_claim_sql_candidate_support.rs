@@ -112,6 +112,7 @@ pub(super) async fn capture_catalog(f: &AdmissionFixture) -> Value {
             "workflow_action_capture_claim_retirement",
             "workflow_action_capture_state_witness",
             "workflow_allocate_wakeup",
+            "workflow_execution_seat_scope",
             "workflow_parent_immutable",
             "workflow_run_finished",
             "workflow_run_knowledge",
@@ -119,7 +120,8 @@ pub(super) async fn capture_catalog(f: &AdmissionFixture) -> Value {
             "workflow_run_snapshot_immutable",
             "workflow_runs_active_unit",
             "workflow_runs_goal_fixed",
-            "workflow_runs_preserve_association"
+            "workflow_runs_preserve_association",
+            "zz_sandbox_content_ceiling"
         ]
     );
     sqlx::query_scalar("SELECT jsonb_agg(jsonb_build_object('trigger',pg_get_triggerdef(oid),'enabled',tgenabled,'function',pg_get_functiondef(tgfoid)) ORDER BY tgname) FROM pg_trigger WHERE tgrelid='public.workflow_runs'::regclass AND NOT tgisinternal")

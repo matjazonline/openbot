@@ -1,0 +1,7 @@
+2026-12-28T12:48:35+0100
+12:48  up 13 days, 14:45, 12 users, load averages: 6.55 6.11 5.62
+vm.swapusage: total = 10240.00M  used = 9914.12M  free = 325.88M  (encrypted)
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+wire floor replicate 1: 4548 warm prepared trivial SQLx round trips in 411.957916ms
+wire floor replicate 2: 4548 warm prepared trivial SQLx round trips in 412.637958ms
+wire floor replicate 3: 4548 warm prepared trivial SQLx round trips in 422.836916ms

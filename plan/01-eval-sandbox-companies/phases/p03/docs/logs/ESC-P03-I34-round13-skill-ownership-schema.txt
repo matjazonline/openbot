@@ -1,0 +1,13 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+             conname              |     parent      | confdeltype 
+----------------------------------+-----------------+-------------
+ skill_revisions_company_skill_fk | skills          | c
+ skill_revisions_restored_from_fk | skill_revisions | a
+ skill_revisions_skill_fk         | skills          | c
+(3 rows)
+
+ owning_path_and_immutability 
+------------------------------
+                            1
+(1 row)
+

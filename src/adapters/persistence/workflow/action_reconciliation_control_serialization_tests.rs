@@ -282,6 +282,8 @@ fn linked_result(after: &Value, command: &ReconcileActionCommand, result: &Recon
         .find(|row| row["sequence"] == stored["audit_sequence"])
         .unwrap();
     assert_eq!(audit["event_kind"], "action_reconciled");
+    assert_eq!(audit.get("actor_standin_principal_id"), Some(&Value::Null));
+    assert_eq!(audit.get("sandbox_control_id"), Some(&Value::Null));
     for column in ["company_id", "run_id", "execution_id", "actor_id"] {
         assert_eq!(
             audit[column], evidence[column],

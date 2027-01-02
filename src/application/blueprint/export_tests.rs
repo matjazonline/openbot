@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::canonical::document_digest;
 use super::document::{Blueprint, GrantSource, Omission};
 use super::export::{encode, export};
-use super::parse::{Encoding, MAX_DOCUMENT_BYTES, parse};
+use super::parse::{Encoding, MAX_AGENTS, MAX_DOCUMENT_BYTES, MAX_UNITS, parse};
 use crate::app_error::AppError;
 use crate::application::ports::blueprint::*;
 use crate::domain::local_agents::LocalPermissions;
@@ -486,17 +486,29 @@ fn blueprint_export_refuses_an_archived_target_and_over_bound_state_without_trun
 
     let mut units = state.clone();
     let team = units.units[0].department.id;
-    for i in 0..30 {
+    for i in 0..MAX_UNITS - units.units.len() {
         units
             .units
             .push(record(department(&format!("extra-{i}"), Some(team))));
     }
+    let at_limit = export(&units).expect("exactly the unit limit exports");
+    assert_eq!(at_limit.unit.units.len() + 1, MAX_UNITS);
+    units
+        .units
+        .push(record(department("over-limit", Some(team))));
     assert!(too_large(export(&units)).contains("more than 32 units"));
 
     let mut agents = state.clone();
-    for i in 0..64 {
-        agents.agents.push(agent(&format!("a{i}")));
+    for i in 0..MAX_AGENTS - agents.agents.len() {
+        let added = agent(&format!("a{i}"));
+        agents.units[0].members.push(added.principal);
+        agents.agents.push(added);
     }
+    let at_limit = export(&agents).expect("exactly the agent limit exports");
+    assert_eq!(at_limit.unit.agents.len(), MAX_AGENTS);
+    let over = agent("over-limit");
+    agents.units[0].members.push(over.principal);
+    agents.agents.push(over);
     assert!(too_large(export(&agents)).contains("more than 64 agents"));
 
     let mut members = state.clone();
@@ -794,8 +806,12 @@ fn blueprint_export_procedures_that_do_not_fit_are_left_out_and_the_rest_exports
             .count()
     };
 
-    let fits = with(vec![procedure("format_version: 1\n".into())]);
-    assert_eq!(fits.unit.procedures.len(), 1);
+    let fits = with(
+        (0..MAX_PROCEDURES)
+            .map(|_| procedure("format_version: 1\n".into()))
+            .collect(),
+    );
+    assert_eq!(fits.unit.procedures.len(), MAX_PROCEDURES);
     assert_eq!(left_out(&fits), 0);
 
     let many = with(

@@ -2172,3 +2172,322 @@ async fn blueprint_integration_portability_e2e_competing_slug_rename_races_apply
         }
     }
 }
+
+#[tokio::test]
+async fn sandbox_clone_blueprint_ordinary_projection_retains_operations_and_plans_no_change() {
+    Box::pin(ordinary_sandbox_projection()).await;
+}
+
+async fn ordinary_sandbox_projection() {
+    use crate::adapters::persistence::{
+        blueprint_apply::{PostgresBlueprintApply, sandbox_setup::PostgresSandboxSetup},
+        company,
+        test_support::{own_database, provisioning_templates},
+    };
+    use crate::application::{
+        blueprint::{canonical, export::encode},
+        ports::{
+            department::OpenWork,
+            sandbox_setup::{CloneCompanySetup, SandboxSetup},
+        },
+        workflow::compiler::rebase_workflow_id,
+    };
+
+    let db = own_database()
+        .await
+        .expect("the projection has an owned fixture");
+    let mut source = Departments::on(db.pool.clone()).await;
+    with_cipher(&mut source);
+    let company = CompanyId::new(source.company);
+    let root = source.root_id().await;
+    let group = source.create("Portfolio", Some(root)).await.id;
+    let billing = source.create("Billing", Some(group)).await.id;
+    let retired = source.create("Retired", Some(root)).await.id;
+    source
+        .use_cases
+        .archive_department(source.owner, source.company, retired, OpenWork::Refuse)
+        .await
+        .unwrap();
+    seed_ready_model(&source, root).await;
+    setup_http_connection_with_ops(
+        &source,
+        billing,
+        "projection-http",
+        "https://fixture.invalid",
+    )
+    .await;
+    setup_mcp_connection(
+        &source,
+        billing,
+        "projection-mcp",
+        "https://fixture.invalid/mcp",
+    )
+    .await;
+
+    let (source_seat, seat): (Uuid, String) = sqlx::query_as(
+        "SELECT person.id,address.slug::text FROM principals AS person
+         JOIN addresses AS address ON (address.company_id,address.principal_id)=(person.company_id,person.id)
+         WHERE person.company_id=$1 AND person.user_id=$2 AND address.is_primary",
+    )
+    .bind(source.company)
+    .bind(source.admin)
+    .fetch_one(source.pool())
+    .await
+    .unwrap();
+
+    let workflow = Uuid::new_v4();
+    let mut procedure: Value =
+        serde_yaml::from_str(&combined_http_mcp_procedure(workflow)).unwrap();
+    procedure["input_schema"]["properties"]["scheduled_for"] = json!({"type": "string"});
+    let body = indented(&serde_yaml::to_string(&procedure).unwrap(), 8);
+    let document = format!(
+        "format_version: 1
+unit:
+  slug: billing
+  members: [{seat}]
+  agents:
+    - slug: projection-agent
+      name: Projection agent
+      model: {{provider: openai, model: gpt-4o}}
+      tools:
+        - http: {{connection: projection-http, operation: invoices.get}}
+          alias: projection_invoices
+  procedures:
+    - id: {workflow}
+      title: Configured lookup and invoice
+      source: |
+{body}      operations:
+        - slot: billing
+          http: {{connection: projection-http, operation: http.request}}
+        - slot: crm
+          mcp: {{connection: projection-mcp, operation: {MCP_TOOL}}}
+  desks:
+    - slug: projection-desk
+      name: Projection desk
+      access: public
+      bindings:
+        - procedure: {{id: {workflow}}}
+          run_as: {seat}
+          resources: {{billing: {{http: projection-http}}, crm: {{mcp: projection-mcp}}}}
+          schedules: [{{name: projection-hourly, every: 3600, timezone: UTC}}]
+  rooms:
+    - slug: projection-room
+      name: Projection room
+      roster: [{seat}]
+"
+    );
+    planned_apply(
+        &source,
+        source.owner,
+        billing,
+        &document,
+        "projection-source",
+    )
+    .await
+    .unwrap()
+    .unwrap();
+
+    let ordinary = blueprints(&source, SpamScanning::Available);
+    let initial = ordinary
+        .export_unit(source.owner, source.company, root, Encoding::Json)
+        .await
+        .unwrap();
+    let original = parse(&initial, Encoding::Json).unwrap();
+    assert!(original.omitted.iter().any(|omission| matches!(
+        omission,
+        Omission::ArchivedUnit { unit } if unit.as_str() == "retired"
+    )));
+    let credentials = projection_credentials(&source).await;
+    assert_eq!(credentials.0.len(), 1);
+    assert_eq!(credentials.1.len(), 1);
+    assert!(!credentials.2.is_empty());
+
+    let apply = PostgresBlueprintApply::new(source.persistence.clone(), provisioning_templates());
+    let setup = PostgresSandboxSetup::new(apply, SpamScanning::Available);
+    let clone = setup
+        .clone_setup(CloneCompanySetup {
+            source: company,
+            root,
+            actor: WorkflowActor::authenticated(source.owner).unwrap(),
+            key: IdempotencyKey::parse("ordinary-export-projection").unwrap(),
+            label: "Projection candidate".to_owned(),
+            ttl: chrono::Duration::minutes(10),
+            knowledge: Vec::new(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        clone.base_blueprint_digest,
+        canonical::document_digest(&original).unwrap()
+    );
+    assert!(clone.manifest.omissions.iter().any(|omission| {
+        omission.object == "retired"
+            && omission.reason == "Archived unit"
+            && omission.count == 1
+            && !omission.unfaithful
+    }));
+    let clone_root = company::root_on(&mut source.pool().acquire().await.unwrap(), clone.company)
+        .await
+        .unwrap();
+    let exported = ordinary
+        .export_unit(
+            source.owner,
+            clone.company.as_uuid(),
+            clone_root,
+            Encoding::Json,
+        )
+        .await
+        .unwrap();
+    let mut projection = parse(&exported, Encoding::Json).unwrap();
+    assert_ne!(projection.unit.slug, original.unit.slug);
+    assert!(
+        projection
+            .unit
+            .units
+            .iter()
+            .all(|unit| unit.slug.as_str() != "retired")
+    );
+    projection.unit.slug = original.unit.slug.clone();
+
+    let original_billing = &original.unit.units[0].units[0];
+    let local_billing = &mut projection.unit.units[0].units[0];
+    assert_eq!(local_billing.slug, original_billing.slug);
+    let installed: Uuid = sqlx::query_scalar(
+        "SELECT workflow_id FROM sandbox_setup_workflows
+         WHERE company_id=$1 AND logical_workflow_id=$2",
+    )
+    .bind(clone.company.as_uuid())
+    .bind(workflow)
+    .fetch_one(source.pool())
+    .await
+    .unwrap();
+    assert_ne!(installed, workflow);
+    let original_seat = original_billing.desks[0].bindings.as_ref().unwrap()[0]
+        .run_as
+        .clone()
+        .unwrap();
+    assert_eq!(original_seat.as_str(), seat);
+    let local_seat = clone
+        .manifest
+        .standins
+        .iter()
+        .find(|standin| standin.source_principal.as_uuid() == source_seat)
+        .unwrap();
+    let alias = format!(
+        "sandbox-person-{}",
+        local_seat.local_principal.as_uuid().simple()
+    );
+    let seat_source: String = sqlx::query_scalar(
+        "SELECT address.slug::text FROM sandbox_standins AS seat
+         JOIN addresses AS address
+         ON (address.company_id,address.principal_id)=(seat.source_company_id,seat.source_principal_id)
+         WHERE seat.company_id=$1 AND seat.principal_id=$2 AND address.is_primary",
+    )
+    .bind(clone.company.as_uuid())
+    .bind(local_seat.local_principal.as_uuid())
+    .fetch_one(source.pool())
+    .await
+    .unwrap();
+    assert_eq!(seat_source, seat);
+
+    let local_procedure = &mut local_billing.procedures[0];
+    let original_procedure = &original_billing.procedures[0];
+    assert_eq!(local_procedure.id, installed);
+    assert_eq!(original_procedure.id, workflow);
+    assert_eq!(local_procedure.operations.as_ref().unwrap().len(), 2);
+    assert_eq!(local_procedure.operations, original_procedure.operations);
+    local_procedure.source = rebase_workflow_id(
+        &WorkflowSourceDecoder,
+        &local_procedure.source,
+        WorkflowId::new(workflow),
+    )
+    .unwrap();
+    local_procedure.id = workflow;
+
+    let local_tools = local_billing.agents[0].tools.as_ref().unwrap();
+    assert!(local_tools.iter().any(|grant| matches!(
+        &grant.source,
+        GrantSource::Http(http)
+            if http.connection.as_str() == "projection-http" && http.operation.as_str() == "invoices.get"
+    )));
+    assert_eq!(
+        &local_billing.agents[0].tools,
+        &original_billing.agents[0].tools
+    );
+    let local_binding = &mut local_billing.desks[0].bindings.as_mut().unwrap()[0];
+    let original_binding = &original_billing.desks[0].bindings.as_ref().unwrap()[0];
+    assert_eq!(local_binding.resources.as_ref().unwrap().len(), 2);
+    assert_eq!(local_binding.resources, original_binding.resources);
+    assert_eq!(local_binding.schedules.as_ref().unwrap().len(), 1);
+    assert_eq!(local_binding.schedules, original_binding.schedules);
+    assert_eq!(local_binding.procedure.as_ref().unwrap().id, installed);
+    local_binding.procedure.as_mut().unwrap().id = workflow;
+    assert_eq!(local_binding.run_as.as_ref().unwrap().as_str(), alias);
+    local_binding.run_as = Some(original_seat.clone());
+    let local_members = local_billing.members.as_mut().unwrap();
+    assert_eq!(
+        local_members.len(),
+        original_billing.members.as_ref().unwrap().len()
+    );
+    assert_eq!(
+        local_members
+            .iter()
+            .filter(|member| member.as_str() == alias)
+            .count(),
+        1
+    );
+    *local_members
+        .iter_mut()
+        .find(|member| member.as_str() == alias)
+        .unwrap() = original_seat.clone();
+    let local_roster = local_billing.rooms[0].roster.as_mut().unwrap();
+    assert_eq!(local_roster.len(), 1);
+    assert_eq!(local_roster[0].as_str(), alias);
+    local_roster[0] = original_seat;
+
+    let preview = ordinary
+        .preview(
+            source.owner,
+            source.company,
+            root,
+            &encode(&projection, Encoding::Json).unwrap(),
+            Encoding::Json,
+        )
+        .await
+        .unwrap();
+    assert!(preview.refusals.is_empty(), "{:?}", preview.refusals);
+    assert!(preview.operations.is_empty(), "{:?}", preview.operations);
+    assert_eq!(
+        ordinary
+            .export_unit(source.owner, source.company, root, Encoding::Json)
+            .await
+            .unwrap(),
+        initial
+    );
+    assert!(projection_credentials(&source).await == credentials);
+}
+
+async fn projection_credentials(source: &Departments) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let http = sqlx::query_scalar(
+        "SELECT envelope FROM workflow_http_credentials WHERE company_id=$1 ORDER BY connection_id",
+    )
+    .bind(source.company)
+    .fetch_all(source.pool())
+    .await
+    .unwrap();
+    let mcp = sqlx::query_scalar(
+        "SELECT envelope FROM company_mcp_credentials WHERE company_id=$1 ORDER BY connection_id",
+    )
+    .bind(source.company)
+    .fetch_all(source.pool())
+    .await
+    .unwrap();
+    let model = sqlx::query_scalar(
+        "SELECT api_key FROM company_model_connections WHERE company_id=$1 AND api_key IS NOT NULL ORDER BY id",
+    )
+    .bind(source.company)
+    .fetch_all(source.pool())
+    .await
+    .unwrap();
+    (http, mcp, model)
+}

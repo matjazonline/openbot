@@ -1,0 +1,25 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+             relation             | calls | server_ms | average_server_ms 
+----------------------------------+-------+-----------+-------------------
+ skill_revisions                  |   536 |    7370.3 |            13.750
+ channel_bindings                 |  4115 |    1044.3 |             0.254
+ addresses                        |  4115 |     656.0 |             0.159
+ channels                         |  3074 |     509.5 |             0.166
+ binding_audit_events             |  2007 |     500.6 |             0.249
+ department_administration_events |   675 |     407.6 |             0.604
+ agents                           |  2913 |     396.4 |             0.136
+ principals                       |  4034 |     392.6 |             0.097
+ departments                      |   602 |     370.5 |             0.615
+ department_members               |  1145 |     227.2 |             0.198
+ skills                           |   536 |     174.5 |             0.325
+ department_roles                 |   134 |     153.0 |             1.142
+ agent_revisions                  |   987 |     127.6 |             0.129
+ workflow_versions                |   388 |     111.7 |             0.288
+ sandbox_setup_protections        |   528 |     107.3 |             0.203
+ room_members                     |   111 |      85.7 |             0.772
+ sandbox_connection_stubs         |    66 |      70.3 |             1.065
+ sandbox_companies                |   133 |      60.3 |             0.453
+ workflow_binding_events          |   304 |      58.6 |             0.193
+ workflow_binding_revisions       |   152 |      52.8 |             0.348
+(20 rows)
+

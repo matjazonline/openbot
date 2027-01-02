@@ -1,0 +1,6 @@
+Reference wire diagnostic through the dedicated matching-image port.
+2026-12-28T16:32:29+0100
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+wire floor replicate 1: 4548 warm prepared trivial SQLx round trips in 753.496708ms
+wire floor replicate 2: 4548 warm prepared trivial SQLx round trips in 667.914292ms
+wire floor replicate 3: 4548 warm prepared trivial SQLx round trips in 623.242625ms

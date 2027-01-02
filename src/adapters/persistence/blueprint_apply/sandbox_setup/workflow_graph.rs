@@ -7,14 +7,11 @@ use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::{
-    adapters::persistence::{
-        company::sandbox::BindingSetupAuthority,
-        workflow::workflow_tools::register_setup_workflow_tool_on,
-    },
+    adapters::persistence::workflow::workflow_tools::register_setup_workflow_tool_on,
     app_error::AppResult,
     application::workflow::{WorkflowActor, tools::WorkflowToolWrite},
     domain::workflow::{CompanyId, TypeName, VersionId, WorkflowId},
-    entities::department::DepartmentId,
+    entities::{department::DepartmentId, transport::PrincipalId},
 };
 
 use super::document;
@@ -32,8 +29,9 @@ pub(super) struct Pin {
 #[serde(deny_unknown_fields)]
 pub(in crate::adapters::persistence::blueprint_apply) struct WorkflowSelection {
     pub name: TypeName,
-    pub pin: Pin,
+    pub(super) pin: Pin,
     pub params: serde_json::Value,
+    reviewer_paths: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -88,6 +86,7 @@ pub(in crate::adapters::persistence) struct SetupToolSelection<'a> {
     unit: DepartmentId,
     mapped: Pin,
     selection: &'a WorkflowSelection,
+    installed_params: serde_json::Value,
     expected: Option<i64>,
 }
 
@@ -103,7 +102,7 @@ impl SetupToolSelection<'_> {
                 name: self.selection.name.clone(),
                 workflow: self.mapped.workflow,
                 version: self.mapped.version,
-                params: self.selection.params.clone(),
+                params: self.installed_params.clone(),
                 expected: self.expected,
             },
         )
@@ -112,7 +111,7 @@ impl SetupToolSelection<'_> {
 
 pub(in crate::adapters::persistence::blueprint_apply) async fn replay_selection_on(
     tx: &mut Transaction<'_, Postgres>,
-    proof: &BindingSetupAuthority,
+    setup: &super::ApplySetup<'_>,
     company: CompanyId,
     actor: WorkflowActor,
     selection: &WorkflowSelection,
@@ -126,6 +125,16 @@ pub(in crate::adapters::persistence::blueprint_apply) async fn replay_selection_
     ).bind(company.as_uuid()).bind(selection.pin.workflow.as_uuid()).bind(selection.pin.version.as_uuid())
         .fetch_optional(&mut **tx).await?.ok_or_else(||document::invalid("a workflow tool pin has no published setup version"))?;
     let mapped = Pin::new(workflow, version);
+    let mut installed_params = selection.params.clone();
+    super::responders::map_reviewers(&mut installed_params, &selection.reviewer_paths, |id| {
+        setup
+            .people
+            .get(&PrincipalId::new(id))
+            .map(|principal| principal.as_uuid())
+            .ok_or_else(|| {
+                document::invalid("a workflow tool reviewer has no eligible local stand-in")
+            })
+    })?;
     let current = crate::adapters::persistence::workflow::workflow_tools::setup_registration_on(
         tx,
         company,
@@ -136,7 +145,7 @@ pub(in crate::adapters::persistence::blueprint_apply) async fn replay_selection_
     if let Some(current) = &current
         && current.workflow == mapped.workflow
         && current.version == mapped.version
-        && current.params == selection.params
+        && current.params == installed_params
     {
         return Ok(current.clone());
     }
@@ -146,19 +155,71 @@ pub(in crate::adapters::persistence::blueprint_apply) async fn replay_selection_
         unit: DepartmentId::new(unit),
         mapped,
         selection,
+        installed_params,
         expected: current.map(|registration| registration.revision),
     };
-    let reissued = register_setup_workflow_tool_on(tx, proof, &command).await?;
+    let reissued = register_setup_workflow_tool_on(tx, setup.authority, &command).await?;
     if reissued.name != selection.name
         || reissued.workflow != mapped.workflow
         || reissued.version != mapped.version
-        || reissued.params != selection.params
+        || reissued.params != command.installed_params
     {
         return Err(document::invalid(
             "a reproduced workflow registration differs from the checked selection",
         ));
     }
     Ok(reissued)
+}
+
+pub(super) async fn captured_selection(
+    db: &mut PgConnection,
+    company: CompanyId,
+    name: TypeName,
+    physical: Pin,
+    logical: Pin,
+    mut params: serde_json::Value,
+    local: bool,
+) -> AppResult<WorkflowSelection> {
+    let bundle = crate::adapters::persistence::workflow::selectable_version_on(
+        db,
+        company,
+        physical.version,
+    )
+    .await?
+    .filter(|bundle| bundle.compiled().graph().definition().workflow_id == physical.workflow)
+    .ok_or_else(|| {
+        document::invalid("a workflow tool selection has no scoped published version")
+    })?;
+    let reviewer_paths =
+        super::responders::reviewer_parameter_paths(bundle.compiled().graph().definition());
+    if local && !reviewer_paths.is_empty() {
+        let local_to_original = reviewer_origins_on(db, company).await?;
+        super::responders::map_reviewers(&mut params, &reviewer_paths, |id| {
+            local_to_original.get(&id).copied().ok_or_else(|| {
+                document::invalid("an installed workflow tool reviewer has no source mapping")
+            })
+        })?;
+    }
+    Ok(WorkflowSelection {
+        name,
+        pin: logical,
+        params,
+        reviewer_paths,
+    })
+}
+
+async fn reviewer_origins_on(
+    db: &mut PgConnection,
+    company: CompanyId,
+) -> AppResult<BTreeMap<Uuid, Uuid>> {
+    Ok(sqlx::query_as(
+        "SELECT principal_id,source_principal_id FROM sandbox_standins WHERE company_id=$1",
+    )
+    .bind(company.as_uuid())
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .collect())
 }
 
 pub(super) async fn attest_agent_workflow_tools(
@@ -206,7 +267,7 @@ pub(super) async fn normalized_pin(
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::adapters::persistence::blueprint_apply) struct Graph {
-    pub versions: Vec<CapturedVersion>,
+    pub(super) versions: Vec<CapturedVersion>,
     pub registrations: Vec<WorkflowSelection>,
     pub draft_tools: BTreeMap<String, Vec<DraftWorkflowTool>>,
 }
@@ -214,7 +275,7 @@ pub(in crate::adapters::persistence::blueprint_apply) struct Graph {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct CapturedVersion {
-    pub pin: Pin,
+    pub(super) pin: Pin,
     pub unit: crate::entities::value_objects::DepartmentSlug,
     pub source: crate::application::blueprint::document::ProcedureSpec,
     pub children: Vec<Pin>,
@@ -270,6 +331,8 @@ impl Pin {
 
 struct Capturing<'a> {
     company: CompanyId,
+    local: bool,
+    reviewer_origins: BTreeMap<Uuid, Uuid>,
     units: &'a std::collections::HashMap<Uuid, crate::entities::value_objects::DepartmentSlug>,
     agent_names: BTreeMap<Uuid, &'a str>,
     physical: PinMap,
@@ -285,19 +348,33 @@ impl Capturing<'_> {
     }
 }
 
+pub(super) enum CaptureMode {
+    Production { lock: bool },
+    Sandbox,
+}
+
 pub(super) async fn capture(
     db: &mut PgConnection,
     company: CompanyId,
     state: &crate::application::ports::blueprint::UnitState,
     units: &std::collections::HashMap<Uuid, crate::entities::value_objects::DepartmentSlug>,
     agents: &BTreeMap<String, Option<super::document::ActiveAgent>>,
-    local: bool,
-    lock: bool,
+    mode: CaptureMode,
     extra_roots: impl IntoIterator<Item = Pin>,
 ) -> AppResult<Graph> {
+    let (local, lock) = match mode {
+        CaptureMode::Production { lock } => (false, lock),
+        CaptureMode::Sandbox => (true, false),
+    };
     let logical = mapping_on(db, company, local).await?;
     let scope = Capturing {
         company,
+        local,
+        reviewer_origins: if local {
+            reviewer_origins_on(db, company).await?
+        } else {
+            BTreeMap::new()
+        },
         units,
         agent_names: state
             .agents
@@ -381,14 +458,11 @@ async fn capture_draft_tools(
         "SELECT binding.id,binding.workflow_registration,binding.workflow_id,binding.version_id,binding.params
          FROM agent_capability_bindings AS binding
          WHERE binding.company_id=$1 AND binding.kind='workflow' AND binding.id=ANY($2)",
-    ).bind(scope.company.as_uuid()).bind(ids).fetch_all(db).await?;
+    ).bind(scope.company.as_uuid()).bind(ids).fetch_all(&mut *db).await?;
     let mut rows: BTreeMap<_, _> = rows
         .into_iter()
         .map(|(id, name, workflow, version, params)| {
-            (
-                id,
-                (name, scope.original(Pin::new(workflow, version)), params),
-            )
+            (id, (name, Pin::new(workflow, version), params))
         })
         .collect();
     let mut result = BTreeMap::new();
@@ -403,7 +477,16 @@ async fn capture_draft_tools(
                 .ok_or_else(|| document::invalid("a draft tool lacks a scoped workflow pin"))?;
             let name = TypeName::parse(name)
                 .map_err(|_| document::invalid("a draft workflow tool has an invalid name"))?;
-            let selection = WorkflowSelection { name, pin, params };
+            let selection = captured_selection(
+                db,
+                scope.company,
+                name,
+                pin,
+                scope.original(pin),
+                params,
+                scope.local,
+            )
+            .await?;
             track_selection(scope, &selection, names, pending)?;
             selections.push(DraftWorkflowTool {
                 alias: alias.clone(),
@@ -444,11 +527,18 @@ async fn capture_registrations(
             version: current.version,
         };
         pending.insert(pin);
-        selections.push(WorkflowSelection {
-            name,
-            pin: scope.original(pin),
-            params: current.params,
-        });
+        selections.push(
+            captured_selection(
+                db,
+                scope.company,
+                name,
+                pin,
+                scope.original(pin),
+                current.params,
+                scope.local,
+            )
+            .await?,
+        );
     }
     Ok(selections)
 }
@@ -561,6 +651,13 @@ async fn capture_version(
         &normalized,
     )
     .map_err(|error| document::invalid(&error.message))?;
+    let source = if scope.local {
+        super::mapping::rebase_reviewer_source(&source, |id| {
+            scope.reviewer_origins.get(&id).copied()
+        })?
+    } else {
+        source
+    };
     let source = ProcedureSpec {
         id: original.workflow.as_uuid(),
         title: row.title,
@@ -718,26 +815,28 @@ pub(super) fn skills_stage(
     scoped
 }
 
-pub(super) fn agent_stage(
+fn agents_stage(
     unit: &crate::application::blueprint::document::UnitSpec,
-    name: &str,
-) -> Option<crate::application::blueprint::document::UnitSpec> {
+    names: &mut BTreeSet<&str>,
+) -> crate::application::blueprint::document::UnitSpec {
     use crate::application::blueprint::document::{GrantSource, UnitSpec};
     let mut scoped = UnitSpec::new(unit.slug.clone());
-    if let Some(agent) = unit.agents.iter().find(|agent| agent.slug.as_str() == name) {
-        let mut agent = agent.clone();
-        if let Some(tools) = &mut agent.tools {
-            tools.retain(|tool| !matches!(tool.source, GrantSource::Existing(_)));
+    for agent in &unit.agents {
+        if names.remove(agent.slug.as_str()) {
+            let mut agent = agent.clone();
+            if let Some(tools) = &mut agent.tools {
+                tools.retain(|tool| !matches!(tool.source, GrantSource::Existing(_)));
+            }
+            scoped.agents.push(agent);
         }
-        scoped.agents.push(agent);
-        return Some(scoped);
     }
-    let child = unit
+    scoped.units = unit
         .units
         .iter()
-        .find_map(|child| agent_stage(child, name))?;
-    scoped.units.push(child);
-    Some(scoped)
+        .map(|child| agents_stage(child, names))
+        .filter(|child| !child.agents.is_empty() || !child.units.is_empty())
+        .collect();
+    scoped
 }
 
 pub(super) fn rebase_children(
@@ -821,6 +920,12 @@ pub(super) async fn publish_version_on(
         &pins,
     )
     .map_err(|error| document::invalid(&error.message))?;
+    let source = super::mapping::rebase_reviewer_source(&source, |id| {
+        setup
+            .people
+            .get(&PrincipalId::new(id))
+            .map(|person| person.as_uuid())
+    })?;
     let content = crate::application::blueprint::operation::ProcedureContent {
         title: version.source.title.clone(),
         description: version.source.description.clone(),
@@ -863,6 +968,10 @@ pub(super) async fn publish_version_on(
         .bind(context.company.as_uuid()).bind(local.workflow.as_uuid()).bind(local.version.as_uuid())
         .bind(version.pin.version.as_uuid()).execute(&mut **tx).await?;
     if version.current {
+        if super::super::procedures::has_local_memory(&content.source)? {
+            super::assets::protect(tx, context.company, "workflow", local.workflow.as_uuid())
+                .await?;
+        }
         bound
             .procedures
             .insert(local.workflow.as_uuid(), local.version);
@@ -908,21 +1017,27 @@ pub(super) async fn install(
         .iter()
         .map(|version| (version.pin, version))
         .collect();
-    for node in order {
+    for cohort in order.chunk_by(|left, right| {
+        matches!(
+            (left, right),
+            (Vertex::ActiveAgent(_), Vertex::ActiveAgent(_))
+        )
+    }) {
         if plan.hold.past_deadline() || !plan.hold.bound_statements_on(tx).await? {
             return Err(document::invalid(
                 "the setup exceeded the installation hold",
             ));
         }
-        match node {
-            Vertex::ActiveAgent(slug) => {
-                let stage = agent_stage(&plan.blueprint.unit, &slug)
-                    .ok_or_else(|| document::invalid("a planned agent has no setup declaration"))?;
-                Box::pin(apply_stage(tx, service, setup, &plan, bound, budget, stage)).await?;
+        match &cohort[0] {
+            Vertex::ActiveAgent(_) => {
+                Box::pin(apply_agent_cohort(
+                    tx, service, setup, &plan, bound, budget, cohort,
+                ))
+                .await?;
             }
             Vertex::Workflow(pin) => {
                 let version = versions
-                    .get(&pin)
+                    .get(pin)
                     .ok_or_else(|| document::invalid("a planned workflow pin has no source"))?;
                 // The normal plan is charged per step and heavily weighted for procedure content.
                 // This additional private stage is independently bounded by graph and source limits.
@@ -959,7 +1074,7 @@ pub(super) async fn install(
         }
         replay_selection_on(
             tx,
-            setup.authority,
+            setup,
             plan.placement.company,
             plan.placement.actor,
             selection,
@@ -968,6 +1083,71 @@ pub(super) async fn install(
     }
     if !graph.registrations.is_empty() {
         attest_agent_workflow_tools(tx, plan.placement.company).await?;
+    }
+    Ok(())
+}
+
+async fn apply_agent_cohort(
+    tx: &mut Transaction<'_, Postgres>,
+    service: &super::PostgresSandboxSetup,
+    setup: &super::ApplySetup<'_>,
+    plan: &InstallPlan<'_>,
+    bound: &mut super::Bound,
+    budget: &mut u32,
+    cohort: &[Vertex],
+) -> AppResult<()> {
+    let slugs: Vec<_> = cohort
+        .iter()
+        .map(|vertex| match vertex {
+            Vertex::ActiveAgent(slug) => Ok(slug.as_str()),
+            Vertex::Workflow(_) => Err(document::invalid(
+                "an agent stage crossed a workflow dependency",
+            )),
+        })
+        .collect::<AppResult<_>>()?;
+    let mut names = slugs.iter().copied().collect();
+    let unit = agents_stage(&plan.blueprint.unit, &mut names);
+    if !names.is_empty() {
+        return Err(document::invalid(
+            "a planned agent has no setup declaration",
+        ));
+    }
+    let blueprint = crate::application::blueprint::document::Blueprint {
+        format_version: plan.blueprint.format_version,
+        unit,
+        omitted: Vec::new(),
+    };
+    let (mut command, inputs) = service
+        .read_plan(
+            tx,
+            plan.placement.company,
+            plan.placement.actor,
+            plan.root,
+            blueprint,
+        )
+        .await?;
+    let existing_agent_slot = inputs
+        .addresses
+        .iter()
+        .any(|address| slugs.contains(&address.slug.as_str()));
+    // The cohort only reads shared resources. Each vertex still plans its own agent and
+    // enters a distinct administration operation in the original graph order.
+    for slug in slugs {
+        if plan.hold.past_deadline() {
+            return Err(document::invalid(
+                "the setup exceeded the installation hold",
+            ));
+        }
+        let unit = agents_stage(&plan.blueprint.unit, &mut BTreeSet::from([slug]));
+        if existing_agent_slot {
+            // An existing address can resolve to mutable placement or an unrelated owner.
+            apply_stage(tx, service, setup, plan, bound, budget, unit).await?;
+        } else {
+            command.blueprint.unit = unit;
+            service
+                .run(tx, (&command, &inputs), setup, plan.hold, bound, budget)
+                .await?;
+        }
     }
     Ok(())
 }
@@ -996,6 +1176,6 @@ async fn apply_stage(
         )
         .await?;
     service
-        .run(tx, staged, setup, plan.hold, bound, budget)
+        .run(tx, (&staged.0, &staged.1), setup, plan.hold, bound, budget)
         .await
 }

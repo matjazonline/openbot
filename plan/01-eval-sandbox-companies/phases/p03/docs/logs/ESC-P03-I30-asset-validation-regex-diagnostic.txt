@@ -1,0 +1,36 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+Timing is on.
+BEGIN
+Time: 0.153 ms
+CREATE FUNCTION
+Time: 2.488 ms
+SELECT 1
+Time: 6.898 ms
+ references | json_bytes | files 
+------------+------------+-------
+          1 |     699189 |     2
+(1 row)
+
+Time: 0.677 ms
+SELECT 16
+Time: 6.888 ms
+ corpus | divergent 
+--------+-----------
+     16 |         0
+(1 row)
+
+Time: 14.738 ms
+ baseline_accepts 
+------------------
+               32
+(1 row)
+
+Time: 168.601 ms
+ probe_accepts 
+---------------
+            32
+(1 row)
+
+Time: 177.802 ms
+ROLLBACK
+Time: 1.661 ms

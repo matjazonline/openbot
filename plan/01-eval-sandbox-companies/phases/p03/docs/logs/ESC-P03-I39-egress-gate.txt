@@ -1,0 +1,1 @@
+Sandbox egress inventory matched 78 outbound anchors.

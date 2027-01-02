@@ -1,0 +1,15 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+BEGIN
+PREPARE
+PREPARE
+PREPARE
+PREPARE
+PREPARE
+PREPARE
+creating_local_skill_selection|{uuid,uuid,uuid,uuid,uuid,text}
+draft_tool_reviewer_origin|{uuid}
+exact_source_skill_selection|{uuid,uuid[],uuid[]}
+installed_binding_reviewer_payload|{uuid}
+interpreted_tool_reviewer_payload|{uuid,uuid,text}
+selected_skill_and_current_grant|{uuid,text}
+ROLLBACK

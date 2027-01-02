@@ -1,0 +1,13 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+feca3daaa1e4e2232e1e6cc7376e71e1f2ed0e893ab4d42fc779502d99ef4cd3  target/esc-p03-I38-linux-reference-runner
+adapters::persistence::auth_attempts::tests::security_auth_limits_login_counter_is_shared_and_success_resets_it: test
+adapters::persistence::auth_attempts::tests::security_auth_limits_unicode_registration_aliases_share_budget_and_code_digest: test
+
+2 tests, 0 benchmarks
+
+running 2 tests
+test adapters::persistence::auth_attempts::tests::security_auth_limits_login_counter_is_shared_and_success_resets_it ... ok
+test adapters::persistence::auth_attempts::tests::security_auth_limits_unicode_registration_aliases_share_budget_and_code_digest ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 6599 filtered out; finished in 1.80s
+

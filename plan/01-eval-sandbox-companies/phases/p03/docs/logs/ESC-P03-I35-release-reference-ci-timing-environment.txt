@@ -1,0 +1,11 @@
+2026-12-29T00:22:52+0100
+ 0:22  up 14 days,  2:19, 10 users, load averages: 3.57 4.05 4.38
+vm.swapusage: total = 5120.00M  used = 3528.94M  free = 1591.06M  (encrypted)
+ %CPU    RSS COMM
+ 99.4 564496 /Users/mac03/.rustup/toolchains/stable-aarch64-apple-darwin/bin/rustc
+ 78.8 2311200 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+ 23.9  53536 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 17.0 316688 /Applications/Orca.app/Contents/Frameworks/Orca Helper (Renderer).app/Contents/MacOS/Orca Helper (Renderer)
+ 11.3 374992 /Applications/Orca.app/Contents/MacOS/Orca
+ 11.3  88672 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.109/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)
+  8.5  48080 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper

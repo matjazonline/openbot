@@ -47,7 +47,7 @@ pub(super) async fn capture_on(
 pub(super) async fn capture_with_ceiling_on(
     tx: &mut Transaction<'_, Postgres>,
     scope: AgentPublicationScope,
-    setup_ceiling: Option<crate::entities::access_level::AccessLevel>,
+    setup: Option<SetupPublication<'_>>,
 ) -> AppResult<(AgentDraftRevision, ResolvedAgentDefinition)> {
     let row: DraftRow = sqlx::query_as(
         "SELECT draft_revision,slug::text AS slug,system_prompt,provider,model,native_permissions \
@@ -78,9 +78,10 @@ pub(super) async fn capture_with_ceiling_on(
     )
     .await?;
     let tools = super::tools::resolve_tools(tx, scope.company, &bindings, model.is_none()).await?;
-    let skills = capture_skills(tx, scope).await?;
-    let clearance = match setup_ceiling {
-        Some(ceiling) => ceiling,
+    let skills =
+        capture_skills(tx, scope, setup.as_ref().map_or(&[], |setup| setup.skills)).await?;
+    let clearance = match setup {
+        Some(setup) => setup.ceiling,
         None => {
             super::super::workflow::knowledge::actor_level_on(
                 tx,
@@ -192,6 +193,7 @@ async fn skill_links(
 async fn capture_skills(
     tx: &mut Transaction<'_, Postgres>,
     scope: AgentPublicationScope,
+    history: &[&super::super::skill::SetupSkillPin],
 ) -> AppResult<Vec<ResolvedAgentSkill>> {
     let mut links = skill_links(tx, scope, "").await?;
     let ids: Vec<_> = links.iter().map(|link| link.skill_id).collect();
@@ -233,17 +235,31 @@ async fn capture_skills(
             return Err(unavailable());
         }
     }
+    let mut historical: std::collections::BTreeMap<_, _> =
+        history.iter().map(|pin| (pin.skill(), *pin)).collect();
+    if historical.len() != history.len() {
+        return Err(invalid());
+    }
     links.sort_by_key(|link| link.position);
-    links
-        .iter()
-        .map(|link| {
-            let skill = skills
-                .iter()
-                .find(|source| source.skill.id == link.skill_id)
-                .ok_or_else(invalid)?;
-            resolved_skill(scope.company, link.assignment_id, skill)
-        })
-        .collect()
+    let mut result = Vec::with_capacity(links.len());
+    for link in &links {
+        let current = skills
+            .iter()
+            .find(|source| source.skill.id == link.skill_id)
+            .ok_or_else(invalid)?;
+        let definition = if let Some(pin) = historical.remove(&link.skill_id) {
+            let identity = (&current.skill).into();
+            let older = SkillSource::try_from(pin.load_on(tx, scope.company, &identity).await?)?;
+            resolved_skill(scope.company, link.assignment_id, &older)?
+        } else {
+            resolved_skill(scope.company, link.assignment_id, current)?
+        };
+        result.push(definition);
+    }
+    if !historical.is_empty() {
+        return Err(unavailable());
+    }
+    Ok(result)
 }
 
 fn resolved_skill(

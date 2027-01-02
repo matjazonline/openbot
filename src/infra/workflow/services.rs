@@ -2,6 +2,7 @@
 use super::*;
 pub struct WorkflowServices {
     pub(super) persistence: PostgresPersistence,
+    pub(super) sandbox_setup: SandboxSetupOwner,
     pub(super) notices: DecisionNotices,
     pub(super) templates: ProvisioningDeployment,
     pub(super) monitoring: Arc<dyn MonitoringService>,
@@ -165,10 +166,16 @@ impl WorkflowServices {
             Arc::new(renderers),
             Arc::new(persistence.clone()),
         );
+        let templates = crate::adapters::persistence::test_support::provisioning_templates();
+        let sandbox_setup = SandboxSetupOwner::new(PostgresBlueprintApply::new(
+            persistence.clone(),
+            templates.clone(),
+        ));
         Arc::new(Self {
             persistence,
+            sandbox_setup,
             notices: DecisionNotices::new(composer, "http://localhost:3000", "localhost:3000"),
-            templates: crate::adapters::persistence::test_support::provisioning_templates(),
+            templates,
             monitoring,
             worker_wakeups,
             webhook_wakeups,
@@ -514,13 +521,7 @@ impl WorkflowServices {
         &self,
         spam: crate::application::use_cases::agent::SpamScanning,
     ) -> Arc<dyn crate::application::ports::sandbox_setup::SandboxSetup> {
-        use crate::adapters::persistence::blueprint_apply::{
-            PostgresBlueprintApply, sandbox_setup::PostgresSandboxSetup,
-        };
-        Arc::new(PostgresSandboxSetup::new(
-            PostgresBlueprintApply::new(self.persistence.clone(), self.templates.clone()),
-            spam,
-        ))
+        Arc::new(self.sandbox_setup.service(spam))
     }
 
     /// Departments, whose writes create and re-point the department desk (01DEP-P03-D7).

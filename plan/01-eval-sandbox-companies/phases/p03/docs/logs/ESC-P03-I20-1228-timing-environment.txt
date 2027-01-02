@@ -1,0 +1,11 @@
+2026-12-28T12:37:33+0100
+12:37  up 13 days, 14:34, 12 users, load averages: 6.34 6.27 5.17
+vm.swapusage: total = 8192.00M  used = 7174.06M  free = 1017.94M  (encrypted)
+ %CPU    RSS COMM
+ 97.7 473216 /Users/mac03/.rustup/toolchains/stable-aarch64-apple-darwin/bin/rustc
+ 47.2 2806800 /Users/mac03/.rustup/toolchains/stable-aarch64-apple-darwin/bin/rustc
+ 34.1 134256 /Volumes/ssd1tb/dev/orca-workspaces/bizi44/meta-ads-p09/target/meta-p09/w4-r2-increase-zero.vKmz00/openbot
+ 11.5  12896 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds
+ 11.4  46016 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
+ 10.8   4400 /usr/libexec/syspolicyd
+  9.7  17536 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared

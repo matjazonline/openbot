@@ -1,0 +1,12 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `open_bots` (bin "open_bots") generated 1 warning
+warning: `open_bots` (lib test) generated 1 warning (1 duplicate)
+    Finished `test` profile [unoptimized] target(s) in 26m 40s
+  Executable unittests src/lib.rs (target/debug/deps/open_bots-c5619a10125f30c1)
+  Executable unittests src/main.rs (target/debug/deps/open_bots-6b8d8f1ba0874dbb)
+  Executable tests/source_modules.rs (target/debug/deps/source_modules-f44e26b0ee8f0f98)

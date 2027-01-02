@@ -1,0 +1,37 @@
+
+==> cargo fmt --all -- --check
+exit=0
+
+==> git diff HEAD --check
+exit=0
+
+==> scripts/tests/transport-boundary.sh
+runtime boundary gate regression tests passed
+exit=0
+
+==> scripts/transport-boundary-check.sh
+transport boundary check passed
+exit=0
+
+==> scripts/tests/sandbox-egress-boundary.sh
+Sandbox egress inventory matched 1 outbound anchors.
+Sandbox egress inventory matched 1 outbound anchors.
+Sandbox egress inventory matched 4 outbound anchors.
+Sandbox egress boundary self-tests passed.
+exit=0
+
+==> scripts/sandbox-egress-boundary-check.sh
+Sandbox egress inventory matched 78 outbound anchors.
+exit=0
+
+==> python3 scripts/workflow-sample-boundary.py
+workflow sample capability boundary passed
+exit=0
+
+==> python3 scripts/integration-boundary.py
+integration boundary: production custody, DTO dependencies, nonserializable private results PASS
+exit=0
+
+==> python3 scripts/check-integration-docs.py
+integration docs: 3 link sets, 318 startup reset notices, configuration and CI inventory PASS
+exit=0

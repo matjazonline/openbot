@@ -97,6 +97,11 @@ impl SkillFile {
 }
 
 pub fn validate_skill_files(files: &[SkillFile]) -> Result<(), String> {
+    validated_skill_file_bytes(files).map(|_| ())
+}
+
+/// Validate the same portable file bundle and return its total decoded bytes.
+pub(crate) fn validated_skill_file_bytes(files: &[SkillFile]) -> Result<usize, String> {
     if files.len() > MAX_SKILL_FILES {
         return Err("A skill may have at most 64 supporting files.".into());
     }
@@ -133,7 +138,7 @@ pub fn validate_skill_files(files: &[SkillFile]) -> Result<(), String> {
             return Err("Skill assets exceed 512 KiB in total.".into());
         }
     }
-    Ok(())
+    Ok(total)
 }
 
 pub struct SkillMarkdownMetadata {

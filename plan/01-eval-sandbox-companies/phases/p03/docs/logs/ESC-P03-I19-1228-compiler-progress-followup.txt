@@ -1,0 +1,8 @@
+2026-12-28T11:51:24+01:00
+62484 62354    01:05:23  12:52.11   5.5 1385840 U    /Users/mac03/.rustup/toolchains/stable-aarch64-apple-darwin/bin/rustc
+73610 73603       56:57  12:27.55   8.8 398384 R    /Users/mac03/.rustup/toolchains/stable-aarch64-apple-darwin/bin/rustc
+vm.swapusage: total = 17408.00M  used = 15978.44M  free = 1429.56M  (encrypted)
+rustc_monomorphize 0
+rustc_codegen_llvm 0
+rustc_mir_transform 0
+gpu_wait 0

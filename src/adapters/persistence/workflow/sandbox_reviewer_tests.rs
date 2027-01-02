@@ -13,7 +13,7 @@ use crate::{
             },
             message_admission::{MessageAdmissions, MessageIntentWorkerId},
             sandbox_control::{
-                SandboxController, SandboxDecision, SandboxDecisionStore, SandboxInject, inject,
+                SandboxController, SandboxDecision, SandboxDecisionStore, SandboxInject,
             },
         },
     },
@@ -295,25 +295,25 @@ async fn admit_review_binding(
     let sandbox = binding.target.company;
     let threads =
         crate::adapters::persistence::test_support::thread_use_cases(persistence, "agents.test");
-    let accepted = inject(
-        persistence,
-        &threads,
-        SandboxController::Operator(actor),
-        SandboxInject {
-            company: sandbox,
-            target: AddressTarget::Desk(desk),
-            author,
-            target_thread_id: None,
-            reply_to: None,
-            subject: Some("Review request".into()),
-            body: "Review the incoming request".into(),
-            content_level: AccessLevel::PUBLIC,
-            mentions: Vec::new(),
-            key: IdempotencyKey::parse(key).unwrap(),
-        },
-    )
-    .await
-    .unwrap();
+    let accepted = threads
+        .inject_sandbox(
+            persistence,
+            SandboxController::Operator(actor),
+            SandboxInject {
+                company: sandbox,
+                target: AddressTarget::Desk(desk),
+                author,
+                target_thread_id: None,
+                reply_to: None,
+                subject: Some("Review request".into()),
+                body: "Review the incoming request".into(),
+                content_level: AccessLevel::PUBLIC,
+                mentions: Vec::new(),
+                key: IdempotencyKey::parse(key).unwrap(),
+            },
+        )
+        .await
+        .unwrap();
     assert!(accepted.accepted, "{:?}", accepted.rejection);
     let service = WorkflowService::new(
         persistence.clone(),
@@ -491,7 +491,8 @@ async fn assert_review_facts(
     selection: Selection,
 ) {
     let company = scope.company.as_uuid();
-    let facts: Vec<(Uuid, bool, bool, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+    type ReviewerFact = (Uuid, bool, bool, Option<Uuid>, Option<Uuid>);
+    let facts: Vec<ReviewerFact> = sqlx::query_as(
         "SELECT principal_id,sandbox_standin,notice_opted_out,notice_delivery_id,notice_event_id
          FROM workflow_decision_reviewers WHERE company_id=$1",
     )

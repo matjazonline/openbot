@@ -127,13 +127,14 @@ async fn create_setup_on(
             && published.system_prompt == draft.system_prompt
             && published.native_permissions == draft.native_permissions
             && published.skill_ids == draft.skill_ids;
+        let history = selected_skill_history(bound, scope, &active.skills, &published.skill_ids)?;
         let (published_tools, workflow_policy_revisions) =
             setup_tool_assignments(tx, setup, scope, &active.tools).await?;
         save_setup_draft(tx, &identity, revision, published, published_tools).await?;
         let key = AgentPublicationKey::parse(format!("sandbox-setup:{}", scope.agent.as_uuid()))
             .map_err(AppError::Internal)?;
         let result = crate::adapters::persistence::agent_publication::publish_setup_agent_on(
-            tx, &identity, key,
+            tx, &identity, key, &history,
         )
         .await?;
         for tool in &result.definition.tools {
@@ -155,8 +156,15 @@ async fn create_setup_on(
                     .collect::<Vec<_>>(),
             );
         }
-        let mapped =
-            super::sandbox_setup::capture::projected_agent(tx, result.definition, true).await?;
+        let mapped_skills =
+            projected_installed_skills(bound, &result.definition.skills, &active.skills)?;
+        let mapped = super::sandbox_setup::capture::projected_agent(
+            tx,
+            result.definition,
+            mapped_skills,
+            true,
+        )
+        .await?;
         if &mapped != active {
             return Err(AppError::BadRequest(
                 "The immutable agent revision does not match the setup projection".into(),
@@ -209,6 +217,65 @@ async fn create_setup_on(
         .agents
         .insert(agent.slug.to_string(), (scope.agent, principal));
     Ok(())
+}
+
+fn selected_skill_history<'a>(
+    bound: &'a Bound,
+    scope: AgentPublicationScope,
+    selections: &[super::sandbox_setup::document::ActiveSkill],
+    skill_ids: &[Uuid],
+) -> AppResult<super::SetupSkillSelections<'a>> {
+    let mut pins = Vec::new();
+    for (selection, skill_id) in selections.iter().zip(skill_ids) {
+        if let Some(position) = selection.historical {
+            let pin = bound
+                .setup_skill_history
+                .get(skill_id)
+                .and_then(|history| history.get(position))
+                .ok_or_else(unbound)?;
+            pins.push(pin);
+        }
+    }
+    Ok(super::SetupSkillSelections { scope, pins })
+}
+
+fn projected_installed_skills(
+    bound: &Bound,
+    resolved: &[crate::application::agent::ResolvedAgentSkill],
+    expected: &[super::sandbox_setup::document::ActiveSkill],
+) -> AppResult<Vec<super::sandbox_setup::document::ActiveSkill>> {
+    if resolved.len() != expected.len() {
+        return Err(unbound());
+    }
+    resolved
+        .iter()
+        .zip(expected)
+        .map(|(resolved, selection)| {
+            let skill_id = bound
+                .skills
+                .get(&selection.slug)
+                .copied()
+                .ok_or_else(unbound)?;
+            if resolved.skill.skill_id != skill_id {
+                return Err(unbound());
+            }
+            if let Some(position) = selection.historical {
+                let older = bound
+                    .setup_skill_history
+                    .get(&skill_id)
+                    .and_then(|history| history.get(position))
+                    .ok_or_else(unbound)?;
+                if resolved.skill.revision_id != older.revision() {
+                    return Err(unbound());
+                }
+            }
+            super::sandbox_setup::capture::projected_skill(
+                &resolved.skill,
+                selection.slug.clone(),
+                selection.historical,
+            )
+        })
+        .collect()
 }
 
 async fn save_setup_draft(
@@ -547,7 +614,7 @@ async fn setup_workflow_choice(
 ) -> AppResult<(AgentToolChoice, u64)> {
     let resolved = super::sandbox_setup::workflow_graph::replay_selection_on(
         tx,
-        setup.authority,
+        setup,
         scope.company,
         scope.actor,
         selection,

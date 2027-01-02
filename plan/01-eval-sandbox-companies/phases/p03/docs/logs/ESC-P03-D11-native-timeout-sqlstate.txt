@@ -1,0 +1,9 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+BEGIN
+SET
+FATAL:  25P04: terminating connection due to transaction timeout
+LOCATION:  ProcessInterrupts, postgres.c:3504
+server closed the connection unexpectedly
+	This probably means the server terminated abnormally
+	before or while processing the request.
+connection to server was lost

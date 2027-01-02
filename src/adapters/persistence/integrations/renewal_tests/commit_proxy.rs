@@ -23,6 +23,9 @@ pub(crate) enum Fault {
     DropGrantCommit,
     AbortGrantCommit,
     DropHostRollback,
+    DropAttemptSetupRollback,
+    DropAttemptSetupCommit,
+    PauseAttemptSetupCommit,
 }
 struct Shared {
     fault: Fault,
@@ -132,6 +135,10 @@ fn target(frame: &Frame, fault: Fault) -> bool {
             b"INSERT INTO integration_use_grants"
         }
         Fault::DropHostRollback => b"UPDATE company_mcp_connections SET google_setup_phase=$3",
+        Fault::DropAttemptSetupRollback => b"INSERT INTO companies",
+        Fault::DropAttemptSetupCommit | Fault::PauseAttemptSetupCommit => {
+            b"INSERT INTO sandbox_setup_installs"
+        }
     };
     frame.body.windows(needle.len()).any(|s| s == needle)
 }
@@ -179,7 +186,7 @@ async fn connection(
     };
     let downstream = async {
         let discarded_reply: &[u8] = match shared.fault {
-            Fault::DropHostRollback => b"ROLLBACK\0",
+            Fault::DropHostRollback | Fault::DropAttemptSetupRollback => b"ROLLBACK\0",
             _ => b"COMMIT\0",
         };
         while let Some(frame) = read_frame(&mut from_server).await? {
@@ -189,7 +196,10 @@ async fn connection(
                 && shared.armed.swap(false, Ordering::SeqCst)
             {
                 // CommandComplete confirms completion. Hold the commit acknowledgement at the boundary.
-                if matches!(shared.fault, Fault::PauseGrantCommit) {
+                if matches!(
+                    shared.fault,
+                    Fault::PauseGrantCommit | Fault::PauseAttemptSetupCommit
+                ) {
                     shared.dropped.fetch_add(1, Ordering::SeqCst);
                     shared.notify.notify_one();
                     let permit = shared.after_commit.acquire().await.unwrap();

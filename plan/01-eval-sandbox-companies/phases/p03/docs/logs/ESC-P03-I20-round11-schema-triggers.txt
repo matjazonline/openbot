@@ -1,0 +1,4 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+sandbox_protected_skill|f|f
+sandbox_protected_skill_files|f|f
+sandbox_protected_skill_files_head|t|t

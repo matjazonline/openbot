@@ -774,6 +774,7 @@ pub(super) async fn set_department_mode(
             "Department learning settings changed (current revision {current_revision}); reload and try again.",
         )));
     }
+    super::pass::require_editable_pass_on(&mut tx, company, department).await?;
     sqlx::query(
         "UPDATE departments AS department \
             SET learning_mode = $3, \
@@ -836,6 +837,7 @@ pub(super) async fn set_desk_mode(
             "Desk learning settings changed (current revision {current_revision}); reload and try again.",
         )));
     }
+    super::pass::require_editable_pass_on(&mut tx, company, department_id).await?;
     sqlx::query(
         "UPDATE channels AS channel \
             SET learning_mode = $3, \

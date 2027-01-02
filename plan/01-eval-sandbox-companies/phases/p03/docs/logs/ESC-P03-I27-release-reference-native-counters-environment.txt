@@ -1,0 +1,11 @@
+2026-12-28T18:16:17+0100
+18:16  up 13 days, 20:12, 12 users, load averages: 2.69 2.33 2.35
+vm.swapusage: total = 6144.00M  used = 4892.00M  free = 1252.00M  (encrypted)
+ %CPU    RSS COMM
+ 15.5   7104 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+  4.9  46000 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  3.8 302608 /Applications/Orca.app/Contents/Frameworks/Orca Helper (Renderer).app/Contents/MacOS/Orca Helper (Renderer)
+  3.2 222848 codex
+  2.8 295520 /Applications/Orca.app/Contents/MacOS/Orca
+  2.7  17856 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds
+  2.1  31760 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores

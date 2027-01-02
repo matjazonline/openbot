@@ -1,0 +1,2 @@
+src/adapters/persistence/blueprint_apply/hold.rs unchanged from I38: 5277b1e0181378b38083797d775bc4cb0d302653c1861d95ff14a7ed81156c45
+migrations/20260817000000_init_schema.sql unchanged from I38: 1d888740e5813f85acd82c3f55091d65492dd1075d060d15d625ea494248218d

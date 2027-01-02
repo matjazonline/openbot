@@ -151,7 +151,7 @@ pub(super) async fn publish_on(
 pub(super) async fn publish_with_ceiling_on(
     tx: &mut Transaction<'_, Postgres>,
     request: &PublishAgent,
-    setup_ceiling: Option<crate::entities::access_level::AccessLevel>,
+    setup: Option<SetupPublication<'_>>,
 ) -> AppResult<PublishedAgentRevision> {
     if let Some(result) = storage::replay_on(tx, request).await? {
         return Ok(result);
@@ -167,12 +167,11 @@ pub(super) async fn publish_with_ceiling_on(
     {
         return Err(conflict());
     }
-    if setup_ceiling.is_none() {
+    if setup.is_none() {
         check_setup_tool_projection(tx, request.scope, SetupToolProjection::PublishFromDraft)
             .await?;
     }
-    let (draft, definition) =
-        capture::capture_with_ceiling_on(tx, request.scope, setup_ceiling).await?;
+    let (draft, definition) = capture::capture_with_ceiling_on(tx, request.scope, setup).await?;
     if draft != request.expected_draft_revision {
         return Err(conflict());
     }

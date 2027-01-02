@@ -1,0 +1,9 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+Mac host SQLx procedure macro: overriding compiler debug stripping only
+   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+    Finished `release` profile [optimized] target(s) in 47m 10s
+     Running unittests src/lib.rs (target/release/deps/open_bots-5fe757895eef76e3)
+adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing: test
+
+2 tests, 0 benchmarks

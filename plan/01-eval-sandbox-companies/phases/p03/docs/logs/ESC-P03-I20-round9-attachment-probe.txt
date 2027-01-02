@@ -1,0 +1,8 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+BEGIN
+CREATE FUNCTION
+CREATE FUNCTION
+CREATE TRIGGER
+psql:/tmp/esc-p02-1227.7JHoCicq/p03-I20-attachment-probe.sql:116: NOTICE:  A real installed skill advanced with identical files; rewind and detached append refused; no orphan
+DO
+ROLLBACK

@@ -1,6 +1,7 @@
 //! Authorized clone, freeze and attempt setup under the shared Blueprint installer.
 use std::{
     collections::{BTreeMap, HashMap},
+    sync::Arc,
     time::Instant,
 };
 
@@ -19,6 +20,7 @@ use crate::{
         },
         ports::{
             blueprint::{ApplyCommand, ApplyOrigin, ApplyRefusal, PlanInputs},
+            department::DepartmentScope,
             sandbox::CreateSandbox,
             sandbox_setup::{
                 CloneCompanySetup, CloneManifest, DeclareSandboxMemorySeed, FreezeSandboxSetup,
@@ -31,7 +33,7 @@ use crate::{
     domain::workflow::CompanyId,
     entities::{
         access_level::AccessLevel, company::SandboxKind, department::DepartmentId,
-        skill_bundle::SkillFile, value_objects::DepartmentSlug,
+        value_objects::DepartmentSlug,
     },
 };
 
@@ -39,6 +41,12 @@ use self::document::{Capture, SetupDocument};
 use super::{Bound, Context, Hold, PostgresBlueprintApply, record, run_on};
 
 pub(super) mod assets;
+mod attempt;
+#[cfg(test)]
+pub(in crate::adapters::persistence) use attempt::{
+    ATTEMPT_ABORT_SETTLING, ATTEMPT_KEY_WAIT, ATTEMPT_QUEUE_WAIT, ATTEMPT_WRITE_START,
+    AttemptAbortSettlement,
+};
 pub(super) mod binding_setup;
 pub(super) mod capture;
 #[cfg(test)]
@@ -46,7 +54,7 @@ mod cost;
 pub(super) mod document;
 mod learning;
 mod mapping;
-mod responders;
+pub(super) mod responders;
 mod seeds;
 mod stubs;
 pub(super) mod workflow_graph;
@@ -55,9 +63,29 @@ pub(in crate::adapters::persistence) use workflow_graph::SetupToolSelection;
 #[cfg(test)]
 mod tests;
 
+pub(super) async fn eligible_seat_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    principal: crate::entities::transport::PrincipalId,
+    association: crate::application::workflow::RelatedAssociation,
+) -> AppResult<bool> {
+    match crate::adapters::persistence::workflow::check_sandbox_binding_seat_on(
+        tx,
+        company,
+        principal,
+        association,
+    )
+    .await
+    {
+        Ok(_) => Ok(true),
+        Err(AppError::NotFound(_) | AppError::Forbidden(_)) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 pub(super) struct ApplySetup<'a> {
     pub authority: &'a BindingSetupAuthority,
-    pub attachments: HashMap<String, Vec<SkillFile>>,
+    pub attachments: HashMap<String, assets::SetupAttachments>,
     pub agents: &'a BTreeMap<String, Option<document::ActiveAgent>>,
     pub workflow_graph: &'a workflow_graph::Graph,
     pub bindings: BTreeMap<(String, u8, String), binding_setup::BindingDetails>,
@@ -65,16 +93,42 @@ pub(super) struct ApplySetup<'a> {
         HashMap<crate::entities::transport::PrincipalId, crate::entities::transport::PrincipalId>,
 }
 
-/// The implementation reuses the configured Blueprint persistence, compiler and statement hold.
+/// The configured setup owner issues all handles for a mounted application.
+pub(crate) struct SandboxSetupOwner {
+    blueprint: PostgresBlueprintApply,
+    admission: Arc<tokio::sync::Semaphore>,
+}
+
+impl SandboxSetupOwner {
+    pub(crate) fn new(blueprint: PostgresBlueprintApply) -> Self {
+        let pool_size = blueprint.persistence.pool().options().get_max_connections();
+        let limit = pool_size.saturating_sub(2).clamp(1, 2) as usize;
+        Self {
+            blueprint,
+            admission: Arc::new(tokio::sync::Semaphore::new(limit)),
+        }
+    }
+
+    pub(crate) fn service(&self, spam: SpamScanning) -> PostgresSandboxSetup {
+        PostgresSandboxSetup {
+            blueprint: self.blueprint.clone(),
+            admission: Arc::clone(&self.admission),
+            spam,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct PostgresSandboxSetup {
     blueprint: PostgresBlueprintApply,
+    admission: Arc<tokio::sync::Semaphore>,
     spam: SpamScanning,
 }
 
+#[cfg(test)]
 impl PostgresSandboxSetup {
-    pub fn new(blueprint: PostgresBlueprintApply, spam: SpamScanning) -> Self {
-        Self { blueprint, spam }
+    pub(crate) fn new(blueprint: PostgresBlueprintApply, spam: SpamScanning) -> Self {
+        SandboxSetupOwner::new(blueprint).service(spam)
     }
 }
 
@@ -94,6 +148,23 @@ struct InstallRequest<'a> {
     fingerprint: String,
     snapshot: Option<&'a str>,
     eval_run: Option<Uuid>,
+}
+
+struct PreparedInstall {
+    capture: Capture,
+    attachments: Vec<assets::SetupAttachments>,
+}
+
+impl PreparedInstall {
+    fn new(mut capture: Capture) -> AppResult<Self> {
+        let encoded = capture.assets.remove("skills");
+        let attachments = assets::decode::<assets::SetupAttachments>(encoded.as_ref())?;
+        assets::validate_attachments(&attachments)?;
+        Ok(Self {
+            capture,
+            attachments,
+        })
+    }
 }
 
 async fn stored_install(
@@ -213,6 +284,8 @@ impl SandboxSetup for PostgresSandboxSetup {
         )
         .await?;
         read.rollback().await?;
+        let bytes = captured.bytes()?;
+        let prepared = PreparedInstall::new(captured);
         let mut tx = pool.begin().await?;
         begin_write(&mut tx).await?;
         let allowed = capture::lock_source(&mut tx, command.source, command.actor).await?;
@@ -230,11 +303,12 @@ impl SandboxSetup for PostgresSandboxSetup {
             true,
         )
         .await?;
-        if current.bytes()? != captured.bytes()? {
+        if current.bytes()? != bytes {
             return Err(AppError::Conflict(
                 "The source setup changed. Clone it again to capture the current setup.".into(),
             ));
         }
+        let prepared = prepared?;
         let request = InstallRequest {
             key: &key,
             fingerprint,
@@ -246,10 +320,10 @@ impl SandboxSetup for PostgresSandboxSetup {
                 kind: SandboxKind::Interactive,
                 label: command.label,
                 ttl: command.ttl,
-                ceiling: ceiling(captured.document.ceiling)?,
+                ceiling: ceiling(prepared.capture.document.ceiling)?,
             },
         };
-        let installed = Box::pin(self.install(&mut tx, &request, captured)).await?;
+        let installed = Box::pin(self.install(&mut tx, &request, prepared, None)).await?;
         tx.commit().await?;
         Ok(installed)
     }
@@ -302,45 +376,7 @@ impl SandboxSetup for PostgresSandboxSetup {
     }
 
     async fn instantiate(&self, command: InstantiateAttemptSetup) -> AppResult<SandboxSetupResult> {
-        if command.eval_run.is_nil() {
-            return Err(document::invalid("missing eval run"));
-        }
-        let pool = self.blueprint.persistence.pool();
-        let mut tx = pool.begin().await?;
-        begin_write(&mut tx).await?;
-        let allowed = capture::lock_source(&mut tx, command.source, command.actor).await?;
-        let key = format!("attempt:{}", command.eval_run);
-        let fingerprint = canonical::digest_of(&(
-            &command.snapshot_digest,
-            command.actor.user_id(),
-            command.label.trim(),
-            command.ttl.num_milliseconds(),
-        ))?;
-        if let Some(record) = stored_install(&mut tx, command.source, &key).await? {
-            tx.rollback().await?;
-            return record.result(allowed, Some(&fingerprint));
-        }
-        let captured =
-            read_snapshot(&mut tx, command.source, &command.snapshot_digest, allowed).await?;
-        let request = InstallRequest {
-            key: &key,
-            fingerprint,
-            snapshot: Some(&command.snapshot_digest),
-            eval_run: Some(command.eval_run),
-            command: CreateSandbox {
-                source: command.source,
-                creator: command.actor.user_id(),
-                kind: SandboxKind::Attempt,
-                label: command.label,
-                ttl: command.ttl,
-                ceiling: ceiling(captured.document.ceiling)?,
-            },
-        };
-        let installed = Box::pin(self.install(&mut tx, &request, captured)).await?;
-        #[cfg(test)]
-        cost::observe_install_rows(&mut tx).await?;
-        tx.commit().await?;
-        Ok(installed)
+        attempt::instantiate(self, command).await
     }
 }
 
@@ -407,34 +443,50 @@ impl PostgresSandboxSetup {
         &self,
         tx: &mut Transaction<'_, Postgres>,
         request: &InstallRequest<'_>,
-        captured: Capture,
+        prepared: PreparedInstall,
+        attempt_hold: Option<Hold>,
     ) -> AppResult<SandboxSetupResult> {
-        captured.validate()?;
-        let mut setup = SandboxBindingSetup::create(tx, &request.command).await?;
+        // Both capture paths check the snapshot and decoded skill attachments before installation.
+        let mut setup = if attempt_hold.is_some() {
+            SandboxBindingSetup::stage_attempt(tx, &request.command).await?
+        } else {
+            SandboxBindingSetup::create(tx, &request.command).await?
+        };
         let company = setup.company();
         let (tx, proof) = setup.parts();
         let actor = WorkflowActor::authenticated(request.command.creator)?;
         sqlx::query("UPDATE sandbox_companies SET base_blueprint_digest=$2,setup_snapshot_digest=$3,locked_by_eval_run_id=$4 WHERE company_id=$1")
-            .bind(company.as_uuid()).bind(&captured.document.base_blueprint_digest).bind(request.snapshot)
+            .bind(company.as_uuid()).bind(&prepared.capture.document.base_blueprint_digest).bind(request.snapshot)
             .bind(request.eval_run).execute(&mut **tx).await?;
-        let hold = Hold::from(Instant::now(), self.blueprint.templates.hold_limits());
-        let backend = super::hold::Backend::of(tx).await?;
-        let outcome = tokio::time::timeout_at(
-            hold.end_instant(),
-            Box::pin(self.apply(tx, proof, company, actor, captured, hold)),
-        )
-        .await;
-        let (base, manifest, original_root) = match outcome {
-            Ok(result) => result?,
-            Err(_) => {
-                backend
-                    .stop_on(tx, self.blueprint.persistence.pool())
-                    .await?;
-                return Err(document::invalid(
-                    "the setup exceeded the installation hold",
-                ));
+        let (base, manifest, original_root) = if let Some(hold) = attempt_hold {
+            Box::pin(self.apply(tx, proof, company, actor, prepared, hold)).await?
+        } else {
+            let hold = Hold::from(Instant::now(), self.blueprint.templates.hold_limits());
+            let backend = super::hold::Backend::of(tx).await?;
+            match tokio::time::timeout_at(
+                hold.end_instant(),
+                Box::pin(self.apply(tx, proof, company, actor, prepared, hold)),
+            )
+            .await
+            {
+                Ok(result) => result?,
+                Err(_) => {
+                    backend
+                        .stop_on(tx, self.blueprint.persistence.pool())
+                        .await?;
+                    return Err(attempt::deadline());
+                }
             }
         };
+        if let Some(hold) = attempt_hold {
+            if hold.past_deadline() || !hold.bound_statements_on(setup.transaction()).await? {
+                return Err(attempt::deadline());
+            }
+            let snapshot = request.snapshot.ok_or_else(capture::missing)?;
+            let eval_run = request.eval_run.ok_or_else(capture::missing)?;
+            setup.admit_staged_attempt(snapshot, eval_run).await?;
+        }
+        let tx = setup.transaction();
         sqlx::query("INSERT INTO sandbox_setup_installs(source_company_id,request_key,fingerprint,company_id,result_company_id,kind,base_digest,snapshot_digest,eval_run_id,ceiling,manifest,original_root_slug)
                      VALUES ($1,$2,$3,$4,$4,$5,$6,$7,$8,$9,$10,$11)")
             .bind(request.command.source.as_uuid()).bind(request.key).bind(&request.fingerprint)
@@ -456,9 +508,13 @@ impl PostgresSandboxSetup {
         proof: &BindingSetupAuthority,
         company: CompanyId,
         actor: WorkflowActor,
-        mut captured: Capture,
+        prepared: PreparedInstall,
         hold: Hold,
     ) -> AppResult<(String, CloneManifest, DepartmentSlug)> {
+        let PreparedInstall {
+            capture: mut captured,
+            attachments,
+        } = prepared;
         let root = company::root_on(tx, company).await?;
         let actual_slug: String =
             sqlx::query_scalar("SELECT slug::text FROM departments WHERE company_id=$1 AND id=$2")
@@ -502,27 +558,44 @@ impl PostgresSandboxSetup {
         )?;
         let mut bound = Bound::default();
         let mut remaining = plan::MAX_SETUP_PLAN_COST;
-        let attachments =
-            assets::decode::<assets::SetupAttachments>(captured.assets.get("skills"))?;
-        assets::validate_attachments(&attachments)?;
         for entry in &attachments {
-            mapping::add_object(
-                &mut manifest,
-                "skill attachments",
-                &entry.skill,
-                crate::application::ports::sandbox_setup::SetupClass::CloneOnly,
-            );
+            if entry.has_files() {
+                mapping::add_object(
+                    &mut manifest,
+                    "skill attachments",
+                    &entry.skill,
+                    crate::application::ports::sandbox_setup::SetupClass::CloneOnly,
+                );
+            }
+            if !entry.historical.is_empty() {
+                mapping::add_object(
+                    &mut manifest,
+                    "selected skill revisions",
+                    &entry.skill,
+                    crate::application::ports::sandbox_setup::SetupClass::CloneOnly,
+                );
+            }
         }
         let mut workflow_ids = BTreeMap::new();
         mapping::allocate_workflows(&captured.document.blueprint.unit, &mut workflow_ids);
         let version_ids = captured.document.workflow_graph.allocate(&mut workflow_ids);
         mapping::rewrite_workflows(&mut captured.document.blueprint.unit, &workflow_ids)?;
         workflow_graph::rebase_children(&mut captured.document.blueprint.unit, &version_ids)?;
+        let people: HashMap<_, _> = manifest
+            .standins
+            .iter()
+            .map(|person| (person.source_principal, person.local_principal))
+            .collect();
+        mapping::rebase_procedure_reviewers(&mut captured.document.blueprint.unit, &|id| {
+            people
+                .get(&crate::entities::transport::PrincipalId::new(id))
+                .map(|person| person.as_uuid())
+        })?;
         let setup = ApplySetup {
             authority: proof,
             attachments: attachments
                 .into_iter()
-                .map(|entry| (entry.skill, entry.files))
+                .map(|entry| (entry.skill.clone(), entry))
                 .collect(),
             agents: &captured.document.agents,
             workflow_graph: &captured.document.workflow_graph,
@@ -530,18 +603,21 @@ impl PostgresSandboxSetup {
                 std::mem::take(&mut captured.document.bindings),
                 &workflow_ids,
             ),
-            people: manifest
-                .standins
-                .iter()
-                .map(|person| (person.source_principal, person.local_principal))
-                .collect(),
+            people,
         };
         let mapped_addresses = standins.values().map(String::as_str).collect();
         let mut structural = captured.document.blueprint.clone();
         structural.unit = structural_unit(&structural.unit, &mapped_addresses);
         let placement = self.read_plan(tx, company, actor, root, structural).await?;
-        self.run(tx, placement, &setup, hold, &mut bound, &mut remaining)
-            .await?;
+        self.run(
+            tx,
+            (&placement.0, &placement.1),
+            &setup,
+            hold,
+            &mut bound,
+            &mut remaining,
+        )
+        .await?;
         let units = mapping::units_on(tx, company).await?;
         for stub in &captured.document.stubs {
             let slug = if stub.unit == original_root {
@@ -639,20 +715,27 @@ impl PostgresSandboxSetup {
         let applied = self
             .read_plan(tx, company, actor, root, captured.document.blueprint)
             .await?;
-        self.run(tx, applied, &setup, hold, &mut bound, &mut remaining)
-            .await?;
+        self.run(
+            tx,
+            (&applied.0, &applied.1),
+            &setup,
+            hold,
+            &mut bound,
+            &mut remaining,
+        )
+        .await?;
+        manifest.omissions.append(&mut bound.setup_losses);
+        let scope = DepartmentScope { company, actor };
         Box::pin(responders::install(
             tx,
             &setup,
-            company,
-            actor,
+            scope,
             captured.document.responders,
             &version_ids,
             &bound,
             &mut manifest,
         ))
         .await?;
-        mapping::collect_approval_policies_on(tx, company, &mut manifest).await?;
         for (original, local) in workflow_ids {
             if !bound.procedures.contains_key(&local) {
                 return Err(document::invalid("a planned workflow did not publish"));
@@ -682,14 +765,14 @@ impl PostgresSandboxSetup {
                 tx,
                 &self.blueprint.templates,
                 proof,
-                company,
-                actor,
+                scope,
                 unit,
                 pass,
                 &mut manifest,
             )
             .await?;
         }
+        mapping::collect_binding_objects_on(tx, company, &bound.bindings, &mut manifest).await?;
         manifest.omissions =
             document::carry_losses(manifest.omissions, captured.document.inherited_losses);
         Ok((
@@ -737,26 +820,21 @@ impl PostgresSandboxSetup {
     async fn run(
         &self,
         tx: &mut Transaction<'_, Postgres>,
-        (command, inputs): (ApplyCommand, PlanInputs),
+        (command, inputs): (&ApplyCommand, &PlanInputs),
         setup: &ApplySetup<'_>,
         hold: Hold,
         bound: &mut Bound,
         remaining: &mut u32,
     ) -> AppResult<()> {
         let templates = &self.blueprint.templates;
-        let plan = plan::plan_setup(
-            &command.blueprint,
-            &inputs,
-            templates.catalogue(),
-            remaining,
-        )?
-        .map_err(|refusals| {
-            AppError::BadRequest(format!("Blueprint setup refused: {refusals:?}"))
-        })?;
+        let plan = plan::plan_setup(&command.blueprint, inputs, templates.catalogue(), remaining)?
+            .map_err(|refusals| {
+                AppError::BadRequest(format!("Blueprint setup refused: {refusals:?}"))
+            })?;
         let context = Context {
             templates,
-            command: &command,
-            inputs: &inputs,
+            command,
+            inputs,
             application: Uuid::new_v4(),
             hold,
             setup: Some(setup),

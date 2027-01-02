@@ -164,6 +164,31 @@ pub(super) fn rewrite_unit(
     Ok(())
 }
 
+pub(super) fn rebase_procedure_reviewers(
+    unit: &mut UnitSpec,
+    map: &impl Fn(Uuid) -> Option<Uuid>,
+) -> AppResult<()> {
+    for procedure in &mut unit.procedures {
+        procedure.source = rebase_reviewer_source(&procedure.source, map)?;
+    }
+    for child in &mut unit.units {
+        rebase_procedure_reviewers(child, map)?;
+    }
+    Ok(())
+}
+
+pub(super) fn rebase_reviewer_source(
+    source: &str,
+    map: impl Fn(Uuid) -> Option<Uuid>,
+) -> AppResult<String> {
+    crate::application::workflow::compiler::rebase_setup_reviewers(
+        &crate::adapters::workflow_source::WorkflowSourceDecoder,
+        source,
+        map,
+    )
+    .map_err(|error| document::invalid(&error.message))
+}
+
 fn map_binding(
     binding: &mut BindingSpec,
     people: &BTreeMap<String, String>,
@@ -178,14 +203,38 @@ fn map_binding(
         return true;
     }
     if require_seat {
-        manifest.omissions.push(document::loss(
-            &desk_name,
-            "No eligible mapped run-as seat",
-            true,
-            1,
-        ));
+        unavailable_binding(binding, desk_name, manifest);
     }
     !require_seat
+}
+
+fn unavailable_binding(binding: &BindingSpec, desk_name: &str, manifest: &mut CloneManifest) {
+    manifest.omissions.push(document::loss(
+        &desk_name,
+        document::UNAVAILABLE_BINDING_SEAT,
+        true,
+        1,
+    ));
+    for (count, reason) in [
+        (
+            binding.schedules.as_ref().map_or(0, Vec::len),
+            document::UNAVAILABLE_SCHEDULE_BINDING,
+        ),
+        (
+            binding.webhooks.as_ref().map_or(0, Vec::len),
+            document::UNAVAILABLE_WEBHOOK_BINDING,
+        ),
+        (
+            binding.watchers.as_ref().map_or(0, Vec::len),
+            document::UNAVAILABLE_WATCHER_BINDING,
+        ),
+    ] {
+        if count > 0 {
+            manifest
+                .omissions
+                .push(document::loss(&desk_name, reason, true, count as u64));
+        }
+    }
 }
 
 pub(super) fn collect_objects(unit: &UnitSpec, manifest: &mut CloneManifest) {
@@ -250,25 +299,54 @@ pub(super) fn collect_stub(stub: &Stub, manifest: &mut CloneManifest) {
     );
 }
 
-pub(super) async fn collect_approval_policies_on(
+pub(super) async fn collect_binding_objects_on(
     db: &mut PgConnection,
     company: CompanyId,
+    slots: &[super::super::BoundBinding],
     manifest: &mut CloneManifest,
 ) -> AppResult<()> {
-    let names: Vec<String> = sqlx::query_scalar(
-        "SELECT COALESCE(address.slug::text,binding.id::text) FROM sandbox_setup_reply_policies AS policy
-         JOIN workflow_bindings AS binding ON (binding.company_id,binding.id)=(policy.company_id,policy.binding_id)
-         LEFT JOIN addresses AS address ON address.company_id=binding.company_id AND address.is_primary
-           AND (address.channel_id=binding.channel_id OR address.principal_id=binding.principal_id)
-         WHERE policy.company_id=$1 ORDER BY 1,binding.id",
-    ).bind(company.as_uuid()).fetch_all(db).await?;
-    for name in names {
-        add_object(
-            manifest,
-            "reply approval policy",
-            &name,
-            SetupClass::CloneOnly,
-        );
+    let portable: Vec<Uuid> = slots
+        .iter()
+        .filter_map(|slot| match slot {
+            super::super::BoundBinding::Installed(binding, _) => Some(*binding),
+            super::super::BoundBinding::Omitted(_) => None,
+        })
+        .collect();
+    let objects: Vec<(String, String, bool)> = sqlx::query_as(
+        "WITH protected_binding AS (
+             SELECT binding_id,'reply approval policy' AS kind
+               FROM sandbox_setup_reply_policies WHERE company_id=$1
+             UNION ALL
+             SELECT object_id,'binding escalation'
+               FROM sandbox_setup_protections WHERE company_id=$1 AND kind='escalation'
+         ), installed_objects AS (
+             SELECT 'binding' AS kind,binding.id::text AS name,false AS clone_only
+               FROM workflow_bindings AS binding WHERE binding.company_id=$1 AND binding.id=ANY($2)
+             UNION ALL
+             SELECT 'schedule',schedule.name,unit.id IS NOT NULL
+               FROM channel_schedules AS schedule
+               LEFT JOIN departments AS unit ON (unit.company_id,unit.learning_pass_schedule_id)=(schedule.company_id,schedule.id)
+              WHERE schedule.company_id=$1
+             UNION ALL
+             SELECT 'webhook',webhook.slug,false FROM workflow_webhook_triggers AS webhook WHERE webhook.company_id=$1
+             UNION ALL
+             SELECT 'change watcher',watcher.slug,false FROM workflow_change_watchers AS watcher WHERE watcher.company_id=$1
+             UNION ALL
+             SELECT protected.kind,COALESCE(address.slug::text,binding.id::text),true
+               FROM protected_binding AS protected
+               JOIN workflow_bindings AS binding ON binding.company_id=$1 AND binding.id=protected.binding_id
+               LEFT JOIN addresses AS address ON address.company_id=binding.company_id AND address.is_primary
+                 AND (address.channel_id=binding.channel_id OR address.principal_id=binding.principal_id)
+         )
+         SELECT kind,name,clone_only FROM installed_objects ORDER BY kind,name,clone_only",
+    ).bind(company.as_uuid()).bind(&portable).fetch_all(db).await?;
+    for (kind, name, clone_only) in objects {
+        let class = if clone_only {
+            SetupClass::CloneOnly
+        } else {
+            SetupClass::Promotable
+        };
+        add_object(manifest, &kind, &name, class);
     }
     Ok(())
 }
@@ -374,12 +452,7 @@ pub(super) fn omit_owner_only_bindings(
                         .as_ref()
                         .is_some_and(|seat| seat.as_str() == owner.address);
                     if owner_only {
-                        manifest.omissions.push(document::loss(
-                            &key,
-                            "No eligible mapped run-as seat",
-                            true,
-                            1,
-                        ));
+                        unavailable_binding(binding, &key, manifest);
                     }
                     !owner_only
                 });

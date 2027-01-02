@@ -92,7 +92,7 @@ async fn sandbox_identity_maps_only_local_standins_and_source_people() {
     .unwrap();
     assert_eq!(after_refusals, (standin, source_person));
     let root = root_on(
-        &mut *setup.connection().acquire().await.unwrap(),
+        &mut setup.connection().acquire().await.unwrap(),
         CompanyId::new(sandbox.id),
     )
     .await

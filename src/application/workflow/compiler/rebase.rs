@@ -1,5 +1,6 @@
 use super::{Diagnostic, SourceSpan, parse_workflow};
-use crate::domain::workflow::{VersionId, WorkflowId};
+use crate::domain::workflow::{Binding, VersionId, WorkflowId};
+use std::collections::BTreeSet;
 
 pub const MAX_SOURCE_BYTES: usize = 262_144;
 
@@ -228,4 +229,194 @@ fn replacement_scalar(scalar: &str, value: &str) -> String {
         replacement.push('\n');
     }
     replacement
+}
+
+/// Replace only the UUID scalar locations of the workflow's typed literal reviewer selectors.
+pub(crate) fn rebase_setup_reviewers(
+    decoder: &impl SourceDecoder,
+    source: &str,
+    mapped: impl Fn(uuid::Uuid) -> Option<uuid::Uuid>,
+) -> Result<String, Diagnostic> {
+    let decoded = decoder.decode(source)?;
+    let parsed = parse_workflow(&decoded, VersionId::new(uuid::Uuid::nil()))?;
+    let sites = ReviewerSites::from_definition(&parsed.definition).literals;
+    if sites.is_empty() {
+        return Ok(source.to_owned());
+    }
+    let mut replacements = Vec::with_capacity(sites.len());
+    for (path, principal) in sites {
+        let span = parsed.locations.get(&path).copied().ok_or_else(|| {
+            Diagnostic::at(
+                "setup.reviewer",
+                "Missing reviewer scalar span",
+                &path,
+                decoded.root.span,
+            )
+        })?;
+        let local = mapped(principal).filter(|id| !id.is_nil()).ok_or_else(|| {
+            Diagnostic::at(
+                "setup.reviewer",
+                "A typed reviewer has no eligible setup mapping",
+                &path,
+                span,
+            )
+        })?;
+        if local != principal {
+            replacements.push((span, path, local));
+        }
+    }
+    replacements.sort_by_key(|(span, _, _)| std::cmp::Reverse(span.start));
+    let mut result = source.to_owned();
+    for (span, path, local) in &replacements {
+        let scalar = result.get(span.start..span.end).ok_or_else(|| {
+            Diagnostic::at(
+                "setup.reviewer",
+                "Decoder returned an invalid reviewer span",
+                path,
+                *span,
+            )
+        })?;
+        let replacement = replacement_scalar(scalar, &local.to_string());
+        result.replace_range(span.start..span.end, &replacement);
+    }
+    let decoded = decoder.decode(&result)?;
+    let checked = super::syntax::json_value(&decoded.root, "")?;
+    for (span, path, local) in replacements {
+        if checked
+            .pointer(&path)
+            .and_then(serde_json::Value::as_str)
+            .and_then(|id| uuid::Uuid::parse_str(id).ok())
+            != Some(local)
+        {
+            return Err(Diagnostic::at(
+                "setup.reviewer",
+                "Mapped reviewer did not round-trip",
+                &path,
+                span,
+            ));
+        }
+    }
+    Ok(result)
+}
+
+/// The editable configuration can refer to an approval, its reviewer list, a single selector,
+/// or a selector's principal ID. Keep the same typed positions when projecting literals and
+/// binding parameters so install and recapture substitute exactly the same identities.
+pub(crate) fn setup_reviewer_parameter_paths(
+    definition: &crate::domain::workflow::WorkflowDefinition,
+) -> BTreeSet<String> {
+    ReviewerSites::from_definition(definition).parameters
+}
+
+#[derive(Clone, Copy)]
+enum ReviewerValue {
+    Approval,
+    List,
+    Selector,
+    Principal,
+}
+
+#[derive(Default)]
+struct ReviewerSites {
+    literals: Vec<(String, uuid::Uuid)>,
+    parameters: BTreeSet<String>,
+}
+
+impl ReviewerSites {
+    fn from_definition(definition: &crate::domain::workflow::WorkflowDefinition) -> Self {
+        let mut sites = Self::default();
+        for (id, step) in &definition.steps {
+            let (field, expected) = if step.step_type.as_str() == "decision.human" {
+                ("reviewers", ReviewerValue::List)
+            } else {
+                ("approval", ReviewerValue::Approval)
+            };
+            if let Some(binding) = step.inputs.get(field) {
+                sites.binding(binding, &format!("/steps/{id}/with/{field}"), expected);
+            }
+        }
+        sites
+    }
+
+    fn binding(&mut self, binding: &Binding, path: &str, expected: ReviewerValue) {
+        use ReviewerValue::{Approval, List, Principal, Selector};
+        match (binding, expected) {
+            (Binding::Reference(reference), _) => self.reference(reference.as_str(), expected),
+            (
+                Binding::Default {
+                    reference,
+                    fallback,
+                },
+                _,
+            ) => {
+                self.reference(reference.as_str(), expected);
+                self.binding(fallback, &format!("{path}/default/value"), expected);
+            }
+            (Binding::Literal(value), _) => {
+                self.literal(value, &format!("{path}/literal"), expected);
+            }
+            (Binding::Object(fields), Approval) => {
+                if let Some(reviewers) = fields.get("reviewers") {
+                    self.binding(reviewers, &format!("{path}/object/reviewers"), List);
+                }
+            }
+            (Binding::Array(items), List) => {
+                for (index, item) in items.iter().enumerate() {
+                    self.binding(item, &format!("{path}/array/{index}"), Selector);
+                }
+            }
+            (Binding::Object(fields), Selector) => {
+                if let Some(Binding::Literal(kind)) = fields.get("kind")
+                    && kind == "principal"
+                    && let Some(id) = fields.get("id")
+                {
+                    self.binding(id, &format!("{path}/object/id"), Principal);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn reference(&mut self, pointer: &str, expected: ReviewerValue) {
+        if let Some(tail) = pointer
+            .strip_prefix("/params")
+            .filter(|tail| tail.is_empty() || tail.starts_with('/'))
+        {
+            if matches!(expected, ReviewerValue::Approval) {
+                self.parameters.insert(format!("{tail}/reviewers"));
+            } else {
+                self.parameters.insert(tail.to_owned());
+            }
+        }
+    }
+
+    fn literal(&mut self, value: &serde_json::Value, path: &str, expected: ReviewerValue) {
+        use ReviewerValue::{Approval, List, Principal, Selector};
+        match expected {
+            Approval => {
+                if let Some(reviewers) = value.get("reviewers") {
+                    self.literal(reviewers, &format!("{path}/reviewers"), List);
+                }
+            }
+            List => {
+                if let Some(items) = value.as_array() {
+                    for (index, item) in items.iter().enumerate() {
+                        self.literal(item, &format!("{path}/{index}"), Selector);
+                    }
+                }
+            }
+            Selector => {
+                if value.get("kind").and_then(serde_json::Value::as_str) == Some("principal")
+                    && let Some(id) = value.get("id")
+                {
+                    self.literal(id, &format!("{path}/id"), Principal);
+                }
+            }
+            Principal => {
+                if let Some(id) = value.as_str().and_then(|id| uuid::Uuid::parse_str(id).ok()) {
+                    self.literals.push((path.to_owned(), id));
+                }
+            }
+        }
+    }
 }

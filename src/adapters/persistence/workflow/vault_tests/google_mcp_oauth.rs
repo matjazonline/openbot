@@ -1378,6 +1378,5 @@ async fn verify_installed_google_operation() {
         }
     }
     assert_eq!(credentials.load(Ordering::SeqCst), 0);
-    assert!(server.gmail_calls().is_empty());
-    assert!(server.gmail_drafts().is_empty());
+    assert_eq!(server.counts(), Default::default());
 }

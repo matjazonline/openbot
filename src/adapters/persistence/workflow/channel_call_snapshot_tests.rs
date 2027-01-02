@@ -203,7 +203,9 @@ async fn channel_call_snapshot_sql_refuses_forged_rows() {
         .await;
         assert_eq!(refused, Err(constraint.to_owned()), "{case}");
     }
-    // The child's own identity: an actor other than `run_as` is refused.
+    // The immediate execution-seat guard refuses a changed actor before the deferred
+    // snapshot check. Keep the latter as the statement's fallback in this fixture.
+    assert_ne!(s.owner().user_id(), s.run_as);
     let refused = forged(
         &mut tx,
         "UPDATE workflow_runs SET actor_id=$2 WHERE id=$1",
@@ -213,14 +215,86 @@ async fn channel_call_snapshot_sql_refuses_forged_rows() {
     .await;
     assert_eq!(
         refused,
-        Err("workflow_channel_call_snapshot".to_owned()),
+        Err("workflow_execution_seat_immutable".to_owned()),
         "child actor is not run_as"
     );
-    // Untampered, every new guard holds.
+    let (actor, ordinary): (Uuid, bool) = sqlx::query_as(
+        "SELECT actor_id,
+                num_nonnulls(actor_standin_principal_id,actor_standin_membership_id,origin_sandbox_control_id)=0
+           FROM workflow_runs WHERE company_id=$1 AND id=$2",
+    )
+    .bind(s.company().as_uuid())
+    .bind(child.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!((actor, ordinary), (s.run_as, true));
+    // The untampered record also satisfies the deferred snapshot and scope checks.
     for constraint in ["workflow_channel_call_snapshot", "run_dependency_scope"] {
         assert_eq!(immediate(&mut tx, constraint).await, Ok(()), "{constraint}");
     }
     tx.rollback().await.unwrap();
+    Box::pin(refuse_wrong_channel_call_seat_on_insert(&s)).await;
+}
+
+async fn refuse_wrong_channel_call_seat_on_insert(s: &CallSetup) {
+    let claim = s.claim("call-v2-forged-seat").await;
+    let caller = claim.fence.scope;
+    let arguments = s.arguments("Request");
+    s.tool.channel_call(&arguments, &claim).await;
+
+    let mut tx = s.pool().begin().await.unwrap();
+    let wrong = s.owner().user_id();
+    sqlx::query("SELECT set_config('openbot.fixture_wrong_call_seat',$1,true)")
+        .bind(wrong.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    // Check the invocation at its INSERT before the response owner's own immediate
+    // actor guard. The original constraint and its validation function stay enabled.
+    immediate(&mut tx, "workflow_channel_call_snapshot")
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        "CREATE FUNCTION fixture_wrong_channel_call_seat() RETURNS trigger LANGUAGE plpgsql AS $$
+         DECLARE wrong uuid := current_setting('openbot.fixture_wrong_call_seat')::uuid;
+         BEGIN
+             IF NEW.run_as_user_id IS NOT DISTINCT FROM wrong OR NOT EXISTS (
+                 SELECT 1 FROM workflow_runs AS child
+                  WHERE (child.company_id,child.id)=(NEW.company_id,NEW.child_run_id)
+                    AND child.actor_id=NEW.run_as_user_id
+             ) THEN
+                 RAISE EXCEPTION 'test expected a valid child actor distinct from the injected claim';
+             END IF;
+             NEW.run_as_user_id := wrong;
+             RETURN NEW;
+         END $$;
+         CREATE TRIGGER fixture_wrong_channel_call_seat BEFORE INSERT ON workflow_channel_calls
+             FOR EACH ROW EXECUTE FUNCTION fixture_wrong_channel_call_seat();",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let error = s.start_in(&mut tx, &claim, &arguments).await.unwrap_err();
+    assert!(
+        matches!(
+            error,
+            AppError::Database(ref message)
+                if message == "error returned from database: channel call child must be the recorded destination configuration in the caller's tree"
+        ),
+        "{error:?}"
+    );
+    tx.rollback().await.unwrap();
+    let retained: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM workflow_runs WHERE company_id=$1 AND parent_run_id=$2),
+                (SELECT count(*) FROM workflow_channel_calls WHERE company_id=$1 AND run_id=$2)",
+    )
+    .bind(s.company().as_uuid())
+    .bind(caller.run.as_uuid())
+    .fetch_one(s.pool())
+    .await
+    .unwrap();
+    assert_eq!(retained, (0, 0));
 }
 
 // ---------------------------------------------------------------------------------------------

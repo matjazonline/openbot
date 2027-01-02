@@ -1,0 +1,17 @@
+2026-12-28T22:29:40+0100
+ %CPU    RSS ELAPSED      TIME STAT
+ 98.1 447760   37:49  32:36.45 R   
+vm.swapusage: total = 7168.00M  used = 6409.75M  free = 758.25M  (encrypted)
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+Mac host SQLx procedure macro: overriding compiler debug stripping only
+   Compiling open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+52:    +               667 _RNvXs3_Cs7yLPHUDyWF_18rustc_codegen_llvmNtB5_18LlvmCodegenBackendNtNtNtCsgoBgwdC3uf8_17rustc_codegen_ssa6traits7backend14CodegenBackend12join_codegen  (in librustc_driver-eea6b8
+70:    +       667 _RNSNvYNCINvNtNtCsg55jX0GwzBC_3std6thread9lifecycle15spawn_uncheckedNCINvXs0_Cs7yLPHUDyWF_18rustc_codegen_llvmNtB1c_18LlvmCodegenBackendNtNtNtCsgoBgwdC3uf8_17rustc_codegen_ssa6traits7bac
+71:    +         667 _RINvNtNtCsg55jX0GwzBC_3std3sys9backtrace28___rust_begin_short_backtraceNCINvXs0_Cs7yLPHUDyWF_18rustc_codegen_llvmNtB1g_18LlvmCodegenBackendNtNtNtCsgoBgwdC3uf8_17rustc_codegen_ssa6trai
+72:    +           667 _RNCINvNtNtCsgoBgwdC3uf8_17rustc_codegen_ssa4back5write20start_executing_workNtCs7yLPHUDyWF_18rustc_codegen_llvm18LlvmCodegenBackendEs2_0B1e_  (in librustc_driver-eea6b8737cd03a8e.dy
+73:    +             667 _RINvNtNtCsgoBgwdC3uf8_17rustc_codegen_ssa4back5write11do_thin_ltoNtCs7yLPHUDyWF_18rustc_codegen_llvm18LlvmCodegenBackendEB13_  (in librustc_driver-eea6b8737cd03a8e.dylib) + 2884  
+74:    +               667 _RNCNvMs1_NtNtNtCsg55jX0GwzBC_3std4sync4mpmc4listINtB7_7ChannelINtNtNtCsgoBgwdC3uf8_17rustc_codegen_ssa4back5write7MessageNtCs7yLPHUDyWF_18rustc_codegen_llvm18LlvmCodegenBackendE
+89:            667 _RNSNvYNCINvNtNtCsg55jX0GwzBC_3std6thread9lifecycle15spawn_uncheckedNCINvXs0_Cs7yLPHUDyWF_18rustc_codegen_llvmNtB1c_18LlvmCodegenBackendNtNtNtCsgoBgwdC3uf8_17rustc_codegen_ssa6traits7bac
+90:              667 _RINvNtNtCsg55jX0GwzBC_3std3sys9backtrace28___rust_begin_short_backtraceNCINvXs0_Cs7yLPHUDyWF_18rustc_codegen_llvmNtB1g_18LlvmCodegenBackendNtNtNtCsgoBgwdC3uf8_17rustc_codegen_ssa6trai
+91:                667 _RNvXs1_Cs7yLPHUDyWF_18rustc_codegen_llvmNtB5_18LlvmCodegenBackendNtNtNtCsgoBgwdC3uf8_17rustc_codegen_ssa6traits5write19WriteBackendMethods7codegen  (in librustc_driver-eea6b8737cd03
+92:                  667 _RNvNtNtCs7yLPHUDyWF_18rustc_codegen_llvm4back5write17write_output_file  (in librustc_driver-eea6b8737cd03a8e.dylib) + 272  [0x10dc382d8]

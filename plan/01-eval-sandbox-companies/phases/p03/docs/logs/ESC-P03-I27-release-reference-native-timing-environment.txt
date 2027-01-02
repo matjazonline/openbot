@@ -1,0 +1,11 @@
+2026-12-28T18:18:35+0100
+18:18  up 13 days, 20:15, 12 users, load averages: 2.60 2.39 2.37
+vm.swapusage: total = 6144.00M  used = 4612.00M  free = 1532.00M  (encrypted)
+ %CPU    RSS COMM
+ 15.3 227200 codex
+ 10.5  23776 /usr/sbin/coreaudiod
+ 10.2 348464 /Applications/Orca.app/Contents/MacOS/Orca
+  8.7 326688 /Applications/Orca.app/Contents/Frameworks/Orca Helper (Renderer).app/Contents/MacOS/Orca Helper (Renderer)
+  8.4 175104 codex
+  7.5  52272 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  3.4  68224 /Users/mac03/Library/Application Support/orca/daemon-host/macos/terminal-host-99204cf0054f2ef97ceaeeb5e5f477672fda5a24/app.noindex/Orca Agents.app/Contents/MacOS/Orca Agents

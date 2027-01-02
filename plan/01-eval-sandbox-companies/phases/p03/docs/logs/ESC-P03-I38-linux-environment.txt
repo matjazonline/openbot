@@ -1,0 +1,19 @@
+I38 snapshot 558033090fc0c1e960360eaf982ac8aad76ce250fb5b42ee52c69050c6553a17
+Same isolated Linux environment and migrated round13 as ESC-P03-I36-linux-environment.txt.
+00:54 CET coordinator stopped the original I36 build after dependencies to free memory for native checks.
+The I36 tar contained an intermediate 2,870-entry input manifest. The host list had 2,874.
+Include all four remaining paths in the synchronized list and verify all 2,874 on the guest before rebuilding.
+Only these three test files changed against the host I36 source list.
+src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs
+src/application/blueprint/document_tests.rs
+src/application/blueprint/export_tests.rs
+3a857f0b672ee7c572b92665b18996850dcf940c320ff2aea9538b2df0f13f5e  input.sha256
+3a857f0b672ee7c572b92665b18996850dcf940c320ff2aea9538b2df0f13f5e  input.sha256
+2ab2d17de59f8bd5c5353d48173220d3b75b2cf7d93c4e8cf1f6a0b656d2216c  ../build.sh
+2874 input.sha256
+Tue Dec 29 01:41:24 CET 2026
+LISTEN 0      200        127.0.0.1:5432       0.0.0.0:*          
+NAME                       TYPE SIZE USED PRIO
+/home/mac03.guest/p03/swap file  19G   0B   -2
+Synchronized and verified all inputs
+02:56 CET. Compiler used ~13 GiB of the 19 GiB guest swap. Root added 8 GiB of lower-priority build-only guest swap (0600, guest disk). No changes to the application, benchmark, limits, vCPU count or RAM.

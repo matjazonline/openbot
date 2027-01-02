@@ -1,0 +1,22 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+rustc 1.95.0 (59807616e 2026-04-14)
+binary: rustc
+commit-hash: 59807616e1fa2540724bfbac14d7976d7e4a3860
+commit-date: 2026-04-14
+host: aarch64-unknown-linux-gnu
+release: 1.95.0
+LLVM version: 22.1.2
+cargo 1.95.0 (f2d3ce0bd 2026-03-21)
+   Compiling open_bots v0.1.0 (/app)
+    Finished `release` profile [optimized] target(s) in 313m 28s
+     Running unittests src/lib.rs (target/release/deps/open_bots-d6dca5d922fc9b75)
+adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing: test
+
+2 tests, 0 benchmarks
+3ef82179cfbc1000026c01775e4775dd29dbb5ce3d24e740b783d74db4f4f0be  input.sha256
+77cdcf072ddb673c30e44e9d5ec4be1b9878894ec285a1ed4ba590723656831b  ../target/release/deps/open_bots-d6dca5d922fc9b75
+77cdcf072ddb673c30e44e9d5ec4be1b9878894ec285a1ed4ba590723656831b  target/esc-p03-I39-linux-reference-runner
+NAME                       TYPE SIZE   USED PRIO
+/home/mac03.guest/p03/swap file  19G 137.5M   -2
+Tue Dec 29 11:36:19 CET 2026

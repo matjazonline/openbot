@@ -1,0 +1,28 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_limits_encoded_extension_metadata: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_limits_encoded_snapshot_assets: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_refuses_an_overwide_source_atomically: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_refuses_oversize_skill_assets_before_install: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::skill_history_tests::sandbox_clone_bounds_counts_every_distinct_selected_skill_bundle: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::skill_history_tests::sandbox_instantiate_refuses_malformed_checksummed_skill_assets: test
+application::blueprint::document_tests::blueprint_document_bounds_raw_and_canonical_bytes: test
+application::blueprint::document_tests::blueprint_document_enforces_each_count_and_text_bound: test
+application::blueprint::export_tests::blueprint_export_procedures_that_do_not_fit_are_left_out_and_the_rest_exports: test
+application::blueprint::export_tests::blueprint_export_refuses_an_archived_target_and_over_bound_state_without_truncating: test
+
+10 tests, 0 benchmarks
+
+running 10 tests
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_limits_encoded_extension_metadata ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_limits_encoded_snapshot_assets ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_refuses_an_overwide_source_atomically ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_refuses_oversize_skill_assets_before_install ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::skill_history_tests::sandbox_clone_bounds_counts_every_distinct_selected_skill_bundle ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::skill_history_tests::sandbox_instantiate_refuses_malformed_checksummed_skill_assets ... ok
+test application::blueprint::document_tests::blueprint_document_bounds_raw_and_canonical_bytes ... ok
+test application::blueprint::document_tests::blueprint_document_enforces_each_count_and_text_bound ... ok
+test application::blueprint::export_tests::blueprint_export_procedures_that_do_not_fit_are_left_out_and_the_rest_exports ... ok
+test application::blueprint::export_tests::blueprint_export_refuses_an_archived_target_and_over_bound_state_without_truncating ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 6591 filtered out; finished in 15.66s
+

@@ -1,0 +1,40 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+    Checking open_bots v0.1.0 (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot)
+error[E0499]: cannot borrow `*connection` as mutable more than once at a time
+   --> src/adapters/persistence/blueprint_apply/sandbox_setup/mod.rs:483:13
+    |
+481 |         let begun = tokio::time::timeout_at(end, (**connection).begin()).await;
+    |                                                    ----------- first mutable borrow occurs here
+482 |         let Ok(begun) = begun else {
+483 |             connection.close_on_drop();
+    |             ^^^^^^^^^^ second mutable borrow occurs here
+...
+573 |     }
+    |     - first borrow might be used here, when `begun` is dropped and runs the destructor for type `std::result::Result<std::result::Result<sqlx::Transaction<'_, sqlx::Postgres>, sqlx::Error>, tokio::time::error::Elapsed>`
+
+error[E0499]: cannot borrow `*connection` as mutable more than once at a time
+   --> src/adapters/persistence/blueprint_apply/sandbox_setup/mod.rs:546:25
+    |
+481 |         let begun = tokio::time::timeout_at(end, (**connection).begin()).await;
+    |                                                    ----------- first mutable borrow occurs here
+...
+546 |                         connection.close_on_drop();
+    |                         ^^^^^^^^^^ second mutable borrow occurs here
+...
+573 |     }
+    |     - first borrow might be used here, when `begun` is dropped and runs the destructor for type `std::result::Result<std::result::Result<sqlx::Transaction<'_, sqlx::Postgres>, sqlx::Error>, tokio::time::error::Elapsed>`
+
+error[E0499]: cannot borrow `*connection` as mutable more than once at a time
+   --> src/adapters/persistence/blueprint_apply/sandbox_setup/mod.rs:564:21
+    |
+481 |         let begun = tokio::time::timeout_at(end, (**connection).begin()).await;
+    |                                                    ----------- first mutable borrow occurs here
+...
+564 |                     connection.close_on_drop();
+    |                     ^^^^^^^^^^ second mutable borrow occurs here
+...
+573 |     }
+    |     - first borrow might be used here, when `begun` is dropped and runs the destructor for type `std::result::Result<std::result::Result<sqlx::Transaction<'_, sqlx::Postgres>, sqlx::Error>, tokio::time::error::Elapsed>`
+
+For more information about this error, try `rustc --explain E0499`.
+error: could not compile `open_bots` (lib) due to 3 previous errors

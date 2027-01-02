@@ -1,0 +1,181 @@
+4ff802d4382a634df0e8ed903d5c0b34a32e523780c9fa08c4218d1cc76f4602  target/debug/deps/open_bots-c5619a10125f30c1
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::http::routes::connection_levels::tests::sandbox_company_route_tests::sandbox_identity_control_http_uses_session_and_replays_canonical_injection: test
+adapters::http::routes::department::tests::blueprint_routes::blueprint_apply_authorization_route_applies_answers_stale_and_hides_the_unit: test
+adapters::http::routes::department::tests::blueprint_routes::blueprint_export_authorization_admits_managers_and_hides_the_unit_from_everyone_else: test
+adapters::http::routes::department::tests::blueprint_routes::blueprint_export_authorization_projects_only_current_installed_sandbox_standins: test
+adapters::http::routes::department::tests::blueprint_routes::blueprint_plan_authorization_marks_what_the_viewer_cannot_do_and_hides_the_unit: test
+adapters::http::routes::ui_departments::blueprint::sandbox_setup::tests::blueprint_ui_root_clone_form_installs_and_reloads_an_owner_scoped_manifest: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::responder_tests::sandbox_clone_principals_installs_selected_direct_and_room_responders: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_hosted_agent_calls_the_local_desk_with_exact_seats: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_managed_learning_reviews_an_actual_local_signal: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_every_omission_has_an_explicit_outcome: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_late_completion_refusal_rolls_back_the_install: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_root_setup_replays_and_keeps_source_authority: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_limits_encoded_extension_metadata: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_limits_encoded_snapshot_assets: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_refuses_an_overwide_source_atomically: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_refuses_oversize_skill_assets_before_install: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_principals_inherited_unit_lead_seats_stay_distinct_from_the_operator: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_selected_knowledge_preserves_stored_index_and_freeze_excludes_later_source_write: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_preserves_pending_google_origin_without_google_or_live_selectors: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_final_reply_installed_policy_is_controlled_through_mounted_operator_and_attempt: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_declared_seed_used_by_actual_local_memory_load: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_only_declared_memory_seeds_from_current_operators: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_instantiate_expired_queue_wait_can_retry_the_same_key: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_instantiate_retains_old_projection_after_ordinary_sandbox_edit: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_instantiate_source_owned_replay_has_distinct_physical_company: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::skill_history_tests::sandbox_clone_bounds_counts_every_distinct_selected_skill_bundle: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::skill_history_tests::sandbox_clone_readonly_skill_pin_stays_in_its_exact_creating_scope: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_clone_procedures_preserves_workflow_tool_history_and_protects_the_collection: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_clone_procedures_rebases_only_typed_reviewer_scalar_bytes: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_clone_procedures_rebases_whole_approval_params_and_typed_fallbacks: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_instantiate_agent_cohort_keeps_distinct_operations: test
+adapters::persistence::blueprint_plan::tests::sandbox_clone_procedures_planner_reuses_only_exact_publication: test
+adapters::persistence::department::tests::blueprint_apply::blueprint_apply_authorization_each_step_needs_its_owners_manager: test
+adapters::persistence::department::tests::blueprint_apply::blueprint_apply_authorization_permitted_matches_apply: test
+adapters::persistence::department::tests::blueprint_portability::blueprint_binding_resources_competing_move_out_of_unit_refused_atomically: test
+adapters::persistence::department::tests::blueprint_portability::blueprint_binding_resources_export_roundtrip_slug_rename_and_soft_delete_mcp: test
+adapters::persistence::department::tests::blueprint_portability::blueprint_binding_resources_multi_desk_reuse_repoint_and_refusals: test
+adapters::persistence::department::tests::blueprint_portability::blueprint_carried_operations_compile_publish_execute_http_and_mcp: test
+adapters::persistence::department::tests::blueprint_portability::blueprint_carried_operations_refusals_report_paths_and_write_nothing: test
+adapters::persistence::department::tests::blueprint_portability::blueprint_carried_operations_schema_delete_editor_publish_replay_and_drift: test
+adapters::persistence::department::tests::blueprint_portability::blueprint_integration_portability_e2e_across_units_and_companies: test
+adapters::persistence::department::tests::blueprint_portability::sandbox_clone_blueprint_ordinary_projection_retains_operations_and_plans_no_change: test
+adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_controlled_review_replays_one_submission_and_successor: test
+adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::sandbox_snapshot_instantiate_abandonment_during_commit_replays_exactly_once: test
+adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::sandbox_snapshot_instantiate_lost_ready_commit_replays_on_a_fresh_connection: test
+adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::company_agent_procedures_toggle_read_unit_blueprint_reflects_live_value: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::execution::sandbox_clone_stubs_installed_integration_http_uses_local_fixture_in_clone_and_attempt: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::google_mcp_oauth::sandbox_clone_stubs_installed_reviewed_google_operation_uses_the_local_dispatcher: test
+adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_manifest_call_scope_requires_invocation: test
+adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_manifest_child_cannot_take_sibling_or_foreign_scope: test
+adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_manifest_descendant_inherits_call_scope: test
+adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_manifest_pins_survive_publication: test
+adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_competes_with_run_as_account_write: test
+adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_destination_refusals_are_classified: test
+adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_duplicate_key_converges: test
+adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_intake_refused_before_write: test
+adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_positive_control_commits: test
+adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_reconfiguration_selects_one_whole_revision: test
+adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_record_is_immutable_and_replays: test
+adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_request_above_level_refused: test
+adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_revoked_or_unready_target_is_denied: test
+adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_role_refusal_is_denied: test
+adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_sql_refuses_forged_rows: test
+adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_unit_cap_is_denied: test
+adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_target_facts_ancestry_includes_self_and_nested_calls: test
+adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_target_facts_archived_unit_is_unavailable: test
+adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_target_facts_decide_before_any_row: test
+adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_target_facts_desk_states_decide_before_any_row: test
+adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_target_facts_request_rule_not_grant_opens_a_desk: test
+adapters::persistence::workflow::tests::message_tests::intent_tests::channel_reply_tests::completion_tests::publication_tests::reviewer_account_race_tests::history_hints::completion_hints::wait_resume_hints::workflow_reviewer_follow_cancelled_wait_resume_ignores_unused_retired_final_reviewers: test
+adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_identity_controlled_reply_settles_exact_wait_and_replays: test
+adapters::persistence::workflow::tests::message_tests::run_diagnostics_tests::run_diagnostics_tool_reads_only_conversations_its_person_may_open: test
+adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_attempt_cross_desk_call_preserves_its_three_seats_and_eval_run: test
+adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_controlled_execution_keeps_binding_seat_and_controller_distinct: test
+adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_room_turn_uses_agreed_local_standin: test
+adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_scripted_attempt_decision_requires_its_bound_eval_run: test
+adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_activation_reservation_survives_lease_expiry: test
+adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_cleanup_commit_cannot_lose_production_claim: test
+application::transport::dependency_tests::workflow_and_transport_depend_on_shared_ports_without_reverse_usecase_imports: test
+
+80 tests, 0 benchmarks
+
+running 80 tests
+test adapters::http::routes::connection_levels::tests::sandbox_company_route_tests::sandbox_identity_control_http_uses_session_and_replays_canonical_injection ... ok
+test adapters::http::routes::department::tests::blueprint_routes::blueprint_apply_authorization_route_applies_answers_stale_and_hides_the_unit ... ok
+test adapters::http::routes::department::tests::blueprint_routes::blueprint_export_authorization_admits_managers_and_hides_the_unit_from_everyone_else ... ok
+test adapters::http::routes::department::tests::blueprint_routes::blueprint_export_authorization_projects_only_current_installed_sandbox_standins ... ok
+test adapters::http::routes::department::tests::blueprint_routes::blueprint_plan_authorization_marks_what_the_viewer_cannot_do_and_hides_the_unit ... ok
+test adapters::http::routes::ui_departments::blueprint::sandbox_setup::tests::blueprint_ui_root_clone_form_installs_and_reloads_an_owner_scoped_manifest ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::responder_tests::sandbox_clone_principals_installs_selected_direct_and_room_responders ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_hosted_agent_calls_the_local_desk_with_exact_seats ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_managed_learning_reviews_an_actual_local_signal ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_every_omission_has_an_explicit_outcome ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_late_completion_refusal_rolls_back_the_install ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_root_setup_replays_and_keeps_source_authority ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_limits_encoded_extension_metadata ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_limits_encoded_snapshot_assets ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_refuses_an_overwide_source_atomically ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_refuses_oversize_skill_assets_before_install ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_principals_inherited_unit_lead_seats_stay_distinct_from_the_operator ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_selected_knowledge_preserves_stored_index_and_freeze_excludes_later_source_write ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_preserves_pending_google_origin_without_google_or_live_selectors ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_final_reply_installed_policy_is_controlled_through_mounted_operator_and_attempt ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_declared_seed_used_by_actual_local_memory_load ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_only_declared_memory_seeds_from_current_operators ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_instantiate_expired_queue_wait_can_retry_the_same_key ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_instantiate_retains_old_projection_after_ordinary_sandbox_edit ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_instantiate_source_owned_replay_has_distinct_physical_company ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::skill_history_tests::sandbox_clone_bounds_counts_every_distinct_selected_skill_bundle ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::skill_history_tests::sandbox_clone_readonly_skill_pin_stays_in_its_exact_creating_scope ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_clone_procedures_preserves_workflow_tool_history_and_protects_the_collection ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_clone_procedures_rebases_only_typed_reviewer_scalar_bytes ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_clone_procedures_rebases_whole_approval_params_and_typed_fallbacks ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_instantiate_agent_cohort_keeps_distinct_operations ... ok
+test adapters::persistence::blueprint_plan::tests::sandbox_clone_procedures_planner_reuses_only_exact_publication ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_authorization_each_step_needs_its_owners_manager ... ok
+test adapters::persistence::department::tests::blueprint_apply::blueprint_apply_authorization_permitted_matches_apply ... ok
+test adapters::persistence::department::tests::blueprint_portability::blueprint_binding_resources_competing_move_out_of_unit_refused_atomically ... ok
+test adapters::persistence::department::tests::blueprint_portability::blueprint_binding_resources_export_roundtrip_slug_rename_and_soft_delete_mcp ... ok
+test adapters::persistence::department::tests::blueprint_portability::blueprint_binding_resources_multi_desk_reuse_repoint_and_refusals ... ok
+test adapters::persistence::department::tests::blueprint_portability::blueprint_carried_operations_compile_publish_execute_http_and_mcp ... ok
+test adapters::persistence::department::tests::blueprint_portability::blueprint_carried_operations_refusals_report_paths_and_write_nothing ... ok
+test adapters::persistence::department::tests::blueprint_portability::blueprint_carried_operations_schema_delete_editor_publish_replay_and_drift ... ok
+test adapters::persistence::department::tests::blueprint_portability::blueprint_integration_portability_e2e_across_units_and_companies ... ok
+test adapters::persistence::department::tests::blueprint_portability::sandbox_clone_blueprint_ordinary_projection_retains_operations_and_plans_no_change ... FAILED
+test adapters::persistence::workflow::tests::admission_tests::decision_tests::principal_tests::sandbox_reviewer_tests::sandbox_identity_controlled_review_replays_one_submission_and_successor ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::sandbox_snapshot_instantiate_abandonment_during_commit_replays_exactly_once ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::sandbox_snapshot_instantiate_lost_ready_commit_replays_on_a_fresh_connection ... ok
+test adapters::persistence::workflow::tests::http_tests::agent_runtime_tests::blueprint_tools::company_agent_procedures_toggle_read_unit_blueprint_reflects_live_value ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::execution::sandbox_clone_stubs_installed_integration_http_uses_local_fixture_in_clone_and_attempt ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::google_mcp_oauth::sandbox_clone_stubs_installed_reviewed_google_operation_uses_the_local_dispatcher ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_manifest_call_scope_requires_invocation ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_manifest_child_cannot_take_sibling_or_foreign_scope ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_manifest_descendant_inherits_call_scope ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_manifest_pins_survive_publication ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_competes_with_run_as_account_write ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_destination_refusals_are_classified ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_duplicate_key_converges ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_intake_refused_before_write ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_positive_control_commits ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_reconfiguration_selects_one_whole_revision ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_record_is_immutable_and_replays ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_request_above_level_refused ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_revoked_or_unready_target_is_denied ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_role_refusal_is_denied ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_sql_refuses_forged_rows ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_unit_cap_is_denied ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_target_facts_ancestry_includes_self_and_nested_calls ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_target_facts_archived_unit_is_unavailable ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_target_facts_decide_before_any_row ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_target_facts_desk_states_decide_before_any_row ... ok
+test adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_target_facts_request_rule_not_grant_opens_a_desk ... ok
+test adapters::persistence::workflow::tests::message_tests::intent_tests::channel_reply_tests::completion_tests::publication_tests::reviewer_account_race_tests::history_hints::completion_hints::wait_resume_hints::workflow_reviewer_follow_cancelled_wait_resume_ignores_unused_retired_final_reviewers ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_fold_tests::sandbox_learning::sandbox_identity_controlled_reply_settles_exact_wait_and_replays ... ok
+test adapters::persistence::workflow::tests::message_tests::run_diagnostics_tests::run_diagnostics_tool_reads_only_conversations_its_person_may_open ... ok
+test adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_attempt_cross_desk_call_preserves_its_three_seats_and_eval_run ... ok
+test adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_controlled_execution_keeps_binding_seat_and_controller_distinct ... ok
+test adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_room_turn_uses_agreed_local_standin ... ok
+test adapters::persistence::workflow::tests::sandbox_binding_setup_tests::sandbox_identity_scripted_attempt_decision_requires_its_bound_eval_run ... ok
+test adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_activation_reservation_survives_lease_expiry ... ok
+test adapters::persistence::workflow::tests::sandbox_room_fairness_tests::sandbox_worker_fairness_room_cleanup_commit_cannot_lose_production_claim ... ok
+test application::transport::dependency_tests::workflow_and_transport_depend_on_shared_ports_without_reverse_usecase_imports ... ok
+
+failures:
+
+---- adapters::persistence::department::tests::blueprint_portability::sandbox_clone_blueprint_ordinary_projection_retains_operations_and_plans_no_change stdout ----
+
+thread 'adapters::persistence::department::tests::blueprint_portability::sandbox_clone_blueprint_ordinary_projection_retains_operations_and_plans_no_change' (22518546) panicked at src/adapters/persistence/blueprint_portability_tests.rs:2285:6:
+called `Result::unwrap()` on an `Err` value: Operation { index: 7, op: "create_schedule", error: BadRequest("This workflow binding cannot run on this schedule: the workflow input schema does not accept the schedule input (scheduled_for)") }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::department::tests::blueprint_portability::sandbox_clone_blueprint_ordinary_projection_retains_operations_and_plans_no_change
+
+test result: FAILED. 79 passed; 1 failed; 0 ignored; 0 measured; 6523 filtered out; finished in 159.43s
+

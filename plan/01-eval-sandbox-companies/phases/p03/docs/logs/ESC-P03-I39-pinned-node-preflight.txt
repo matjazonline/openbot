@@ -1,0 +1,3 @@
+node-v24.21.0-darwin-arm64.tar.gz: OK
+11.19.0
+v24.21.0

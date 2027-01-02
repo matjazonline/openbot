@@ -26,6 +26,15 @@ use crate::{
 };
 
 pub fn router() -> Router<AppState> {
+    router_for()
+}
+
+fn router_for<S>() -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+    Arc<BlueprintUseCases>: axum::extract::FromRef<S>,
+    Arc<DepartmentUseCases>: axum::extract::FromRef<S>,
+{
     Router::new()
         .route(
             "/api/companies/{company_id}/departments",

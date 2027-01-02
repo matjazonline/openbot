@@ -1,0 +1,22 @@
+2026-12-28T20:19:21+0100
+ %CPU    RSS ELAPSED      TIME STAT
+ 11.8 645680   17:31   8:43.56 U   
+vm.swapusage: total = 15360.00M  used = 14119.88M  free = 1240.12M  (encrypted)
+53:    +                 692 _RNvXs3_Cs7yLPHUDyWF_18rustc_codegen_llvmNtB5_18LlvmCodegenBackendNtNtNtCsgoBgwdC3uf8_17rustc_codegen_ssa6traits7backend14CodegenBackend13codegen_crate  (in librustc_driver-eea
+54:    +                   692 _RINvNtCsgoBgwdC3uf8_17rustc_codegen_ssa4base13codegen_crateNtCs7yLPHUDyWF_18rustc_codegen_llvm18LlvmCodegenBackendEBX_  (in librustc_driver-eea6b8737cd03a8e.dylib) + 13200  
+55:    +                     692 _RNvXs0_Cs7yLPHUDyWF_18rustc_codegen_llvmNtB5_18LlvmCodegenBackendNtNtNtCsgoBgwdC3uf8_17rustc_codegen_ssa6traits7backend19ExtraBackendMethods20compile_codegen_unit  (in lib
+56:    +                       692 _RNvNvNtCs7yLPHUDyWF_18rustc_codegen_llvm4base20compile_codegen_unit14module_codegen  (in librustc_driver-eea6b8737cd03a8e.dylib) + 8152  [0x10dc52e10]
+57:    +                         345 _RINvNtCsgoBgwdC3uf8_17rustc_codegen_ssa3mir11codegen_mirINtNtCs7yLPHUDyWF_18rustc_codegen_llvm7builder14GenericBuilderNtNtBX_7context6FullCxEEBX_  (in librustc_driver-
+58:    +                         ! 222 _RNvMs_NtNtCsgoBgwdC3uf8_17rustc_codegen_ssa3mir5blockINtB6_10FunctionCxINtNtCs7yLPHUDyWF_18rustc_codegen_llvm7builder14GenericBuilderNtNtB1c_7context6FullCxEE18codeg
+59:    +                         ! : 125 _RNvMs1_NtNtCsgoBgwdC3uf8_17rustc_codegen_ssa3mir5placeINtB7_10FunctionCxINtNtCs7yLPHUDyWF_18rustc_codegen_llvm7builder14GenericBuilderNtNtB1d_7context6FullCxEE13co
+60:    +                         ! : | 122 _RINvMs0_NtNtCsgoBgwdC3uf8_17rustc_codegen_ssa3mir5placeINtB6_8PlaceRefRNtNtNtCs7yLPHUDyWF_18rustc_codegen_llvm4llvm3ffi5ValueE13project_fieldINtNtB1d_7builder14G
+61:    +                         ! : | + 96 _RNvXsl_NtNtCsdhnel7C2yvp_12rustc_middle2ty6layoutNtB7_2TyINtNtNtCsgX9q7oB8Nkp_9rustc_abi6layout2ty14TyAbiInterfaceINtNtCs7yLPHUDyWF_18rustc_codegen_llvm7context
+62:    +                         ! : | + 25 _RNvXsl_NtNtCsdhnel7C2yvp_12rustc_middle2ty6layoutNtB7_2TyINtNtNtCsgX9q7oB8Nkp_9rustc_abi6layout2ty14TyAbiInterfaceINtNtCs7yLPHUDyWF_18rustc_codegen_llvm7context
+63:    +                         ! : | + ! 25 _RNvMsE_NtCsdhnel7C2yvp_12rustc_middle2tyNtNtB5_7context6TyCtxt16coroutine_layout  (in librustc_driver-eea6b8737cd03a8e.dylib) + 1048,456  [0x10ed383e4,0x10ed3
+64:    +                         ! : | + 1 _RNvXsl_NtNtCsdhnel7C2yvp_12rustc_middle2ty6layoutNtB7_2TyINtNtNtCsgX9q7oB8Nkp_9rustc_abi6layout2ty14TyAbiInterfaceINtNtCs7yLPHUDyWF_18rustc_codegen_llvm7context9
+65:    +                         ! : | +   1 _RINvXsm_NtNtCsdhnel7C2yvp_12rustc_middle2ty16structural_implsNtB8_2TyINtNtCsc6M6nfmARm2_13rustc_type_ir4fold17TypeSuperFoldableNtNtB8_7context6TyCtxtE15super_f
+66:    +                         ! : | +     1 _RINvXsh_NtNtCsdhnel7C2yvp_12rustc_middle2ty12generic_argsRINtNtB8_4list7RawListuNtB6_10GenericArgEINtNtCsc6M6nfmARm2_13rustc_type_ir4fold12TypeFoldableNtNtB8
+67:    +                         ! : | +       1 _RINvXsm_NtNtCsdhnel7C2yvp_12rustc_middle2ty16structural_implsNtB8_2TyINtNtCsc6M6nfmARm2_13rustc_type_ir4fold17TypeSuperFoldableNtNtB8_7context6TyCtxtE15sup
+68:    +                         ! : | +         1 _RINvXsi_NtNtCsdhnel7C2yvp_12rustc_middle2ty12generic_argsRINtNtB8_4list7RawListuNtB8_2TyEINtNtCsc6M6nfmARm2_13rustc_type_ir4fold12TypeFoldableNtNtB8_7con
+69:    +                         ! : | +           1 _RINvXsm_NtNtCsdhnel7C2yvp_12rustc_middle2ty16structural_implsNtB8_2TyINtNtCsc6M6nfmARm2_13rustc_type_ir4fold17TypeSuperFoldableNtNtB8_7context6TyCtxtE1
+70:    +                         ! : | +             1 _RNvMs3_NtNtCsdhnel7C2yvp_12rustc_middle2ty7contextNtB5_13CtxtInterners9intern_ty  (in librustc_driver-eea6b8737cd03a8e.dylib) + 208  [0x10ed25c7c]

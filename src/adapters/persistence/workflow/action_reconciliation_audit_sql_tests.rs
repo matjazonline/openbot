@@ -278,7 +278,9 @@ async fn audit_sql_pair(f: &AdmissionFixture, own: ActionScope, foreign: ActionS
         let owner = immediate_audit_savepoint(&mut tx).await;
         if execution == own.execution.as_uuid() {
             let row = insert_audit(&mut tx, &candidate, execution).await.unwrap();
-            assert_eq!(row.as_object().unwrap().len(), 11);
+            assert_eq!(row.as_object().unwrap().len(), 13);
+            assert_eq!(row.get("actor_standin_principal_id"), Some(&Value::Null));
+            assert_eq!(row.get("sandbox_control_id"), Some(&Value::Null));
             assert!(row["decision_id"].is_null());
             assert!(row["wait_id"].is_null());
             assert!(row["terminal_state"].is_null());

@@ -1,0 +1,11 @@
+2026-12-28T16:30:49+0100
+16:30  up 13 days, 18:27, 12 users, load averages: 8.36 5.78 5.82
+vm.swapusage: total = 6144.00M  used = 4518.81M  free = 1625.19M  (encrypted)
+ %CPU    RSS COMM
+ 72.0 186720 /Volumes/ssd1tb/dev/orca-workspaces/openbot/meta-ads-p08/target/meta-p08-resume/w4/W4-R2-OpenBot-build-6.bin
+ 43.1  32048 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds
+ 41.1 111664 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
+ 19.4   9520 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+ 18.9  16240 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared
+  7.8  21600 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared
+  7.7  16656 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared

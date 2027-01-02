@@ -6,14 +6,17 @@ use sqlx::{Postgres, Transaction, types::Json};
 use uuid::Uuid;
 
 use crate::{
-    adapters::persistence::knowledge::setup::{self as knowledge, SetupKnowledge},
+    adapters::persistence::{
+        knowledge::setup::{self as knowledge, SetupKnowledge},
+        skill::SetupSkillRevision,
+    },
     app_error::{AppError, AppResult},
     application::{
         knowledge::KnowledgeScope, ports::blueprint::UnitState, workflow::WorkflowActor,
     },
     domain::workflow::CompanyId,
     entities::{
-        skill_bundle::{SkillFile, validate_skill_files},
+        skill_bundle::{SkillFile, validated_skill_file_bytes},
         value_objects::DepartmentSlug,
     },
 };
@@ -22,9 +25,16 @@ use super::document;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct SetupAttachments {
+pub(in crate::adapters::persistence::blueprint_apply) struct SetupAttachments {
     pub skill: String,
     pub files: Vec<SkillFile>,
+    pub historical: Vec<SetupSkillRevision>,
+}
+
+impl SetupAttachments {
+    pub fn has_files(&self) -> bool {
+        !self.files.is_empty() || self.historical.iter().any(|entry| !entry.files.is_empty())
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -40,6 +50,7 @@ pub(super) async fn capture(
     actor: WorkflowActor,
     state: &UnitState,
     selected: &[Uuid],
+    mut history: BTreeMap<String, Vec<SetupSkillRevision>>,
 ) -> AppResult<(BTreeMap<String, Vec<u8>>, i16)> {
     let mut assets = BTreeMap::new();
     let ids: Vec<_> = state
@@ -48,21 +59,43 @@ pub(super) async fn capture(
         .filter(|skill| skill.files > 0)
         .map(|skill| skill.current_revision_id)
         .collect();
+    let mut attachments = Vec::new();
     if !ids.is_empty() {
         let rows: Vec<(String, Json<Vec<SkillFile>>)> = sqlx::query_as(
             "SELECT revision.slug::text,revision.files FROM skill_revisions AS revision
-             JOIN skills AS skill ON skill.id=revision.skill_id
-             WHERE skill.company_id=$1 AND revision.id=ANY($2) AND revision.access_level=0 ORDER BY revision.slug",
-        ).bind(company.as_uuid()).bind(&ids).fetch_all(&mut **tx).await?;
+             JOIN skills AS skill ON (skill.company_id,skill.id,skill.current_revision_id)=
+                                     (revision.company_id,revision.skill_id,revision.id)
+             WHERE skill.company_id=$1 AND revision.id=ANY($2) AND revision.access_level=0",
+        )
+        .bind(company.as_uuid())
+        .bind(&ids)
+        .fetch_all(&mut **tx)
+        .await?;
         if rows.len() != ids.len() {
             return Err(document::invalid(
                 "a skill attachment revision is unavailable",
             ));
         }
-        let attachments: Vec<_> = rows
+        attachments.extend(
+            rows.into_iter()
+                .map(|(skill, Json(files))| SetupAttachments {
+                    historical: history.remove(&skill).unwrap_or_default(),
+                    skill,
+                    files,
+                }),
+        );
+    }
+    attachments.extend(
+        history
             .into_iter()
-            .map(|(skill, Json(files))| SetupAttachments { skill, files })
-            .collect();
+            .map(|(skill, historical)| SetupAttachments {
+                skill,
+                historical,
+                files: Vec::new(),
+            }),
+    );
+    if !attachments.is_empty() {
+        attachments.sort_by(|left, right| left.skill.cmp(&right.skill));
         validate_attachments(&attachments)?;
         assets.insert("skills".to_owned(), encode(&attachments)?);
     }
@@ -168,15 +201,19 @@ pub(in crate::adapters::persistence::blueprint_apply) async fn protect(
 pub(super) fn validate_attachments(attachments: &[SetupAttachments]) -> AppResult<()> {
     let mut bytes = 0usize;
     for entry in attachments {
-        validate_skill_files(&entry.files).map_err(AppError::BadRequest)?;
-        for file in &entry.files {
-            bytes += file.bytes().map_err(AppError::BadRequest)?.len();
-            if bytes > document::MAX_ATTACHMENT_BYTES {
-                return Err(document::bound(
-                    "decoded skill attachment bytes",
-                    document::MAX_ATTACHMENT_BYTES,
-                ));
-            }
+        for files in std::iter::once(&entry.files)
+            .chain(entry.historical.iter().map(|revision| &revision.files))
+        {
+            let length = validated_skill_file_bytes(files).map_err(AppError::BadRequest)?;
+            bytes = bytes
+                .checked_add(length)
+                .filter(|bytes| *bytes <= document::MAX_ATTACHMENT_BYTES)
+                .ok_or_else(|| {
+                    document::bound(
+                        "decoded skill attachment bytes",
+                        document::MAX_ATTACHMENT_BYTES,
+                    )
+                })?;
         }
     }
     Ok(())

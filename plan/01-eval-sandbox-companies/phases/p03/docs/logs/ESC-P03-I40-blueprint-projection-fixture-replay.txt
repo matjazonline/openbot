@@ -1,0 +1,15 @@
+92711b7ed9e690c198b7cf1e0f34466999ba143fbe3342852bdfc3f1f6060458  target/debug/deps/open_bots-c5619a10125f30c1
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::http::routes::department::tests::blueprint_routes::blueprint_export_authorization_projects_only_current_installed_sandbox_standins: test
+adapters::persistence::department::tests::blueprint_portability::blueprint_integration_portability_e2e_across_units_and_companies: test
+adapters::persistence::department::tests::blueprint_portability::sandbox_clone_blueprint_ordinary_projection_retains_operations_and_plans_no_change: test
+
+3 tests, 0 benchmarks
+
+running 3 tests
+test adapters::http::routes::department::tests::blueprint_routes::blueprint_export_authorization_projects_only_current_installed_sandbox_standins ... ok
+test adapters::persistence::department::tests::blueprint_portability::blueprint_integration_portability_e2e_across_units_and_companies ... ok
+test adapters::persistence::department::tests::blueprint_portability::sandbox_clone_blueprint_ordinary_projection_retains_operations_and_plans_no_change ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 6600 filtered out; finished in 11.25s
+

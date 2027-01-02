@@ -1,0 +1,11 @@
+I37 snapshot 5cf0b4cdc2f292a8ac1d7e4c579a167a89f1947256027a049e8a583de15080c4
+Same isolated Linux environment and migrated round13 as ESC-P03-I36-linux-environment.txt.
+00:54 CET coordinator stopped the original I36 build after dependencies to free memory for native checks.
+The I36 tar contained an intermediate 2,870-entry input manifest. The host list had 2,874.
+Include all four remaining paths in the synchronized list and verify all 2,874 on the guest before rebuilding.
+Only these three test files changed against the host I36 source list.
+src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs
+src/application/blueprint/document_tests.rs
+src/application/blueprint/export_tests.rs
+fcda2db5855b34525bad1113fb3d5e20758d5c19599cb9a13ff3a07b4caa8005  input.sha256
+Superseded by I38 before transfer. No Linux build started for this revision.

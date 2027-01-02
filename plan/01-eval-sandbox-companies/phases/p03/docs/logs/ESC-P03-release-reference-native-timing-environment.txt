@@ -1,0 +1,11 @@
+2026-12-28T16:27:58+0100
+16:27  up 13 days, 18:24, 12 users, load averages: 3.97 5.10 5.69
+vm.swapusage: total = 6144.00M  used = 4566.81M  free = 1577.19M  (encrypted)
+ %CPU    RSS COMM
+ 65.0  25648 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds
+ 54.0   4448 /System/Library/PrivateFrameworks/CoreDuetContext.framework/Resources/contextstored
+ 28.8   9264 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+ 23.8 125456 postgres: checkpointer 
+ 16.9 175072 /Volumes/ssd1tb/dev/orca-workspaces/openbot/meta-ads-p08/target/meta-p08-resume/w4/W4-R2-OpenBot-build-6.bin
+ 15.9  91440 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
+  6.5  45072 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder

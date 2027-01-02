@@ -1,47 +1,94 @@
-# ESC p03 handoff
+# ESC p03 handoff · paused 29 December 2026
 
-No backward compatibility. We will reset the database when needed. User selected implement-astra-reviewed-2-3, resumed on 2026-12-27 through p03 only. Stop at p03 after repository verification and write the handoff. No p04/p05 implementation, further commits, messages, deployment or shared resets. Original [README](../../../README.md), [03A–C](../../../03-full-company-cloning-and-stubs.md), [05 checks](../../../05-integration-and-verification.md), and [Blueprint integration portability](../../../../.archive/blueprint-integration-portability/README.md) govern.
+No backward compatibility. We will reset the database when needed.
 
-**Paused by user on 2026-12-27 at 23:10 CET.** P01 and p02 accepted in phase. P03 has no implementation review, full verification, cost decision or acceptance. No outstanding worker or test run. Resume only on a new instruction. Start with [TASK](TASK.md), [review](REVIEW.md), [notes](agent-review-notes.md) and [findings](agent-review-findings.md).
+**Stopped at the user’s request after the active runs finished.** P01 and p02 are accepted in phase. P03 remains open. Its implementation is local, with no independent implementation verdict. Do not start new work until the user resumes. The previous authorization covers p01 through p03 in order, then a handoff. No p04/p05 implementation, deployment, external messages, shared reset or additional commit or push.
 
-## Handoff branch
+**Final status at 12:31 CET** — 33 of 49 repository gates passed. The two library runs reported [50 distinct failing cases](logs/ESC-P03-I40-stock-failure-ids.txt), with 10 in common. The corrected Linux runner built and listed both reference tests. Measurement and the Astra 6.3 implementation review remain pending. See [the final author record](TASK.md#final-author-a-handoff-after-the-active-runs-ended).
 
-After the stop the user authorized a checkpoint commit and push to `origin/01eval-handoff`. The branch, HEAD, diff and digests below describe the **pre-commit** worktree. The checkpoint commit includes the phase records and the implementation through I19. Temporary drafts, private databases and helper scripts remain local. On a fresh checkout use the checkpoint commit as the starting tree, compare the committed changes against the original review base, and record a new snapshot for subsequent work. The snapshot script includes HEAD, so committing changes its digest even when all source bytes match. Do not reset the branch to reproduce the earlier digest.
+## Resume here
 
-## Coordination
+1. Reconcile [I40](logs/ESC-P03-I40-source.snapshot.txt), [coordination r23](logs/coordination-r23.txt) and the [stop record](TASK.md#stop-after-active-verification). Preserve the whole worktree. Check that the old session has ended before transferring coordination authority. Follow `implement-astra-reviewed-2-3` for context recovery, roles, notices and review. Use the same workers in the same live session. A new root must establish its own workers and record the authority transfer before assigning work.
+2. Run the two pending [03C](../../../03-full-company-cloning-and-stubs.md) reference tests with the preserved optimized runner in a quiet window. The previous complete comparison used an earlier company-agent creation path. Resolve the choice in [company evals](../../../../02-company-evals/README.md) only after valid corrected evidence. Preserve all earlier runs.
+3. Reconcile every outstanding gate and failed case below against its original assertion. Reproduce relevant failures through their actual entry points. Fix affected defects, verify the affected paths and rerun wider checks where warranted. Keep unrelated failures separate and demonstrate why. Keep the approved limits. Recheck coordination before contract changes, review and acceptance.
+4. Freeze the resulting artifact including deliverable documentation. Finish the criterion map, caller impact and evidence in [TASK](TASK.md). Validate the evidence manifest using the skill scripts. Request **ESC-P03-B1-R1** on the entire batch from the independent Astra 6.3 reviewer. Recheck grouped corrections and verify the digest after an explicit pass. Only then can p03 be accepted. Stop at p03.
 
-Authoritative /Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/plan/01-eval-sandbox-companies/COORDINATION.md with /root writer, [r16](logs/coordination-r16.txt) checked. ESC-C006 r1 targets the future p04 UI. P03 acknowledges ESC-C001 r2 for current authority, fixed clearance, creator, knowledge and provenance. ESC-C002 r2 requires real same-transaction typed setup with binding identity, roster, omission and attempt controls. ESC-C003 r1 requires actual immutable hosted agent publication with mapped tools, skills, local grants and runtime, including learning in an attempt. ESC-C004 r1 requires inert integration classification and actual local dispatch. ESC-C005 r1 requires reserved Google MCP origins to survive keyless setup while preserving ordinary setup-state constraints. No instruction conflicts or requests yet. Recheck before shared contract changes and each boundary. No future-phase work.
+## What is in the tree
 
-## Ownership and identity
+The p03 changes cover full-company setup cloning, scoped stand-ins, inert connection stubs, fidelity and omission reporting, clone-only setup, frozen snapshots, attempt installation and teardown, concurrency and cost measurements. I39 brought the company-agent creation flows back through their common owner, moved injection to the canonical ingress owner, addressed test cleanup and exact schema and audit assertions, and implemented D14 ordinary export. I40 corrected the required `scheduled_for` input in one test fixture.
 
-Worktree /Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot main. Records /Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/plan/01-eval-sandbox-companies/phases/p03/docs. Phase start, review base and HEAD 10898718dcbe001edb5068faa6d5cd0078f10b57. Preserve every [starting file](logs/ESC-P03-start.snapshot.txt). Accepted [p01 R2](../../p01/docs/REVIEW.md#esc-p01-b1-r2) 0506cc9fef1a646cb377bb5405ed9758f5455baa7813410f1e71eb1b85534f82 and [p02 R3](../../p02/docs/REVIEW.md#esc-p02-b1-r3) 7c71867a33654d7c137eea8d0ec7d7fdb4161f6f2959a8f12d4c1ad6e67a152e. Starting source matched p02 byte-for-byte before edits. Retained local p02 files at /tmp/esc-p02-1227.7JHoCicq/7c71867a33654d7c137eea8d0ec7d7fdb4161f6f2959a8f12d4c1ad6e67a152e. Exact exclusions plan/01-eval-sandbox-companies/phases/p01/docs, plan/01-eval-sandbox-companies/phases/p02/docs, plan/01-eval-sandbox-companies/phases/p03/docs and plan/01-eval-sandbox-companies/COORDINATION.md. Include all deliverable docs. The archived portability dependency was verified before implementation.
+- [I39 focused group](logs/ESC-P03-I39-native-focused.txt) passed 79 of 80. The failing rich export test stopped in fixture setup. [I40 replay](logs/ESC-P03-I40-blueprint-projection-fixture-replay.txt) passed all three, including the rich export and empty preview. The [30 owner cases](logs/ESC-P03-I39-company-agent-owner-replay.txt), [37 reconciliation cases](logs/ESC-P03-I39-reconciliation-replays.txt), [two 2 MiB replays](logs/ESC-P03-I39-stack-only-replays.txt) and [eight source module tests](logs/ESC-P03-I39-source-modules.txt) passed. Selections overlap.
+- Earlier [I38 aggregate](logs/ESC-P03-final-full-check.txt) and [59-failure index](logs/ESC-P03-I38-database-failure-index.txt) are historical. The [I40 aggregate](logs/ESC-P03-I40-full-check.txt) is the latest full run.
 
-- Root /root 01a2b250-eb16-7280-921a-ab9585b3f4ce gpt-6.3-astra/high owns coordination, status and HANDOFF.
-- A /root/author 01a2b25a-89af-7063-9df7-8c7878ad1934 gpt-6.2-sol/xhigh owns decisions, edits, tests and technical TASK sections.
-- B /root/reviewer 01a2b252-5bc6-7563-8dbb-efd4ceb17293 gpt-6.3-astra/high owns REVIEW, agent-review-notes and agent-review-findings. Independent contexts, verified settings, compaction threshold unknown.
-- Exclusive sequential PostgreSQL 18.7 loopback 63996 open_bots_test with pg_stat_statements in /tmp/esc-p02-1227.7JHoCicq. Source its nonsecret build-env only and use db-run from repo root to scope and redact DB credentials with network isolation. One job, incremental and test/dev debug off. No shared resets. Preserve existing caches.
+### Final run before pause
 
-## Exact stopping point
+The [I40 full check](logs/ESC-P03-I40-full-check.txt) finished 29 December at 12:31 CET with [exit 1](logs/ESC-P03-I40-full-check-exit.txt). **33 of 49 gates passed, 16 failed.** The [exact failure IDs](logs/ESC-P03-I40-stock-failure-ids.txt) cover both runs. Treat them as unresolved until verified. No follow-up replays were started after the stop request.
 
-[Stopped I19 snapshot](logs/ESC-P03-I19-stop.snapshot.txt) matches the [AR9 snapshot](logs/ESC-P03-B1-AR9.snapshot.txt) byte for byte. Digest 39dfbfda44a75e1b272da11acf3d576a93cb2a2fe36b4eb1ba922891ad888d21. HEAD and base unchanged, main reported behind origin/main by two commits. Preserve the uncommitted tracked and untracked work. Do not pull or reset it. Root checked coordination r16 and git diff HEAD --check at stop. The original SSD reconnected and the earlier I16 migration checksum matched. The latest checkout supersedes the [old recovery checkpoint](logs/ESC-P03-I16-recovery.md).
+| Check | Result |
+| --- | --- |
+| Regular database group | 6,520 passed, 32 failed, 51 ignored |
+| Stock 2 MiB stack group | 6,524 passed, 28 failed, 51 ignored. Ordinary failures, no stack overflow |
+| Browser | 14/14 fixture producers and 69/69 protocols passed |
+| Budgets | Lease 147/147 and Blueprint hold 9/9 passed |
+| Native reference | Passed at 1,035 writes and 4,564 top-level application statements per install |
+| Build and boundaries | Formatting, offline compilation, Clippy, migration, SQLx metadata, test compilation, transport, egress, workflows and integrations passed |
 
-A is interrupted, B completed AR9. On a new root session verify this session has ended, transfer coordination in the next revision, and use fresh independent roles under the skill. Recheck authority before edits, review and acceptance. No new cross-phase requests. The following decisions passed design review only.
+The two test groups overlap. Investigate invite authority, Gmail, reconciliation bounds, Cloudroom, Doop, MCP, Blueprint, learning and request ceiling failures using the list above. Earlier baselines and replays are in TASK. Do not infer the cause of an I40 failure from an older result.
 
-- AR1 → AR2 resolved F1 in [D2](logs/ESC-P03-B1-D2.txt) on paired p95 under [D1](logs/ESC-P03-B1-D1.txt). AR3 approved [D3](logs/ESC-P03-B1-D3.txt) on final reply authority. F2 covers the mounted API here and future UI via ESC-C006.
-- AR4 → AR5 resolved F3 in [D5](logs/ESC-P03-B1-D5.txt) on qualifying operator declarations. AR6 → AR7 resolved F4/F5 in [D7](logs/ESC-P03-B1-D7.txt) covering empty or new grants and historical policies with local revision counters. AR8 → AR9 resolved F6 in [D9](logs/ESC-P03-B1-D9.txt) supplementing [D8](logs/ESC-P03-B1-D8.txt) on selected historical skill files, pointer changes, detached appends and text-only edits. D8/D9 implementation is still pending.
+The other 14 failures were the local plugin, Doop boundaries, retained workflow evidence, three production image gates, five memory gates, two attribution gates and managed Doop. The [pinned plugin replay](logs/ESC-P03-I40-plugin-pinned-abi-replay.txt) and [standalone Doop checks](logs/ESC-P03-I40-doop-runner-boundaries-standalone.txt) passed separately. The aggregate still recorded the checkout ABI mismatch, process visibility restrictions, inherited 11A evidence mismatch, unavailable Docker, guarded dependency downloads and service environment failures including SQLx macro loading. See the [stop record](TASK.md#stop-after-active-verification) for details. Retain the [Trail check](logs/ESC-P03-I39-trail-check.txt) and [baseline comparison](logs/ESC-P03-I39-trail-check-resume-base.txt) for disposition before a future commit.
 
-## Evidence and outstanding work
+## Artifact and review scope
 
-- [I16](logs/ESC-P03-I16-focused.txt) passed 58 selected cases, two references ignored. The separate [teardown failure](logs/ESC-P03-I16-reference-counters.txt) was corrected by deferring the stub unit FK to commit. [I17 replay](logs/ESC-P03-I17-runtime.txt) passed real teardown. The new synthetic memory and active Google tests failed before dispatch on the preview catalogue and manual-only binding rules. Retain the guards. Their later edits need replay.
-- [Native](logs/ESC-P03-I17-reference-counters-native.txt) and [CI database](logs/ESC-P03-I17-reference-counters-ci-class.txt) rich counter cases passed three installs each, 1,035–1,037 writes and 4,667 top-level statements under test holds. Recalibrate provisional 1,200/5,400 limits on final code, preserve the deterministic CI guard.
-- [Native timing](logs/ESC-P03-I17-reference-timing-native.txt) and [CI database timing](logs/ESC-P03-I17-reference-timing-ci-class.txt) failed warmup and all 32 solo and 32 eight-wide installs **on each** under the 1.25 s production step and 1.5 s hard deadlines. No valid median, p95 or granularity choice. Investigate repeated work using the [profile](logs/ESC-P03-I17-reference-profile-native.txt) and actual entry point. Preserve authority, fidelity, rollback, locking and budgets. Repeat using D2. Record environment and load. A test-only time allowance cannot prove the production path.
-- [Round10 migration](logs/ESC-P03-I18-fresh-migration.txt) passed. I18/I19 contains workflow and registration history, protected sets and selected direct/room setup. [I19 static checks](logs/ESC-P03-I19-static.txt) passed, including transport, egress, integrations/docs and workflow samples. [Eight module cases](logs/ESC-P03-I19-source-modules-retained.txt) passed on a retained runner. [I19 discovery](logs/ESC-P03-I19-discovery.txt) stopped during compilation at the user's request with visibility warnings on Pin and CapturedVersion. No I19 test binary was verified.
+- Worktree `/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot` on `01eval-handoff`. The last authorized push is `5218e65e891b78accbf76a320b0f30a5228b238d`. HEAD and the local origin tracking ref agree. All changes since that checkpoint, including this handoff, remain local.
+- Phase start and review base `10898718dcbe001edb5068faa6d5cd0078f10b57`. Inspect the committed changes since this base **and** the tracked and untracked worktree delta. Distinguish the [starting files](logs/ESC-P03-start.snapshot.txt) and accepted [p01 R2](../../p01/docs/REVIEW.md#esc-p01-b1-r2) `0506cc9fef1a646cb377bb5405ed9758f5455baa7813410f1e71eb1b85534f82` and [p02 R3](../../p02/docs/REVIEW.md#esc-p02-b1-r3) `7c71867a33654d7c137eea8d0ec7d7fdb4161f6f2959a8f12d4c1ad6e67a152e`. A copy of the p02 inputs is in `$T/<p02 digest>`.
+- I40 source digest `50fd412f08854adeaa27bbd32f2cbfec1ddd5e4b4935cb94b4b70080202a019a`. Reproduce from the worktree root with the same four exact exclusions. The digest includes HEAD. Do not compare it across commits without checking file content.
 
-## Resume in this order
+```bash
+P=plan/01-eval-sandbox-companies
+D="$P/phases/p03/docs"
+S="$PWD/.agents/skills/implement-astra-reviewed-2-3"
+T=/tmp/esc-p02-1227.7JHoCicq
+cmp "$P/COORDINATION.md" "$D/logs/coordination-r23.txt"
+PATH="$T:$PATH" bash "$S/scripts/snapshot.sh" "$P/phases/p01/docs" "$P/phases/p02/docs" "$D" "$P/COORDINATION.md" | cmp - "$D/logs/ESC-P03-I40-source.snapshot.txt"
+```
 
-1. Reconcile the snapshot, coordination and the original plan. Use Trail before source reads. Source the private build-env and prepend its directory to PATH for the realpath adapter. Run the skill snapshot with the four exclusions above. Account for the checkpoint commit and any other differences before editing. The local delta and evidence copies in /Users/mac03/openbot-recovery-01a2b250 are partial, never a replacement checkout.
-2. Both databases are **stopped**. T is /tmp/esc-p02-1227.7JHoCicq. Check paths, cluster identity and free ports before starting anything. Native PG18.7 data is at T/data, port 63996, isolated round10 database open_bots_esc_p03_round10. Use the private pg_ctl with -D "$T/data" -l "$T/pg.log" -w start, then T/db-run from the worktree. Only run DB commands via the appropriate guarded wrapper. Never print environment or credentials. Create a fresh isolated fixture on any migration change or lost temporary state. No shared resets.
-3. Rebuild guarded cargo test --locked --offline --lib -- --list on the stopped tree with round10 URLs scoped inside the wrapper. Retain a new discovery log. Adapt T/p03-I19-replay.sh to that log and the resulting binary. Its priority selection lists six cases covering teardown, memory, Google, historical workflow tools, direct/room selection and installed learning. Require discovery and actual outcomes. Keep previous logs. Fix warnings and failures. Recheck mapped negatives, revocation, capacity, concurrency, clone-only edits, publication/rollback and frozen round trips from TASK and 03/05.
-4. Resume historical skill work from the partial T/p03-I20-skill-owner.rs, T/p03-I20-attachment.sql and T/p03-I20-draft. These are **outside the snapshot** and unverified. Compare individually against current owners. Copies and the replay helper are also in /Users/mac03/openbot-recovery-01a2b250/drafts. Do not overwrite the checkout with the draft tree.
-5. For CI database tests use [service preflight](logs/ESC-P03-CI-database-preflight.txt). T/ci-db contains temporary Lima 2.3.2 and a private p03 VM with no host mounts. In that directory set HOME to its home directory, LIMA_HOME to its l directory, XDG_CACHE_HOME to its c directory, prepend its bin to PATH and unset SSH_AUTH_SOCK. Start with limactl start --tty=false p03 and limactl shell p03 -- nerdctl start pg03. Verify the service identity and settings. Return to the repo and use T/ci-db/db-run on loopback 61983. It holds the I17 schema, so prepare a fresh isolated database for the current migration. This uses the CI postgres:18.6-bookworm image on Linux arm64 with a local M4 client and forwarded connection. No hosted CI job ran. Stop both private resources after use.
-6. Run all required focused families and affected controls. Refresh Trail, record check limitations, and run final AGENTS.md gates including scripts/check.sh, formatting, offline compilation, fresh migration, SQLx, browser and database suites. Keep the prior p02 shared_runtime.rs:111 two-thread trace issue separate if reproduced. Freeze the complete R1 artifact and evidence manifest, validate it, obtain independent implementation review and resolve findings before acceptance. Stop at p03 and write the final handoff.
+[Plan](../../../README.md), [03A–C](../../../03-full-company-cloning-and-stubs.md), [05 verification](../../../05-integration-and-verification.md), [archived portability dependency](../../../../.archive/blueprint-integration-portability/README.md) and [authority](../../../COORDINATION.md) govern. Authority is `/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/plan/01-eval-sandbox-companies/COORDINATION.md`, writer this root. R23 has ESC-C001/002 r2, C003/004/005 r1, C006 r1 for future p04, C007 r3 for p03 and future p05, C008 r1 for p03 and future p04/p05. Preserve the [C007 decision](logs/ESC-P03-B1-D13.txt) and [C008 acknowledgement](TASK.md#esc-c008-r1-acknowledgement).
+
+[REVIEW](REVIEW.md), [notes](agent-review-notes.md) and [findings](agent-review-findings.md) contain AR1–AR14. Approved revisions include D2 paired timing, D3 final reply, D5 operators, D7 workflow history, D9 skill history, D11 and D13 admission and settlement, and [D14 ordinary export](logs/ESC-P03-B1-D14.txt). F1–F11 were resolved at design review. R1 still needs to verify the code and execution evidence.
+
+- Root `01a2b250-eb16-7280-921a-ab9585b3f4ce` ran gpt-6.3-astra/high for coordination, resources and handoff.
+- Author `/root/author` `01a2b25a-89af-7063-9df7-8c7878ad1934` ran gpt-6.2-sol/xhigh for decisions, code, tests, corrections and TASK.
+- Reviewer `/root/reviewer` `01a2b252-5bc6-7563-8dbb-efd4ceb17293` ran gpt-6.3-astra/high in an independent context, as requested. Keep Astra 6.3 for review. The host compaction threshold was not confirmed.
+
+## Linux evidence and fixtures
+
+[Original I38 comparison](logs/ESC-P03-I38-linux-comparison-timing.txt) completed 32 solo and 32 eight-wide pairs at 1.163 s and 3.943 s paired p95 after an [incomplete run](logs/ESC-P03-I38-linux-reference-timing.txt). That result points to one company per subject and repeat. [D2](logs/ESC-P03-B1-D2.txt) requires the greater of the two complete paired p95 values, with one company per attempt only at or below two seconds in both modes. Keep the state-writing exceptions and original deadlines. The corrected path still needs its own measurements.
+
+The [I39 optimized build](logs/ESC-P03-I39-linux-release-discovery.txt) finished and listed both ignored tests. **Neither test ran on this binary.** Retained guest path `target/esc-p03-I39-linux-reference-runner`, SHA-256 `77cdcf072ddb673c30e44e9d5ec4be1b9878894ec285a1ed4ba590723656831b`. Extra build swap disabled. Guest database pg03c stopped and guests linux03, p03 and db2 stopped. Only linux03 is needed for the next measurement.
+
+[Linux environment](logs/ESC-P03-I39-linux-environment.txt) is an isolated Ubuntu ARM64 guest on the Mac with four virtual CPUs, 6 GiB RAM and the CI PostgreSQL 18.6 Debian image on guest loopback. [Round14 migration](logs/ESC-P03-I39-round14-linux-migration.txt) is installed on `open_bots_esc_p03_round14`. The migration tunnel is closed. No host mounts or hosted CI job. The [2,874-input comparison](logs/ESC-P03-I40-linux-input-equivalence.txt) confirms I40 differs from I39 only in the corrected native test fixture. Production and cost code match.
+
+On an authorized resume, first check that the private directory still exists. These paths are temporary. If absent, rebuild from the recorded inputs and reproduce the migrated fixture. From the same worktree root with the variables above, bring up only the isolated guest, verify the expected runner and inputs, then use the existing guarded helpers. Do not start a second copy if already running.
+
+```bash
+(
+  set -eu
+  cd "$T/ci-db"
+  export HOME="$PWD/home" LIMA_HOME="$PWD/l" XDG_CACHE_HOME="$PWD/c"
+  export PATH="$PWD/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+  unset SSH_AUTH_SOCK
+  limactl start --tty=false linux03
+  limactl shell linux03 -- sudo -n swapon /home/mac03.guest/p03/swap
+  limactl shell linux03 -- sudo -n nerdctl start pg03c
+)
+runner=target/esc-p03-I39-linux-reference-runner
+"$T/ci-db/linux/guest-shell" sha256sum "$runner" input.sha256
+bash "$T/p03-I39-linux-verify.sh" "$runner" counters
+bash "$T/p03-I39-linux-reference-timing-window.sh" "$runner"
+```
+
+Check for competing work before timing. The window helper refers to the previous native process IDs, so inspect current processes separately. Keep every attempt’s logs. Afterward use the same private Lima environment for `limactl shell linux03 -- sudo -n nerdctl stop pg03c` and `limactl stop linux03`.
+
+Native PostgreSQL 18.7 clusters in `$T/data` (63996, C locale) and `$T/native-unicode/data` (65354, en_US.UTF-8) are stopped. Use the Unicode cluster for the final native gates. [Private pgvector 0.8.7 server](logs/ESC-P03-private-memory-postgres.txt) is in `$T/pg-vector/root/Cellar/postgresql@18/18.7/bin`. See `$T/p03-I40-full-gates-unicode.sh`, the private `build-env` and guarded `db-run` wrappers. Scope and redact credentials. Avoid shared databases. Preserve these stopped fixtures for continuation.
+
+[Earlier checkpoints](HANDOFF-history.md) are historical. See [TASK](TASK.md) for all commands, dispositions and test-to-requirement mappings.

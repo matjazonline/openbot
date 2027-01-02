@@ -109,6 +109,7 @@ fn inline_error_message<T>(
 ) -> AppResult<(Option<&'static str>, Option<String>)> {
     match result {
         Ok(_) => Ok((Some(ok_status), None)),
+        Err(error @ AppError::CloneOnlySetup) => Ok((None, Some(error.to_string()))),
         Err(AppError::BadRequest(msg) | AppError::Conflict(msg) | AppError::Forbidden(msg)) => {
             Ok((None, Some(msg)))
         }

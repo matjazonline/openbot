@@ -31,6 +31,8 @@ const SETTLE_ROUNDS: usize = 2;
 /// On the action path, what follows the hold's end inside the attempt: at most two rounds of
 /// cancel and settle (200 ms), the receipt and the commit.
 const ACTION_TAIL: Duration = Duration::from_millis(450);
+/// Leaves the observed 310ms needed to finish a production renewal within two seconds.
+pub(super) const RENEWAL_SETTLEMENT_TAIL: Duration = Duration::from_millis(190);
 /// A dropped pipeline leaves at most one error per pending `Sync`: a prepare and an execute.
 const SETTLE_ERRORS: usize = 4;
 
@@ -72,7 +74,7 @@ impl HoldLimits {
     /// assert against it (B1-R1-F4).
     #[cfg(test)]
     pub(crate) fn after_end() -> Duration {
-        Duration::from_secs(2) - Duration::from_millis(310) - HOLD_LIMIT
+        RENEWAL_SETTLEMENT_TAIL
     }
 }
 
@@ -115,6 +117,28 @@ impl Hold {
 
     fn remaining(self) -> Duration {
         self.end.saturating_duration_since(Instant::now())
+    }
+
+    pub(super) async fn arm_attempt_on(
+        self,
+        tx: &mut Transaction<'_, Postgres>,
+    ) -> AppResult<bool> {
+        let remaining = self.remaining().as_millis();
+        if remaining == 0 {
+            return Ok(false);
+        }
+        sqlx::query(
+            "SELECT set_config('transaction_timeout',$1,true),
+                    set_config('lock_timeout',$2,true),set_config('statement_timeout',$2,true)",
+        )
+        .bind(format!("{remaining}ms"))
+        .bind(format!(
+            "{}ms",
+            remaining.min(STEP_STATEMENT_TIMEOUT.as_millis())
+        ))
+        .execute(&mut **tx)
+        .await?;
+        Ok(true)
     }
 
     /// Whether `error` is a lock or statement timeout the hold's own end set.
@@ -175,6 +199,17 @@ impl Backend {
             pid,
             transaction_start,
         })
+    }
+
+    pub(super) async fn transaction_finished_on(&self, pool: &PgPool) -> AppResult<bool> {
+        sqlx::query_scalar(
+            "SELECT NOT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid=$1 AND xact_start=$2)",
+        )
+        .bind(self.pid)
+        .bind(self.transaction_start)
+        .fetch_one(pool)
+        .await
+        .map_err(Into::into)
     }
 
     /// After the end, with the work dropped: cancel the statement it may have left running and

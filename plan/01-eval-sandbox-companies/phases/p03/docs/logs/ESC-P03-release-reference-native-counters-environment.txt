@@ -1,0 +1,11 @@
+2026-12-28T16:28:48+0100
+16:28  up 13 days, 18:25, 12 users, load averages: 4.53 5.07 5.64
+vm.swapusage: total = 6144.00M  used = 4566.81M  free = 1577.19M  (encrypted)
+ %CPU    RSS COMM
+ 70.0  25952 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds
+ 54.9   4624 /System/Library/PrivateFrameworks/CoreDuetContext.framework/Resources/contextstored
+ 48.6 177008 /Volumes/ssd1tb/dev/orca-workspaces/openbot/meta-ads-p08/target/meta-p08-resume/w4/W4-R2-OpenBot-build-6.bin
+ 40.0   9248 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+ 24.7  99232 postgres: meta_w4_test open_bots_own_28e25eb6c34c4677bfbd9e7ff719d80d 127.0.0.1(61080) idle
+ 18.9  96080 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
+ 11.2 143200 postgres: checkpointer 

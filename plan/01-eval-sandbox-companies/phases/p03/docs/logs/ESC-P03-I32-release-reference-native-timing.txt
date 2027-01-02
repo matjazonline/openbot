@@ -1,0 +1,121 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing: test
+
+1 test, 0 benchmarks
+
+running 1 test
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing ... discarded warmup: Some(Pair { instantiate: 482.116375ms, teardown: 66.784709ms })
+reference attempt pair failed after 1.271882958s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.289607916s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.290151292s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.294070292s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.2975635s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.30228525s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.305725875s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.305900833s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.287168667s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.301205833s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.305702792s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.306662416s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.317424584s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.323584959s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.324131625s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.32480225s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.282367416s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.30996025s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.309984334s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.310389084s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.311513208s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.311660917s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.313417625s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.314164125s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.287702916s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.288242625s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.289885334s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.2958605s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.301245542s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.302883459s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.303536667s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+reference attempt pair failed after 1.303899583s: Bad request: Cannot install sandbox setup: the setup exceeded the installation hold.
+solo: 32 successful, 0 failed
+solo pair 1: Some(Pair { instantiate: 542.277875ms, teardown: 91.894958ms })
+solo pair 2: Some(Pair { instantiate: 551.135ms, teardown: 92.141125ms })
+solo pair 3: Some(Pair { instantiate: 479.246708ms, teardown: 30.477667ms })
+solo pair 4: Some(Pair { instantiate: 455.722792ms, teardown: 29.924083ms })
+solo pair 5: Some(Pair { instantiate: 470.641541ms, teardown: 29.455875ms })
+solo pair 6: Some(Pair { instantiate: 449.919041ms, teardown: 29.354542ms })
+solo pair 7: Some(Pair { instantiate: 450.206875ms, teardown: 28.754584ms })
+solo pair 8: Some(Pair { instantiate: 450.980666ms, teardown: 29.243458ms })
+solo pair 9: Some(Pair { instantiate: 448.939583ms, teardown: 25.919792ms })
+solo pair 10: Some(Pair { instantiate: 471.432667ms, teardown: 25.264833ms })
+solo pair 11: Some(Pair { instantiate: 457.822542ms, teardown: 25.312666ms })
+solo pair 12: Some(Pair { instantiate: 459.279916ms, teardown: 25.769ms })
+solo pair 13: Some(Pair { instantiate: 451.963375ms, teardown: 26.463625ms })
+solo pair 14: Some(Pair { instantiate: 449.046708ms, teardown: 25.721834ms })
+solo pair 15: Some(Pair { instantiate: 454.9205ms, teardown: 26.957292ms })
+solo pair 16: Some(Pair { instantiate: 470.490792ms, teardown: 26.5425ms })
+solo pair 17: Some(Pair { instantiate: 454.302917ms, teardown: 27.614209ms })
+solo pair 18: Some(Pair { instantiate: 454.297083ms, teardown: 25.809208ms })
+solo pair 19: Some(Pair { instantiate: 481.957625ms, teardown: 24.662708ms })
+solo pair 20: Some(Pair { instantiate: 467.798667ms, teardown: 24.417875ms })
+solo pair 21: Some(Pair { instantiate: 456.464459ms, teardown: 25.6575ms })
+solo pair 22: Some(Pair { instantiate: 484.861458ms, teardown: 27.455833ms })
+solo pair 23: Some(Pair { instantiate: 527.372916ms, teardown: 28.393625ms })
+solo pair 24: Some(Pair { instantiate: 586.667208ms, teardown: 30.80475ms })
+solo pair 25: Some(Pair { instantiate: 637.658708ms, teardown: 31.803083ms })
+solo pair 26: Some(Pair { instantiate: 619.582917ms, teardown: 33.967834ms })
+solo pair 27: Some(Pair { instantiate: 604.99825ms, teardown: 29.897917ms })
+solo pair 28: Some(Pair { instantiate: 561.939292ms, teardown: 29.610083ms })
+solo pair 29: Some(Pair { instantiate: 537.879083ms, teardown: 29.941625ms })
+solo pair 30: Some(Pair { instantiate: 534.058417ms, teardown: 27.872083ms })
+solo pair 31: Some(Pair { instantiate: 531.9075ms, teardown: 28.611ms })
+solo pair 32: Some(Pair { instantiate: 526.442458ms, teardown: 28.116333ms })
+solo nearest-rank distributions: Some(Distribution { instantiate: Percentiles { median: 470.641541ms, p95: 619.582917ms }, teardown: Percentiles { median: 28.116333ms, p95: 91.894958ms }, paired: Percentiles { median: 497.033292ms, p95: 653.550751ms } })
+eight concurrent: 0 successful, 32 failed
+eight concurrent pair 1: None
+eight concurrent pair 2: None
+eight concurrent pair 3: None
+eight concurrent pair 4: None
+eight concurrent pair 5: None
+eight concurrent pair 6: None
+eight concurrent pair 7: None
+eight concurrent pair 8: None
+eight concurrent pair 9: None
+eight concurrent pair 10: None
+eight concurrent pair 11: None
+eight concurrent pair 12: None
+eight concurrent pair 13: None
+eight concurrent pair 14: None
+eight concurrent pair 15: None
+eight concurrent pair 16: None
+eight concurrent pair 17: None
+eight concurrent pair 18: None
+eight concurrent pair 19: None
+eight concurrent pair 20: None
+eight concurrent pair 21: None
+eight concurrent pair 22: None
+eight concurrent pair 23: None
+eight concurrent pair 24: None
+eight concurrent pair 25: None
+eight concurrent pair 26: None
+eight concurrent pair 27: None
+eight concurrent pair 28: None
+eight concurrent pair 29: None
+eight concurrent pair 30: None
+eight concurrent pair 31: None
+eight concurrent pair 32: None
+eight concurrent nearest-rank distributions: None
+paired p95 threshold classification for this environment: None
+
+thread 'adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing' (21112524) panicked at src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:1455:9:
+all measured pairs must complete
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6595 filtered out; finished in 25.53s
+

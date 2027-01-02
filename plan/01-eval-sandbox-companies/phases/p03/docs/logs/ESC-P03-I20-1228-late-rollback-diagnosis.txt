@@ -1,0 +1,2 @@
+2026-12-28 12:31:41.252 CET [50981] ERROR:  fixture expected real staged company resources
+2026-12-28 12:32:23.555 CET [51525] ERROR:  fixture expected real staged company resources

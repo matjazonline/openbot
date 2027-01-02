@@ -1,0 +1,7 @@
+...................Managed package ready: b00f37032997dd6aef1e0e8c047cd7ebc78b898b9725ced4df92d767f9daedc6
+...Managed source ready: c8f1a64c908896bd934caf8e3d885a8d8d2777d306b13abf5b2821cc648c83de
+........................
+----------------------------------------------------------------------
+Ran 46 tests in 7.469s
+
+OK

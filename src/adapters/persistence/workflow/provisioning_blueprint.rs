@@ -113,7 +113,6 @@ pub(in crate::adapters::persistence) async fn provision_setup_responder_on(
     mut binding: DeskBinding,
     active: bool,
     escalation: Option<crate::entities::workflow_escalation::EscalationPolicy>,
-    command_key: &str,
 ) -> AppResult<()> {
     let unit: Uuid =
         sqlx::query_scalar("SELECT department_id FROM channels WHERE company_id=$1 AND id=$2")
@@ -167,6 +166,7 @@ pub(in crate::adapters::persistence) async fn provision_setup_responder_on(
         "reply_mode": responder.reply_mode.as_str(),
         "steps": responder.steps,
     });
+    let command_key = format!("sandbox:{desk}:{}", responder.agent);
     let digest = format!("{:x}", Sha256::digest(command_key.as_bytes()));
     sqlx::query("INSERT INTO workflow_provisioning_commands(company_id,command_key,request_digest,actor_id,result)
                  VALUES ($1,$2,$3,$4,$5)")

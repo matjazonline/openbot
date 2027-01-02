@@ -12,6 +12,9 @@ use uuid::Uuid;
 
 use crate::adapters::harness::rig::{WorkflowAgentRuntime, providers::ProviderRegistry};
 use crate::adapters::persistence::PostgresPersistence;
+use crate::adapters::persistence::blueprint_apply::{
+    PostgresBlueprintApply, sandbox_setup::SandboxSetupOwner,
+};
 use crate::adapters::persistence::workflow::agent_publication::AgentPublicationDirectory;
 use crate::adapters::persistence::workflow::child_publication::ChildPublicationDirectory;
 use crate::adapters::persistence::workflow::http::HttpPublicationSelection;
@@ -410,8 +413,13 @@ impl WorkflowEngine {
             )
             .with_monitoring(setup.monitoring.clone()),
         );
+        let sandbox_setup = SandboxSetupOwner::new(PostgresBlueprintApply::new(
+            persistence.clone(),
+            templates.clone(),
+        ));
         let services = Arc::new(WorkflowServices {
             persistence,
+            sandbox_setup,
             notices,
             templates,
             monitoring: setup.monitoring.clone(),

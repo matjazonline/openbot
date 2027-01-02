@@ -17,7 +17,7 @@ use crate::{
         IdempotencyKey, WorkflowActor,
         sandbox_control::{
             SandboxController, SandboxDecision, SandboxDecisionStore, SandboxInject,
-            SandboxScheduleFire, inject,
+            SandboxScheduleFire,
         },
     },
     domain::workflow::CompanyId,
@@ -111,25 +111,25 @@ async fn accept_message(
     let target =
         AddressTarget::from_parts(command.desk, command.inbox_principal.map(PrincipalId::new))
             .ok_or_else(|| AppError::BadRequest("Choose exactly one sandbox destination".into()))?;
-    let result = inject(
-        &store,
-        threads,
-        SandboxController::Operator(WorkflowActor::authenticated(user.id)?),
-        SandboxInject {
-            company: CompanyId::new(company),
-            target,
-            author: PrincipalId::new(command.author),
-            target_thread_id: command.thread,
-            reply_to,
-            subject: command.subject,
-            body: command.body,
-            content_level: AccessLevel::try_from(command.content_level)
-                .map_err(|error| AppError::BadRequest(error.into()))?,
-            mentions: command.mentions,
-            key: IdempotencyKey::parse(command.command_key)?,
-        },
-    )
-    .await?;
+    let result = threads
+        .inject_sandbox(
+            &store,
+            SandboxController::Operator(WorkflowActor::authenticated(user.id)?),
+            SandboxInject {
+                company: CompanyId::new(company),
+                target,
+                author: PrincipalId::new(command.author),
+                target_thread_id: command.thread,
+                reply_to,
+                subject: command.subject,
+                body: command.body,
+                content_level: AccessLevel::try_from(command.content_level)
+                    .map_err(|error| AppError::BadRequest(error.into()))?,
+                mentions: command.mentions,
+                key: IdempotencyKey::parse(command.command_key)?,
+            },
+        )
+        .await?;
     if !result.accepted {
         return Err(AppError::NotFound(
             "Eligible sandbox destination not found".into(),

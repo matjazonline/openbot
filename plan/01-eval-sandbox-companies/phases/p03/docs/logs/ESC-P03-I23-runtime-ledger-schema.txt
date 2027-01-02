@@ -1,0 +1,14 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+     current_database      | current_setting 
+---------------------------+-----------------
+ open_bots_esc_p03_round11 | 18.7 (Homebrew)
+(1 row)
+
+                                          schema_sha384                                           
+--------------------------------------------------------------------------------------------------
+ e7a54dd3bd5fb3d31f00bc33a484ead8a2161b28722e5a11fc454b0d4b263ba395eb6734a915d58168ffbcaf96043d47
+(1 row)
+
+PREPARE
+PREPARE
+PREPARE

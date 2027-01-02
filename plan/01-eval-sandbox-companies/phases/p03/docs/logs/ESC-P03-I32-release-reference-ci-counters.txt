@@ -1,0 +1,20 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds: test
+
+1 test, 0 benchmarks
+
+running 1 test
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds ... reference attempt pair failed after 1.127949125s: Database error: error returned from database: skill revisions are immutable
+
+thread 'adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds' (21115482) panicked at src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:1362:9:
+assertion failed: Box::pin(sample(&pool, &source, &digest)).await.is_some()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_statement_and_row_bounds
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6595 filtered out; finished in 6.55s
+

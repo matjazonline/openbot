@@ -4,7 +4,7 @@
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-use super::{Bound, Context, unbound};
+use super::{Bound, Context, bindings::resolve_dependent_binding, unbound};
 use crate::adapters::persistence::workflow::schedules::{
     create_on, schedule_on, set_enabled_on, update_on,
 };
@@ -18,21 +18,18 @@ use crate::domain::entities::schedule::{ScheduleTimezone, ScheduleType, Schedule
 pub(super) async fn create(
     tx: &mut Transaction<'_, Postgres>,
     context: &Context<'_>,
-    bound: &Bound,
+    bound: &mut Bound,
     binding: BindingRef,
     schedule: &NewSchedule,
 ) -> AppResult<()> {
-    let (binding, desk) = match binding {
-        BindingRef::Existing(id) => {
-            let live = context
-                .inputs
-                .bindings
-                .iter()
-                .find(|candidate| candidate.id == id)
-                .ok_or_else(unbound)?;
-            (id, live.desk)
-        }
-        BindingRef::New(index) => *bound.bindings.get(index as usize).ok_or_else(unbound)?,
+    let Some((binding, desk)) = resolve_dependent_binding(
+        context,
+        bound,
+        binding,
+        super::sandbox_setup::document::UNAVAILABLE_SCHEDULE_BINDING,
+    )?
+    else {
+        return Ok(());
     };
     let write = write(
         &schedule.name,

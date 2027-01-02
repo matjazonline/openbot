@@ -1,0 +1,6 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+     current_database      |    claim_control    
+---------------------------+---------------------
+ open_bots_esc_p03_round14 | {"singleton": true}
+(1 row)
+

@@ -1,0 +1,6 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+CREATE DATABASE
+Applied 20260817000000/migrate init schema (920.688041ms)
+ERROR:  syntax error at or near "\"
+LINE 1: ...e,tginitdeferred FROM pg_trigger WHERE tgname IN (\x27sandbo...
+                                                             ^

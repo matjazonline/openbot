@@ -2,7 +2,7 @@
 
 - Authority `/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/plan/01-eval-sandbox-companies/COORDINATION.md`
 - Writer `/root` session 01a2b250-eb16-7280-921a-ab9585b3f4ce in `/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot`
-- Revision 16
+- Revision 23
 - Writer transfer under the p01 handoff from session 01a2b1b0-7021-7aa0-a70b-0807b2ee14cc, confirmed ended. No change to notices or scope.
 
 ## Plan-wide instructions
@@ -91,3 +91,40 @@ The README and groups 01 through 05 govern sequential delivery. This session is 
 - State active as a handoff for future p04. No additional authorization. Origin [p03 AR3](phases/p03/docs/REVIEW.md#esc-p03-b1-ar3) and [F2](phases/p03/docs/agent-review-findings.md#esc-p03-b1-f2).
 - The browser currently selects sandbox Business decisions only. When implementing p04, distinguish the exact D3 final-reply approval subject from ordinary approvals and unrelated tools. Preserve restricted payload handling and recheck reviewer and operator access. Verify the mounted browser control through release with rejection controls.
 - P03 proves its mounted operator API and retains this distinction in the handoff. No p04 UI work now. Future response pending until p04 starts.
+
+## ESC-C007 / r1
+
+- State active for p03 and future p05 integration following [AR11](phases/p03/docs/REVIEW.md#esc-p03-b1-ar11). Origin [p03 AR10](phases/p03/docs/REVIEW.md#esc-p03-b1-ar10) and [F7](phases/p03/docs/agent-review-findings.md#esc-p03-b1-f7). No additional authorization.
+- P03 must preserve p01 quota accounting, retry identity, atomic publication and p02 production lease service when multiple snapshot attempts compete with ordinary creation. Include all conflicting lock waits when proving renewal safety. A failed attempt must release capacity and leave no partial company.
+- P03 owns the implementation and competing-claimant proof after independent approval of the revised architecture. P05 retains the production lease, capacity and mixed attempt cases in its combined checks. Existing ordinary contracts continue to apply. No acceptance or implementation is implied. P05 response is pending future startup.
+
+## ESC-C007 r1 activation at revision 18
+
+- [D11](phases/p03/docs/logs/ESC-P03-B1-D11.txt) passed AR11, resolving F7–F9 in design. P03 [acknowledges the proof obligations](phases/p03/docs/TASK.md#esc-c007-r1-acknowledgement). The full conflicting interval, receipt order and runtime authority distinction are part of the proof. Implementation and mixed renewal, quota, rollback and retry evidence remain pending. P05 response is due only at its authorized startup.
+
+## ESC-C007 / r2
+
+- State superseded proposal, never active. [P03 D12](phases/p03/docs/logs/ESC-P03-B1-D12.txt) and [mapping](phases/p03/docs/TASK.md) address the observed attempt latency. R1 remains active until approval and activation.
+- Preserve r1 and add a fair local queue. At most two snapshot attempts per shared pool can construct at once. Preserve production renewal and settlement capacity. Eight simultaneous callers still enter the real method. Include the queue in their complete measured latency and enforce the existing admission budget. No connection or source lock while waiting for a local permit. Retain the current quotas, source authority, sealed runtime boundary, receipt and deadlines.
+- P03 owns the proof. P05 retains mixed capacity and lease renewal, ordering, abandonment, rollback and lost acknowledgement checks at its authorized startup. No change to public commands, p04 scope or the downstream isolation rule. No new authorization.
+
+
+## ESC-C007 / r3
+
+- State active after [AR13](phases/p03/docs/REVIEW.md#esc-p03-b1-ar13). [D13](phases/p03/docs/logs/ESC-P03-B1-D13.txt) revises the r2 proposal after [AR12](phases/p03/docs/REVIEW.md#esc-p03-b1-ar12). This is published as r3 to retain the original r2 text. R3 supersedes r1 and retains all its obligations.
+- Proposed for p03 and future p05. Retain the r1 proof obligations. One explicit configured sandbox setup owner issues all service handles for the mounted application and reserves at most two local constructions and their unsettled database sessions. The existing five-second fair admission applies to the whole call. A queued caller holds no database connection or source lock. Dropping an admitted caller keeps its reservation with the owning task through bounded confirmed rollback, discard or ambiguous commit handling. Separate configured pools retain independent local admission and the existing database-wide staging and committed limits. Every confirmation preserves exact current source authorization, the sealed runtime control distinction, the original production hold and lease limits and atomic ready receipts. Eight concurrent benchmark callers enter the real method and their full queue, activation and teardown latency remains measured. P03 owns the proof. P05 retains capacity, fair admission, queued and in-flight abandonment, production renewal, rollback, lost acknowledgement and exact retry cases at its authorized startup. No additional authorization.
+- P03 owns this verification. Future p05 response at its authorized startup. No additional authorization.
+
+## ESC-C007 r3 activation at revision 21
+
+[AR13](phases/p03/docs/REVIEW.md#esc-p03-b1-ar13) passed D13 and C007 r3, resolving the owner and cancellation design findings. [P03 acknowledges](phases/p03/docs/TASK.md#esc-c007-r3-acknowledgement) the admission, settlement and contention proof. Implementation and runtime verification remain pending. No new authorization. P05 acknowledges on future startup.
+
+## ESC-C008 / r1
+
+State active for p03 and future p04 and p05. [D14](phases/p03/docs/logs/ESC-P03-B1-D14.txt) and the [p03 verification mapping](phases/p03/docs/TASK.md) address the ordinary export of stand-ins.
+
+P03 owns the proof of unchanged-clone ordinary Blueprint export and empty authorized production preview. Its authenticated read of a ready P03 interactive sandbox represents each referenced local stand-in as sandbox-person- plus its 32 lowercase local principal UUID digits. This value is an export identity derived only from that exact persisted company-scoped stand-in. An equal ordinary address within the same company causes typed export conflict. Runtime addresses and the normalized frozen setup/snapshot identities keep their existing meaning. For future p04 promotion, resolve each exported alias through the current exact sandbox/source stand-in relationship and live production principal/address before rewriting bounded typed references. Report an unavailable or ambiguous mapping instead of choosing a substitute, then use the existing production preview and explicit authorized apply. Read authority, source drift, clone-only exclusions and fidelity checks stay under 04B. Future p05 retains the original two-company proof and verifies that the export, mapping and promotion preserve exact tenant/seat scope. This notice adds no scope for p04 or p05 implementation now.
+
+## ESC-C008 r1 activation at revision 23
+
+[AR14](phases/p03/docs/REVIEW.md#esc-p03-b1-ar14) passed D14 and the [pinned proposal](phases/p03/docs/logs/coordination-r22.txt). P03 [records its response](phases/p03/docs/TASK.md#esc-c008-r1-acknowledgement) before affected edits. The ordinary export and empty preview proofs remain pending. P04 and p05 acknowledge on authorized startup. No additional authorization.

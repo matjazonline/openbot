@@ -353,6 +353,7 @@ async fn read_on(
         company.as_uuid(),
         unit,
         deployment.catalogue(),
+        crate::adapters::persistence::blueprint::PrincipalProjection::ConfiguredAddresses,
     )
     .await?;
     let blueprint = match export::export(&state) {

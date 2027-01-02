@@ -1,0 +1,192 @@
+v24.21.0 ABI 137
+npm warn deprecated prebuild-install@7.1.3: No longer maintained. Please contact the author of the relevant native addon; alternatives are available.
+
+added 55 packages, and audited 56 packages in 3s
+
+11 packages are looking for funding
+  run `npm fund` for details
+
+2 vulnerabilities (1 low, 1 high)
+
+To address all issues, run:
+  npm audit fix --force
+
+Run `npm audit` for details.
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+
+> bb-plugin-openbot-local@0.2.0 typecheck
+> tsc --noEmit
+
+
+> bb-plugin-openbot-local@0.2.0 test
+> node scripts/build.mjs && node scripts/build.mjs --test && node test/run.mjs
+
+built 1 plugin entry
+built 18 test entries
+✔ bundle transport uses trusted TLS and live identity with exact maximum streaming bytes (170.5675ms)
+✔ bundle transport refuses redirects, revoked authority, corrupt digests and oversized declared bodies (177.952208ms)
+✔ bundle body cancellation closes the active request and joins promptly (35.17325ms)
+✔ real trusted WSS reconnect rewraps immutable outbox and native tracking continues offline without duplicate SDK calls (767.558459ms)
+✔ authorization rejection stops reconnect attempts and never enters the SDK (16.339625ms)
+✔ shutdown during a stalled TLS handshake joins network and dispatcher within the host drain (20.74675ms)
+✔ real WSS rejects stale_identity before journal receipt or SDK entry (47.765167ms)
+✔ real WSS rejects changed_digest before journal receipt or SDK entry (39.627417ms)
+✔ real WSS rejects binary before journal receipt or SDK entry (31.352208ms)
+✔ real WSS rejects unknown_field before journal receipt or SDK entry (30.581958ms)
+✔ public plugin service reload joins SDK work before storage closes and settings changes stop admission (327.305667ms)
+✔ configuration refuses non-origin URL http:// (0.885333ms)
+✔ configuration refuses non-origin URL https:// (0.107708ms)
+✔ configuration refuses non-origin URL https://path (0.083625ms)
+✔ configuration refuses non-origin URL https:// (0.073084ms)
+✔ configuration refuses non-origin URL https:// (0.082542ms)
+✔ configuration canonicalizes HTTPS and refuses arbitrary project paths/duplicates/bounds (1.161292ms)
+✔ user UTF8 prompt bound remains32KiB with fixed native operation header (6.180333ms)
+✔ actual peer command decoder canonicalizes field order and rejects hash/date/field changes (0.6ms)
+✔ chunk transport roundtrips the exact2MiB limit and rejects overflow before send (36.76975ms)
+✔ chunks reject interleaving, invalid UTF8/base64, unsafe integers and time expiry (1.416916ms)
+✔ real SQLite survives receipt/intent reopen and replay keeps immutable payloads (19.325458ms)
+✔ competing stale intent claimants have exactly one durable SDK entry marker (5.507ms)
+✔ missing command under reconcile enters durable recovery without a fresh SDK claim (4.668125ms)
+✔ acknowledgment cannot forget an unknown future or restore an already-pruned cursor (5.245833ms)
+✔ preflight refusal is durable but cannot follow the SDK intent cut (6.181125ms)
+✔ fixed4096 history bound fails controlled admission and never allocates a dangling sequence (4020.694875ms)
+✔ real process interruption at enrollment before-pending recovers the same durable claim (300.373667ms)
+✔ real process interruption at enrollment pending recovers the same durable claim (245.972583ms)
+✔ real process interruption at enrollment server-commit recovers the same durable claim (192.469708ms)
+✔ real process interruption at enrollment receipt recovers the same durable claim (533.929709ms)
+✔ real process interruption at enrollment journal recovers the same durable claim (187.486084ms)
+✔ real process interruption at enrollment paired recovers the same durable claim (201.417167ms)
+✔ real process interruption at enrollment cleaned recovers the same durable claim (266.732375ms)
+✔ changed origin never receives a saved pending credential or pairing claim (5.885625ms)
+✔ complete initial pairing 400 clears rejected input and explicit replacement starts a fresh attempt (7.513833ms)
+✔ complete initial pairing 401 clears rejected input and explicit replacement starts a fresh attempt (9.557875ms)
+✔ complete initial pairing 403 clears rejected input and explicit replacement starts a fresh attempt (7.204292ms)
+✔ complete initial pairing 404 clears rejected input and explicit replacement starts a fresh attempt (8.150083ms)
+✔ transport retains original pending secrets and ignores replacement input until outcome is resolved (7.384333ms)
+✔ incomplete_rejection retains original pending secrets and ignores replacement input until outcome is resolved (6.600416ms)
+✔ actual process interruption during definitive rejection cleaned cannot enroll stale input as a new identity (140.323ms)
+✔ actual process interruption during definitive rejection rejected cannot enroll stale input as a new identity (143.412875ms)
+✔ a complete rejection cannot clear a Pending record or secret input once its journal is initialized (4.368ms)
+✔ real competing connector processes exclude each other and OS releases graceful and killed owners (1036.907916ms)
+✔ native MCP arguments bound hostile objects before cloning or durable intent and preserve valid Unicode (3.569125ms)
+✔ an explicit A descriptor keeps A ownership after B replaces the mapping pointer and cannot borrow a counter (36.236458ms)
+✔ exact acknowledged identity is required before creating an intent and duplicate request mappings refuse (7.62025ms)
+✔ physical SQLite reopen preserves immutable invocation, receipt and original absolute deadline (13.479667ms)
+✔ record and byte bounds refuse before a second admission while saved identity remains recoverable (14.555459ms)
+✔ unresolved effects pin exact source through collection; resolved collection refuses a later old callback (23.537625ms)
+✔ MCP native preflight refuses an older core before any provider mutation; instructions-only still launch (174.5825ms)
+✔ registered MCP proxy lists and describes the exact frozen contract without creating effect intents (115.365958ms)
+✔ TLS proxy journals before POST, retries a lost response with the same owner, rotates credentials and holds through pending approval (16434.229792ms)
+✔ native abort cancels the immutable invocation even when the admission response was lost (35.5385ms)
+✔ only a proven first-attempt admission rejection retires after restart; ambiguous errors retain the intent (579.396875ms)
+✔ a positively received first rejection is durable even if native cancellation races its response cleanup (15.893125ms)
+✔ unknown outcome survives a physical plugin journal restart; status from B resolves A without another admission (20.021666ms)
+✔ MCP HTTPS transport refuses oversized replies, redirects, invalid metadata and an individual request deadline (72.975791ms)
+✔ native immutable cache preserves namespaced YAML, exact assets, modes and tree hashes, and checks server authority on every hit (231.72475ms)
+✔ native cache bytes refuses without reconstructing a mapped bundle (92.622667ms)
+✔ native cache mode refuses without reconstructing a mapped bundle (54.941625ms)
+✔ native cache symlink refuses without reconstructing a mapped bundle (43.06375ms)
+✔ native cache missing refuses without reconstructing a mapped bundle (66.664709ms)
+✔ native cache capacity refuses before writes and the download/materialization slot is bounded (8.534125ms)
+✔ configured spawn holds before positive mapping, durably binds its receipt, then rechecks and supplies full required configuration (85.559417ms)
+✔ configured lost spawn receipt never recovers authority from editable metadata or repeats a spawn (106.853334ms)
+✔ native cache cancellation joins owned writes without publishing a partial bundle (5.689167ms)
+✔ native cache keeps command and session references through acknowledgement and retires only the confirmed unchanged mapping (120.955416ms)
+✔ native cache abort during materialization removes its owned temporary directory before returning (50.770625ms)
+✔ native cache inventory rejects unexpected bytes in another bundle before admitting new materialization (59.561ms)
+✔ native handoff rejects case-colliding directory components before writes and preserves identical repeated parents (51.587708ms)
+✔ MCP contracts retain exact schema bytes and reject substituted binding/source identities before cache writes (43.086458ms)
+✔ create sends explicit full native permissions (47.404208ms)
+✔ send sends explicit full native permissions (18.244375ms)
+✔ create sends explicit auto native permissions (19.215625ms)
+✔ send sends explicit auto native permissions (5.676084ms)
+✔ create sends explicit accept_edits native permissions (7.438417ms)
+✔ send sends explicit accept_edits native permissions (26.007917ms)
+✔ unsupported full access at provider refuses before native intent (17.890583ms)
+✔ unsupported full access at server refuses before native intent (7.881834ms)
+✔ unsupported full access at host refuses before native intent (7.148125ms)
+✔ unsupported full access at manual refuses before native intent (6.184542ms)
+✔ catalog advertises only permission modes allowed by provider and both ceilings (5.058ms)
+✔ permission policy has no implicit default or legacy permission decoder (0.219333ms)
+✔ native idle admission preserves prompt order, queue identity and separate originating turns (86.687042ms)
+✔ native human admission preserves prompt order, queue identity and separate originating turns (19.004666ms)
+✔ native openbot admission preserves prompt order, queue identity and separate originating turns (42.576084ms)
+✔ native queue idle_to_busy race is decided at admission without steering or a second SDK call (10.640541ms)
+✔ native queue busy_to_idle race is decided at admission without steering or a second SDK call (8.252542ms)
+✔ accepted native queue work survives lost SDK response and replay with one mutation and original order (9.2765ms)
+✔ bounded mapping traversal passes a retained oldest page and wraps after reclaiming full history (851.395042ms)
+✔ real WSS mapping traversal preserves the oldest page across timeout/reconnect and visits later mappings (4096) (6262.271458ms)
+✔ real WSS mapping traversal preserves the oldest page across timeout/reconnect and visits later mappings (205) (9521.574875ms)
+✔ same-point journal restore retains mapping while SQL-only history rollback cannot reconstruct it at an equal cursor (12.97575ms)
+✔ terminal receipts remain for90days after ACK and old compacted effects cannot enter the SDK again (6.885667ms)
+✔ uncertainty and pending local references survive compaction and only unchanged confirmed mappings retire (3.870375ms)
+✔ 64MiB outbox pressure coalesces progress and preserves its reserved unacknowledged terminal summary (59.332458ms)
+✔ real WSS retirement requires current nonce and unchanged binding after server confirmation (76.260208ms)
+✔ real WSS mapping retirement rejects a stale connection before deleting local ownership (61.97775ms)
+✔ full mapping history pauses new creates while existing native work completes and ACKs drain (670.573167ms)
+✔ lost read-only deliveries reconcile without poisoning native admission (40.160625ms)
+✔ native startup error before turn acceptance stays uncertain across restart without resubmission (25.844209ms)
+✔ create freezes explicit local checkout/provider/model and duplicate concurrent delivery submits once (23.446583ms)
+✔ lost send response reopens intent and recovers exact turn without sending again (11.313333ms)
+✔ spawn gap recovers positive plugin metadata, while absent threads never recreate (10.64025ms)
+✔ human turn, idle thread and unrelated permission prompts cannot complete or take ownership (11.901875ms)
+✔ persistent missing native thread coalesces evidence and retains effect capacity (25.797625ms)
+✔ resolved matching permission updates running without item event across journal reopen (18.567041ms)
+✔ preflight model refusal is durable before any SDK mutation (6.963167ms)
+✔ preflight provider refusal is durable before any SDK mutation (4.75975ms)
+✔ preflight project refusal is durable before any SDK mutation (4.246083ms)
+✔ preflight expired refusal is durable before any SDK mutation (4.555916ms)
+✔ preflight gate refusal is durable before any SDK mutation (3.914833ms)
+✔ preflight foreign refusal is durable before any SDK mutation (4.544625ms)
+✔ unknown work consumes eight effect slots but explicit mapped-thread stop retains headroom (107.871ms)
+✔ service abort cancels actual SDK wait and retains ambiguous intent without broad stop (60.012958ms)
+✔ matching terminal output stays within UTF8 bound and unknown usage remains null (56.37575ms)
+✔ ambiguous duplicate matching requests cannot attribute a human or second turn (5.828667ms)
+✔ compacted sparse native replay survives restart and uses completed snapshots (8.051ms)
+✔ sparse native replay never invents missing request correlation (4.091917ms)
+✔ sparse native replay never invents missing acceptance correlation (7.037666ms)
+✔ prunable partial or started text cannot become final output without a completed snapshot (4.490166ms)
+✔ startup paired selectedProjects change prevents connector and native admission (29.2565ms)
+✔ startup paired openbotOrigin change prevents connector and native admission (13.110458ms)
+✔ startup paired enrollment change prevents connector and native admission (10.910375ms)
+✔ startup enrolling selectedProjects change prevents connector and native admission (107.94725ms)
+✔ startup enrolling openbotOrigin change prevents connector and native admission (6.910292ms)
+✔ startup enrolling enrollment change prevents connector and native admission (6.112583ms)
+✔ legitimate internal Pending to Paired secret writes do not cancel connector startup (8.240917ms)
+✔ profile ownership excludes competing processes and refuses unsafe directory/symlink (118.064333ms)
+✔ supervisor observes failure, stops siblings and joins real children (51.4185ms)
+✔ shutdown escalates a child which ignores TERM and joins it within the fixed drain (5059.265667ms)
+ℹ tests 133
+ℹ suites 0
+ℹ pass 133
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 18355.294916
+
+> bb-plugin-openbot-local@0.2.0 test:guards
+> node --test compatibility/check-source.test.mjs scripts/install-local.test.mjs
+
+✔ bundled public SDK declarations match the pinned source and all approved patches (5.201958ms)
+✔ multiple source patches validate all inputs before mutation and accept partial preparation (665.160875ms)
+✔ source verification rejects changed tracked GUI source before any build, from any cwd (208.855667ms)
+✔ prepared source accepts only the exact approved patch and rejects tampering (919.658042ms)
+✔ cohesive source patch adds absent inputs and refuses partial or unsafe preparation (1009.138ms)
+✔ pinned compatibility extension retains 75 percent source capacity headroom (0.484792ms)
+✔ options require separate absolute directories and distinct unprivileged ports (3.7845ms)
+✔ preflight reports every missing or mismatched prerequisite together (0.134417ms)
+✔ the plugin directory must be absent or empty because Cloudroom runs it in place (1.232333ms)
+✔ the archive must match its own integrity file and any trusted copy (1.508792ms)
+✔ Cloudroom CLI calls address only the installed profile (0.166042ms)
+✔ readiness follows the wrapper status lines (106.712083ms)
+✔ shell quoting keeps printed commands copyable (0.388167ms)
+✔ the command line refuses bad options before running anything (63.173416ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2866.133916

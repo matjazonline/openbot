@@ -133,44 +133,83 @@ pub(in crate::adapters::persistence) async fn lock_source(
 }
 
 async fn admit_creation(tx: &mut PgConnection, command: &CreateSandbox) -> AppResult<()> {
-    let source = command.source.as_uuid();
+    lock_creation_account(tx, command.creator).await?;
+    lock_source(tx, command.source.as_uuid()).await?;
+    verify_creation_access(tx, command).await?;
+    check_source_capacity(tx, command.source, command.kind, None).await?;
+    lock_creation_capacity(tx).await?;
+    check_deployment_capacity(tx, None).await
+}
+
+pub(in crate::adapters::persistence) async fn lock_creation_account(
+    tx: &mut PgConnection,
+    creator: Uuid,
+) -> AppResult<()> {
     sqlx::query_scalar::<_, Uuid>("SELECT id FROM users WHERE id=$1 FOR SHARE")
-        .bind(command.creator)
-        .fetch_optional(&mut *tx)
+        .bind(creator)
+        .fetch_optional(tx)
         .await?
         .ok_or_else(company_not_found)?;
-    lock_source(tx, source).await?;
+    Ok(())
+}
+
+async fn verify_creation_access(tx: &mut PgConnection, command: &CreateSandbox) -> AppResult<()> {
     let allowed: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM membership_of($1,$2) AS member
             WHERE member.role IN ('owner','admin') AND member.content_access_level >= $3)",
     )
     .bind(command.creator)
-    .bind(source)
+    .bind(command.source.as_uuid())
     .bind(command.ceiling.as_i16())
     .fetch_one(&mut *tx)
     .await?;
     if !allowed {
         return Err(company_not_found());
     }
-    let source_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM sandbox_companies WHERE source_company_id=$1 AND kind=$2",
+    Ok(())
+}
+
+async fn check_source_capacity(
+    tx: &mut PgConnection,
+    source: CompanyId,
+    kind: SandboxKind,
+    candidate: Option<CompanyId>,
+) -> AppResult<()> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sandbox_companies WHERE source_company_id=$1 AND kind=$2
+           AND company_id IS DISTINCT FROM $3",
     )
-    .bind(source)
-    .bind(command.kind.company_kind().as_str())
-    .fetch_one(&mut *tx)
+    .bind(source.as_uuid())
+    .bind(kind.company_kind().as_str())
+    .bind(candidate.map(CompanyId::as_uuid))
+    .fetch_one(tx)
     .await?;
-    if source_count >= command.kind.per_source_limit() {
+    if count >= kind.per_source_limit() {
         return Err(AppError::Conflict(
             "This company has reached its sandbox limit.".into(),
         ));
     }
+    Ok(())
+}
+
+async fn lock_creation_capacity(tx: &mut PgConnection) -> AppResult<()> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('openbot sandbox creation', 0))")
-        .execute(&mut *tx)
+        .execute(tx)
         .await?;
-    let global_count: i64 = sqlx::query_scalar("SELECT count(*) FROM sandbox_companies")
-        .fetch_one(tx)
-        .await?;
-    if global_count >= GLOBAL_SANDBOX_LIMIT {
+    Ok(())
+}
+
+async fn check_deployment_capacity(
+    tx: &mut PgConnection,
+    candidate: Option<CompanyId>,
+) -> AppResult<()> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sandbox_companies WHERE company_id IS DISTINCT FROM $1",
+    )
+    .bind(candidate.map(CompanyId::as_uuid))
+    .fetch_one(tx)
+    .await?;
+    if count >= GLOBAL_SANDBOX_LIMIT {
         return Err(AppError::Conflict(
             "The deployment has reached its sandbox limit.".into(),
         ));
@@ -184,6 +223,13 @@ pub(crate) async fn create_sandbox_on(
 ) -> AppResult<(Company, SandboxCompany)> {
     command.validate()?;
     admit_creation(tx, command).await?;
+    create_admitted_on(tx, command).await
+}
+
+async fn create_admitted_on(
+    tx: &mut Transaction<'_, Postgres>,
+    command: &CreateSandbox,
+) -> AppResult<(Company, SandboxCompany)> {
     let id = Uuid::new_v4();
     let kind = command.kind.company_kind().as_str();
     let slug = format!("{SANDBOX_SLUG_PREFIX}{}", id.simple());
@@ -212,6 +258,7 @@ pub(crate) async fn create_sandbox_on(
 pub struct SandboxBindingSetup<'a, 'db> {
     tx: &'a mut Transaction<'db, Postgres>,
     authority: BindingSetupAuthority,
+    pending_attempt_admission: bool,
 }
 
 pub(in crate::adapters::persistence) struct BindingSetupAuthority {
@@ -285,6 +332,63 @@ impl<'a, 'db> SandboxBindingSetup<'a, 'db> {
         command: &CreateSandbox,
     ) -> AppResult<Self> {
         let (company, _) = create_sandbox_on(tx, command).await?;
+        Self::for_creation(tx, command, company, false).await
+    }
+
+    pub(in crate::adapters::persistence) async fn stage_attempt(
+        tx: &'a mut Transaction<'db, Postgres>,
+        command: &CreateSandbox,
+    ) -> AppResult<Self> {
+        command.validate()?;
+        if command.kind != SandboxKind::Attempt {
+            return Err(company_not_found());
+        }
+        lock_creation_account(tx, command.creator).await?;
+        sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM companies WHERE id=$1 AND kind='production' FOR KEY SHARE",
+        )
+        .bind(command.source.as_uuid())
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(company_not_found)?;
+        verify_creation_access(tx, command).await?;
+        check_source_capacity(tx, command.source, command.kind, None).await?;
+        check_deployment_capacity(tx, None).await?;
+        for (namespace, limit) in [
+            (
+                format!("openbot attempt stage source {}", command.source.as_uuid()),
+                command.kind.per_source_limit(),
+            ),
+            (
+                "openbot attempt stage deployment".to_owned(),
+                GLOBAL_SANDBOX_LIMIT,
+            ),
+        ] {
+            // EXISTS stops on the first successful try, retaining exactly one transaction slot.
+            let acquired: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM generate_series(1::bigint,$1) AS slot
+                   WHERE pg_try_advisory_xact_lock(hashtextextended($2 || ':' || slot::text,0)))",
+            )
+            .bind(limit)
+            .bind(namespace)
+            .fetch_one(&mut **tx)
+            .await?;
+            if !acquired {
+                return Err(AppError::Conflict(
+                    "Sandbox attempt setup is at capacity. Retry the same request.".into(),
+                ));
+            }
+        }
+        let (company, _) = create_admitted_on(tx, command).await?;
+        Self::for_creation(tx, command, company, true).await
+    }
+
+    async fn for_creation(
+        tx: &'a mut Transaction<'db, Postgres>,
+        command: &CreateSandbox,
+        company: Company,
+        pending_attempt_admission: bool,
+    ) -> AppResult<Self> {
         sqlx::query("SELECT id FROM companies WHERE id=$1 FOR NO KEY UPDATE")
             .bind(company.id)
             .execute(&mut **tx)
@@ -298,7 +402,54 @@ impl<'a, 'db> SandboxBindingSetup<'a, 'db> {
         authority
             .verify_on(tx, authority.company, authority.creator)
             .await?;
-        Ok(Self { tx, authority })
+        Ok(Self {
+            tx,
+            authority,
+            pending_attempt_admission,
+        })
+    }
+
+    pub(in crate::adapters::persistence) async fn admit_staged_attempt(
+        &mut self,
+        snapshot: &str,
+        eval_run: Uuid,
+    ) -> AppResult<()> {
+        if !self.pending_attempt_admission {
+            return Err(company_not_found());
+        }
+        lock_creation_capacity(self.tx).await?;
+        lock_attempt_publication_source(self.tx, self.authority.source).await?;
+        self.authority
+            .verify_on(self.tx, self.authority.company, self.authority.creator)
+            .await?;
+        let frozen_scope: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM sandbox_companies AS attempt
+                JOIN sandbox_setup_snapshots AS snapshot ON (snapshot.source_company_id,snapshot.digest)=
+                    (attempt.source_company_id,attempt.setup_snapshot_digest)
+               WHERE attempt.company_id=$1 AND attempt.source_company_id=$2
+                 AND snapshot.digest=$3 AND attempt.locked_by_eval_run_id=$4
+                 AND snapshot.ceiling=attempt.access_level_ceiling)",
+        )
+        .bind(self.authority.company.as_uuid())
+        .bind(self.authority.source.as_uuid())
+        .bind(snapshot)
+        .bind(eval_run)
+        .fetch_one(&mut **self.tx)
+        .await?;
+        if !frozen_scope {
+            return Err(company_not_found());
+        }
+        let candidate = Some(self.authority.company);
+        check_source_capacity(
+            self.tx,
+            self.authority.source,
+            self.authority.kind,
+            candidate,
+        )
+        .await?;
+        check_deployment_capacity(self.tx, candidate).await?;
+        self.pending_attempt_admission = false;
+        Ok(())
     }
 
     pub fn company(&self) -> CompanyId {
@@ -332,6 +483,9 @@ impl<'a, 'db> SandboxBindingSetup<'a, 'db> {
     }
 
     pub async fn publish(self) -> AppResult<()> {
+        if self.pending_attempt_admission {
+            return Err(company_not_found());
+        }
         let company = self.authority.company;
         self.authority
             .verify_on(self.tx, company, self.authority.creator)
@@ -342,6 +496,28 @@ impl<'a, 'db> SandboxBindingSetup<'a, 'db> {
             .await?;
         Ok(())
     }
+}
+
+pub(in crate::adapters::persistence) async fn lock_attempt_publication_source(
+    tx: &mut PgConnection,
+    source: CompanyId,
+) -> AppResult<()> {
+    // The global gate comes first on this path. NOWAIT prevents waiting on a source writer
+    // that holds the row and is trying to acquire the global gate in the ordinary order.
+    sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM companies WHERE id=$1 AND kind='production' FOR NO KEY UPDATE NOWAIT",
+    )
+    .bind(source.as_uuid())
+    .fetch_optional(tx)
+    .await
+    .map_err(|error| match &error {
+        sqlx::Error::Database(db) if db.code().as_deref() == Some("55P03") => AppError::Conflict(
+            "The production company is busy. Retry the same setup request.".into(),
+        ),
+        _ => error.into(),
+    })?
+    .ok_or_else(company_not_found)?;
+    Ok(())
 }
 
 pub(crate) async fn create_standin_on(

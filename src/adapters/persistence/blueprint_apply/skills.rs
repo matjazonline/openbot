@@ -19,17 +19,28 @@ pub(super) async fn create(
 ) -> AppResult<()> {
     let unit = bound.unit(&skill.unit)?;
     let mut write = new_write(skill, context.actor());
-    let created = if let Some(setup) = context.setup {
-        write.files = setup.attachments.get(skill.slug.as_str()).cloned();
-        crate::adapters::persistence::skill::create_setup_skill_on(
+    let id = if let Some(setup) = context.setup {
+        let assets = setup.attachments.get(skill.slug.as_str());
+        write.files = assets.map(|asset| asset.files.clone());
+        let history = assets.map_or(&[][..], |asset| asset.historical.as_slice());
+        let (created, pins) = crate::adapters::persistence::skill::create_setup_skill_on(
             tx,
             setup.authority,
             context.actor(),
             context.company(),
             unit,
             &write,
+            history,
         )
-        .await?
+        .await?;
+        if !pins.is_empty() {
+            bound.setup_skill_history.insert(created.id, pins);
+        }
+        if assets.is_some_and(|asset| asset.has_files()) {
+            super::sandbox_setup::assets::protect(tx, context.company(), "attachment", created.id)
+                .await?;
+        }
+        created.id
     } else {
         crate::adapters::persistence::skill::create_company_skill_on(
             tx,
@@ -39,12 +50,9 @@ pub(super) async fn create(
             &write,
         )
         .await?
+        .id
     };
-    if context.setup.is_some() && write.files.as_ref().is_some_and(|files| !files.is_empty()) {
-        super::sandbox_setup::assets::protect(tx, context.company(), "attachment", created.id)
-            .await?;
-    }
-    bound.skills.insert(skill.slug.to_string(), created.id);
+    bound.skills.insert(skill.slug.to_string(), id);
     Ok(())
 }
 

@@ -18,8 +18,7 @@ pub(crate) async fn assign_department_role_on(
     let acting = root_role_authority_on(tx, company, actor, department, role).await?;
     let placed = write_placement_on(
         tx,
-        company,
-        actor,
+        DepartmentScope { company, actor },
         department,
         principal,
         false,

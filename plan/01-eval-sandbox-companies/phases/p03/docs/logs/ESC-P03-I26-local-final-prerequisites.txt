@@ -1,0 +1,13 @@
+2026-12-28T17:25:20+0100
+/usr/bin/python3
+python3.11: absent from PATH
+python3.12: absent from PATH
+python3.13: absent from PATH
+uv: absent from PATH
+/opt/homebrew/bin/node
+node24: absent from PATH
+/opt/homebrew/bin/npm
+bun: absent from PATH
+docker: absent from PATH
+podman: absent from PATH
+colima: absent from PATH

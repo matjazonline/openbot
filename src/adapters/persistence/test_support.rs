@@ -197,9 +197,8 @@ fn with_database_name(url: &str, name: &str) -> String {
 /// That debris is not inert. These queue claims are unscoped, so leftover rows are exactly the
 /// neighbours that make a claim-and-assert test flaky — the failure this was written alongside.
 ///
-/// `TRUNCATE ... CASCADE` over every table but the migration ledger, rather than a curated list of
-/// `DELETE`s in dependency order: it cannot go stale as tables are added, and it cannot silently
-/// half-clean because someone forgot that `companies.user_id` is `ON DELETE RESTRICT`.
+/// Clear fixture rows with `TRUNCATE ... CASCADE` across public tables. Keep the migration ledger
+/// and the permanent sandbox message claim lock. PostgreSQL follows the foreign keys as tables are added.
 ///
 /// It runs *before* the suite rather than after it, which is deliberate: the wreckage of a failed
 /// run stays on the database for you to inspect until the next run starts.
@@ -211,7 +210,8 @@ async fn purge_fixtures(pool: &PgPool) {
                SELECT string_agg(format('%I', tablename), ', ')
                  INTO tables
                  FROM pg_tables
-                WHERE schemaname = 'public' AND tablename <> '_sqlx_migrations';
+                WHERE schemaname = 'public'
+                  AND tablename NOT IN ('_sqlx_migrations', 'sandbox_message_claim_gate');
                IF tables IS NOT NULL THEN
                    EXECUTE 'TRUNCATE TABLE ' || tables || ' CASCADE';
                END IF;
@@ -1199,9 +1199,39 @@ mod tests {
         .fetch_all(&database.pool)
         .await
         .unwrap();
-        assert!(
-            populated.is_empty(),
-            "the init schema seeds no rows: {populated:?}"
+        assert_eq!(
+            populated,
+            ["sandbox_message_claim_gate"],
+            "fresh init populates only the sandbox message claim gate"
+        );
+        let claim_gate = || async {
+            sqlx::query_scalar::<_, serde_json::Value>(
+                "SELECT to_jsonb(gate) FROM sandbox_message_claim_gate AS gate",
+            )
+            .fetch_all(&database.pool)
+            .await
+            .unwrap()
+        };
+        let singleton = [serde_json::json!({"singleton": true})];
+        assert_eq!(claim_gate().await, singleton);
+
+        sqlx::query(
+            "INSERT INTO users (id,username,email)
+             VALUES (gen_random_uuid(),'purge-witness','purge-witness@example.test')",
+        )
+        .execute(&database.pool)
+        .await
+        .unwrap();
+        purge_fixtures(&database.pool).await;
+        let users: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
+            .fetch_one(&database.pool)
+            .await
+            .unwrap();
+        assert_eq!(users, 0);
+        assert_eq!(
+            claim_gate().await,
+            singleton,
+            "fixture purge keeps the claim lock"
         );
     }
 

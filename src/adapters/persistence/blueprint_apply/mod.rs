@@ -317,13 +317,41 @@ struct Bound {
     units: HashMap<String, DepartmentId>,
     agents: HashMap<String, (AgentId, PrincipalId)>,
     skills: HashMap<String, Uuid>,
+    setup_skill_history: HashMap<Uuid, Vec<super::skill::SetupSkillPin>>,
+
     channels: HashMap<String, Uuid>,
     /// The version each carried procedure step published (B2).
     procedures: HashMap<Uuid, crate::domain::workflow::VersionId>,
-    /// Each `CreateBinding`'s binding and desk, in plan order: `BindingRef::New`.
-    bindings: Vec<(Uuid, Uuid)>,
+    /// Binding outcomes in plan order, including omitted setup bindings.
+    bindings: Vec<BoundBinding>,
+    setup_losses: Vec<crate::application::ports::sandbox_setup::SetupLoss>,
     /// Unbound HTTP connection slots ensured during this apply, by slug.
     http_connections: HashMap<String, Uuid>,
+}
+
+enum BoundBinding {
+    Installed(Uuid, Uuid),
+    Omitted(String),
+}
+
+pub(in crate::adapters::persistence) struct SetupSkillSelections<'a> {
+    scope: crate::application::agent::AgentPublicationScope,
+    pins: Vec<&'a super::skill::SetupSkillPin>,
+}
+
+impl<'a> SetupSkillSelections<'a> {
+    pub(in crate::adapters::persistence) fn for_agent(
+        &self,
+        scope: crate::application::agent::AgentPublicationScope,
+    ) -> AppResult<&[&'a super::skill::SetupSkillPin]> {
+        if self.scope.agent != scope.agent
+            || self.scope.company != scope.company
+            || self.scope.actor.user_id() != scope.actor.user_id()
+        {
+            return Err(unbound());
+        }
+        Ok(&self.pins)
+    }
 }
 
 impl Bound {

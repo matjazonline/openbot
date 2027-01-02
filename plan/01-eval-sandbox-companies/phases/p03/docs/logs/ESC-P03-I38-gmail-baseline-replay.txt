@@ -1,0 +1,10 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::gmail_mcp_reply_g02_rerun_disabled_for_optional_approval: test
+
+1 test, 0 benchmarks
+
+running 1 test
+test adapters::http::routes::ui_integrations::tests::google_tests::gmail_reply_tests::gmail_mcp_reply_g02_rerun_disabled_for_optional_approval ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6517 filtered out; finished in 16.11s
+

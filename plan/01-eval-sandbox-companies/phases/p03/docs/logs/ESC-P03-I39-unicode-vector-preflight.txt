@@ -1,0 +1,34 @@
+waiting for server to start.... done
+server started
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+ current_database |                                                           version                                                           | unicode_casefold 
+------------------+-----------------------------------------------------------------------------------------------------------------------------+------------------
+ open_bots_test   | PostgreSQL 18.7 (Homebrew) on aarch64-apple-darwin27.2.0, compiled by Apple clang version 21.0.0 (clang-2100.4.1.1), 64-bit | t
+(1 row)
+
+    datname     | datlocprovider | datcollate  |  datctype   
+----------------+----------------+-------------+-------------
+ open_bots_test | c              | en_US.UTF-8 | en_US.UTF-8
+ template1      | c              | en_US.UTF-8 | en_US.UTF-8
+(2 rows)
+
+  name  | default_version 
+--------+-----------------
+ vector | 0.8.7
+(1 row)
+
+BEGIN
+CREATE EXTENSION
+ extversion | exact_l2 
+------------+----------
+ 0.8.7      |        5
+(1 row)
+
+ROLLBACK
+ installed_vector_extensions_after_rollback 
+--------------------------------------------
+                                          0
+(1 row)
+
+waiting for server to shut down.... done
+server stopped

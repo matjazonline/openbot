@@ -1,0 +1,25 @@
+2026-12-29T06:13:11+0100
+Darwin 27.2.0 arm64
+hw.ncpu: 10
+hw.memsize: 17179869184
+ 6:13  up 14 days,  8:09, 10 users, load averages: 6.04 4.43 4.53
+Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                                     5274.
+Pages active:                                 342021.
+Pages inactive:                               434125.
+Pages speculative:                             14978.
+Pages throttled:                                   0.
+Pages wired down:                             156612.
+Pages purgeable:                                3589.
+"Translation faults":                    24595010846.
+Pages copy-on-write:                       515452982.
+91.2 161552 platform-d9ca68fdcb532cf4
+65.5 12096 fseventsd
+31.0 15664 mediaanalysisd
+28.7 15568 photoanalysisd
+21.4 29200 mds
+18.3 84768 postgres:
+18.2 17136 photolibraryd
+16.9 7328 itunescloudd
+12.8 6320 com.apple.geod
+10.6 116832 mds_stores

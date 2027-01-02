@@ -1,0 +1,433 @@
+
+==> scripts/tests/sandbox-egress-boundary.sh
+Sandbox egress inventory matched 1 outbound anchors.
+Sandbox egress inventory matched 1 outbound anchors.
+Sandbox egress inventory matched 4 outbound anchors.
+Sandbox egress boundary self-tests passed.
+exit=0
+
+==> scripts/sandbox-egress-boundary-check.sh
+Sandbox egress inventory matched 78 outbound anchors.
+exit=0
+
+==> python3 scripts/tests/workflow-sample-boundary.py
+......
+----------------------------------------------------------------------
+Ran 6 tests in 0.087s
+
+OK
+exit=0
+
+==> python3 scripts/workflow-sample-boundary.py
+workflow sample capability boundary passed
+exit=0
+
+==> python3 scripts/tests/integration-boundary.py
+......................
+----------------------------------------------------------------------
+Ran 22 tests in 0.058s
+
+OK
+exit=0
+
+==> python3 scripts/integration-boundary.py
+integration boundary: production custody, DTO dependencies, nonserializable private results PASS
+exit=0
+
+==> python3 scripts/check-integration-docs.py
+integration docs: 3 link sets, 318 startup reset notices, configuration and CI inventory PASS
+exit=0
+
+==> node --test scripts/tests/sse-navigation.mjs scripts/tests/agent-runtime.mjs scripts/tests/channel-response-authoring.mjs scripts/tests/workflow-runs.mjs scripts/tests/workflow-conversations.mjs scripts/tests/workflow-samples.mjs scripts/tests/run-counts.mjs scripts/tests/building-pathfinding.test.mjs
+✔ library payload carries the agent's own fields and no retired runtime fields (13.731125ms)
+✔ accepted library writes show progress, prevent duplicate submits, and restore on failure (0.87625ms)
+(node:32688) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/assets/building/building-view.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ every_errand_path_between_any_offices_or_lifts_stays_on_hallway_and_door_cells (8.468416ms)
+✔ outside_worker_paths_stay_strictly_on_hallway_cells_and_never_enter_offices (0.540875ms)
+✔ idle_wander_path_exits_office_through_its_door_and_never_crosses_walls (0.374792ms)
+✔ lobby_errand_path_from_lifts_stays_on_hallway_cells (0.295208ms)
+✔ stream_reconnect_backoff_doubles_from_one_second_to_a_thirty_second_cap (0.095625ms)
+✖ response form supports keyboard navigation and submit and shows request progress without dropping form fields (35.40575ms)
+✖ calls-from-agents block offers the desk id read-only, reachable by keyboard, and copyable with or without the clipboard API (7.865708ms)
+✖ channel: snapshot before pane, OOB list, competing reads, reconnect and navigation (31.189875ms)
+✖ channel: pane before first snapshot stays uninitialized and then hydrates (0.592375ms)
+✔ ordinary page links release every stream before navigation (9.334709ms)
+✔ HTMX/prevented clicks, modified clicks, downloads and new tabs keep streams (4.536334ms)
+✔ anchors and non-document protocols keep streams (1.758375ms)
+✔ native filter submissions release all streams on every navigation (9.265541ms)
+✔ cancelled, HTMX, dialog and other-window submissions retain streams (3.608458ms)
+✖ late attribution and reconnect keep both replies, composer and stream owner (41.226375ms)
+✖ a reconnect backlog keeps an explicit 200-message live window and the composer (6.914917ms)
+✖ a late body read cannot remove preserved steps after a cancel or navigation (33.138042ms)
+✖ an actual SSE disconnect reconciles and preserves an unfinished note and disclosure (10.862959ms)
+✖ a waiting parent refreshes a child badge on the child wakeup without reconnecting (3.947083ms)
+✖ board: two window reads completing out of order show the later choice (5.838209ms)
+✖ board: opening a run while a filter read is in flight keeps the chosen filters (3.524625ms)
+✖ list: a wake-up during a filter read reads the new filter instead of undoing it (2.255125ms)
+✖ board: a filter change while a wake-up read is in flight wins (1.573125ms)
+✖ board: a burst of run events reads at most once per two seconds and shows the final state (2.982125ms)
+✖ board: constant change still reads every two seconds and never starves (3.058208ms)
+✖ phone: a stream-driven or polled pane reload leaves the reader on the list; opening a run still moves them (4.513ms)
+✖ board: reads slower than the interval never overlap and keep landing under constant change (2.737166ms)
+✖ board: a run change during a filter read is read again after it, on the new leaf (1.347125ms)
+✖ board: two quick filter changes do not leave the coalescer waiting for ever (1.47325ms)
+✖ sample progress, failed request recovery and late navigation response use the requesting form (30.786708ms)
+✖ actual sample textarea template preserves leading newlines for every raw JSON field (13.881583ms)
+✖ Google MCP example editor submits the sealed scripts and keeps the optional guard editable (4.116792ms)
+ℹ tests 34
+ℹ suites 0
+ℹ pass 12
+ℹ fail 22
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 628.991416
+
+✖ failing tests:
+
+test at scripts/tests/channel-response-authoring.mjs:16:1
+✖ response form supports keyboard navigation and submit and shows request progress without dropping form fields (35.40575ms)
+  browserType.launch: Executable doesn't exist at /Users/mac03/Library/Caches/ms-playwright/chromium_headless_shell-1193/chrome-mac/headless_shell
+  ╔═════════════════════════════════════════════════════════════════════════╗
+  ║ Looks like Playwright Test or Playwright was just installed or updated. ║
+  ║ Please run the following command to download new browsers:              ║
+  ║                                                                         ║
+  ║     npx playwright install                                              ║
+  ║                                                                         ║
+  ║ <3 Playwright Team                                                      ║
+  ╚═════════════════════════════════════════════════════════════════════════╝
+      at TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/channel-response-authoring.mjs:33:34) {
+    name: 'Error'
+  }
+
+test at scripts/tests/channel-response-authoring.mjs:78:1
+✖ calls-from-agents block offers the desk id read-only, reachable by keyboard, and copyable with or without the clipboard API (7.865708ms)
+  browserType.launch: Executable doesn't exist at /Users/mac03/Library/Caches/ms-playwright/chromium_headless_shell-1193/chrome-mac/headless_shell
+  ╔═════════════════════════════════════════════════════════════════════════╗
+  ║ Looks like Playwright Test or Playwright was just installed or updated. ║
+  ║ Please run the following command to download new browsers:              ║
+  ║                                                                         ║
+  ║     npx playwright install                                              ║
+  ║                                                                         ║
+  ║ <3 Playwright Team                                                      ║
+  ╚═════════════════════════════════════════════════════════════════════════╝
+      at TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/channel-response-authoring.mjs:92:34) {
+    name: 'Error'
+  }
+
+test at scripts/tests/run-counts.mjs:103:5
+✖ channel: snapshot before pane, OOB list, competing reads, reconnect and navigation (31.189875ms)
+  browserType.launch: Executable doesn't exist at /Users/mac03/Library/Caches/ms-playwright/chromium_headless_shell-1193/chrome-mac/headless_shell
+  ╔═════════════════════════════════════════════════════════════════════════╗
+  ║ Looks like Playwright Test or Playwright was just installed or updated. ║
+  ║ Please run the following command to download new browsers:              ║
+  ║                                                                         ║
+  ║     npx playwright install                                              ║
+  ║                                                                         ║
+  ║ <3 Playwright Team                                                      ║
+  ╚═════════════════════════════════════════════════════════════════════════╝
+      at TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/run-counts.mjs:23:30)
+      at /Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/run-counts.mjs:22:1 {
+    name: 'Error'
+  }
+
+test at scripts/tests/run-counts.mjs:135:5
+✖ channel: pane before first snapshot stays uninitialized and then hydrates (0.592375ms)
+  browserType.launch: Executable doesn't exist at /Users/mac03/Library/Caches/ms-playwright/chromium_headless_shell-1193/chrome-mac/headless_shell
+  ╔═════════════════════════════════════════════════════════════════════════╗
+  ║ Looks like Playwright Test or Playwright was just installed or updated. ║
+  ║ Please run the following command to download new browsers:              ║
+  ║                                                                         ║
+  ║     npx playwright install                                              ║
+  ║                                                                         ║
+  ║ <3 Playwright Team                                                      ║
+  ╚═════════════════════════════════════════════════════════════════════════╝
+      at TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/run-counts.mjs:23:30)
+      at /Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/run-counts.mjs:22:1 {
+    name: 'Error'
+  }
+
+test at scripts/tests/workflow-conversations.mjs:11:1
+✖ late attribution and reconnect keep both replies, composer and stream owner (41.226375ms)
+  browserType.launch: Executable doesn't exist at /Users/mac03/Library/Caches/ms-playwright/chromium_headless_shell-1193/chrome-mac/headless_shell
+  ╔═════════════════════════════════════════════════════════════════════════╗
+  ║ Looks like Playwright Test or Playwright was just installed or updated. ║
+  ║ Please run the following command to download new browsers:              ║
+  ║                                                                         ║
+  ║     npx playwright install                                              ║
+  ║                                                                         ║
+  ║ <3 Playwright Team                                                      ║
+  ╚═════════════════════════════════════════════════════════════════════════╝
+      at TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-conversations.mjs:40:34) {
+    name: 'Error'
+  }
+
+test at scripts/tests/workflow-conversations.mjs:69:1
+✖ a reconnect backlog keeps an explicit 200-message live window and the composer (6.914917ms)
+  browserType.launch: Executable doesn't exist at /Users/mac03/Library/Caches/ms-playwright/chromium_headless_shell-1193/chrome-mac/headless_shell
+  ╔═════════════════════════════════════════════════════════════════════════╗
+  ║ Looks like Playwright Test or Playwright was just installed or updated. ║
+  ║ Please run the following command to download new browsers:              ║
+  ║                                                                         ║
+  ║     npx playwright install                                              ║
+  ║                                                                         ║
+  ║ <3 Playwright Team                                                      ║
+  ╚═════════════════════════════════════════════════════════════════════════╝
+      at TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-conversations.mjs:107:34) {
+    name: 'Error'
+  }
+
+test at scripts/tests/workflow-runs.mjs:80:1
+✖ a late body read cannot remove preserved steps after a cancel or navigation (33.138042ms)
+  browserType.launch: Executable doesn't exist at /Users/mac03/Library/Caches/ms-playwright/chromium_headless_shell-1193/chrome-mac/headless_shell
+  ╔═════════════════════════════════════════════════════════════════════════╗
+  ║ Looks like Playwright Test or Playwright was just installed or updated. ║
+  ║ Please run the following command to download new browsers:              ║
+  ║                                                                         ║
+  ║     npx playwright install                                              ║
+  ║                                                                         ║
+  ║ <3 Playwright Team                                                      ║
+  ╚═════════════════════════════════════════════════════════════════════════╝
+      at harness (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:51:34)
+      at async TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:82:19) {
+    name: 'Error'
+  }
+
+test at scripts/tests/workflow-runs.mjs:98:1
+✖ an actual SSE disconnect reconciles and preserves an unfinished note and disclosure (10.862959ms)
+  browserType.launch: Executable doesn't exist at /Users/mac03/Library/Caches/ms-playwright/chromium_headless_shell-1193/chrome-mac/headless_shell
+  ╔═════════════════════════════════════════════════════════════════════════╗
+  ║ Looks like Playwright Test or Playwright was just installed or updated. ║
+  ║ Please run the following command to download new browsers:              ║
+  ║                                                                         ║
+  ║     npx playwright install                                              ║
+  ║                                                                         ║
+  ║ <3 Playwright Team                                                      ║
+  ╚═════════════════════════════════════════════════════════════════════════╝
+      at harness (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:51:34)
+      at async TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:99:15) {
+    name: 'Error'
+  }
+
+test at scripts/tests/workflow-runs.mjs:114:1
+✖ a waiting parent refreshes a child badge on the child wakeup without reconnecting (3.947083ms)
+  browserType.launch: Executable doesn't exist at /Users/mac03/Library/Caches/ms-playwright/chromium_headless_shell-1193/chrome-mac/headless_shell
+  ╔═════════════════════════════════════════════════════════════════════════╗
+  ║ Looks like Playwright Test or Playwright was just installed or updated. ║
+  ║ Please run the following command to download new browsers:              ║
+  ║                                                                         ║
+  ║     npx playwright install                                              ║
+  ║                                                                         ║
+  ║ <3 Playwright Team                                                      ║
+  ╚═════════════════════════════════════════════════════════════════════════╝
+      at harness (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:51:34)
+      at async TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:115:15) {
+    name: 'Error'
+  }
+
+test at scripts/tests/workflow-runs.mjs:232:1
+✖ board: two window reads completing out of order show the later choice (5.838209ms)
+  browserType.launch: Executable doesn't exist at /Users/mac03/Library/Caches/ms-playwright/chromium_headless_shell-1193/chrome-mac/headless_shell
+  ╔═════════════════════════════════════════════════════════════════════════╗
+  ║ Looks like Playwright Test or Playwright was just installed or updated. ║
+  ║ Please run the following command to download new browsers:              ║
+  ║                                                                         ║
+  ║     npx playwright install                                              ║
+  ║                                                                         ║
+  ║ <3 Playwright Team                                                      ║
+  ╚═════════════════════════════════════════════════════════════════════════╝
+      at boardHarness (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:192:34)
+      at async TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:233:15) {
+    name: 'Error'
+  }
+
+test at scripts/tests/workflow-runs.mjs:248:1
+✖ board: opening a run while a filter read is in flight keeps the chosen filters (3.524625ms)
+  browserType.launch: Executable doesn't exist at /Users/mac03/Library/Caches/ms-playwright/chromium_headless_shell-1193/chrome-mac/headless_shell
+  ╔═════════════════════════════════════════════════════════════════════════╗
+  ║ Looks like Playwright Test or Playwright was just installed or updated. ║
+  ║ Please run the following command to download new browsers:              ║
+  ║                                                                         ║
+  ║     npx playwright install                                              ║
+  ║                                                                         ║
+  ║ <3 Playwright Team                                                      ║
+  ╚═════════════════════════════════════════════════════════════════════════╝
+      at boardHarness (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:192:34)
+      at async TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:249:15) {
+    name: 'Error'
+  }
+
+test at scripts/tests/workflow-runs.mjs:292:1
+✖ list: a wake-up during a filter read reads the new filter instead of undoing it (2.255125ms)
+  browserType.launch: Executable doesn't exist at /Users/mac03/Library/Caches/ms-playwright/chromium_headless_shell-1193/chrome-mac/headless_shell
+  ╔═════════════════════════════════════════════════════════════════════════╗
+  ║ Looks like Playwright Test or Playwright was just installed or updated. ║
+  ║ Please run the following command to download new browsers:              ║
+  ║                                                                         ║
+  ║     npx playwright install                                              ║
+  ║                                                                         ║
+  ║ <3 Playwright Team                                                      ║
+  ╚═════════════════════════════════════════════════════════════════════════╝
+      at TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:320:34) {
+    name: 'Error'
+  }
+
+test at scripts/tests/workflow-runs.mjs:349:1
+✖ board: a filter change while a wake-up read is in flight wins (1.573125ms)
+  browserType.launch: Executable doesn't exist at /Users/mac03/Library/Caches/ms-playwright/chromium_headless_shell-1193/chrome-mac/headless_shell
+  ╔═════════════════════════════════════════════════════════════════════════╗
+  ║ Looks like Playwright Test or Playwright was just installed or updated. ║
+  ║ Please run the following command to download new browsers:              ║
+  ║                                                                         ║
+  ║     npx playwright install                                              ║
+  ║                                                                         ║
+  ║ <3 Playwright Team                                                      ║
+  ╚═════════════════════════════════════════════════════════════════════════╝
+      at boardHarness (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:192:34)
+      at async TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:350:15) {
+    name: 'Error'
+  }
+
+test at scripts/tests/workflow-runs.mjs:367:1
+✖ board: a burst of run events reads at most once per two seconds and shows the final state (2.982125ms)
+  browserType.launch: Executable doesn't exist at /Users/mac03/Library/Caches/ms-playwright/chromium_headless_shell-1193/chrome-mac/headless_shell
+  ╔═════════════════════════════════════════════════════════════════════════╗
+  ║ Looks like Playwright Test or Playwright was just installed or updated. ║
+  ║ Please run the following command to download new browsers:              ║
+  ║                                                                         ║
+  ║     npx playwright install                                              ║
+  ║                                                                         ║
+  ║ <3 Playwright Team                                                      ║
+  ╚═════════════════════════════════════════════════════════════════════════╝
+      at boardHarness (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:192:34)
+      at async TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:368:15) {
+    name: 'Error'
+  }
+
+test at scripts/tests/workflow-runs.mjs:387:1
+✖ board: constant change still reads every two seconds and never starves (3.058208ms)
+  browserType.launch: Executable doesn't exist at /Users/mac03/Library/Caches/ms-playwright/chromium_headless_shell-1193/chrome-mac/headless_shell
+  ╔═════════════════════════════════════════════════════════════════════════╗
+  ║ Looks like Playwright Test or Playwright was just installed or updated. ║
+  ║ Please run the following command to download new browsers:              ║
+  ║                                                                         ║
+  ║     npx playwright install                                              ║
+  ║                                                                         ║
+  ║ <3 Playwright Team                                                      ║
+  ╚═════════════════════════════════════════════════════════════════════════╝
+      at boardHarness (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:192:34)
+      at async TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:388:15) {
+    name: 'Error'
+  }
+
+test at scripts/tests/workflow-runs.mjs:418:1
+✖ phone: a stream-driven or polled pane reload leaves the reader on the list; opening a run still moves them (4.513ms)
+  browserType.launch: Executable doesn't exist at /Users/mac03/Library/Caches/ms-playwright/chromium_headless_shell-1193/chrome-mac/headless_shell
+  ╔═════════════════════════════════════════════════════════════════════════╗
+  ║ Looks like Playwright Test or Playwright was just installed or updated. ║
+  ║ Please run the following command to download new browsers:              ║
+  ║                                                                         ║
+  ║     npx playwright install                                              ║
+  ║                                                                         ║
+  ║ <3 Playwright Team                                                      ║
+  ╚═════════════════════════════════════════════════════════════════════════╝
+      at TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:458:34) {
+    name: 'Error'
+  }
+
+test at scripts/tests/workflow-runs.mjs:484:1
+✖ board: reads slower than the interval never overlap and keep landing under constant change (2.737166ms)
+  browserType.launch: Executable doesn't exist at /Users/mac03/Library/Caches/ms-playwright/chromium_headless_shell-1193/chrome-mac/headless_shell
+  ╔═════════════════════════════════════════════════════════════════════════╗
+  ║ Looks like Playwright Test or Playwright was just installed or updated. ║
+  ║ Please run the following command to download new browsers:              ║
+  ║                                                                         ║
+  ║     npx playwright install                                              ║
+  ║                                                                         ║
+  ║ <3 Playwright Team                                                      ║
+  ╚═════════════════════════════════════════════════════════════════════════╝
+      at boardHarness (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:192:34)
+      at async TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:485:15) {
+    name: 'Error'
+  }
+
+test at scripts/tests/workflow-runs.mjs:507:1
+✖ board: a run change during a filter read is read again after it, on the new leaf (1.347125ms)
+  browserType.launch: Executable doesn't exist at /Users/mac03/Library/Caches/ms-playwright/chromium_headless_shell-1193/chrome-mac/headless_shell
+  ╔═════════════════════════════════════════════════════════════════════════╗
+  ║ Looks like Playwright Test or Playwright was just installed or updated. ║
+  ║ Please run the following command to download new browsers:              ║
+  ║                                                                         ║
+  ║     npx playwright install                                              ║
+  ║                                                                         ║
+  ║ <3 Playwright Team                                                      ║
+  ╚═════════════════════════════════════════════════════════════════════════╝
+      at boardHarness (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:192:34)
+      at async TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:508:15) {
+    name: 'Error'
+  }
+
+test at scripts/tests/workflow-runs.mjs:528:1
+✖ board: two quick filter changes do not leave the coalescer waiting for ever (1.47325ms)
+  browserType.launch: Executable doesn't exist at /Users/mac03/Library/Caches/ms-playwright/chromium_headless_shell-1193/chrome-mac/headless_shell
+  ╔═════════════════════════════════════════════════════════════════════════╗
+  ║ Looks like Playwright Test or Playwright was just installed or updated. ║
+  ║ Please run the following command to download new browsers:              ║
+  ║                                                                         ║
+  ║     npx playwright install                                              ║
+  ║                                                                         ║
+  ║ <3 Playwright Team                                                      ║
+  ╚═════════════════════════════════════════════════════════════════════════╝
+      at boardHarness (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:192:34)
+      at async TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-runs.mjs:529:15) {
+    name: 'Error'
+  }
+
+test at scripts/tests/workflow-samples.mjs:9:1
+✖ sample progress, failed request recovery and late navigation response use the requesting form (30.786708ms)
+  browserType.launch: Executable doesn't exist at /Users/mac03/Library/Caches/ms-playwright/chromium_headless_shell-1193/chrome-mac/headless_shell
+  ╔═════════════════════════════════════════════════════════════════════════╗
+  ║ Looks like Playwright Test or Playwright was just installed or updated. ║
+  ║ Please run the following command to download new browsers:              ║
+  ║                                                                         ║
+  ║     npx playwright install                                              ║
+  ║                                                                         ║
+  ║ <3 Playwright Team                                                      ║
+  ╚═════════════════════════════════════════════════════════════════════════╝
+      at TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-samples.mjs:22:32) {
+    name: 'Error'
+  }
+
+test at scripts/tests/workflow-samples.mjs:44:1
+✖ actual sample textarea template preserves leading newlines for every raw JSON field (13.881583ms)
+  browserType.launch: Executable doesn't exist at /Users/mac03/Library/Caches/ms-playwright/chromium_headless_shell-1193/chrome-mac/headless_shell
+  ╔═════════════════════════════════════════════════════════════════════════╗
+  ║ Looks like Playwright Test or Playwright was just installed or updated. ║
+  ║ Please run the following command to download new browsers:              ║
+  ║                                                                         ║
+  ║     npx playwright install                                              ║
+  ║                                                                         ║
+  ║ <3 Playwright Team                                                      ║
+  ╚═════════════════════════════════════════════════════════════════════════╝
+      at TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-samples.mjs:48:34) {
+    name: 'Error'
+  }
+
+test at scripts/tests/workflow-samples.mjs:61:1
+✖ Google MCP example editor submits the sealed scripts and keeps the optional guard editable (4.116792ms)
+  browserType.launch: Executable doesn't exist at /Users/mac03/Library/Caches/ms-playwright/chromium_headless_shell-1193/chrome-mac/headless_shell
+  ╔═════════════════════════════════════════════════════════════════════════╗
+  ║ Looks like Playwright Test or Playwright was just installed or updated. ║
+  ║ Please run the following command to download new browsers:              ║
+  ║                                                                         ║
+  ║     npx playwright install                                              ║
+  ║                                                                         ║
+  ║ <3 Playwright Team                                                      ║
+  ╚═════════════════════════════════════════════════════════════════════════╝
+      at TestContext.<anonymous> (/Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/scripts/tests/workflow-samples.mjs:66:36) {
+    name: 'Error'
+  }
+exit=1

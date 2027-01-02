@@ -1,0 +1,7 @@
+2026-12-28T21:51:49+0100
+Previous guarded build session 56815 ended with wrapper exit 2.
+Inner Cargo discovery exit 101; the wrapper could not open the relative discovery log after interruption.
+Current workspace and r18 verified before restarting. No previous runtime result.
+5218e65e891b78accbf76a320b0f30a5228b238d
+base:   5218e65e891b78accbf76a320b0f30a5228b238d
+digest: 86d2437612ab5e3e73ca70c01ee49b9ba1aa8f09c57923daf71c925519ac63e8

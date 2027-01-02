@@ -1,0 +1,11 @@
+2026-12-28T22:39:44+0100
+22:39  up 14 days, 36 mins, 10 users, load averages: 4.72 5.31 5.52
+vm.swapusage: total = 5120.00M  used = 3487.00M  free = 1633.00M  (encrypted)
+ %CPU    RSS COMM
+114.4 205712 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 43.2   7504 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd
+ 29.7 806752 /Users/mac03/.rustup/toolchains/stable-aarch64-apple-darwin/bin/rustc
+ 17.3  48352 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 16.8  92576 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.109/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)
+ 13.8   1504 /usr/libexec/sysmond
+  7.6 373168 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.109/Helpers/Google Chrome Helper (Aperitif Renderer).app/Contents/MacOS/Google Chrome Helper (Aperitif Renderer)

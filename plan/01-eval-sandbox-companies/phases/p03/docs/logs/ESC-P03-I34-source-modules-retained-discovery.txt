@@ -1,0 +1,11 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+cfg_attr_paths_and_literal_includes_are_connected: test
+comments_and_strings_do_not_declare_modules: test
+conditional_inline_paths_keep_the_ordinary_directory_reachable: test
+every_rust_source_is_connected_to_a_cargo_target: test
+included_files_resolve_nested_modules_and_includes_like_rustc: test
+inline_path_and_conditional_modules_are_connected: test
+removed_module_and_removed_ancestor_leave_detectable_orphans: test
+unresolved_forms_and_recursive_includes_fail_explicitly: test
+
+8 tests, 0 benchmarks

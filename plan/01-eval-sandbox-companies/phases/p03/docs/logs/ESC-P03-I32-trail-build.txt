@@ -1,0 +1,5 @@
+⬆ trail 0.29.0 → 0.32.0 available: run `trail upgrade` (restart your agent after).
+✓ wiring: 50798 nodes (32823 function, 5127 struct, 3156 module, 3038 file, 2414 constant, 2090 method, 1249 enum, 332 type, 294 class, 275 interface), 81627 edges, 3038 cards [javascript, python, rust, typescript]
+  parsed: 9 of 3038 files (3029 replayed from cache)
+  → /Volumes/ssd1tb/dev/orca-workspaces/openbot/openbot/.trail/cache
+  .trail/cache/ is git-ignored (added automatically), a local cache; teammates run `trail build` to get their own.

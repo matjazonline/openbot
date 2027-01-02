@@ -1,0 +1,36 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_low_clearance_manager_and_reviewer_only_member_cannot_apply_high_item: test
+adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_lowered_reviewed_edit_keeps_access_scoped_provenance_after_retention: test
+adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_manual_and_reviewed_fold_race_forks_a_shared_target_once: test
+adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_only_registered_pass_can_claim_the_department_queue: test
+adapters::persistence::workflow::tests::message_tests::run_diagnostics_tests::run_diagnostics_tool_reads_only_conversations_its_person_may_open: test
+
+5 tests, 0 benchmarks
+
+running 5 tests
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_low_clearance_manager_and_reviewer_only_member_cannot_apply_high_item ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_lowered_reviewed_edit_keeps_access_scoped_provenance_after_retention ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_manual_and_reviewed_fold_race_forks_a_shared_target_once ... ok
+test adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_only_registered_pass_can_claim_the_department_queue ... FAILED
+test adapters::persistence::workflow::tests::message_tests::run_diagnostics_tests::run_diagnostics_tool_reads_only_conversations_its_person_may_open ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_only_registered_pass_can_claim_the_department_queue stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_only_registered_pass_can_claim_the_department_queue' (21993688) panicked at src/adapters/persistence/workflow/learning_fold_tests.rs:830:37:
+timed out waiting for run 3a6b9563-9365-450a-9a3c-19366265b3cd to reach ["waiting"]; current state = running
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::workflow::tests::message_tests::run_diagnostics_tests::run_diagnostics_tool_reads_only_conversations_its_person_may_open stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::run_diagnostics_tests::run_diagnostics_tool_reads_only_conversations_its_person_may_open' (21994955) panicked at src/adapters/persistence/workflow/run_diagnostics_tests.rs:1320:10:
+called `Result::unwrap()` on an `Err` value: Database(PgDatabaseError { severity: Error, code: "23514", message: "workflow execution seat and control owner are immutable", detail: None, hint: None, position: None, where: Some("PL/pgSQL function guard_workflow_execution_seat() line 7 at RAISE"), schema: None, table: None, column: None, data_type: None, constraint: Some("workflow_execution_seat_immutable"), file: Some("pl_exec.c"), line: Some(3939), routine: Some("exec_stmt_raise") })
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::learning_e2e_tests::learning_e2e_only_registered_pass_can_claim_the_department_queue
+    adapters::persistence::workflow::tests::message_tests::run_diagnostics_tests::run_diagnostics_tool_reads_only_conversations_its_person_may_open
+
+test result: FAILED. 3 passed; 2 failed; 0 ignored; 0 measured; 6596 filtered out; finished in 87.81s
+

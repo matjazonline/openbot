@@ -1,0 +1,13 @@
+2026-12-28T14:29:40+0100
+System Chrome executable: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+159.0.8154.113
+System Chrome code signature verified
+/usr/bin/python3
+python3.11: absent from PATH
+python3.12: absent from PATH
+/opt/homebrew/bin/node
+node24: absent from PATH
+docker: absent from PATH
+colima: absent from PATH
+limactl: absent from PATH
+Pinned Chromium 1193 headless executable is available

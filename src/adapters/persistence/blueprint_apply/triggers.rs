@@ -9,7 +9,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-use super::{Bound, Context, unbound};
+use super::{Bound, Context, bindings::resolve_dependent_binding, unbound};
 use crate::adapters::persistence::department::require_active_desk_on;
 use crate::adapters::persistence::workflow;
 use crate::app_error::{AppError, AppResult};
@@ -60,29 +60,6 @@ async fn authorize_desk_trigger(
     Ok(())
 }
 
-fn resolve_binding(
-    context: &Context<'_>,
-    bound: &Bound,
-    binding: BindingRef,
-) -> AppResult<(Uuid, Uuid)> {
-    match binding {
-        BindingRef::Existing(id) => {
-            let live = context
-                .inputs
-                .bindings
-                .iter()
-                .find(|candidate| candidate.id == id)
-                .ok_or_else(unbound)?;
-            Ok((id, live.desk))
-        }
-        BindingRef::New(index) => bound
-            .bindings
-            .get(index as usize)
-            .copied()
-            .ok_or_else(unbound),
-    }
-}
-
 fn generate_endpoint_key() -> AppResult<String> {
     let mut bytes = [0u8; 32];
     SystemRandom::new()
@@ -94,11 +71,19 @@ fn generate_endpoint_key() -> AppResult<String> {
 pub(super) async fn create_webhook(
     tx: &mut Transaction<'_, Postgres>,
     context: &Context<'_>,
-    bound: &Bound,
+    bound: &mut Bound,
     binding: BindingRef,
     webhook: &NewWebhookTrigger,
 ) -> AppResult<()> {
-    let (binding_id, desk_id) = resolve_binding(context, bound, binding)?;
+    let Some((binding_id, desk_id)) = resolve_dependent_binding(
+        context,
+        bound,
+        binding,
+        super::sandbox_setup::document::UNAVAILABLE_WEBHOOK_BINDING,
+    )?
+    else {
+        return Ok(());
+    };
     authorize_desk_trigger(tx, context, desk_id).await?;
     let endpoint_key = generate_endpoint_key()?;
     let filter_rules = serde_json::Value::Array(webhook.filter_rules.clone());
@@ -215,11 +200,19 @@ pub(super) async fn update_webhook(
 pub(super) async fn create_watcher(
     tx: &mut Transaction<'_, Postgres>,
     context: &Context<'_>,
-    bound: &Bound,
+    bound: &mut Bound,
     binding: BindingRef,
     watcher: &NewChangeWatcher,
 ) -> AppResult<()> {
-    let (binding_id, desk_id) = resolve_binding(context, bound, binding)?;
+    let Some((binding_id, desk_id)) = resolve_dependent_binding(
+        context,
+        bound,
+        binding,
+        super::sandbox_setup::document::UNAVAILABLE_WATCHER_BINDING,
+    )?
+    else {
+        return Ok(());
+    };
     authorize_desk_trigger(tx, context, desk_id).await?;
     let status = if watcher.enabled { "active" } else { "paused" };
     sqlx::query(

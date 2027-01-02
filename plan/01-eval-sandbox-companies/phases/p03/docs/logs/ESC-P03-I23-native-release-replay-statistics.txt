@@ -1,0 +1,44 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+ install_receipts 
+------------------
+                5
+(1 row)
+
+                   family                    | calls | server_ms 
+---------------------------------------------+-------+-----------
+ other                                       | 29593 |    1371.2
+ workflow bindings                           |  2259 |      83.0
+ unit roles                                  |  1344 |      42.8
+ setup witness and current source membership |  1255 |      46.3
+ draft rows                                  |  1041 |      24.5
+ per-step and operation settings             |   784 |       2.0
+ active revisions                            |   537 |      35.8
+ other membership checks                     |   447 |      19.1
+ workflow planner or publication managers    |   359 |      12.4
+ pinned skills                               |   288 |       0.3
+(10 rows)
+
+ calls |  ms  |                                                               normalized_statement_head                                                                
+-------+------+--------------------------------------------------------------------------------------------------------------------------------------------------------
+  3038 |  3.3 | SELECT $3 FROM ONLY "public"."agents" x WHERE "company_id" OPERATOR(pg_catalog.=) $1 AND "id" OPERATOR(pg_catalog.=) $2 FOR KEY SHARE OF x
+  1255 | 46.3 | SELECT sandbox.source_company_id,member.role FROM sandbox_companies AS sandbox JOIN LATERAL membership_of($1,$2) AS member ON member.role IN ($3 /*, .
+   967 |  3.3 | agent IS NOT NULL AND EXISTS( SELECT $16 FROM public.agents AS owner JOIN public.principals AS principal ON principal.company_id=owner.company_id AND 
+   912 |  1.1 | SELECT $4 FROM ONLY "public"."agent_revisions" x WHERE "company_id" OPERATOR(pg_catalog.=) $1 AND "agent_id" OPERATOR(pg_catalog.=) $2 AND "id" OPERAT
+   703 |  1.8 | SELECT set_config($3,$1,$4),set_config($5,$2,$6)
+   615 |  0.5 | SELECT $3 FROM ONLY "public"."principals" x WHERE $1 OPERATOR(pg_catalog.=) "company_id" AND $2 OPERATOR(pg_catalog.=) "user_id" FOR KEY SHARE OF x
+   583 |  6.8 | SELECT binding.id, binding.company_id, binding.channel_id, binding.installation_id, binding.transport, binding.namespace, binding.external_endpoint_ke
+   544 | 19.7 | SELECT company_id, workflow_id, id, draft_revision, command_key, actor_id, title, description, source, template_origin, bundle, content_hash, practice
+   528 |  1.4 | SELECT draft_revision FROM agents WHERE company_id=$1 AND id=$2
+   504 |  1.4 | SELECT jsonb_build_object($3,binding.id,$4,binding.alias,$5,public.agent_binding_source(binding)) FROM agent_draft_bindings AS assigned JOIN agent_cap
+   472 | 20.2 | WITH desk(channel_id, department_id) AS ( SELECT * FROM unnest($2::uuid[], $3::uuid[]) ), owner AS ( SELECT desk.channel_id, department.id AS departme
+   416 |  2.0 | SELECT binding.company_id, binding.id, binding.state_revision, configuration.revision AS configuration_revision, binding.active, binding.channel_id, b
+   388 |  1.8 | SELECT principal.id FROM principals AS principal WHERE principal.company_id = $1 AND principal.id = ANY($2) AND principal.kind IN ($3 /*, ... */) ORDE
+   386 |  1.2 | SELECT address.slug::text AS slug, principal.display_label FROM addresses AS address JOIN principals AS principal ON principal.company_id=address.comp
+   384 | 21.3 | UPDATE principals AS principal SET open_to_public = $3, display_label = $4, settings_revision = principal.settings_revision + CASE WHEN agent.slug::te
+   384 |  0.7 | DELETE FROM agent_skills WHERE agent_id = $1
+   384 |  0.7 | SELECT skill_id,assignment_id FROM agent_skills WHERE agent_id=$1
+   382 |  0.4 | SELECT $2 FROM ONLY "public"."companies" x WHERE "id" OPERATOR(pg_catalog.=) $1 FOR KEY SHARE OF x
+   362 |  0.5 | SELECT pg_advisory_xact_lock(hashtextextended($3 || $1::text || $4 || $2::text, $5))
+   360 |  3.9 | SELECT setup.access_level_ceiling::smallint FROM agents AS agent JOIN sandbox_companies AS setup ON setup.company_id=agent.company_id JOIN principals 
+(20 rows)
+

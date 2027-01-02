@@ -126,38 +126,106 @@ pub(super) struct InstallRows {
 }
 
 tokio::task_local! {
-    static INSTALL_ROWS: std::cell::Cell<Option<InstallRows>>;
+    static INSTALL_ROWS: Option<std::sync::Arc<std::sync::OnceLock<InstallRows>>>;
 }
 
 pub(super) async fn measured_rows<T>(install: impl Future<Output = T>) -> (T, InstallRows) {
+    let rows = std::sync::Arc::new(std::sync::OnceLock::new());
     INSTALL_ROWS
-        .scope(std::cell::Cell::new(None), async move {
+        .scope(Some(rows.clone()), async move {
             let result = install.await;
-            let rows = INSTALL_ROWS
-                .with(std::cell::Cell::get)
+            let rows = *rows
+                .get()
                 .expect("real attempt install sampled its write transaction");
             (result, rows)
         })
         .await
 }
 
+pub(super) fn inherit_rows<T>(work: impl Future<Output = T>) -> impl Future<Output = T> {
+    let rows = INSTALL_ROWS.try_with(Clone::clone).ok().flatten();
+    INSTALL_ROWS.scope(rows, work)
+}
+
+async fn read_install_rows(
+    tx: &mut sqlx::PgConnection,
+) -> crate::app_error::AppResult<InstallRows> {
+    let (inserted, updated, deleted) = sqlx::query_as(
+        "SELECT coalesce(sum(n_tup_ins),0)::bigint, coalesce(sum(n_tup_upd),0)::bigint,
+                coalesce(sum(n_tup_del),0)::bigint FROM pg_stat_xact_user_tables",
+    )
+    .fetch_one(tx)
+    .await?;
+    Ok(InstallRows {
+        inserted,
+        updated,
+        deleted,
+    })
+}
+
+pub(super) async fn install_row_baseline(
+    tx: &mut sqlx::PgConnection,
+) -> crate::app_error::AppResult<Option<InstallRows>> {
+    if INSTALL_ROWS.try_with(Option::is_some).unwrap_or_default() {
+        // A pooled backend can still report prior writes before flushing its table statistics.
+        return Ok(Some(read_install_rows(tx).await?));
+    }
+    Ok(None)
+}
+
 pub(super) async fn observe_install_rows(
     tx: &mut sqlx::PgConnection,
+    baseline: Option<InstallRows>,
 ) -> crate::app_error::AppResult<()> {
-    if INSTALL_ROWS.try_with(|_| ()).is_ok() {
-        let (inserted, updated, deleted) = sqlx::query_as(
-            "SELECT coalesce(sum(n_tup_ins),0)::bigint, coalesce(sum(n_tup_upd),0)::bigint,
-                    coalesce(sum(n_tup_del),0)::bigint FROM pg_stat_xact_user_tables",
-        )
-        .fetch_one(tx)
-        .await?;
-        INSTALL_ROWS.with(|rows| {
-            rows.set(Some(InstallRows {
-                inserted,
-                updated,
-                deleted,
-            }))
-        });
+    let Some(baseline) = baseline else {
+        return Ok(());
+    };
+    let end = read_install_rows(tx).await?;
+    let measured = InstallRows {
+        inserted: end.inserted - baseline.inserted,
+        updated: end.updated - baseline.updated,
+        deleted: end.deleted - baseline.deleted,
+    };
+    if measured.inserted < 0 || measured.updated < 0 || measured.deleted < 0 {
+        return Err(crate::app_error::AppError::Internal(
+            "table statistics decreased inside the measured install transaction".into(),
+        ));
     }
+    INSTALL_ROWS.with(|rows| {
+        rows.as_ref()
+            .expect("measured install has a result cell")
+            .set(measured)
+            .expect("each measured install writes one row census")
+    });
     Ok(())
+}
+
+#[tokio::test]
+async fn sandbox_instantiate_cost_row_census_excludes_prior_writes_on_the_same_backend() {
+    use sqlx::Acquire;
+
+    let Some(database) = crate::adapters::persistence::test_support::own_database().await else {
+        return;
+    };
+    let mut connection = database.pool.acquire().await.unwrap();
+    sqlx::raw_sql(
+        "CREATE TEMP TABLE install_census_probe (ordinal integer);
+         INSERT INTO install_census_probe SELECT generate_series(1,692);
+         DELETE FROM install_census_probe;",
+    )
+    .execute(&mut *connection)
+    .await
+    .unwrap();
+    let mut measured = connection.begin().await.unwrap();
+    let ((), rows) = measured_rows(async {
+        let baseline = install_row_baseline(&mut measured).await.unwrap();
+        sqlx::query("INSERT INTO install_census_probe VALUES (1),(2)")
+            .execute(&mut *measured)
+            .await
+            .unwrap();
+        observe_install_rows(&mut measured, baseline).await.unwrap();
+    })
+    .await;
+    assert_eq!((rows.inserted, rows.updated, rows.deleted), (2, 0, 0));
+    measured.rollback().await.unwrap();
 }

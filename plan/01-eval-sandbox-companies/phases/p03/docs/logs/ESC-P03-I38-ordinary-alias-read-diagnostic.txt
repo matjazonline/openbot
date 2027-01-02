@@ -1,0 +1,8 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+BEGIN
+     current_database      | ready_installed_standin_members | rejected_by_ordinary_slug_shape 
+---------------------------+---------------------------------+---------------------------------
+ open_bots_esc_p03_round13 |                               0 |                               0
+(1 row)
+
+ROLLBACK

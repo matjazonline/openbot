@@ -1,0 +1,90 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing: test
+
+1 test, 0 benchmarks
+
+running 1 test
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing ... discarded warmup: Some(Pair { instantiate: 583.035417ms, teardown: 102.232666ms })
+reference attempt pair failed after 5.005383792s: Database timed out: error returned from database: canceling statement due to statement timeout
+solo: 32 successful, 0 failed
+solo pair 1: Some(Pair { instantiate: 583.5225ms, teardown: 112.283792ms })
+solo pair 2: Some(Pair { instantiate: 656.26075ms, teardown: 116.156833ms })
+solo pair 3: Some(Pair { instantiate: 639.322166ms, teardown: 40.485792ms })
+solo pair 4: Some(Pair { instantiate: 640.94425ms, teardown: 40.354084ms })
+solo pair 5: Some(Pair { instantiate: 601.70675ms, teardown: 42.227292ms })
+solo pair 6: Some(Pair { instantiate: 712.352ms, teardown: 42.137417ms })
+solo pair 7: Some(Pair { instantiate: 654.91075ms, teardown: 40.536209ms })
+solo pair 8: Some(Pair { instantiate: 650.534292ms, teardown: 35.180083ms })
+solo pair 9: Some(Pair { instantiate: 611.240542ms, teardown: 39.586833ms })
+solo pair 10: Some(Pair { instantiate: 833.075792ms, teardown: 43.312334ms })
+solo pair 11: Some(Pair { instantiate: 671.77025ms, teardown: 37.583833ms })
+solo pair 12: Some(Pair { instantiate: 630.329834ms, teardown: 34.949125ms })
+solo pair 13: Some(Pair { instantiate: 670.391375ms, teardown: 38.569625ms })
+solo pair 14: Some(Pair { instantiate: 686.573542ms, teardown: 35.083541ms })
+solo pair 15: Some(Pair { instantiate: 666.178292ms, teardown: 40.791ms })
+solo pair 16: Some(Pair { instantiate: 664.629042ms, teardown: 40.00375ms })
+solo pair 17: Some(Pair { instantiate: 697.725875ms, teardown: 40.963083ms })
+solo pair 18: Some(Pair { instantiate: 681.015875ms, teardown: 32.876916ms })
+solo pair 19: Some(Pair { instantiate: 615.133917ms, teardown: 32.640667ms })
+solo pair 20: Some(Pair { instantiate: 553.301333ms, teardown: 30.286708ms })
+solo pair 21: Some(Pair { instantiate: 550.531083ms, teardown: 31.979ms })
+solo pair 22: Some(Pair { instantiate: 555.266708ms, teardown: 30.929083ms })
+solo pair 23: Some(Pair { instantiate: 515.658833ms, teardown: 26.661208ms })
+solo pair 24: Some(Pair { instantiate: 511.53875ms, teardown: 32.866958ms })
+solo pair 25: Some(Pair { instantiate: 692.758625ms, teardown: 43.181625ms })
+solo pair 26: Some(Pair { instantiate: 792.079292ms, teardown: 41.706875ms })
+solo pair 27: Some(Pair { instantiate: 832.105792ms, teardown: 43.556792ms })
+solo pair 28: Some(Pair { instantiate: 953.66ms, teardown: 49.955916ms })
+solo pair 29: Some(Pair { instantiate: 986.682167ms, teardown: 65.723167ms })
+solo pair 30: Some(Pair { instantiate: 868.534167ms, teardown: 74.1055ms })
+solo pair 31: Some(Pair { instantiate: 1.0060305s, teardown: 71.279958ms })
+solo pair 32: Some(Pair { instantiate: 1.042603542s, teardown: 83.633ms })
+solo nearest-rank distributions: Some(Distribution { instantiate: Percentiles { median: 664.629042ms, p95: 1.0060305s }, teardown: Percentiles { median: 40.485792ms, p95: 112.283792ms }, paired: Percentiles { median: 706.969292ms, p95: 1.077310458s } })
+eight concurrent: 31 successful, 1 failed
+eight concurrent pair 1: Some(Pair { instantiate: 5.242600625s, teardown: 50.252708ms })
+eight concurrent pair 2: Some(Pair { instantiate: 2.373024666s, teardown: 53.444666ms })
+eight concurrent pair 3: Some(Pair { instantiate: 3.085717209s, teardown: 142.830875ms })
+eight concurrent pair 4: Some(Pair { instantiate: 3.790127375s, teardown: 47.494375ms })
+eight concurrent pair 5: Some(Pair { instantiate: 4.515707458s, teardown: 136.261958ms })
+eight concurrent pair 6: Some(Pair { instantiate: 852.485333ms, teardown: 156.314ms })
+eight concurrent pair 7: None
+eight concurrent pair 8: Some(Pair { instantiate: 1.64012275s, teardown: 59.921541ms })
+eight concurrent pair 9: Some(Pair { instantiate: 2.2029985s, teardown: 48.403416ms })
+eight concurrent pair 10: Some(Pair { instantiate: 3.58224025s, teardown: 42.041209ms })
+eight concurrent pair 11: Some(Pair { instantiate: 5.234921542s, teardown: 29.773334ms })
+eight concurrent pair 12: Some(Pair { instantiate: 4.21075125s, teardown: 111.952334ms })
+eight concurrent pair 13: Some(Pair { instantiate: 4.76899725s, teardown: 33.489958ms })
+eight concurrent pair 14: Some(Pair { instantiate: 686.200875ms, teardown: 122.884083ms })
+eight concurrent pair 15: Some(Pair { instantiate: 2.879150334s, teardown: 102.397042ms })
+eight concurrent pair 16: Some(Pair { instantiate: 1.52652625s, teardown: 49.887291ms })
+eight concurrent pair 17: Some(Pair { instantiate: 1.496745541s, teardown: 46.8775ms })
+eight concurrent pair 18: Some(Pair { instantiate: 2.166519125s, teardown: 50.864833ms })
+eight concurrent pair 19: Some(Pair { instantiate: 890.556166ms, teardown: 39.807167ms })
+eight concurrent pair 20: Some(Pair { instantiate: 424.887583ms, teardown: 29.784792ms })
+eight concurrent pair 21: Some(Pair { instantiate: 5.173702125s, teardown: 48.17725ms })
+eight concurrent pair 22: Some(Pair { instantiate: 2.97037725s, teardown: 54.490083ms })
+eight concurrent pair 23: Some(Pair { instantiate: 3.711343s, teardown: 52.383625ms })
+eight concurrent pair 24: Some(Pair { instantiate: 4.429142666s, teardown: 52.709584ms })
+eight concurrent pair 25: Some(Pair { instantiate: 668.180667ms, teardown: 48.453292ms })
+eight concurrent pair 26: Some(Pair { instantiate: 1.351682542s, teardown: 49.000583ms })
+eight concurrent pair 27: Some(Pair { instantiate: 3.462759833s, teardown: 50.687416ms })
+eight concurrent pair 28: Some(Pair { instantiate: 2.802088583s, teardown: 48.432917ms })
+eight concurrent pair 29: Some(Pair { instantiate: 5.483325708s, teardown: 45.23025ms })
+eight concurrent pair 30: Some(Pair { instantiate: 2.05821s, teardown: 54.71025ms })
+eight concurrent pair 31: Some(Pair { instantiate: 4.804391708s, teardown: 55.237ms })
+eight concurrent pair 32: Some(Pair { instantiate: 4.113651458s, teardown: 51.777375ms })
+eight concurrent nearest-rank distributions: None
+paired p95 threshold classification for this environment: None
+
+thread 'adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing' (20412960) panicked at src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:982:9:
+all measured pairs must complete
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    adapters::persistence::blueprint_apply::sandbox_setup::tests::reference_cost::sandbox_instantiate_cost_reference_timing
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6582 filtered out; finished in 49.32s
+

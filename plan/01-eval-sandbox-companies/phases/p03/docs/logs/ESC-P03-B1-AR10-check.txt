@@ -1,0 +1,6 @@
+01eval-handoff
+5218e65e891b78accbf76a320b0f30a5228b238d
+Coordination r16 match
+082fe8e149c5486d7d33c8b11aefcee547abe87cbbc7a751fb44047b3ee4bd91  plan/01-eval-sandbox-companies/phases/p03/docs/logs/ESC-P03-B1-D10.txt
+base:   5218e65e891b78accbf76a320b0f30a5228b238d
+digest: e972c436c2d0cc076d6c5099bd66488d04c7081e5e928b517a98823b900e5298

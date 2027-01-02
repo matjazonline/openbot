@@ -168,6 +168,7 @@ impl PostgresPersistence {
 const LOCK_NOT_AVAILABLE: &str = "55P03";
 /// `query_canceled`: a statement reached `statement_timeout`, or was cancelled from outside.
 const QUERY_CANCELED: &str = "57014";
+const TRANSACTION_TIMEOUT: &str = "25P04";
 
 /// Plan08 02B.5: the archived-unit backstop triggers name one of these constraints. Error
 /// mappers that rename a constraint class (such as `23514`) check this first.
@@ -202,7 +203,12 @@ impl From<sqlx::Error> for AppError {
         let gave_up_waiting = value
             .as_database_error()
             .and_then(|error| error.code())
-            .is_some_and(|code| matches!(code.as_ref(), LOCK_NOT_AVAILABLE | QUERY_CANCELED));
+            .is_some_and(|code| {
+                matches!(
+                    code.as_ref(),
+                    LOCK_NOT_AVAILABLE | QUERY_CANCELED | TRANSACTION_TIMEOUT
+                )
+            });
         if gave_up_waiting {
             return AppError::DatabaseTimeout(value.to_string());
         }
@@ -468,16 +474,27 @@ mod tests {
         .fetch_all(&pool)
         .await
         .expect("the function catalog is readable");
-        // Only client ownership guards and run-cancellation hooks; no corpus/provider function.
         assert_eq!(
             functions,
             [
                 "cancel_memory_deliveries_of_run",
                 "guard_memory_namespace_owner",
+                "guard_sandbox_setup_memory_seed",
                 "memory_lock_namespace_owner"
             ],
-            "memory functions are exactly the client's own"
+            "memory functions are limited to client custody and scoped sandbox setup"
         );
+        let setup_seed_guard: Vec<bool> = sqlx::query_scalar(
+            "SELECT tgrelid='public.sandbox_setup_memory_seeds'::regclass
+                 AND tgname='sandbox_setup_memory_seed_guard' AND tgenabled='O'
+                 AND NOT tgisinternal
+             FROM pg_trigger
+             WHERE tgfoid='public.guard_sandbox_setup_memory_seed()'::regprocedure",
+        )
+        .fetch_all(&pool)
+        .await
+        .expect("the trigger catalog is readable");
+        assert_eq!(setup_seed_guard, [true]);
     }
 
     #[tokio::test]

@@ -75,13 +75,7 @@ pub(crate) async fn create_company_agent_on(
 ) -> AppResult<CreatedCompanyAgent> {
     let mut creation = creation;
     // Publication capture dominates this phase; keep it off the constructor's future frame.
-    let principal = Box::pin(insert_company_agent_identity_on(
-        tx,
-        company,
-        actor,
-        &mut creation,
-    ))
-    .await?;
+    let principal = Box::pin(prepare_company_agent_on(tx, company, actor, &mut creation)).await?;
     let CompanyAgentCreation {
         id,
         write,
@@ -180,8 +174,7 @@ pub(in crate::adapters::persistence) async fn create_setup_agent_on<'a>(
         return Err(no_usable_model());
     }
     let id = Uuid::new_v4();
-    insert_agent_on(tx, id, Some(company.as_uuid()), write).await?;
-    let principal = create_agent_principal_on(tx, company.as_uuid(), id, &write.name).await?;
+    let principal = insert_company_agent_identity_on(tx, company, id, write).await?;
     super::department::setup_placement_on(
         tx,
         authority,
@@ -221,7 +214,7 @@ fn holds_an_approved_builtin(write: &AgentWrite) -> bool {
     })
 }
 
-async fn insert_company_agent_identity_on(
+async fn prepare_company_agent_on(
     tx: &mut Transaction<'_, Postgres>,
     company: CompanyId,
     actor: WorkflowActor,
@@ -244,8 +237,7 @@ async fn insert_company_agent_identity_on(
         write,
     )
     .await?;
-    insert_agent_on(tx, id, Some(company.as_uuid()), write).await?;
-    let principal = create_agent_principal_on(tx, company.as_uuid(), id, &write.name).await?;
+    let principal = insert_company_agent_identity_on(tx, company, id, write).await?;
     super::department::prepare_new_agent_placement_on(
         tx,
         crate::application::ports::department::DepartmentScope { company, actor },
@@ -265,6 +257,16 @@ async fn insert_company_agent_identity_on(
     )
     .await?;
     Ok(principal)
+}
+
+async fn insert_company_agent_identity_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    id: Uuid,
+    write: &AgentWrite,
+) -> AppResult<crate::entities::transport::PrincipalId> {
+    insert_agent_on(tx, id, Some(company.as_uuid()), write).await?;
+    create_agent_principal_on(tx, company.as_uuid(), id, &write.name).await
 }
 
 async fn register_agent_address_on(

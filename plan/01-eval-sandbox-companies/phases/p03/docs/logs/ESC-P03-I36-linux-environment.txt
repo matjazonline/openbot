@@ -1,0 +1,31 @@
+Tue Dec 29 00:27:56 CET 2026
+I36 HEAD 5218e65e891b78accbf76a320b0f30a5228b238d, source snapshot 0f524610afceed8d105ba9bc72845b80adcd064147d3a3f2583e664d855b70b0. Dedicated ARM64 Lima VZ guest, 4 vCPUs and 6 GiB, Mac M4, no host mounts. PostgreSQL on Linux guest loopback. Temporary SSH loopback only for SQLx migration. Build in pinned Rust image as guest user, no container network. Registry contains only Cargo.lock crates after checksum verification. Read-only application inputs. Guarded runs directly on guest with private wrapper.
+7c68580ed1a2e0a295dc236f715a5436116dc9ee9c78796f5c8ec809e5a0a32a  linux/input.sha256
+2ab2d17de59f8bd5c5353d48173220d3b75b2cf7d93c4e8cf1f6a0b656d2216c  linux/build.sh
+    2874 linux/input.sha256
+#!/bin/bash
+set -euo pipefail
+export LC_ALL=C
+cd "$HOME/p03"
+runimg="docker.io/library/rust@sha256:6258907abe69656e41cd992e0b705cdcfabcbbe3db374f92ed2d47121282d4a1"
+mkdir -p cargo-home
+test -d registry/index
+test -d work/.sqlx
+cd work
+sha256sum --quiet -c input.sha256
+base="$HOME/p03"
+exec scripts/test-network-isolation.sh sudo -n nerdctl run --net=none --pull=never --rm --name esc-rust --user "$(id -u):$(id -g)" -v "$base/work:/app:ro" -v "$base/target:/app/target" -v "$base/cargo-home:/cargo" -v "$base/registry:/cargo/registry" -w /app -e CARGO_HOME=/cargo -e HOME=/tmp -e CARGO_NET_OFFLINE=true -e SQLX_OFFLINE=true -e CARGO_INCREMENTAL=0 -e CARGO_BUILD_JOBS=1 -e CARGO_PROFILE_RELEASE_DEBUG=0 "$runimg" bash -ec 'rustc -Vv; cargo --version; cargo test --locked --offline --release --lib sandbox_instantiate_cost_reference_ -- --ignored --list'
+
+NAME       STATUS     SSH                VMTYPE    ARCH       CPUS    MEMORY    DISK     DIR
+linux03    Running    127.0.0.1:57961    vz        aarch64    4       6GiB      54GiB    /private/tmp/esc-p02-1227.7JHoCicq/ci-db/l/linux03
+postgres      <none>    sha256:f1ea2a1a4fb7b68d4836be1fdcb8a6466a89b072158bf9d97663600538c294c5    f1ea2a1a4fb7    About a minute ago    linux/arm64    487.6MB    155.3MB
+rust          <none>    sha256:6258907abe69656e41cd992e0b705cdcfabcbbe3db374f92ed2d47121282d4a1    6258907abe69    About a minute ago    linux/arm64    1.547GB    519.1MB
+Linux 6.8.0-155-generic aarch64
+VERSION_ID="24.04"
+ID=ubuntu
+17f2c050491db5ae4c0569a6714b37adf6a2daf590df40140bee0852adcf707e  input.sha256
+1d888740e5813f85acd82c3f55091d65492dd1075d060d15d625ea494248218d  migrations/20260817000000_init_schema.sql
+LISTEN 0      200        127.0.0.1:5432       0.0.0.0:*          
+   Compiling indexmap v2.14.0
+   Compiling idna_adapter v1.2.1
+Temporary SQLx migration forwarding closed before benchmark on Tue Dec 29 00:28:20 CET 2026.

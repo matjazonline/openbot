@@ -1,0 +1,82 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::blueprint_apply::sandbox_setup::tests::responder_tests::sandbox_clone_principals_installs_selected_direct_and_room_responders: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_hosted_agent_calls_the_local_desk_with_exact_seats: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_managed_learning_reviews_an_actual_local_signal: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_every_omission_has_an_explicit_outcome: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_root_setup_replays_and_keeps_source_authority: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_refuses_an_overwide_source_atomically: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_refuses_oversize_skill_assets_before_install: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_principals_inherited_unit_lead_seats_stay_distinct_from_the_operator: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_selected_knowledge_preserves_stored_index_and_freeze_excludes_later_source_write: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_preserves_pending_google_origin_without_google_or_live_selectors: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_final_reply_installed_policy_is_controlled_through_mounted_operator_and_attempt: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_declared_seed_used_by_actual_local_memory_load: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_only_declared_memory_seeds_from_current_operators: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_instantiate_retains_old_projection_after_ordinary_sandbox_edit: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_instantiate_source_owned_replay_has_distinct_physical_company: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_clone_procedures_preserves_workflow_tool_history_and_protects_the_collection: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::execution::sandbox_clone_stubs_installed_integration_http_uses_local_fixture_in_clone_and_attempt: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::google_mcp_oauth::sandbox_clone_stubs_installed_reviewed_google_operation_uses_the_local_dispatcher: test
+
+19 tests, 0 benchmarks
+
+running 19 tests
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::responder_tests::sandbox_clone_principals_installs_selected_direct_and_room_responders ... FAILED
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_hosted_agent_calls_the_local_desk_with_exact_seats ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_managed_learning_reviews_an_actual_local_signal ... FAILED
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_every_omission_has_an_explicit_outcome ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_root_setup_replays_and_keeps_source_authority ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_refuses_an_overwide_source_atomically ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_bounds_refuses_oversize_skill_assets_before_install ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_principals_inherited_unit_lead_seats_stay_distinct_from_the_operator ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_selected_knowledge_preserves_stored_index_and_freeze_excludes_later_source_write ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_preserves_pending_google_origin_without_google_or_live_selectors ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_final_reply_installed_policy_is_controlled_through_mounted_operator_and_attempt ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_declared_seed_used_by_actual_local_memory_load ... FAILED
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_only_declared_memory_seeds_from_current_operators ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_instantiate_retains_old_projection_after_ordinary_sandbox_edit ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_instantiate_source_owned_replay_has_distinct_physical_company ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_clone_procedures_preserves_workflow_tool_history_and_protects_the_collection ... FAILED
+test adapters::persistence::workflow::tests::http_tests::vault_tests::execution::sandbox_clone_stubs_installed_integration_http_uses_local_fixture_in_clone_and_attempt ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::google_mcp_oauth::sandbox_clone_stubs_installed_reviewed_google_operation_uses_the_local_dispatcher ... FAILED
+
+failures:
+
+---- adapters::persistence::blueprint_apply::sandbox_setup::tests::responder_tests::sandbox_clone_principals_installs_selected_direct_and_room_responders stdout ----
+
+thread 'adapters::persistence::blueprint_apply::sandbox_setup::tests::responder_tests::sandbox_clone_principals_installs_selected_direct_and_room_responders' (19645899) panicked at src/adapters/persistence/blueprint_apply/sandbox_setup/responder_tests.rs:125:6:
+called `Result::unwrap()` on an `Err` value: NotFound("Workflow resource")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_managed_learning_reviews_an_actual_local_signal stdout ----
+
+thread 'adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_managed_learning_reviews_an_actual_local_signal' (19646672) panicked at src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:3168:14:
+called `Result::unwrap()` on an `Err` value: NotFound("Eligible local workflow seat not found")
+
+---- adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_declared_seed_used_by_actual_local_memory_load stdout ----
+
+thread 'adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_declared_seed_used_by_actual_local_memory_load' (19647265) panicked at src/adapters/persistence/blueprint_apply/sandbox_setup/tests.rs:2696:5:
+assertion failed: ordinary.plan_digest.is_none()
+
+---- adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_clone_procedures_preserves_workflow_tool_history_and_protects_the_collection stdout ----
+
+thread 'adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_clone_procedures_preserves_workflow_tool_history_and_protects_the_collection' (19647304) panicked at src/adapters/persistence/blueprint_apply/sandbox_setup/workflow_tool_tests.rs:137:10:
+called `Result::unwrap()` on an `Err` value: Application(BadRequest("Missing required field resources"))
+
+---- adapters::persistence::workflow::tests::http_tests::vault_tests::google_mcp_oauth::sandbox_clone_stubs_installed_reviewed_google_operation_uses_the_local_dispatcher stdout ----
+
+thread 'adapters::persistence::workflow::tests::http_tests::vault_tests::google_mcp_oauth::sandbox_clone_stubs_installed_reviewed_google_operation_uses_the_local_dispatcher' (19647576) panicked at src/adapters/mcp/preparation_test_server.rs:541:14:
+called `Option::unwrap()` on a `None` value
+
+
+failures:
+    adapters::persistence::blueprint_apply::sandbox_setup::tests::responder_tests::sandbox_clone_principals_installs_selected_direct_and_room_responders
+    adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_managed_learning_reviews_an_actual_local_signal
+    adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_declared_seed_used_by_actual_local_memory_load
+    adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_clone_procedures_preserves_workflow_tool_history_and_protects_the_collection
+    adapters::persistence::workflow::tests::http_tests::vault_tests::google_mcp_oauth::sandbox_clone_stubs_installed_reviewed_google_operation_uses_the_local_dispatcher
+
+test result: FAILED. 14 passed; 5 failed; 0 ignored; 0 measured; 6558 filtered out; finished in 36.18s
+

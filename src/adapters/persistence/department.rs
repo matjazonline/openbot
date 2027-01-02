@@ -535,14 +535,14 @@ use super::company::sandbox::BindingSetupAuthority;
 
 async fn write_placement_on(
     tx: &mut Transaction<'_, Postgres>,
-    company: CompanyId,
-    actor: WorkflowActor,
+    scope: DepartmentScope,
     department: DepartmentId,
     principal: PrincipalId,
     member: bool,
     role: Option<DepartmentRoleAssignment>,
     setup: Option<&BindingSetupAuthority>,
 ) -> AppResult<Placed> {
+    let DepartmentScope { company, actor } = scope;
     active(lock_department_on(tx, company, department).await?)?;
     // The holder a single-holder role replaces loses a row: lock them with the new one, first.
     let mut involved: Vec<Uuid> = match role
@@ -627,7 +627,16 @@ pub(crate) async fn add_department_member_on(
     department: DepartmentId,
     principal: PrincipalId,
 ) -> AppResult<Placed> {
-    write_placement_on(tx, company, actor, department, principal, true, None, None).await
+    write_placement_on(
+        tx,
+        DepartmentScope { company, actor },
+        department,
+        principal,
+        true,
+        None,
+        None,
+    )
+    .await
 }
 
 /// Remove `principal` from the department. The caller holds the company write lock.
@@ -829,17 +838,7 @@ pub(in crate::adapters::persistence) async fn setup_placement_on(
         ));
     }
     let member = role.is_none();
-    write_placement_on(
-        tx,
-        scope.company,
-        scope.actor,
-        unit,
-        principal,
-        member,
-        role,
-        Some(proof),
-    )
-    .await?;
+    write_placement_on(tx, scope, unit, principal, member, role, Some(proof)).await?;
     Ok(())
 }
 

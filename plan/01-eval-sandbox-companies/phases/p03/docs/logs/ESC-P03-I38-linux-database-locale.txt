@@ -1,0 +1,12 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+          datname          | datlocprovider | datcollate |  datctype  | datlocale 
+---------------------------+----------------+------------+------------+-----------
+ open_bots_esc_p03_round13 | c              | en_US.utf8 | en_US.utf8 | 
+ template1                 | c              | en_US.utf8 | en_US.utf8 | 
+(2 rows)
+
+ database_unicode_case_equivalent 
+----------------------------------
+ t
+(1 row)
+

@@ -1,0 +1,16 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+BEGIN
+                                                             version                                                              |     current_database      
+----------------------------------------------------------------------------------------------------------------------------------+---------------------------
+ PostgreSQL 18.6 (Debian 18.6-1.pgdg12+2) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit | open_bots_esc_p03_round12
+(1 row)
+
+ target_revisions_before 
+-------------------------
+                       8
+(1 row)
+
+psql:/tmp/esc-p02-1227.7JHoCicq/p03-I32-skill-cascade-diagnostic.sql:18: ERROR:  42883: function "RI_FKey_cascade_del" does not exist
+LINE 4:   AND t.tgfoid='RI_FKey_cascade_del'::regproc
+                       ^
+LOCATION:  regprocin, regproc.c:98

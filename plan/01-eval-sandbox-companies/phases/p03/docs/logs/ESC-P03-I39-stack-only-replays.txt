@@ -1,0 +1,14 @@
+Original stack size=2097152
+4ff802d4382a634df0e8ed903d5c0b34a32e523780c9fa08c4218d1cc76f4602  target/debug/deps/open_bots-c5619a10125f30c1
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::department::tests::rooms::competing::room_membership_competing_add_and_remove_leave_roster_and_grants_agreeing: test
+adapters::persistence::workflow::tests::mcp_tests::support::renewal::gateway_tests::wire_tests::integration_service_contract_mcp_deadline_cancels_preparation_and_closes_without_dispatch: test
+
+2 tests, 0 benchmarks
+
+running 2 tests
+test adapters::persistence::department::tests::rooms::competing::room_membership_competing_add_and_remove_leave_roster_and_grants_agreeing ... ok
+test adapters::persistence::workflow::tests::mcp_tests::support::renewal::gateway_tests::wire_tests::integration_service_contract_mcp_deadline_cancels_preparation_and_closes_without_dispatch ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 6601 filtered out; finished in 5.13s
+

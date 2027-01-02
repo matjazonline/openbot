@@ -1,0 +1,5 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+v24.21.0
+✖ bundle transport uses trusted TLS and live identity with exact maximum streaming bytes (42.913375ms)
+✖ bundle transport refuses redirects, revoked authority, corrupt digests and oversized declared bodies (4.797334ms)
+✖ bundle body cancellation closes the active request and joins promptly (2.383209ms)

@@ -577,18 +577,30 @@ fn blueprint_document_enforces_each_count_and_text_bound() {
 
     let mut units = minimal();
     units["unit"]["units"] = Value::Array(
-        (0..MAX_UNITS)
+        (0..MAX_UNITS - 1)
             .map(|i| json!({"slug": format!("c{i}")}))
             .collect(),
     );
+    let at_limit = json_doc(&units).expect("the root plus 31 children fit");
+    assert_eq!(at_limit.unit.units.len() + 1, MAX_UNITS);
+    units["unit"]["units"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"slug": "over-limit"}));
     assert_invalid(json_doc(&units), "unit.units[31]", "at most 32 units");
 
     let mut agents = minimal();
     agents["unit"]["agents"] = Value::Array(
-        (0..=MAX_AGENTS)
+        (0..MAX_AGENTS)
             .map(|i| json!({"slug": format!("a{i}")}))
             .collect(),
     );
+    let at_limit = json_doc(&agents).expect("64 agents fit");
+    assert_eq!(at_limit.unit.agents.len(), MAX_AGENTS);
+    agents["unit"]["agents"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"slug": "over-limit"}));
     assert_invalid(json_doc(&agents), "unit.agents[64]", "at most 64 agents");
 
     let mut skills = minimal();
@@ -677,23 +689,37 @@ fn blueprint_document_enforces_each_count_and_text_bound() {
 
 #[test]
 fn blueprint_document_bounds_raw_and_canonical_bytes() {
-    let mut big = minimal();
-    big["unit"]["description"] = json!("x".repeat(MAX_DOCUMENT_BYTES));
-    let message = refusal(json_doc(&big));
+    let mut raw = serde_json::to_vec(&minimal()).unwrap();
+    raw.resize(MAX_DOCUMENT_BYTES, b' ');
+    parse(&raw, Encoding::Json).expect("exactly the raw byte limit fits");
+    raw.push(b' ');
+    let message = refusal(parse(&raw, Encoding::Json));
     assert!(
         message.starts_with("blueprint.too_large: the document is"),
         "{message}"
     );
-    // Within the raw bound as YAML block text, over it as canonical JSON: every `"` doubles.
-    let quotes = "\"".repeat(3_000);
-    let mut yaml = String::from("format_version: 1\nunit:\n  slug: team\n  agents:\n");
-    for i in 0..MAX_AGENTS {
-        yaml.push_str(&format!(
-            "    - slug: a{i}\n      prompt: |\n        {quotes}\n"
-        ));
-    }
-    assert!(yaml.len() < MAX_DOCUMENT_BYTES);
-    let message = refusal(parse(yaml.as_bytes(), Encoding::Yaml));
+
+    // Quotes in a YAML block occupy two bytes per character in canonical JSON.
+    let yaml_with_payload = |bytes| {
+        let mut yaml = String::from("format_version: 1\nunit:\n  slug: team\n  agents:\n");
+        for i in 0..MAX_AGENTS {
+            let share = bytes / MAX_AGENTS + usize::from(i < bytes % MAX_AGENTS);
+            let quotes = "\"".repeat(share / 2);
+            let remainder = "x".repeat(share % 2);
+            yaml.push_str(&format!(
+                "    - slug: a{i}\n      prompt: |\n        x{quotes}{remainder}\n"
+            ));
+        }
+        yaml
+    };
+    let baseline = parse(yaml_with_payload(0).as_bytes(), Encoding::Yaml).unwrap();
+    let remaining = MAX_DOCUMENT_BYTES - canonical_json(&baseline).unwrap().len();
+    let at_limit = parse(yaml_with_payload(remaining).as_bytes(), Encoding::Yaml)
+        .expect("exactly the canonical byte limit fits");
+    assert_eq!(canonical_json(&at_limit).unwrap().len(), MAX_DOCUMENT_BYTES);
+    let one_over = yaml_with_payload(remaining + 1);
+    assert!(one_over.len() < MAX_DOCUMENT_BYTES);
+    let message = refusal(parse(one_over.as_bytes(), Encoding::Yaml));
     assert!(
         message.starts_with("blueprint.too_large: the canonical document is"),
         "{message}"

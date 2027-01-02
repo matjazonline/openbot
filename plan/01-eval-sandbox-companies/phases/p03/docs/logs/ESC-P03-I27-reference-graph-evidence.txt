@@ -1,0 +1,6 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+ graph_versions | captured_agents 
+----------------+-----------------
+              0 |              24
+(1 row)
+

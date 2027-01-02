@@ -37,3 +37,23 @@ No backward compatibility. We will reset the database when needed.
 ## ESC-P03-B1-AR9
 
 **PASS** on 2026-12-27 for [ESC-P03-B1-D9](logs/ESC-P03-B1-D9.txt) SHA-256 372e3765a56bced484eabfc47b9eef1375d6f2fdc95834eaa5b54e4ff74dedaf. [ESC-P03-B1-F6](agent-review-findings.md#esc-p03-b1-f6) resolved at the architecture gate for protected skill revision selection and append completion. [Round note](agent-review-notes.md#esc-p03-b1-ar9) and [identity check](logs/ESC-P03-B1-AR9-check.txt). Implementation evidence pending.
+
+## ESC-P03-B1-AR10
+
+**Changes required** on 2026-12-28 for [ESC-P03-B1-D10](logs/ESC-P03-B1-D10.txt) SHA-256 082fe8e149c5486d7d33c8b11aefcee547abe87cbbc7a751fb44047b3ee4bd91. [ESC-P03-B1-F7](agent-review-findings.md#esc-p03-b1-f7), high, concerns cumulative source lock contention with production lease renewal. [ESC-P03-B1-F8](agent-review-findings.md#esc-p03-b1-f8) and [ESC-P03-B1-F9](agent-review-findings.md#esc-p03-b1-f9) are optional low-severity clarifications. [Round note](agent-review-notes.md#esc-p03-b1-ar10) and [identity check](logs/ESC-P03-B1-AR10-check.txt). No implementation verdict.
+
+## ESC-P03-B1-AR11
+
+**PASS** on 2026-12-28 for [ESC-P03-B1-D11](logs/ESC-P03-B1-D11.txt) SHA-256 a6362af9ef4a14e75beaefa810d18540d6aa924934e4b7f2060351a17ffb2eb9 and the aligned [ESC-C007 r1 proposal](logs/coordination-r17.txt). [ESC-P03-B1-F7](agent-review-findings.md#esc-p03-b1-f7), [ESC-P03-B1-F8](agent-review-findings.md#esc-p03-b1-f8) and [ESC-P03-B1-F9](agent-review-findings.md#esc-p03-b1-f9) resolved at the architecture gate. [Round note](agent-review-notes.md#esc-p03-b1-ar11) and [identity check](logs/ESC-P03-B1-AR11-check.txt). Production renewal, quota and runtime verification remain pending.
+
+## ESC-P03-B1-AR12
+
+**Changes required** on 2026-12-28 for [ESC-P03-B1-D12](logs/ESC-P03-B1-D12.txt) SHA-256 c7c5aa2f327c9f24e5814fdacef7e5edaae0db52264f92841be4755d3ee552da and proposed [ESC-C007 r2](logs/coordination-r19.txt). [ESC-P03-B1-F10](agent-review-findings.md#esc-p03-b1-f10) concerns independent owners of the same pool. [ESC-P03-B1-F11](agent-review-findings.md#esc-p03-b1-f11) concerns active cancellation and reserved capacity. Both are medium. [Round note](agent-review-notes.md#esc-p03-b1-ar12) and [identity check](logs/ESC-P03-B1-AR12-check.txt). No implementation verdict.
+
+## ESC-P03-B1-AR13
+
+**PASS** on 2026-12-28 for [ESC-P03-B1-D13](logs/ESC-P03-B1-D13.txt) SHA-256 078cb9b1b7402f955372f71b002a9a1be26a4b75b0b48efc706eb0aa346596ca and aligned [ESC-C007 r3 proposal](logs/coordination-r20.txt). [ESC-P03-B1-F10](agent-review-findings.md#esc-p03-b1-f10) and [ESC-P03-B1-F11](agent-review-findings.md#esc-p03-b1-f11) resolved at the architecture gate. [Round note](agent-review-notes.md#esc-p03-b1-ar13) and [identity check](logs/ESC-P03-B1-AR13-check.txt). Production admission, cancellation, renewal and benchmark proofs remain pending.
+
+## ESC-P03-B1-AR14
+
+**PASS** on 2026-12-29 for [ESC-P03-B1-D14](logs/ESC-P03-B1-D14.txt) SHA-256 a5e8f935d9c456efc8210a4773736202c6936ca015bbe3fee4af7d086e96e04c and the [ESC-C008 r1 proposal](logs/coordination-r22.txt). The [round note](agent-review-notes.md#esc-p03-b1-ar14) covers ordinary export, scoped stand-in identities, unchanged private and runtime paths and the required inverse preview. [Identity check](logs/ESC-P03-B1-AR14-check.txt). No new findings. Implementation and execution proofs remain pending.

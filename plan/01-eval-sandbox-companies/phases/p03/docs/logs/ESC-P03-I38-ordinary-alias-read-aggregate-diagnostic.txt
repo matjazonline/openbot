@@ -1,0 +1,5 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+BEGIN
+ERROR:  trailing junk after numeric literal at or near "1s"
+LINE 1: SET LOCAL statement_timeout=1s;
+                                    ^

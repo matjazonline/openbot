@@ -26,11 +26,15 @@ set -uo pipefail
 REQUIRED_TESTS="blueprint_apply_hold_a_late_step_blocked_on_a_row_gives_up_at_the_end
 blueprint_apply_hold_the_end_stops_a_step_in_application_code
 blueprint_apply_hold_a_renewal_behind_a_whole_hold_renews_and_the_step_survives
+blueprint_apply_hold_sandbox_attempt_late_quota_preserves_production_renewal
+blueprint_apply_hold_sandbox_attempt_final_source_releases_for_renewal
+blueprint_apply_hold_sandbox_attempt_early_refusal_reuses_only_settled_connection
+blueprint_apply_hold_sandbox_attempt_abandoned_writers_retain_reservations
 blueprint_apply_timing_each_kind_stays_under_its_cost_budget
 blueprint_apply_hold_an_approved_call_ends_in_a_step_and_commits_its_receipt"
 # One line per entry of KINDS in blueprint_hold_tests.rs, and one per hold test.
 REQUIRED_TIMINGS="${BLUEPRINT_HOLD_REQUIRED_TIMINGS:-12}"
-REQUIRED_HOLDS=4
+REQUIRED_HOLDS=8
 
 output=$(mktemp -t blueprint-hold-budget.XXXXXX)
 trap 'rm -f "$output"' EXIT

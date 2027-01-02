@@ -1,0 +1,21 @@
+2026-12-28T12:15:49+0100
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+arm64
+10
+17179869184
+rustc 1.99.1 (58cf8f9c3 2026-10-13)
+cargo 1.99.1 (5f94df478 2026-08-27)
+sqlx-cli-sqlx 0.8.6
+psql (PostgreSQL) 18.7 (Homebrew)
+v26.15.0
+11.21.3
+Python 3.9.6
+Chromium 140.0.7339.186
+docker: absent from PATH
+podman: absent from PATH
+pg_dump: available
+pg_restore: available
+rsync: available
+Doop system Chrome: not configured

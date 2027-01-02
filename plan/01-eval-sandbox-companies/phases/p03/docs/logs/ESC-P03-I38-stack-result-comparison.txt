@@ -1,0 +1,9 @@
+Exact I38
+test result: FAILED. 6508 passed; 42 failed; 51 ignored; 0 measured; 0 filtered out; finished in 5934.50s
+tests failed for a reason unrelated to the stack budget
+Actual 2 MiB run had 40 ordinary-repeat cases, 2 2 MiB-only failures, and 19 earlier-only failures.
+Cases failed only in the 2 MiB aggregate:
+adapters::persistence::department::tests::rooms::competing::room_membership_competing_add_and_remove_leave_roster_and_grants_agreeing
+adapters::persistence::workflow::tests::mcp_tests::support::renewal::gateway_tests::wire_tests::integration_service_contract_mcp_deadline_cancels_preparation_and_closes_without_dispatch
+The ordinary room contender reached a database statement lock timeout. The MCP preparation deadline case expected one preparation and one close with no dispatch, and observed all zero.
+Exact assertion failures, timings and terminal summary remain in the full check log.

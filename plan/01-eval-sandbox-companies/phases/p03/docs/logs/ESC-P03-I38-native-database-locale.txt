@@ -1,0 +1,9 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+ current_database | datlocprovider | datcollate | datctype | datlocale 
+------------------+----------------+------------+----------+-----------
+ open_bots_test   | c              | C          | C        | 
+(1 row)
+
+ERROR:  collation "C.utf8" for encoding "UTF8" does not exist
+LINE 1: SELECT lower('Ä') AS native_lower, lower('Ä' COLLATE "C.utf8...
+                                                     ^

@@ -1,0 +1,62 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::blueprint_apply::sandbox_setup::tests::responder_tests::sandbox_clone_principals_installs_selected_direct_and_room_responders: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_hosted_agent_calls_the_local_desk_with_exact_seats: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_managed_learning_reviews_an_actual_local_signal: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_auth_staged_attempt_nowait_preserves_an_ordinary_source_writer: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_late_completion_refusal_rolls_back_the_install: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_declared_seed_used_by_actual_local_memory_load: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_instantiate_expired_queue_wait_can_retry_the_same_key: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_instantiates_distinct_attempts_with_private_concurrent_staging: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::skill_history_tests::sandbox_clone_bounds_counts_every_distinct_selected_skill_bundle: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::skill_history_tests::sandbox_clone_readonly_skill_pin_stays_in_its_exact_creating_scope: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::skill_history_tests::sandbox_instantiate_refuses_malformed_checksummed_skill_assets: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_clone_procedures_preserves_workflow_tool_history_and_protects_the_collection: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_clone_procedures_rebases_only_typed_reviewer_scalar_bytes: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_clone_procedures_rebases_whole_approval_params_and_typed_fallbacks: test
+adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_instantiate_agent_cohort_keeps_distinct_operations: test
+adapters::persistence::blueprint_plan::tests::sandbox_clone_procedures_planner_reuses_only_exact_publication: test
+adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::sandbox_snapshot_instantiate_abandonment_during_commit_replays_exactly_once: test
+adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::sandbox_snapshot_instantiate_lost_ready_commit_replays_on_a_fresh_connection: test
+adapters::persistence::workflow::tests::http_tests::vault_tests::google_mcp_oauth::sandbox_clone_stubs_installed_reviewed_google_operation_uses_the_local_dispatcher: test
+
+20 tests, 0 benchmarks
+
+running 20 tests
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::responder_tests::sandbox_clone_principals_installs_selected_direct_and_room_responders ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_hosted_agent_calls_the_local_desk_with_exact_seats ... FAILED
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_managed_learning_reviews_an_actual_local_signal ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_auth_staged_attempt_nowait_preserves_an_ordinary_source_writer ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_blueprint_late_completion_refusal_rolls_back_the_install ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_clone_stubs_owns_keyless_local_rows_with_exact_provenance ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_installs_declared_seed_used_by_actual_local_memory_load ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_instantiate_expired_queue_wait_can_retry_the_same_key ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_snapshot_instantiates_distinct_attempts_with_private_concurrent_staging ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::skill_history_tests::sandbox_clone_bounds_counts_every_distinct_selected_skill_bundle ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::skill_history_tests::sandbox_clone_readonly_skill_pin_stays_in_its_exact_creating_scope ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::skill_history_tests::sandbox_instantiate_refuses_malformed_checksummed_skill_assets ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_clone_procedures_preserves_workflow_tool_history_and_protects_the_collection ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_clone_procedures_rebases_only_typed_reviewer_scalar_bytes ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_clone_procedures_rebases_whole_approval_params_and_typed_fallbacks ... ok
+test adapters::persistence::blueprint_apply::sandbox_setup::tests::workflow_tool_tests::sandbox_instantiate_agent_cohort_keeps_distinct_operations ... ok
+test adapters::persistence::blueprint_plan::tests::sandbox_clone_procedures_planner_reuses_only_exact_publication ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::sandbox_snapshot_instantiate_abandonment_during_commit_replays_exactly_once ... ok
+test adapters::persistence::workflow::tests::admission_tests::lease_tests::blueprint_hold_renewal::sandbox_snapshot_instantiate_lost_ready_commit_replays_on_a_fresh_connection ... ok
+test adapters::persistence::workflow::tests::http_tests::vault_tests::google_mcp_oauth::sandbox_clone_stubs_installed_reviewed_google_operation_uses_the_local_dispatcher ... ok
+
+failures:
+
+---- adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_hosted_agent_calls_the_local_desk_with_exact_seats stdout ----
+
+thread 'adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_hosted_agent_calls_the_local_desk_with_exact_seats' (21350321) panicked at src/adapters/persistence/blueprint_apply/sandbox_setup/skill_history_tests.rs:406:5:
+assertion `left == right` failed
+  left: e6519c60-6d9b-48e9-934a-eac0b7b239bd
+ right: 6aeae82b-c525-405c-9c6d-d697db7bd5f0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::blueprint_apply::sandbox_setup::tests::sandbox_attempt_installed_hosted_agent_calls_the_local_desk_with_exact_seats
+
+test result: FAILED. 19 passed; 1 failed; 0 ignored; 0 measured; 6579 filtered out; finished in 34.86s
+

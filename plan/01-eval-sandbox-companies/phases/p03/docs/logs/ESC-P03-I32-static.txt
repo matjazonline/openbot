@@ -1,0 +1,26 @@
+2026-12-28T20:02:42+0100
+runtime boundary gate regression tests passed
+transport boundary check passed
+Sandbox egress inventory matched 1 outbound anchors.
+Sandbox egress inventory matched 1 outbound anchors.
+Sandbox egress inventory matched 4 outbound anchors.
+Sandbox egress boundary self-tests passed.
+Sandbox egress inventory matched 78 outbound anchors.
+......
+----------------------------------------------------------------------
+Ran 6 tests in 0.082s
+
+OK
+workflow sample capability boundary passed
+......................
+----------------------------------------------------------------------
+Ran 22 tests in 0.068s
+
+OK
+integration boundary: production custody, DTO dependencies, nonserializable private results PASS
+integration docs: 3 link sets, 318 startup reset notices, configuration and CI inventory PASS
+............
+----------------------------------------------------------------------
+Ran 12 tests in 1.704s
+
+OK

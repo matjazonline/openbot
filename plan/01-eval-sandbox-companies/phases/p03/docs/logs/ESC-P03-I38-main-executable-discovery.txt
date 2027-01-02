@@ -1,0 +1,10 @@
+209b3c368fe41758e7cf3bc2a9eb7292f6a70022c2d7196aa844223921edad3a  target/debug/deps/open_bots-6b8d8f1ba0874dbb
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+tests::a_background_owner_that_ignores_shutdown_is_aborted_inside_the_drain_grace: test
+tests::drain_deadline_expires_when_no_second_interrupt_arrives: test
+tests::operational_command_rejects_zero_and_unknown_arguments: test
+tests::operational_commands_are_parsed_before_server_startup: test
+tests::operational_subject_commands_validate_ids_before_startup: test
+tests::second_interrupt_ends_the_drain_immediately: test
+
+6 tests, 0 benchmarks

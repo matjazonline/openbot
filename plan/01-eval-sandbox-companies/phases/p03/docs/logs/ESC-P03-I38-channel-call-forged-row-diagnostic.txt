@@ -1,0 +1,24 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_sql_refuses_forged_rows: test
+
+1 test, 0 benchmarks
+
+running 1 test
+test adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_sql_refuses_forged_rows ... FAILED
+
+failures:
+
+---- adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_sql_refuses_forged_rows stdout ----
+
+thread 'adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_sql_refuses_forged_rows' (21924425) panicked at src/adapters/persistence/workflow/channel_call_snapshot_tests.rs:214:5:
+assertion `left == right` failed: child actor is not run_as
+  left: Err("workflow_execution_seat_immutable")
+ right: Err("workflow_channel_call_snapshot")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    adapters::persistence::workflow::tests::message_tests::channel_call_snapshot_tests::channel_call_snapshot_sql_refuses_forged_rows
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6600 filtered out; finished in 9.88s
+

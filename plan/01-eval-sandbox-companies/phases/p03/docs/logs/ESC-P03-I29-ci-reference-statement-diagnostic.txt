@@ -1,0 +1,29 @@
+network guard: loopback allowed; IPv4 and IPv6 external destinations rejected
+              category               | calls  | server_ms | average_server_ms 
+-------------------------------------+--------+-----------+-------------------
+ advisory locking                    |   2524 |       9.6 |             0.004
+ deletes                             |   5203 |      47.0 |             0.009
+ immutable asset preflight           |     65 |     419.4 |             6.453
+ immutable setup preflight           |     65 |       7.7 |             0.119
+ inserts                             |  19524 |   11720.3 |             0.600
+ membership read                     |    718 |     277.5 |             0.387
+ other reads                         |  50586 |    1360.0 |             0.027
+ other statements                    |   7631 |     543.6 |             0.071
+ row lock read                       |  17170 |     199.7 |             0.012
+ sandbox scope read                  |   8973 |     617.4 |             0.069
+ statement/lock budget configuration |   3864 |      22.8 |             0.006
+ unit reachability read              |    987 |      51.2 |             0.052
+ updates                             |  13189 |    1551.3 |             0.118
+                                     | 130499 |   16827.5 |             0.129
+(14 rows)
+
+          datname          | xact_commit | xact_rollback | blks_read | blks_hit | temp_files | deadlocks 
+---------------------------+-------------+---------------+-----------+----------+------------+-----------
+ open_bots_esc_p03_round12 |         491 |           133 |       751 |  3057250 |          0 |         0
+(1 row)
+
+ dealloc 
+---------
+       0
+(1 row)
+

@@ -505,10 +505,7 @@ async fn sandbox_identity_controlled_reply_settles_exact_wait_and_replays() {
         adapters::{
             http::routes::SandboxControlHarness, persistence::test_support::thread_use_cases,
         },
-        application::workflow::{
-            sandbox_control::{SandboxInject, inject},
-            triggers::MessageTriggerInput,
-        },
+        application::workflow::{sandbox_control::SandboxInject, triggers::MessageTriggerInput},
         entities::{address::AddressTarget, message::CanonicalMessageId},
     };
     use axum::http::StatusCode;
@@ -574,13 +571,13 @@ async fn sandbox_identity_controlled_reply_settles_exact_wait_and_replays() {
         key: IdempotencyKey::parse("sandbox-answer-1").unwrap(),
     };
     assert!(matches!(
-        inject(
-            &f.persistence,
-            &threads,
-            controller(),
-            reply(AddressTarget::Desk(source_desk), "Wrong desk")
-        )
-        .await,
+        threads
+            .inject_sandbox(
+                &f.persistence,
+                controller(),
+                reply(AddressTarget::Desk(source_desk), "Wrong desk")
+            )
+            .await,
         Err(AppError::NotFound(_))
     ));
     let router = SandboxControlHarness::new(&f.persistence, f.engine.services());
@@ -764,7 +761,8 @@ async fn sandbox_identity_cross_desk_call_uses_destination_seat_and_original_con
         .await
         .unwrap();
     assert_eq!(f.drive_run_until(run, &["succeeded"]).await, "succeeded");
-    let records: Vec<(Uuid, Uuid, Uuid, Uuid, bool, bool, bool, String)> = sqlx::query_as(
+    type LocalCallRecord = (Uuid, Uuid, Uuid, Uuid, bool, bool, bool, String);
+    let records: Vec<LocalCallRecord> = sqlx::query_as(
         "SELECT root.actor_standin_principal_id, child.actor_standin_principal_id,
                 call.run_as_standin_principal_id, receipt.operator_user_id,
                 call.sandbox_control_id=root.origin_sandbox_control_id,
@@ -946,7 +944,7 @@ async fn verify_local_learning_review() {
         schedule,
         "sandbox-learning-review",
         &change,
-        &[fold.clone()],
+        std::slice::from_ref(&fold),
     )
     .await;
     grant_pass_desk_view(&f, department, second, decision).await;

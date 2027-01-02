@@ -18,9 +18,10 @@ use super::department::{DEPARTMENT_COLUMNS, DepartmentDb};
 use crate::app_error::AppResult;
 use crate::application::blueprint::parse::too_large;
 use crate::application::ports::blueprint::{
-    AddressRecord, AddressTarget, BindingRecord, ChannelRecord, HttpConnectionRecord,
-    MAX_PLAN_AGENT_ROWS, MAX_PLAN_LIST_ROWS, McpConnectionRecord, McpOperationRecord, Placement,
-    PlanAgent, PlanInputs, PlanNames, PlanSkill, PlanUnit, ReadyModel, UnitChain, UnitDefaultModel,
+    AddressRecord, AddressTarget, BindingRecord, CarriedBundle, CarriedProcedure, CarriedSource,
+    ChannelRecord, HttpConnectionRecord, MAX_PLAN_AGENT_ROWS, MAX_PLAN_LIST_ROWS,
+    McpConnectionRecord, McpOperationRecord, Placement, PlanAgent, PlanInputs, PlanNames,
+    PlanProcedure, PlanSkill, PlanUnit, ReadyModel, UnitChain, UnitDefaultModel,
 };
 use crate::domain::workflow::TypeName;
 use crate::entities::access_level::AccessLevel;
@@ -75,8 +76,13 @@ pub(super) async fn read(
     let channels = named_channels(db, company, &channel_ids).await?;
     let desk_learning_modes = desk_learning_modes(db, company, &channel_ids).await?;
     check_rosters(&channels)?;
-    let principals =
-        super::blueprint::addresses(db, company, &listed_principals(&units, &channels)).await?;
+    let principals = super::blueprint::addresses(
+        db,
+        company,
+        &listed_principals(&units, &channels),
+        super::blueprint::PrincipalProjection::ConfiguredAddresses,
+    )
+    .await?;
     let mcp_connections = mcp_connections(db, company, names, &bound_connections(&agents)).await?;
     let http_connections =
         http_connections(db, company, names, &bound_http_connections(&agents)).await?;
@@ -309,6 +315,13 @@ async fn workflows(
         .copied()
         .filter(|id| !managed_learning_procedures.contains(id))
         .collect();
+    // Setup can already have published exact carried sources in this transaction. Read
+    // those scoped immutable bundles before considering another compilation of their source.
+    let setup_publications = if scope.setup {
+        Some(bindings::procedures(db, company, &procedures).await?)
+    } else {
+        None
+    };
     let carried = if scope.agent_origin && !allow_agent_procedures {
         Vec::new()
     } else {
@@ -319,6 +332,7 @@ async fn workflows(
             plan_units,
             scope,
             &managed_learning_procedures,
+            setup_publications.as_deref().unwrap_or_default(),
         )
         .await?
     };
@@ -326,7 +340,10 @@ async fn workflows(
         managed_learning_procedures,
         holders: bindings::holders(db, company, &units).await?,
         bindings: bindings::desk_bindings(db, company, &desks, scope.catalogue).await?,
-        procedures: bindings::procedures(db, company, &procedures).await?,
+        procedures: match setup_publications {
+            Some(published) => published,
+            None => bindings::procedures(db, company, &procedures).await?,
+        },
         managers: if scope.setup {
             bindings::setup_managers(db, company, &names.run_as, &units).await?
         } else {
@@ -375,7 +392,8 @@ async fn carried_procedures(
     plan_units: &[PlanUnit],
     scope: &Scope<'_>,
     managed: &BTreeSet<Uuid>,
-) -> AppResult<Vec<crate::application::ports::blueprint::CarriedProcedure>> {
+    setup_publications: &[PlanProcedure],
+) -> AppResult<Vec<CarriedProcedure>> {
     let assumed: std::collections::BTreeSet<_> = names
         .agents
         .iter()
@@ -407,6 +425,10 @@ async fn carried_procedures(
         .iter()
         .filter(|source| !managed.contains(&source.id))
     {
+        if let Some(carried_publication) = unchanged_setup_procedure(source, setup_publications) {
+            carried.push(carried_publication);
+            continue;
+        }
         let managing_unit = existing_managing
             .get(&source.id)
             .copied()
@@ -444,6 +466,40 @@ async fn carried_procedures(
         );
     }
     Ok(carried)
+}
+
+fn unchanged_setup_procedure(
+    source: &CarriedSource,
+    procedures: &[PlanProcedure],
+) -> Option<CarriedProcedure> {
+    let live = procedures.iter().find(|live| live.id == source.id)?;
+    if live.archived || live.agent_owned || live.unpublished_draft {
+        return None;
+    }
+    let published = live.published.as_ref()?;
+    if source.title != published.title
+        || source.description != published.description
+        || source.source != published.source
+    {
+        return None;
+    }
+    let mut operations = source.operations.clone();
+    operations.sort_by(|left, right| left.sort_key().cmp(&right.sort_key()));
+    if published.operations.as_deref() != Some(operations.as_slice()) {
+        return None;
+    }
+    Some(CarriedProcedure {
+        id: source.id,
+        source: published.source.clone(),
+        compiled: Ok(CarriedBundle {
+            audit: published.audit.clone()?,
+            requirements: published.requirements.clone(),
+            resource_requirements: published.resource_requirements.clone(),
+            // The planner emits no create/update step for byte-identical published content,
+            // so there is no candidate step-skill size to recheck.
+            step_skill_bytes: BTreeMap::new(),
+        }),
+    })
 }
 
 fn agent_principals(addresses: &[AddressRecord]) -> Vec<Uuid> {
@@ -1234,6 +1290,68 @@ mod tests {
     use crate::app_error::AppError;
 
     /// B1-R1-F3: a list read one past the bound is refused, never compared cut.
+    #[test]
+    fn sandbox_clone_procedures_planner_reuses_only_exact_publication() {
+        use crate::application::ports::blueprint::{ProcedureAuditSummary, PublishedProcedure};
+
+        let id = Uuid::new_v4();
+        let source = CarriedSource {
+            id,
+            unit_chain: Vec::new(),
+            title: "Original title".into(),
+            description: "Original purpose".into(),
+            source: "immutable source bytes".into(),
+            operations: Vec::new(),
+        };
+        let published = PublishedProcedure {
+            version: Uuid::new_v4(),
+            content_hash: "immutable digest".into(),
+            title: source.title.clone(),
+            description: source.description.clone(),
+            source: source.source.clone(),
+            operations: Some(Vec::new()),
+            requirements: Vec::new(),
+            resource_requirements: Vec::new(),
+            audit: Some(ProcedureAuditSummary {
+                step_kinds: BTreeSet::from(["data.map".into()]),
+                ..ProcedureAuditSummary::default()
+            }),
+        };
+        let mut live = PlanProcedure {
+            id,
+            archived: false,
+            agent_owned: false,
+            revision: 1,
+            published: Some(published),
+            unpublished_draft: false,
+            managing_units: Vec::new(),
+        };
+        let reused = unchanged_setup_procedure(&source, std::slice::from_ref(&live)).unwrap();
+        assert_eq!(reused.source, source.source);
+        assert_eq!(
+            reused.compiled.unwrap().audit.step_kinds,
+            BTreeSet::from(["data.map".into()])
+        );
+
+        let different_source = CarriedSource {
+            source: "edited source bytes".into(),
+            ..source.clone()
+        };
+        assert!(
+            unchanged_setup_procedure(&different_source, std::slice::from_ref(&live)).is_none()
+        );
+        let different_title = CarriedSource {
+            title: "Edited title".into(),
+            ..source.clone()
+        };
+        assert!(unchanged_setup_procedure(&different_title, std::slice::from_ref(&live)).is_none());
+        live.unpublished_draft = true;
+        assert!(unchanged_setup_procedure(&source, std::slice::from_ref(&live)).is_none());
+        live.unpublished_draft = false;
+        live.published.as_mut().unwrap().operations = None;
+        assert!(unchanged_setup_procedure(&source, &[live]).is_none());
+    }
+
     #[test]
     fn blueprint_plan_bound_refuses_a_named_list_read_past_it() {
         assert_eq!(

@@ -15,7 +15,7 @@ use crate::application::workflow::{
     lifecycle::provisioned_room_binding,
     message_admission::{MessageAdmissions, MessageIntentWorkerId},
     room_turns::{ClaimedTurn, RoomTurnQueue, RoomTurns},
-    sandbox_control::{SandboxController, SandboxInject, inject},
+    sandbox_control::{SandboxController, SandboxInject},
 };
 use crate::entities::{
     access_level::AccessLevel, company::SandboxKind, department::DepartmentId,
@@ -203,24 +203,24 @@ async fn record_message(source: &Fixture, room: &Room, label: &str) {
     let body = format!("{} {label}", room.mention);
     let target = AddressTarget::Desk(room.id);
     let result = if let Some(author) = room.author {
-        inject(
-            p,
-            &threads,
-            SandboxController::Operator(source.target.actor),
-            SandboxInject {
-                company: room.company,
-                target,
-                author,
-                target_thread_id: None,
-                reply_to: None,
-                subject: Some(label.into()),
-                body,
-                content_level: AccessLevel::PUBLIC,
-                mentions,
-                key: IdempotencyKey::parse(label).unwrap(),
-            },
-        )
-        .await
+        threads
+            .inject_sandbox(
+                p,
+                SandboxController::Operator(source.target.actor),
+                SandboxInject {
+                    company: room.company,
+                    target,
+                    author,
+                    target_thread_id: None,
+                    reply_to: None,
+                    subject: Some(label.into()),
+                    body,
+                    content_level: AccessLevel::PUBLIC,
+                    mentions,
+                    key: IdempotencyKey::parse(label).unwrap(),
+                },
+            )
+            .await
     } else {
         threads
             .ingest_canonical(

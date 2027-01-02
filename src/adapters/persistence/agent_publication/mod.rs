@@ -154,14 +154,21 @@ pub(in crate::adapters::persistence) async fn publish_current_on(
     .await
 }
 
+struct SetupPublication<'a> {
+    ceiling: crate::entities::access_level::AccessLevel,
+    skills: &'a [&'a super::skill::SetupSkillPin],
+}
+
 /// Publish the scoped new agent of a setup transaction with its checked content ceiling.
 pub(in crate::adapters::persistence) async fn publish_setup_agent_on(
     tx: &mut Transaction<'_, Postgres>,
     setup: &super::company_agent::SetupAgent<'_>,
     key: AgentPublicationKey,
+    skills: &super::blueprint_apply::SetupSkillSelections<'_>,
 ) -> AppResult<PublishedAgentRevision> {
     let scope = setup.scope();
     let ceiling = setup.lock_on(tx, scope).await?;
+    let skills = skills.for_agent(scope)?;
     if has_publication_history_on(tx, scope.company, scope.agent).await? {
         return Err(conflict());
     }
@@ -182,7 +189,7 @@ pub(in crate::adapters::persistence) async fn publish_setup_agent_on(
             expected_draft_revision,
             expected_active_revision: None,
         },
-        Some(ceiling),
+        Some(SetupPublication { ceiling, skills }),
     )
     .await
 }

@@ -389,3 +389,217 @@ async fn blueprint_apply_authorization_route_applies_answers_stale_and_hides_the
     .await;
     assert!(matches!(hidden, Err(AppError::NotFound(_))), "{hidden:?}");
 }
+
+#[tokio::test]
+async fn blueprint_export_authorization_projects_only_current_installed_sandbox_standins() {
+    Box::pin(ordinary_sandbox_export_route()).await;
+}
+
+async fn ordinary_sandbox_export_route() {
+    use crate::adapters::{
+        http::{auth::require_auth, session::SessionAuthority},
+        persistence::{
+            blueprint_apply::{PostgresBlueprintApply, sandbox_setup::PostgresSandboxSetup},
+            company,
+            test_support::{own_database, provisioning_templates, revoke_membership_now},
+        },
+    };
+    use crate::application::{
+        blueprint::operation::RefusalCode,
+        ports::{
+            channel::ChannelPersistence,
+            sandbox_setup::{CloneCompanySetup, SandboxSetup},
+        },
+        workflow::{IdempotencyKey, WorkflowActor},
+    };
+    use crate::domain::workflow::CompanyId;
+    use crate::entities::value_objects::ChannelSlug;
+    use axum::{body::Body, extract::FromRef, http::Request};
+    use tower::ServiceExt;
+
+    #[derive(Clone)]
+    struct ExportState {
+        blueprints: Arc<BlueprintUseCases>,
+        departments: Arc<DepartmentUseCases>,
+    }
+
+    impl FromRef<ExportState> for Arc<BlueprintUseCases> {
+        fn from_ref(state: &ExportState) -> Self {
+            state.blueprints.clone()
+        }
+    }
+
+    impl FromRef<ExportState> for Arc<DepartmentUseCases> {
+        fn from_ref(state: &ExportState) -> Self {
+            state.departments.clone()
+        }
+    }
+
+    let db = own_database()
+        .await
+        .expect("the route has an owned fixture");
+    let fixture = Fixture::with_pool(db.pool.clone()).await;
+    let delegation = fixture.delegation().await;
+    let source = CompanyId::new(fixture.company.id);
+    let source_root = company::root_on(&mut db.pool.acquire().await.unwrap(), source)
+        .await
+        .unwrap();
+    let setup = PostgresSandboxSetup::new(
+        PostgresBlueprintApply::new(
+            fixture.persistence.as_ref().clone(),
+            provisioning_templates(),
+        ),
+        crate::use_cases::agent::SpamScanning::Available,
+    );
+    let clone = setup
+        .clone_setup(CloneCompanySetup {
+            source,
+            root: source_root,
+            actor: WorkflowActor::authenticated(delegation.admin.id).unwrap(),
+            key: IdempotencyKey::parse("ordinary-mounted-standin").unwrap(),
+            label: "Export route candidate".into(),
+            ttl: chrono::Duration::minutes(10),
+            knowledge: Vec::new(),
+        })
+        .await
+        .unwrap();
+    let local_root = company::root_on(&mut db.pool.acquire().await.unwrap(), clone.company)
+        .await
+        .unwrap();
+    let source_lead = principal_of(&fixture, delegation.lead.id).await;
+    let standin = clone
+        .manifest
+        .standins
+        .iter()
+        .find(|standin| standin.source_principal == source_lead)
+        .unwrap();
+    let alias = format!(
+        "sandbox-person-{}",
+        standin.local_principal.as_uuid().simple()
+    );
+    let ordinary = blueprints(&fixture);
+    let sessions = Arc::new(SessionAuthority::for_test(&fixture.config));
+    let app = crate::adapters::http::routes::department::router_for::<ExportState>()
+        .route_layer(axum::middleware::from_fn_with_state(
+            sessions.clone(),
+            require_auth,
+        ))
+        .with_state(ExportState {
+            blueprints: ordinary.clone(),
+            departments: fixture.departments(),
+        });
+    let get = |tenant: Uuid, unit: DepartmentId, user: Option<Uuid>| {
+        let sessions = &sessions;
+        let app = &app;
+        async move {
+            let path = format!("/api/companies/{tenant}/departments/{unit}/blueprint");
+            let mut request = Request::get(path);
+            if let Some(user) = user {
+                let cookie = sessions.cookie_for_test(user).await;
+                request = request.header(header::COOKIE, format!("session={}", cookie.value()));
+            }
+            app.clone()
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap()
+        }
+    };
+    let tenant = clone.company.as_uuid();
+    let actor = Some(delegation.admin.id);
+    for (company, user, status) in [
+        (tenant, None, StatusCode::UNAUTHORIZED),
+        (tenant, Some(fixture.stranger.id), StatusCode::NOT_FOUND),
+        (tenant, Some(delegation.lead.id), StatusCode::NOT_FOUND),
+        (fixture.foreign.id, actor, StatusCode::NOT_FOUND),
+    ] {
+        assert_eq!(get(company, local_root, user).await.status(), status);
+    }
+    let (_, bytes) = body(get(tenant, local_root, actor).await).await;
+    let doc = parse(&bytes, Encoding::Json).unwrap();
+    let local = doc
+        .unit
+        .units
+        .iter()
+        .find(|unit| unit.slug.as_str() == "managed")
+        .unwrap();
+    assert_eq!(
+        local
+            .roles
+            .as_ref()
+            .unwrap()
+            .lead
+            .as_ref()
+            .unwrap()
+            .0
+            .as_ref()
+            .unwrap()
+            .as_str(),
+        alias
+    );
+    assert!(!String::from_utf8_lossy(&bytes).contains(&standin.local_address));
+    let (_, original) = body(get(source.as_uuid(), source_root, actor).await).await;
+    assert!(!String::from_utf8_lossy(&original).contains(&alias));
+
+    let refused = ordinary
+        .preview(
+            delegation.admin.id,
+            tenant,
+            local_root,
+            &bytes,
+            Encoding::Json,
+        )
+        .await
+        .unwrap();
+    assert!(
+        refused.refusals.iter().any(|refusal| {
+            refusal.code == RefusalCode::UnknownReference && refusal.message.contains(&alias)
+        }),
+        "{:?}",
+        refused.refusals
+    );
+    assert!(
+        fixture
+            .persistence
+            .address_targets(tenant, &[ChannelSlug::from(alias.clone())])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // A real directory row with that spelling in a different company must not collide.
+    insert_export_collision(&db.pool, fixture.foreign.id, &alias).await;
+    assert_eq!(body(get(tenant, local_root, actor).await).await.1, bytes);
+    insert_export_collision(&db.pool, tenant, &alias).await;
+    assert_eq!(
+        get(tenant, local_root, actor).await.status(),
+        StatusCode::CONFLICT
+    );
+    sqlx::query("DELETE FROM addresses WHERE company_id=$1 AND slug=$2 AND NOT is_primary")
+        .bind(tenant)
+        .bind(&alias)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(body(get(tenant, local_root, actor).await).await.1, bytes);
+
+    revoke_membership_now(&db.pool, source.as_uuid(), delegation.admin.id).await;
+    assert_eq!(
+        get(tenant, local_root, actor).await.status(),
+        StatusCode::NOT_FOUND
+    );
+}
+
+async fn insert_export_collision(pool: &sqlx::PgPool, company: Uuid, alias: &str) {
+    let written = sqlx::query(
+        "INSERT INTO addresses(company_id,slug,target_kind,channel_id)
+         SELECT company_id,$2,'desk',channel_id FROM addresses
+          WHERE company_id=$1 AND target_kind='desk' AND is_primary
+          ORDER BY channel_id LIMIT 1",
+    )
+    .bind(company)
+    .bind(alias)
+    .execute(pool)
+    .await
+    .unwrap();
+    assert_eq!(written.rows_affected(), 1);
+}

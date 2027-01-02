@@ -1,0 +1,4 @@
+runtime boundary gate regression tests passed
+transport boundary check failed:
+400:    use crate::adapters::workflow_source::WorkflowSourceDecoder;
+application boundary violation in src/application/workflow/compiler/rebase.rs
