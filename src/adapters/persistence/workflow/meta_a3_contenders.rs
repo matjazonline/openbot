@@ -346,13 +346,14 @@ impl Contenders {
                 } else {
                     (None, None)
                 };
-            let frontier = clock
+            let (frontier, _) = clock
                 .observe_snapshot(
                     &mut read,
                     self.company,
                     self.roots[index],
                     processed,
                     discovery,
+                    A3Read::Progress,
                 )
                 .await?;
             frontiers[index] = frontier;

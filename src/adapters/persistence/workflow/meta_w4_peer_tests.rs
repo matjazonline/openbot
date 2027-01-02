@@ -7822,6 +7822,13 @@ struct A3FrontierWitness {
     until: tokio::time::Instant,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum A3Read {
+    Progress,
+    ScheduledProbe,
+    PostWorker,
+}
+
 #[derive(Clone)]
 pub(super) struct A3FixtureProgress {
     last_checked: tokio::time::Instant,
@@ -7912,9 +7919,16 @@ impl A3FixtureProgress {
     }
 
     async fn observe(&mut self, p: &PostgresPersistence, company: CompanyId, root: RunId) {
-        self.receive(p, company, root, (None, None), tokio::time::Instant::now)
-            .await
-            .unwrap();
+        self.receive(
+            p,
+            company,
+            root,
+            (None, None),
+            A3Read::Progress,
+            tokio::time::Instant::now,
+        )
+        .await
+        .unwrap();
     }
 
     async fn sample(
@@ -7933,11 +7947,17 @@ impl A3FixtureProgress {
                 .require_in_time(tokio::time::Instant::now())
                 .map_err(Into::into);
         }
+        let read = if processed.is_some() {
+            A3Read::PostWorker
+        } else {
+            A3Read::Progress
+        };
         self.receive(
             p,
             company,
             root,
             (processed, discovery),
+            read,
             tokio::time::Instant::now,
         )
         .await
@@ -7950,7 +7970,7 @@ impl A3FixtureProgress {
         root: RunId,
         receipt: impl FnOnce() -> tokio::time::Instant,
     ) -> Result<i64, String> {
-        self.receive(p, company, root, (None, None), receipt)
+        self.receive(p, company, root, (None, None), A3Read::Progress, receipt)
             .await?;
         Ok(self.completed)
     }
@@ -7961,18 +7981,26 @@ impl A3FixtureProgress {
         company: CompanyId,
         root: RunId,
         worker: (Option<(Uuid, WorkDisposition)>, Option<DiscoveryWait>),
+        read: A3Read,
         receipt: impl FnOnce() -> tokio::time::Instant,
     ) -> Result<(), String> {
         use super::super::{meta_r51_observation as paid, meta_r56_pure as pure};
-        let Some(_read_permit) = pure::read_allowed() else {
+        let permit = if read == A3Read::ScheduledProbe {
+            let permit = pure::scheduled_probe(self.active_deadline()).await?;
+            self.require_in_time(tokio::time::Instant::now())?;
+            Some(permit)
+        } else {
+            pure::read_allowed()
+        };
+        let Some(_read_permit) = permit else {
             return self.require_in_time(receipt()).map_err(Into::into);
         };
         let _read_interval = pure::interval("read_enter", "read_exit");
         let mut next = self.clone();
         let before_read = request_proof::timed().then(chrono::Utc::now);
         let mut tx = a3_progress_read(p).await?;
-        let witness = next
-            .observe_snapshot(&mut tx, company, root, worker.0, worker.1)
+        let (witness, local_wait) = next
+            .observe_snapshot(&mut tx, company, root, worker.0, worker.1, read)
             .await?;
         let paid = if let (Some(before), Some(clock), Some(witness)) =
             (before_read, next.quota.as_ref(), witness.as_ref())
@@ -7993,7 +8021,7 @@ impl A3FixtureProgress {
             && worker.0.is_some()
         {
             let trace = pure::transcript();
-            let proof = pure::committed_on(&mut tx, root.as_uuid()).await;
+            let proof = pure::progress_on(&mut tx, root.as_uuid(), local_wait).await;
             Some((scope, proof, trace))
         } else {
             None
@@ -8025,8 +8053,15 @@ impl A3FixtureProgress {
     ) {
         let (processed, observed) = Box::pin(a3_observe_while(work, async || {
             if super::super::meta_r56_pure::first_probe(self.active_deadline()).await? {
-                self.receive(p, company, root, (None, None), tokio::time::Instant::now)
-                    .await?;
+                self.receive(
+                    p,
+                    company,
+                    root,
+                    (None, None),
+                    A3Read::ScheduledProbe,
+                    tokio::time::Instant::now,
+                )
+                .await?;
             } else {
                 self.sample(p, company, root, None, None).await?;
             }
@@ -8052,7 +8087,17 @@ impl A3FixtureProgress {
                 use super::super::{meta_r51_observation as paid, meta_r56_pure as pure};
                 let scope = pure::scope().expect("rejected pure work retained its exact scope");
                 paid::pure_finished(scope, Err(why.to_owned()), &pure::transcript());
-                None
+                self.receive(
+                    p,
+                    company,
+                    root,
+                    (None, discovery),
+                    A3Read::PostWorker,
+                    tokio::time::Instant::now,
+                )
+                .await
+                .unwrap();
+                return;
             }
         };
         self.sample(p, company, root, processed, discovery)
@@ -8067,7 +8112,14 @@ impl A3FixtureProgress {
         root: RunId,
         processed: Option<(Uuid, WorkDisposition)>,
         discovery: Option<DiscoveryWait>,
-    ) -> Result<Option<A3FrontierWitness>, String> {
+        read: A3Read,
+    ) -> Result<
+        (
+            Option<A3FrontierWitness>,
+            Option<super::super::meta_r56_pure::CapacityWait>,
+        ),
+        String,
+    > {
         let started = tokio::time::Instant::now();
         let tested_frontier = processed.is_some_and(|(job, disposition)| {
             disposition == WorkDisposition::Deferred
@@ -8181,6 +8233,14 @@ impl A3FixtureProgress {
             within_budget: bool,
         }
 
+        let query = sqlx::query_as(&planned)
+            .bind(company.as_uuid())
+            .bind(root.as_uuid());
+        let (enter, exit) = match read {
+            A3Read::Progress => ("frontier_query_enter", "frontier_query_exit"),
+            A3Read::ScheduledProbe => ("probe_query_enter", "probe_query_exit"),
+            A3Read::PostWorker => ("post_query_enter", "post_query_exit"),
+        };
         let RootFrontier {
             completed,
             saved_children,
@@ -8196,12 +8256,13 @@ impl A3FixtureProgress {
             active,
             runnable,
             within_budget,
-        } = sqlx::query_as(&planned)
-            .bind(company.as_uuid())
-            .bind(root.as_uuid())
-            .fetch_one(&mut *db)
-            .await
-            .map_err(|error| error.to_string())?;
+        } = {
+            let _query_interval = super::super::meta_r56_pure::interval(enter, exit);
+            query
+                .fetch_one(&mut *db)
+                .await
+                .map_err(|error| error.to_string())?
+        };
         let now = tokio::time::Instant::now();
         let app = started + (application_cutoff - stamp).to_std().unwrap_or_default();
         self.application_bound = Some(
@@ -8535,13 +8596,31 @@ impl A3FixtureProgress {
         } else {
             None
         };
-        Ok(frontier.map(|(position, generation)| A3FrontierWitness {
+        // The discovery witness above is already matched to the persisted due,
+        // live pin, scoped job and its ungranted FIFO ticket in this snapshot.
+        let local_wait = discovery
+            .filter(|wait| {
+                wait.local
+                    && queue == Some(A3QuotaQueue::Local)
+                    && quota_witness
+                    && !progressed
+                    && !runnable_now
+                    && waited_job == Some(wait.scope.job.0)
+            })
+            .map(|wait| super::super::meta_r56_pure::CapacityWait {
+                scope: wait.scope,
+                ordinal: wait.position.0,
+                park: wait.position.1,
+                due: wait.due,
+            });
+        let witness = frontier.map(|(position, generation)| A3FrontierWitness {
             position,
             generation,
             until: self
                 .active_deadline()
                 .min(saved_until.unwrap_or(self.active_deadline())),
-        }))
+        });
+        Ok((witness, local_wait))
     }
 }
 
@@ -8930,16 +9009,24 @@ async fn r56_recover_paid_local(
         .into_iter()
         .find(|current| current.scope == scope && current.work == PollWork::Job)
         .expect("actual rolled-back local did not return to the exact ready poll");
+    let due_started = tokio::time::Instant::now();
     a3_assert_candidate_due(p, next).await;
     let start = tokio::time::Instant::now();
-    let after = Box::pin(pure::observe(scope, true, false, false, async {
-        let processed = worker.process(next, shutdown).await.unwrap();
-        progress
-            .sample(p, scope.company, root, Some((scope.job.0, processed)), None)
-            .await
-            .unwrap();
-        pure::transcript()
-    }))
+    let after = Box::pin(pure::observe(
+        scope,
+        true,
+        false,
+        false,
+        Some((due_started, start)),
+        async {
+            let processed = worker.process(next, shutdown).await.unwrap();
+            progress
+                .sample(p, scope.company, root, Some((scope.job.0, processed)), None)
+                .await
+                .unwrap();
+            pure::transcript()
+        },
+    ))
     .await;
     assert_eq!(after["attempts"][0]["outcome"], "committed");
     assert_eq!(after["attempts"].as_array().unwrap().len(), 1);
@@ -9010,7 +9097,9 @@ async fn drive_a3_tree_to(
                         return Some(candidate);
                     }
                 }
+                let due_started = tokio::time::Instant::now();
                 a3_assert_candidate_due(p, candidate).await;
+                let due_observed = tokio::time::Instant::now();
                 if r51_poll {
                     Box::pin(continuation_proof::set_paid_candidate(p, root, candidate)).await;
                 }
@@ -9024,11 +9113,15 @@ async fn drive_a3_tree_to(
                         .filter(|_| paid::winner_evidence(candidate.scope));
                     let isolate = snapshot.as_deref() != Some("overlap");
                     let rollback = snapshot.as_deref() == Some("rollback");
-                    let trace = Box::pin(pure::observe(candidate.scope, isolate, snapshot.is_some() && !rollback, rollback, async {
+                    let (trace, deferred) = Box::pin(pure::observe(
+                        candidate.scope, isolate, snapshot.is_some() && !rollback, rollback,
+                        Some((due_started, due_observed)), async {
                         drive.await;
-                        pure::transcript()
+                        (pure::transcript(), pure::capacity_deferred())
                     })).await;
-                    if let Some(mode) = &snapshot {
+                    if let Some(mode) = &snapshot
+                        && !deferred
+                    {
                         let recovery = if rollback {
                             Some(Box::pin(r56_recover_paid_local(
                                 p, worker, candidate, root, shutdown, &mut progress, &trace,

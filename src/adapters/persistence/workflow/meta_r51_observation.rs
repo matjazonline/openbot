@@ -22,6 +22,7 @@ use super::{
     meta_financial_http::Purpose,
     meta_r49_observation::{Evidence, Lane as ObservedLane, Pin, Position, RequestTurn},
     meta_r51_route::{Kind, Lane, Route, Stage},
+    meta_r56_pure::{self as pure, CapacityWait, LocalProgress},
 };
 
 #[path = "meta_r51_reservations.rs"]
@@ -80,6 +81,7 @@ struct Audit {
     index: usize,
     number: usize,
     position_number: usize,
+    local_wait_number: usize,
     candidate: Option<Candidate>,
     funded_job: Option<ActivationRequest>,
     pure_grant: Option<PureGrant>,
@@ -121,6 +123,7 @@ fn audit_state(profile: &'static str, directory: Option<&Path>) -> Audit {
         index: 0,
         number: 0,
         position_number: 0,
+        local_wait_number: 0,
         candidate: None,
         funded_job: None,
         pure_grant: None,
@@ -339,10 +342,26 @@ pub(super) fn pure_failure(scope: ActivationRequest, why: &str) {
 
 pub(super) fn pure_finished(
     scope: ActivationRequest,
-    proof: Result<Option<Vec<super::meta_r56_pure::CommittedStep>>, String>,
+    proof: Result<LocalProgress, String>,
     trace: &serde_json::Value,
 ) {
     audit(|state| {
+        if let Ok(LocalProgress::CapacityDeferred(wait)) = &proof
+            && state.allows_capacity_wait(scope, *wait)
+        {
+            state.write(
+                &format!("local-wait-{:03}", state.local_wait_number),
+                &json!({
+                    "profile": state.profile, "stage": format!("{:?}",state.stage),
+                    "group": state.index + 1, "root": state.root,
+                    "run": scope.run.as_uuid(), "execution": scope.execution.as_uuid(),
+                    "job": scope.job.0, "wait": wait, "trace": trace,
+                }),
+            );
+            state.local_wait_number += 1;
+            pure::note_capacity_deferral();
+            return;
+        }
         state.write(
             &format!("pure-{:03}", state.number),
             &json!({
@@ -354,13 +373,14 @@ pub(super) fn pure_finished(
             return;
         }
         match proof {
-            Ok(Some(steps)) => {
+            Ok(LocalProgress::Committed(steps)) => {
                 if let Err(why) = state.pure_settle(scope, &steps) {
                     state.reject(why);
                 }
             }
-            Ok(None) if state.pure_grant.is_none() => {}
-            Ok(None) => state.reject("paid local has no actual pure batch result"),
+            Ok(LocalProgress::CapacityDeferred(_)) => {
+                state.reject("pure capacity deferral differs from the unfunded selected position");
+            }
             Err(why) => state.reject(&why),
         }
     });
@@ -725,6 +745,28 @@ impl Audit {
         })
     }
 
+    fn allows_capacity_wait(&self, scope: ActivationRequest, wait: CapacityWait) -> bool {
+        self.failure.is_none()
+            && self.expects_pure()
+            && self.pure_grant.is_none()
+            && self.groups[self.index].worker_turn.is_none()
+            && wait.scope == scope
+            && self.candidate.as_ref().is_some_and(|candidate| {
+                (candidate.scope, candidate.ordinal, candidate.park)
+                    == (scope, wait.ordinal, wait.park)
+                    && self.groups[self.index].kind.step().is_some_and(|step| {
+                        step.matches(
+                            &candidate.step,
+                            candidate
+                                .parent
+                                .as_ref()
+                                .map(|(name, ordinal)| (name.as_str(), *ordinal)),
+                            candidate.child_wait,
+                        )
+                    })
+            })
+    }
+
     fn reject(&mut self, why: &str) {
         if self.failure.is_none() {
             let reason = format!("{:?} group {}: {why}", self.stage, self.index + 1);
@@ -902,6 +944,58 @@ fn healthy_pure_choice(route: &str, successor: Option<&str>) -> bool {
         successor,
         Some("wrong_scope" | "no_selection" | "stalled_scan")
     )
+}
+
+#[test]
+fn meta_r56_capacity_wait_cannot_hide_a_paid_or_different_position() {
+    use crate::application::workflow::activation::WorkflowJobId;
+    use crate::domain::workflow::{CompanyId, ExecutionId, RunId};
+
+    let scope = ActivationRequest {
+        company: CompanyId::new(Uuid::new_v4()),
+        run: RunId::new(Uuid::new_v4()),
+        execution: ExecutionId::new(Uuid::new_v4()),
+        job: WorkflowJobId(Uuid::new_v4()),
+    };
+    let mut state = audit_state("w1-profit", None);
+    state.prepare(Stage::ModelReady);
+    state.index = state
+        .groups
+        .iter()
+        .position(
+            |group| matches!(group.kind, Kind::Local(step) if step.matches_name("winner_evidence")),
+        )
+        .unwrap();
+    state.candidate = Some(Candidate {
+        scope,
+        work: PollWork::Job,
+        step: "winner_evidence".into(),
+        parent: None,
+        child_wait: None,
+        ordinal: 1,
+        park: None,
+        financial: Uuid::new_v4(),
+    });
+    let wait = CapacityWait {
+        scope,
+        ordinal: 1,
+        park: None,
+        due: chrono::Utc::now(),
+    };
+    assert!(state.allows_capacity_wait(scope, wait));
+    assert!(!state.allows_capacity_wait(scope, CapacityWait { ordinal: 2, ..wait }));
+    assert!(!state.allows_capacity_wait(
+        scope,
+        CapacityWait {
+            park: Some(Uuid::new_v4()),
+            ..wait
+        }
+    ));
+    state.candidate.as_mut().unwrap().step = "project".into();
+    assert!(!state.allows_capacity_wait(scope, wait));
+    state.candidate.as_mut().unwrap().step = "winner_evidence".into();
+    state.groups[state.index].worker_turn = Some(Uuid::new_v4());
+    assert!(!state.allows_capacity_wait(scope, wait));
 }
 
 #[test]

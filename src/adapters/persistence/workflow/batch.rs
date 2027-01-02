@@ -98,7 +98,11 @@ impl WorkflowBatch for PostgresPersistence {
         };
         #[cfg(test)]
         let sql = super::meta_r56_pure::transaction(sql);
-        let result = tokio::time::timeout(budget.transaction_timeout(), sql).await;
+        let result = {
+            #[cfg(test)]
+            let _hard_window = super::meta_r56_pure::interval("hard_enter", "hard_exit");
+            tokio::time::timeout(budget.transaction_timeout(), sql).await
+        };
         #[cfg(test)]
         if result.is_err() {
             super::meta_r56_pure::outcome(request, "timeout_unknown", None, None);

@@ -30,6 +30,7 @@ struct Observations {
     advanced: Vec<Advanced>,
     attempts: Vec<Attempt>,
     consumed: bool,
+    capacity_deferred: bool,
     probe_started: bool,
     chronology: Vec<(&'static str, Instant)>,
 }
@@ -60,23 +61,58 @@ pub(super) struct CommittedStep {
     pub next_step: Option<String>,
 }
 
+#[derive(Clone, Copy, Serialize)]
+pub(super) struct CapacityWait {
+    #[serde(skip)]
+    pub scope: ActivationRequest,
+    pub ordinal: i32,
+    pub park: Option<Uuid>,
+    pub due: chrono::DateTime<chrono::Utc>,
+}
+
+pub(super) enum LocalProgress {
+    CapacityDeferred(CapacityWait),
+    Committed(Vec<CommittedStep>),
+}
+
+pub(super) fn note_capacity_deferral() {
+    PROOF.with(|proof| proof.data.lock().unwrap().capacity_deferred = true);
+}
+
+pub(super) fn capacity_deferred() -> bool {
+    PROOF.with(|proof| proof.data.lock().unwrap().capacity_deferred)
+}
+
 pub(super) async fn observe<T>(
     first: ActivationRequest,
     isolate: bool,
     probe: bool,
     rollback: bool,
+    due_observation: Option<(Instant, Instant)>,
     work: impl Future<Output = T>,
 ) -> T {
+    let (epoch, chronology) = due_observation.map_or_else(
+        || (Instant::now(), Vec::new()),
+        |(start, end)| {
+            (
+                start,
+                vec![("candidate_due_enter", start), ("candidate_due_exit", end)],
+            )
+        },
+    );
     PROOF
         .scope(
             Proof {
                 first,
-                epoch: Instant::now(),
+                epoch,
                 isolate,
                 rollback,
                 serial: Arc::new(tokio::sync::Mutex::new(())),
                 probe: probe.then(|| Arc::new(tokio::sync::Notify::new())),
-                data: Mutex::new(Observations::default()),
+                data: Mutex::new(Observations {
+                    chronology,
+                    ..Observations::default()
+                }),
             },
             work,
         )
@@ -158,11 +194,7 @@ pub(super) fn wake_probe() {
 }
 
 pub(super) async fn transaction<T>(work: impl Future<Output = T>) -> T {
-    let serial = PROOF
-        .try_with(|proof| proof.isolate.then(|| Arc::clone(&proof.serial)))
-        .ok()
-        .flatten();
-    let _permit = if let Some(serial) = serial {
+    let _permit = if let Some(serial) = scoped_gate() {
         Some(serial.lock_owned().await)
     } else {
         None
@@ -171,18 +203,31 @@ pub(super) async fn transaction<T>(work: impl Future<Output = T>) -> T {
     work.await
 }
 
-fn permit() -> Option<tokio::sync::OwnedMutexGuard<()>> {
+fn scoped_gate() -> Option<Arc<tokio::sync::Mutex<()>>> {
     PROOF
-        .try_with(|proof| proof.serial.clone().try_lock_owned().ok())
+        .try_with(|proof| proof.isolate.then(|| Arc::clone(&proof.serial)))
         .ok()
         .flatten()
 }
 
 pub(super) fn read_allowed() -> Option<Option<tokio::sync::OwnedMutexGuard<()>>> {
-    if !PROOF.try_with(|proof| proof.isolate).unwrap_or(false) {
-        return Some(None);
+    match scoped_gate() {
+        Some(gate) => gate.try_lock_owned().ok().map(Some),
+        None => Some(None),
     }
-    permit().map(Some)
+}
+
+pub(super) async fn scheduled_probe(
+    cutoff: Instant,
+) -> Result<Option<tokio::sync::OwnedMutexGuard<()>>, String> {
+    event("probe_requested");
+    let Some(gate) = scoped_gate() else {
+        return Ok(None);
+    };
+    tokio::time::timeout_at(cutoff, gate.lock_owned())
+        .await
+        .map(Some)
+        .map_err(|_| "scheduled root-frontier query reached the original watchdog".into())
 }
 
 pub(super) fn reset_attempt() {
@@ -271,10 +316,11 @@ pub(super) fn transcript() -> Value {
     })
 }
 
-pub(super) async fn committed_on(
+pub(super) async fn progress_on(
     db: &mut sqlx::PgConnection,
     root: Uuid,
-) -> Result<Option<Vec<CommittedStep>>, String> {
+    wait: Option<CapacityWait>,
+) -> Result<LocalProgress, String> {
     let mut attempts = PROOF.with(|proof| {
         let mut data = proof.data.lock().unwrap();
         if std::mem::replace(&mut data.consumed, true) {
@@ -283,7 +329,7 @@ pub(super) async fn committed_on(
         data.attempts.clone()
     });
     let attempt = match attempts.len() {
-        0 => return Ok(None),
+        0 => return Err("scoped pure attempt has no actual batch outcome".into()),
         1 => attempts.pop().unwrap(),
         _ => return Err("multiple pure batch outcomes after one funded local".into()),
     };
@@ -293,6 +339,17 @@ pub(super) async fn committed_on(
             attempt.outcome, attempt.error
         ));
     };
+    if let Some(wait) = wait
+        && is_capacity_boundary(
+            attempt.outcome,
+            attempt.error,
+            &result,
+            &attempt.advanced,
+            wait.scope,
+        )
+    {
+        return Ok(LocalProgress::CapacityDeferred(wait));
+    }
     if attempt.outcome != "committed"
         || !matches!(
             result.disposition,
@@ -315,7 +372,115 @@ pub(super) async fn committed_on(
     for step in attempt.advanced {
         rows.push(read_step(db, root, step).await?);
     }
-    Ok(Some(rows))
+    Ok(LocalProgress::Committed(rows))
+}
+
+fn is_capacity_boundary(
+    outcome: &str,
+    error: Option<&str>,
+    result: &BatchResult,
+    advanced: &[Advanced],
+    waiting: ActivationRequest,
+) -> bool {
+    outcome == "committed"
+        && error.is_none()
+        && result.disposition == BatchDisposition::Boundary
+        && result.completed == 0
+        && result.response_disposition.is_none()
+        && result.last == waiting
+        && result.continuation.is_none()
+        && advanced.is_empty()
+}
+
+#[test]
+fn meta_r56_local_wait_requires_the_exact_empty_committed_boundary() {
+    use crate::application::workflow::activation::WorkflowJobId;
+    let owner = test_scope();
+    let result = BatchResult {
+        disposition: BatchDisposition::Boundary,
+        response_disposition: None,
+        completed: 0,
+        last: owner,
+        continuation: None,
+    };
+    assert!(is_capacity_boundary("committed", None, &result, &[], owner));
+    assert!(!is_capacity_boundary(
+        "commit_unknown",
+        None,
+        &result,
+        &[],
+        owner
+    ));
+    assert!(!is_capacity_boundary(
+        "rolled_back",
+        Some("timeout"),
+        &result,
+        &[],
+        owner
+    ));
+    let foreign = ActivationRequest {
+        job: WorkflowJobId(Uuid::new_v4()),
+        ..owner
+    };
+    assert!(!is_capacity_boundary(
+        "committed",
+        None,
+        &result,
+        &[],
+        foreign
+    ));
+    for rejected in [
+        BatchResult {
+            disposition: BatchDisposition::Replay,
+            ..result.clone()
+        },
+        BatchResult {
+            completed: 1,
+            ..result.clone()
+        },
+        BatchResult {
+            continuation: Some(foreign),
+            ..result.clone()
+        },
+    ] {
+        assert!(!is_capacity_boundary(
+            "committed",
+            None,
+            &rejected,
+            &[],
+            owner
+        ));
+    }
+}
+
+#[tokio::test]
+async fn meta_r56_required_probe_obeys_the_original_watchdog_while_waiting() {
+    observe(test_scope(), true, true, false, None, async {
+        let gate = scoped_gate().unwrap();
+        let held = gate.lock_owned().await;
+        assert!(read_allowed().is_none());
+        assert!(scheduled_probe(Instant::now()).await.is_err());
+        drop(held);
+        assert!(
+            scheduled_probe(Instant::now() + std::time::Duration::from_secs(1))
+                .await
+                .unwrap()
+                .is_some()
+        );
+    })
+    .await;
+}
+
+fn test_scope() -> ActivationRequest {
+    use crate::application::workflow::activation::WorkflowJobId;
+    use crate::domain::workflow::{CompanyId, ExecutionId, RunId};
+
+    ActivationRequest {
+        company: CompanyId::new(Uuid::new_v4()),
+        run: RunId::new(Uuid::new_v4()),
+        execution: ExecutionId::new(Uuid::new_v4()),
+        job: WorkflowJobId(Uuid::new_v4()),
+    }
 }
 
 async fn read_step(
