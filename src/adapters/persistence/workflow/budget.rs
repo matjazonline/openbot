@@ -183,7 +183,10 @@ pub(super) async fn activate(
     }
     match token_budget::pending_gate(db, scope).await? {
         token_budget::Progression::Open => {}
-        token_budget::Progression::AwaitingAllowance => return Ok(false),
+        token_budget::Progression::AwaitingAllowance
+        | token_budget::Progression::ProtectedRefusal => {
+            return Ok(false);
+        }
         token_budget::Progression::Refused(reason) => {
             Box::pin(pending_recovery::settle(
                 db,

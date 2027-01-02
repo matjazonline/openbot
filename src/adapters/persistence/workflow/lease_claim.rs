@@ -3,11 +3,20 @@ use super::{lease::*, *};
 use crate::application::workflow::{activation::*, lease::*};
 use tokio::time::Instant;
 
+#[derive(Clone, Copy)]
+pub(super) enum ClaimSource {
+    Handler,
+    ProtectedStart(Uuid),
+    ProtectedResult(Uuid),
+}
+
 pub(super) async fn claim_on(
     db: &mut PgConnection,
     claim: ClaimIdentity,
     bound: &WriteBound,
     policy: LeasePolicy,
+    authority: &super::meta_financial::ActivationAuthority,
+    source: ClaimSource,
 ) -> AppResult<Option<ClaimedWorkflow>> {
     let ClaimIdentity {
         scope,
@@ -50,6 +59,15 @@ pub(super) async fn claim_on(
     if !crate::application::workflow::completion::is_io_kind(definition.step_type.as_str()) {
         return Ok(None);
     }
+    if definition.step_type.as_str() == "mcp.call" && matches!(source, ClaimSource::Handler) {
+        let protected: bool = sqlx::query_scalar(
+            "SELECT meta_financial_scope IS NOT NULL FROM workflow_runs WHERE (company_id,id)=($1,$2)",
+        )
+        .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).fetch_one(&mut *db).await?;
+        if protected {
+            return Ok(None);
+        }
+    }
     if job.status == "processing" {
         recover_expired(db, scope, &job, policy).await?;
         return Ok(None);
@@ -57,12 +75,22 @@ pub(super) async fn claim_on(
     if job.status != "pending" || job.retry_count >= job.max_retries {
         return Ok(None);
     }
-    let due: bool =
-        sqlx::query_scalar("SELECT run_at <= clock_timestamp() FROM background_tasks WHERE id=$1")
-            .bind(scope.job.0)
-            .fetch_one(&mut *db)
-            .await?;
+    let (due, park): (bool, Option<Uuid>) = sqlx::query_as(
+        "SELECT run_at<=clock_timestamp(),meta_financial_park_attempt FROM background_tasks WHERE id=$1",
+    )
+    .bind(scope.job.0)
+    .fetch_one(&mut *db)
+    .await?;
     if !due {
+        return Ok(None);
+    }
+    let protected_result = matches!(source, ClaimSource::ProtectedResult(_));
+    if (protected_result || park.is_some())
+        && !super::meta_financial_park::matches_claim_on(db, scope, source).await?
+    {
+        return Ok(None);
+    }
+    if !Box::pin(authority.permits_on(db, scope)).await? {
         return Ok(None);
     }
     if !reconciliation_budget_eligible(db, scope).await? {
@@ -104,6 +132,7 @@ pub(super) async fn claimed_on(
     claim: ClaimIdentity,
     bound: &WriteBound,
     started: Instant,
+    authority: &super::meta_financial::ActivationAuthority,
 ) -> AppResult<Evidence<Option<ClaimedWorkflow>>> {
     let ClaimIdentity {
         scope,
@@ -136,6 +165,9 @@ pub(super) async fn claimed_on(
     let (Some((run, _)), Some(window)) = (locked, live_window(db, fence, started).await?) else {
         return Ok(Evidence::Applied(None));
     };
+    if !Box::pin(authority.permits_on(db, scope)).await? {
+        return Ok(Evidence::Applied(None));
+    }
     // The applied claim froze its inputs in the same transaction: this only reads them.
     let Some(activation) = Box::pin(super::activation::activate_on(db, scope)).await? else {
         return Ok(Evidence::Applied(None));
@@ -223,12 +255,15 @@ async fn reconciliation_budget_eligible(
         return Err(refused("lease claim"));
     }
     // A fresh statement after the usage wait observes the committed competitor.
-    let eligible: bool =
-        sqlx::query_scalar("SELECT workflow_action_reconciliation_budget_eligible($1,$2)")
-            .bind(scope.company.as_uuid())
-            .bind(scope.run.as_uuid())
-            .fetch_one(&mut *db)
-            .await?;
+    let eligible: bool = sqlx::query_scalar(
+        "SELECT workflow_action_reconciliation_job_budget_eligible($1,$2,$3,$4)",
+    )
+    .bind(scope.company.as_uuid())
+    .bind(scope.run.as_uuid())
+    .bind(scope.execution.as_uuid())
+    .bind(scope.job.0)
+    .fetch_one(&mut *db)
+    .await?;
     if eligible {
         return Ok(true);
     }

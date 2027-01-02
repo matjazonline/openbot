@@ -407,7 +407,7 @@ fn admission_request(
         input: ScheduleTriggerInput {
             scheduled_for: occurrence.scheduled_for,
         }
-        .to_value(),
+        .exact_value(),
         rerun_of: None,
         delivery_policy: DeliveryPolicy::Deliver,
         expected_binding_revision: Some(binding.revision),

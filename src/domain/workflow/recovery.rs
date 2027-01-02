@@ -12,6 +12,7 @@ const MAX_BACKOFF: Duration = Duration::from_secs(3600);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RetrySafety {
     SafeToRetry,
+    SafeToRetryAfter(DateTime<Utc>),
     EffectOutcomeUnknown,
 }
 
@@ -106,12 +107,15 @@ impl RecoveryPolicy {
         let multiplier = 1_u32 << (snapshot.attempts.consumed - 1).min(31);
         let delay = self.initial.saturating_mul(multiplier).min(self.maximum);
         // Validated maximum fits chrono. checked_add also handles extreme dates.
-        let Some(retry_at) = TimeDelta::from_std(delay)
+        let Some(mut retry_at) = TimeDelta::from_std(delay)
             .ok()
             .and_then(|delay| snapshot.now.checked_add_signed(delay))
         else {
             return RecoveryDecision::FailRun(RecoveryLimit::Deadline);
         };
+        if let RetrySafety::SafeToRetryAfter(ready) = safety {
+            retry_at = retry_at.max(ready);
+        }
         if retry_at >= snapshot.deadline {
             return RecoveryDecision::FailRun(RecoveryLimit::Deadline);
         }

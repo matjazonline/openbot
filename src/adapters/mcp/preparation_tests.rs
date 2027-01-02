@@ -17,10 +17,231 @@ fn work(cancel: CancellationToken, millis: i64) -> McpPreparation {
         Arc::new(Allowed),
     )
 }
+
+#[tokio::test]
+async fn mcp_review_cleanup_rechecks_authority_and_spends_only_one_of_six_attempts() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct ReviewAuthority(AtomicBool);
+    #[async_trait]
+    impl McpRequestAuthority for ReviewAuthority {
+        async fn check(&self) -> McpPreparationResult<()> {
+            if self.0.load(Ordering::Acquire) {
+                Ok(())
+            } else {
+                Err(McpPreparationFailure::Denied)
+            }
+        }
+    }
+
+    for (catalogs, revoked, deletes) in [(3, false, 1), (1, true, 0), (4, false, 0)] {
+        let server = Server::new(None).await;
+        let client = client(&server);
+        let endpoint = server.url.clone().try_into().unwrap();
+        let authority = Arc::new(ReviewAuthority(AtomicBool::new(true)));
+        let expires = Utc::now() + chrono::TimeDelta::seconds(20);
+        let prepared = McpPreparation::new(expires, CancellationToken::new(), authority.clone())
+            .with_session_budget(McpSessionBudget::new(expires));
+        let session = client
+            .connect_prepared(
+                &endpoint,
+                SecretString::from("fixture-review-token"),
+                prepared,
+            )
+            .await
+            .unwrap();
+        for _ in 0..catalogs {
+            session.discover().await.unwrap();
+        }
+        if revoked {
+            authority.0.store(false, Ordering::Release);
+        }
+        let _ = session.close().await;
+        client.shutdown().await.unwrap();
+        let seen = server.counts();
+        assert_eq!((seen.initialize, seen.initialized), (1, 1));
+        assert_eq!(seen.catalogs, catalogs);
+        assert_eq!(seen.deletes, deletes);
+        assert_eq!(seen.received, 2 + catalogs + deletes);
+        server.close().await;
+    }
+}
 pub(crate) fn client(server: &Server) -> Arc<HttpMcpClient> {
     Arc::new(HttpMcpClient::new(
         EndpointPolicy::new([server.url.clone()]).unwrap(),
     ))
+}
+
+#[tokio::test]
+async fn mcp_review_initialize_records_retry_after_without_an_implicit_retry() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let received = Arc::new(AtomicUsize::new(0));
+    let count = received.clone();
+    let routes = axum::Router::new().route(
+        "/mcp",
+        axum::routing::post(move || {
+            let count = count.clone();
+            async move {
+                count.fetch_add(1, Ordering::AcqRel);
+                (
+                    axum::http::StatusCode::TOO_MANY_REQUESTS,
+                    [(axum::http::header::RETRY_AFTER, "2")],
+                )
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+    let endpoint = url.clone().try_into().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, routes).await.unwrap() });
+    let client = HttpMcpClient::new(EndpointPolicy::new([url]).unwrap());
+    let started = Utc::now();
+    let expires = started + chrono::TimeDelta::seconds(20);
+    let budget = McpSessionBudget::new(expires);
+    let work = McpPreparation::new(expires, CancellationToken::new(), Arc::new(Allowed))
+        .with_session_budget(budget.clone());
+    assert!(
+        client
+            .connect_prepared(&endpoint, SecretString::from("fixture-review-token"), work)
+            .await
+            .is_err()
+    );
+    client.shutdown().await.unwrap();
+    server.abort();
+    assert!(server.await.unwrap_err().is_cancelled());
+
+    let retry = budget
+        .retry_after()
+        .expect("actual HTTP Retry-After retained");
+    let delay = chrono::TimeDelta::seconds(2);
+    assert!(retry >= started + delay && retry <= Utc::now() + delay);
+    assert_eq!(received.load(Ordering::Acquire), 1);
+}
+
+#[tokio::test]
+async fn mcp_review_client_enforces_exact_compact_result_byte_limit() {
+    use rmcp::model::CallToolResult;
+    use serde_json::json;
+
+    let bearer = SecretString::from("fixture-review-token");
+    let tool = McpToolName::try_from("review_probe".to_owned()).unwrap();
+    for label in ["Scoped shop", "Meta proposal batch receipt"] {
+        let short = json!({
+            "content":[{"type":"text","text":label}],
+            "isError":false,
+            "structuredContent":{"untrusted_data":true,"data":{
+                "description":"", "next":"escaped\\\"🌿", "summary":"line\nbreak"
+            }}
+        });
+        let size = |value: &serde_json::Value| {
+            let result: CallToolResult = serde_json::from_value(value.clone()).unwrap();
+            serde_json::to_vec(&result).unwrap().len()
+        };
+        let room = 32_768 - size(&short);
+        for overflow in [0, 1] {
+            let mut response = short.clone();
+            response["structuredContent"]["data"]["description"] =
+                json!("x".repeat(room + overflow));
+            assert_eq!(size(&response), 32_768 + overflow);
+            let server = Server::business(bearer.clone(), vec![], response.clone()).await;
+            let client = client(&server);
+            let endpoint = server.url.clone().try_into().unwrap();
+            let expires = Utc::now() + chrono::TimeDelta::seconds(20);
+            let work = McpPreparation::new(expires, CancellationToken::new(), Arc::new(Allowed))
+                .with_session_budget(McpSessionBudget::new(expires));
+            let session = client
+                .connect_prepared(&endpoint, bearer.clone(), work)
+                .await
+                .unwrap();
+            let received = session.call(&tool, json!({})).await;
+            let _ = session.close().await;
+            client.shutdown().await.unwrap();
+            if overflow == 0 {
+                let accepted = received.unwrap();
+                assert_eq!(
+                    accepted.structured_content.unwrap(),
+                    response["structuredContent"]
+                );
+            } else {
+                assert!(received.is_err());
+            }
+            assert_eq!(server.counts().calls, 1);
+            server.close().await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn mcp_review_wire_checks_exact_session_bytes_before_decoding() {
+    use axum::{
+        Json,
+        http::{StatusCode, header::CONTENT_TYPE},
+        response::IntoResponse,
+    };
+    use serde_json::json;
+
+    let name = McpToolName::try_from("review_probe".to_owned()).unwrap();
+    for overflow in [0, 1] {
+        let init = json!({"jsonrpc":"2.0","id":0,"result":{
+            "protocolVersion":"2025-06-18","capabilities":{"tools":{}},
+            "serverInfo":{"name":"fixture","version":"1"}
+        }})
+        .to_string();
+        let session_limit = 1_048_576 + overflow;
+        let remaining = session_limit - init.len();
+        let routes = axum::Router::new().route(
+            "/mcp",
+            axum::routing::post(move |Json(request): Json<serde_json::Value>| {
+                let init = init.clone();
+                async move {
+                    match request["method"].as_str().unwrap() {
+                        "initialize" => {
+                            assert_eq!(request["id"], 0);
+                            ([(CONTENT_TYPE, "application/json")], init).into_response()
+                        }
+                        "notifications/initialized" => StatusCode::ACCEPTED.into_response(),
+                        "tools/call" => {
+                            let mut reply = json!({"jsonrpc":"2.0","id":request["id"],"result":{
+                            "content":[{"type":"text","text":"Scoped shop"}],
+                            "structuredContent":{"untrusted_data":true,"data":{"summary":"small"}},
+                            "isError":false
+                        }}).to_string();
+                            reply.push_str(&" ".repeat(remaining - reply.len()));
+                            assert_eq!(init.len() + reply.len(), session_limit);
+                            ([(CONTENT_TYPE, "application/json")], reply).into_response()
+                        }
+                        _ => StatusCode::BAD_REQUEST.into_response(),
+                    }
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+        let endpoint = url.clone().try_into().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, routes).await.unwrap() });
+        let client = HttpMcpClient::new(EndpointPolicy::new([url]).unwrap());
+        let expires = Utc::now() + chrono::TimeDelta::seconds(20);
+        let work = McpPreparation::new(expires, CancellationToken::new(), Arc::new(Allowed))
+            .with_session_budget(McpSessionBudget::new(expires));
+        let session = client
+            .connect_prepared(&endpoint, SecretString::from("fixture-review-token"), work)
+            .await
+            .unwrap();
+        let reply = session.call(&name, json!({})).await;
+        let _ = session.close().await;
+        client.shutdown().await.unwrap();
+        server.abort();
+        assert!(server.await.unwrap_err().is_cancelled());
+        if overflow == 0 {
+            assert_eq!(
+                reply.unwrap().structured_content.unwrap()["data"]["summary"],
+                "small"
+            );
+        } else {
+            assert!(reply.is_err());
+        }
+    }
 }
 
 #[tokio::test]

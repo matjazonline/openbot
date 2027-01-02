@@ -26,6 +26,9 @@ pub(super) async fn load_on(
     db: &mut PgConnection,
     scope: ActionScope,
 ) -> AppResult<ApprovalAccounts> {
+    if super::meta_financial::restricted_action_on(db, scope, None).await? {
+        return Err(crate::application::workflow::meta_financial::denied());
+    }
     let policy: Option<Value> = sqlx::query_scalar(
         "SELECT owner.approval_policy FROM channel_reply_owners AS owner \
         WHERE owner.company_id=$1 AND owner.run_id=$2 AND owner.approval_policy IS NOT NULL",
@@ -115,6 +118,15 @@ pub(super) async fn action_on(
     request: &crate::application::workflow::actions::ActionDispatchRequest,
     notices: Option<&DecisionNotices>,
 ) -> AppResult<ActionApprovalAccounts> {
+    if super::meta_financial::restricted_action_on(
+        db,
+        request.scope(),
+        Some(request.fence.scope.job),
+    )
+    .await?
+    {
+        return Ok(ActionApprovalAccounts::NotApplicable);
+    }
     if decisions::approvals::already_recorded_on(db, request).await? {
         return recorded_approver_on(db, request).await;
     }

@@ -354,6 +354,98 @@ async fn workflow_batch_elapsed_budget_yields_and_deadline_rolls_back() {
 }
 
 #[tokio::test]
+async fn meta_a3_watchdog_requires_post_commit_progress_received_before_cutoff() {
+    use super::super::meta_w4_peer_tests::A3FixtureProgress;
+    use super::lease_tests::resolution_gate::{self, Gate, Stall};
+    use tokio::time::Instant;
+
+    for late in [false, true] {
+        let (f, request) = fixture(source()).await;
+        let p = f.persistence();
+        let gate_condition = format!(
+            "NEW.id='{}' AND NEW.state='succeeded'",
+            request.run.as_uuid()
+        );
+        let mut gate = Gate::arm(
+            &f,
+            "workflow_runs",
+            "UPDATE",
+            &gate_condition,
+            Stall::Commit,
+        )
+        .await;
+        let (mut query_observer, _) = resolution_gate::connect(&f).await;
+        let start = Instant::now();
+        let mut progress = A3FixtureProgress::new(start);
+        let before = progress
+            .observe_at(p, request.company, request.run, || start)
+            .await
+            .unwrap();
+
+        let writer = p.clone();
+        let work = tokio::spawn(async move { writer.advance_pure(request, budget(64)).await });
+        gate.stalled(&mut query_observer, &[&|| !work.is_finished()])
+            .await;
+        let held: (
+            Option<chrono::DateTime<chrono::Utc>>,
+            chrono::DateTime<chrono::Utc>,
+        ) = sqlx::query_as(
+            "SELECT finished_at,clock_timestamp() FROM workflow_runs WHERE (company_id,id)=($1,$2)",
+        )
+        .bind(request.company.as_uuid())
+        .bind(request.run.as_uuid())
+        .fetch_one(&mut query_observer)
+        .await
+        .unwrap();
+        assert_eq!(held.0, None);
+        assert_eq!(
+            progress
+                .observe_at(p, request.company, request.run, || start
+                    + Duration::from_secs(24))
+                .await,
+            Ok(before),
+        );
+
+        let received = start + Duration::from_secs(if late { 26 } else { 24 });
+        gate.drain().await;
+        assert_eq!(
+            work.await.unwrap().unwrap().disposition,
+            BatchDisposition::Completed
+        );
+        let finished: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(
+            "SELECT finished_at FROM workflow_runs WHERE (company_id,id)=($1,$2)",
+        )
+        .bind(request.company.as_uuid())
+        .bind(request.run.as_uuid())
+        .fetch_one(&mut query_observer)
+        .await
+        .unwrap();
+        assert!(
+            finished <= held.1,
+            "the terminal row was stamped before COMMIT released"
+        );
+        let witnessed = progress
+            .observe_at(p, request.company, request.run, || received)
+            .await;
+        if late {
+            assert!(
+                witnessed
+                    .unwrap_err()
+                    .contains("existing permit or job due time")
+            );
+            assert!(
+                progress
+                    .observe_at(p, request.company, request.run, || received)
+                    .await
+                    .is_err()
+            );
+        } else {
+            assert!(witnessed.unwrap() > before);
+        }
+    }
+}
+
+#[tokio::test]
 async fn workflow_batch_run_lock_contention_cannot_cross_deadline_or_timeout() {
     let (f, request) = fixture(source()).await;
     sqlx::query("UPDATE workflow_runs SET deadline = clock_timestamp() + interval '200 milliseconds' WHERE id = $1").bind(request.run.as_uuid()).execute(f.persistence().pool()).await.unwrap();

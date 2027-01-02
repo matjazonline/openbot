@@ -96,6 +96,9 @@ mod approval_tests;
 fn completed(outcome: WorkflowHandlerOutcome) -> WorkflowHandlerResult {
     match outcome {
         WorkflowHandlerOutcome::Completed(result) => result,
+        WorkflowHandlerOutcome::AuthorityDeferred(delay) => {
+            panic!("unexpected protected authority delay: {delay:?}")
+        }
         WorkflowHandlerOutcome::Suspended(wait) => panic!("suspended in {:?}", wait.wait),
     }
 }
@@ -256,6 +259,9 @@ async fn workflow_message_wait_user_email_parks_then_resumes_on_accepted_receipt
 async fn parked(setup: &Setup) -> crate::domain::workflow::WaitId {
     match setup.runtime().execute(&setup.kind, &setup.claim).await {
         WorkflowHandlerOutcome::Suspended(parked) => parked.wait,
+        WorkflowHandlerOutcome::AuthorityDeferred(delay) => {
+            panic!("ordinary messaging does not use a protected authority delay: {delay:?}")
+        }
         WorkflowHandlerOutcome::Completed(result) => panic!("expected a park: {result:?}"),
     }
 }

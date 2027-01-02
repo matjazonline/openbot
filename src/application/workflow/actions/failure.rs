@@ -110,6 +110,8 @@ pub enum ActionStepOutcome<'a> {
     Dispatch(&'a AppError),
     ApprovalRequired,
     PossibleDispatchExists,
+    /// A separately governed native publication cannot be acquired. This invocation sent nothing.
+    PublicationUnavailable,
     Interrupted,
     /// MCP pre-reservation transport failure: nothing was reserved or sent.
     Unavailable,
@@ -163,6 +165,11 @@ pub fn action_step_failure(
 ) -> WorkflowFailure {
     use ActionStepOutcome::*;
     use FailureClass::{Retryable, Terminal};
+    if let Preparation(AppError::McpPreparationDeferred(at))
+    | Dispatch(AppError::McpPreparationDeferred(at)) = outcome
+    {
+        return deferred(family.prefix(), *at);
+    }
     if let Preparation(AppError::WorkflowGuard(violation))
     | Dispatch(AppError::WorkflowGuard(violation)) = outcome
     {
@@ -229,6 +236,7 @@ pub fn action_step_failure(
         ) => (Terminal, "rejected"),
         Preparation(_) | Dispatch(_) | PossibleDispatchExists => (Retryable, "unresolved"),
         ApprovalRequired => (Terminal, "approval_required"),
+        PublicationUnavailable => (Terminal, "publication_unavailable"),
         Interrupted => (Retryable, "interrupted"),
         Unavailable => (Retryable, "unavailable"),
         ContractChanged => (Terminal, "contract_changed"),
@@ -244,6 +252,16 @@ pub fn action_step_failure(
     WorkflowFailure {
         failure: StepFailure::new(class, code, None).expect("bounded action failure"),
         safety: RetrySafety::SafeToRetry,
+    }
+}
+
+pub(crate) fn deferred(prefix: &str, at: chrono::DateTime<chrono::Utc>) -> WorkflowFailure {
+    let code =
+        FailureCode::parse(format!("{prefix}.unavailable")).expect("static action failure code");
+    WorkflowFailure {
+        failure: StepFailure::new(FailureClass::Retryable, code, None)
+            .expect("bounded action failure"),
+        safety: RetrySafety::SafeToRetryAfter(at),
     }
 }
 
@@ -308,6 +326,14 @@ mod tests {
             failure.failure.code().as_str().into(),
             failure.failure.class(),
         )
+    }
+
+    #[test]
+    fn native_publication_contention_is_terminal_without_claiming_an_unknown_effect() {
+        assert_eq!(
+            code(ActionFamily::Mcp, ActionStepOutcome::PublicationUnavailable),
+            ("mcp.publication_unavailable".into(), FailureClass::Terminal),
+        );
     }
 
     #[test]

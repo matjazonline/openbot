@@ -57,7 +57,8 @@ async fn decision_on(
         JOIN workflow_escalation_progress AS progress ON progress.company_id=assignment.company_id AND progress.case_id=assignment.case_id \
         JOIN workflow_run_escalations AS hop ON hop.company_id=assignment.company_id AND hop.case_id=assignment.case_id \
           AND hop.hop=COALESCE(assignment.hop,progress.current_hop) \
-        WHERE assignment.company_id=$1 AND assignment.id=$2")
+        WHERE assignment.company_id=$1 AND assignment.id=$2
+          AND NOT workflow_meta_financial_budget(escalation.company_id,escalation.run_id)")
         .bind(company.as_uuid()).bind(decision.as_uuid()).fetch_optional(db).await?.ok_or_else(missing)
 }
 

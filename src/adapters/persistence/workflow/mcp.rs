@@ -10,13 +10,14 @@ use crate::adapters::persistence::credentials::envelope::CredentialContext;
 use crate::application::workflow::{
     actions::*,
     binding::{ResourceReadiness, ResourceStatus},
+    lease::WorkflowFence,
     mcp::*,
 };
 use crate::entities::mcp::{CompanyMcpConnection, McpAuth};
 use crate::{
     adapters::persistence::mcp::google_setup,
     application::{
-        agent::ActionRecovery,
+        agent::{ActionEffect, ActionRecovery},
         integrations::manifests::{GoogleMcpTool, reserved_google_mcp},
     },
 };
@@ -29,10 +30,35 @@ pub use publication_owner::{McpPublicationDirectory, McpPublicationSelection};
 #[path = "mcp_google_review.rs"]
 mod google_review;
 pub(super) use google_review::{check_run_selection_on, check_selection_on};
+#[path = "mcp_review_permits.rs"]
+pub(in crate::adapters::persistence) mod review_permits;
+
+pub(super) async fn verify_review_pins_on(
+    tx: &mut Transaction<'_, Postgres>,
+    company: CompanyId,
+    pins: &[crate::application::workflow::meta_review::ConnectionPin; 2],
+) -> AppResult<()> {
+    let ids = [pins[0].resource, pins[1].resource];
+    let live: Vec<(Uuid, i64, i64)> = sqlx::query_as(
+        "SELECT id,revision,credential_revision FROM company_mcp_connections
+         WHERE company_id=$1 AND id=ANY($2) AND enabled AND auth_type='bearer' AND deleted_at IS NULL
+         ORDER BY id FOR SHARE",
+    ).bind(company.as_uuid()).bind(&ids[..]).fetch_all(&mut **tx).await?;
+    if !pins
+        .iter()
+        .all(|pin| live.contains(&(pin.resource, pin.revision, pin.credential_revision)))
+    {
+        return Err(AppError::Conflict(
+            "A scheduled review connection or credential changed".into(),
+        ));
+    }
+    Ok(())
+}
 #[path = "mcp_reviews.rs"]
 mod reviews;
 #[path = "mcp_runtime.rs"]
 mod runtime;
+pub(super) use runtime::step_request;
 
 /// A current (not deleted) company MCP connection, row-locked FOR SHARE so catalog writers
 /// cannot change it before this transaction ends.
@@ -261,6 +287,7 @@ impl action_dispatch::SqlActionAuthority for McpActionAuthority {
         authority: &ActionRunAuthority,
     ) -> AppResult<action_dispatch::LockedActionAuthority> {
         let request = authority.action.request();
+        Box::pin(super::meta_review_rerun::filing_on(tx, request)).await?;
         super::native_mcp::live_on(tx, request).await?;
         let connection = connection_on(tx, request.scope.company, mcp_target(&request.target)?)
             .await?
@@ -510,6 +537,7 @@ impl McpActionUse for PostgresPersistence {
         let locks = prefix
             .map(|prefix| prefix.locks)
             .unwrap_or(super::row_locks::RowLocks::Wait);
+        Box::pin(super::meta_review_rerun::filing_on(&mut tx, request)).await?;
         live_run_with_locks_on(&mut tx, request, locks)
             .await
             .map_err(|error| match prefix {
@@ -518,11 +546,39 @@ impl McpActionUse for PostgresPersistence {
             })?;
         super::native_mcp::live_on(&mut tx, request).await?;
         super::agent_origin::current_on(&mut tx, request).await?;
+        let protected =
+            super::meta_financial::restricted_action_on(&mut tx, request.scope, None).await?;
+        if protected && request.context.integration.is_some() {
+            return Err(crate::application::workflow::meta_financial::denied());
+        }
         let (connection, decision) = current_on(&mut tx, request).await?;
+        if let Some(pins) = request.context.meta_review {
+            if !pins.iter().any(|pin| pin.resource == connection.id) {
+                return Err(missing());
+            }
+            verify_review_pins_on(&mut tx, company, &pins).await?;
+        }
+        if protected && decision == ActionAccessDecision::ApprovalRequired {
+            // Return the reviewed refusal without opening the data credential or approval history.
+            tx.commit().await?;
+            return Ok(McpUse {
+                endpoint: connection.endpoint,
+                authentication:
+                    crate::application::workflow::http::PreparedAuthentication::ConnectionOwned(
+                        None,
+                    ),
+                credential_revision: connection.credential_revision,
+                approval_required: true,
+                financial: None,
+            });
+        }
         let current = super::integration_authority::mcp_snapshot(&mut tx, &connection).await?;
         super::integration_authority::check_snapshot(request, current.clone())?;
-        let approved = decisions::approvals::approved_request(&mut tx, request).await?;
+        if protected && current.is_some() {
+            return Err(crate::application::workflow::meta_financial::denied());
+        }
         if let Some(snapshot) = current {
+            let approved = decisions::approvals::approved_request(&mut tx, request).await?;
             tx.commit().await?;
             return Ok(McpUse {
                 endpoint: connection.endpoint,
@@ -532,6 +588,7 @@ impl McpActionUse for PostgresPersistence {
                     ),
                 credential_revision: connection.credential_revision,
                 approval_required: decision == ActionAccessDecision::ApprovalRequired && !approved,
+                financial: None,
             });
         }
         let envelope: Option<String> = sqlx::query_scalar(
@@ -552,16 +609,106 @@ impl McpActionUse for PostgresPersistence {
         if (connection.auth == McpAuth::Bearer) != token.is_some() {
             return Err(missing());
         }
-        let approved = decisions::approvals::approved_request(&mut tx, request).await?;
+        let approved =
+            !protected && decisions::approvals::approved_request(&mut tx, request).await?;
         tx.commit().await?;
+        let financial = super::meta_financial::for_action(
+            self,
+            request,
+            connection.id,
+            &connection.endpoint,
+            connection.revision,
+            connection.credential_revision,
+        )
+        .await?;
         Ok(McpUse {
             endpoint: connection.endpoint,
             authentication:
                 crate::application::workflow::http::PreparedAuthentication::ConnectionOwned(token),
             credential_revision: connection.credential_revision,
             approval_required: decision == ActionAccessDecision::ApprovalRequired && !approved,
+            financial,
         })
     }
+
+    async fn variant_lineage_lookup(&self, original: &ActionRequest) -> AppResult<ActionRequest> {
+        let mut tx = begin_http(self).await?;
+        let facts = super::http::runtime::facts(&mut tx, original.scope).await?;
+        let lookup = variant_lineage_request(original, &facts)?;
+        tx.commit().await?;
+        Ok(lookup)
+    }
+
+    async fn reserve_review_session(
+        &self,
+        fence: WorkflowFence,
+        identity: &ReviewSessionIdentity,
+    ) -> AppResult<ReviewSessionAdmission> {
+        review_permits::reserve(self, fence, identity).await
+    }
+
+    async fn review_session_live(
+        &self,
+        fence: WorkflowFence,
+        identity: &ReviewSessionIdentity,
+        id: Uuid,
+    ) -> AppResult<bool> {
+        review_permits::live(self, fence, identity, id).await
+    }
+
+    async fn close_review_session(
+        &self,
+        identity: &ReviewSessionIdentity,
+        id: Uuid,
+        retry_after: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> AppResult<()> {
+        review_permits::close(self, identity, id, retry_after).await
+    }
+}
+
+pub(super) fn variant_lineage_request(
+    original: &ActionRequest,
+    facts: &super::http::runtime::RunFacts,
+) -> AppResult<ActionRequest> {
+    use crate::application::workflow::meta_lineage;
+    if !meta_lineage::supports(original.operation_key.as_str(), &original.arguments)
+        || original.idempotency.is_none()
+        || !matches!(
+            original.context.origin,
+            crate::application::agent::ToolCallOrigin::Workflow
+        )
+    {
+        return Err(missing());
+    }
+    frozen_receipt_request(
+        original,
+        facts,
+        meta_lineage::LOOKUP_PLAN,
+        meta_lineage::original_lookup(original.operation_key.as_str(), &original.arguments)?,
+    )
+}
+
+pub(super) fn frozen_receipt_request(
+    original: &ActionRequest,
+    facts: &super::http::runtime::RunFacts,
+    tool: &str,
+    arguments: Value,
+) -> AppResult<ActionRequest> {
+    let slot = original
+        .contract
+        .contract
+        .connection
+        .as_ref()
+        .ok_or_else(missing)?;
+    let lookup = runtime::request(original.scope, facts, slot, tool, arguments)?;
+    if lookup.target != original.target
+        || lookup.context.actor != original.context.actor
+        || lookup.idempotency.is_some()
+        || lookup.contract.policy.effect != ActionEffect::Read
+    {
+        return Err(missing());
+    }
+    Ok(lookup)
 }
 
 #[async_trait]

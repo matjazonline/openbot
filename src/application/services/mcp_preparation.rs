@@ -3,7 +3,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use std::sync::{
     Arc,
-    atomic::{AtomicU8, Ordering},
+    atomic::{AtomicI64, AtomicU8, Ordering},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -26,6 +26,65 @@ pub enum McpPreparationFailure {
 }
 pub type McpPreparationResult<T> = Result<T, McpPreparationFailure>;
 
+/// Local use of one durable W4 session debit. Even failed sends consume attempts.
+#[derive(Clone)]
+pub(crate) struct McpSessionBudget {
+    expires: DateTime<Utc>,
+    remaining: Arc<AtomicU8>,
+    retry_after: Arc<AtomicI64>,
+    argument_bytes: usize,
+}
+
+impl McpSessionBudget {
+    pub(crate) const MAX_ATTEMPTS: u8 = 6;
+    pub(crate) const MAX_ARGUMENT_BYTES: usize = 48 * 1024;
+    pub(crate) const MAX_RESULT_BYTES: usize = 32 * 1024;
+
+    pub(crate) fn new(expires: DateTime<Utc>) -> Self {
+        Self {
+            expires,
+            remaining: Arc::new(AtomicU8::new(Self::MAX_ATTEMPTS)),
+            retry_after: Arc::new(AtomicI64::new(0)),
+            argument_bytes: Self::MAX_ARGUMENT_BYTES,
+        }
+    }
+
+    pub(crate) fn for_variant_reservation(expires: DateTime<Utc>) -> Self {
+        Self {
+            argument_bytes: 64 * 1024,
+            ..Self::new(expires)
+        }
+    }
+
+    pub(crate) fn argument_bytes(&self) -> usize {
+        self.argument_bytes
+    }
+
+    pub(crate) fn take(&self) -> McpPreparationResult<()> {
+        if Utc::now() >= self.expires {
+            return Err(McpPreparationFailure::Deadline);
+        }
+        self.remaining
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+                count.checked_sub(1)
+            })
+            .map_err(|_| McpPreparationFailure::Quota)?;
+        Ok(())
+    }
+
+    pub(crate) fn record_retry_after(&self, at: DateTime<Utc>) {
+        self.retry_after
+            .fetch_max(at.timestamp_micros(), Ordering::AcqRel);
+    }
+
+    pub(crate) fn retry_after(&self) -> Option<DateTime<Utc>> {
+        let micros = self.retry_after.load(Ordering::Acquire);
+        (micros > 0)
+            .then(|| DateTime::from_timestamp_micros(micros))
+            .flatten()
+    }
+}
+
 #[async_trait]
 pub trait McpRequestAuthority: Send + Sync {
     async fn check(&self) -> McpPreparationResult<()>;
@@ -42,6 +101,7 @@ pub struct McpPreparation {
     pub cancellation: CancellationToken,
     authority: Arc<dyn McpRequestAuthority>,
     calendar_drift: Option<Arc<dyn CalendarDriftReporter>>,
+    session_budget: Option<McpSessionBudget>,
     failure: Arc<AtomicU8>,
 }
 impl McpPreparation {
@@ -55,6 +115,7 @@ impl McpPreparation {
             cancellation,
             authority,
             calendar_drift: None,
+            session_budget: None,
             failure: Arc::new(AtomicU8::new(0)),
         }
     }
@@ -81,6 +142,15 @@ impl McpPreparation {
         self
     }
 
+    pub(crate) fn with_session_budget(mut self, budget: McpSessionBudget) -> Self {
+        self.session_budget = Some(budget);
+        self
+    }
+
+    pub(crate) fn session_budget(&self) -> Option<&McpSessionBudget> {
+        self.session_budget.as_ref()
+    }
+
     pub(crate) async fn calendar_owner_drift(&self) -> McpPreparationResult<()> {
         self.calendar_drift
             .as_ref()
@@ -97,6 +167,7 @@ impl McpPreparation {
             cancellation: self.cancellation.clone(),
             authority: self.authority.clone(),
             calendar_drift: self.calendar_drift.clone(),
+            session_budget: self.session_budget.clone(),
             failure: Arc::new(AtomicU8::new(0)),
         }
     }

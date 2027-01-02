@@ -1,10 +1,10 @@
 use super::{
-    AdmissionBinding, AdmissionMode, AdmissionResult, CancelCommand, CancelResult, ClaimRequest,
-    ClaimedExecution, CompanyId, IdempotencyKey, PreparedAdmission, RetryCommand, RetryResult,
-    RunHead,
+    AdmissionBinding, AdmissionMode, AdmissionResult, AdmitWorkflowRequest, CancelCommand,
+    CancelResult, ClaimRequest, ClaimedExecution, CompanyId, PreparedAdmission, RetryCommand,
+    RetryResult, RunHead,
 };
 use crate::application::app_error::AppResult;
-use crate::domain::workflow::{RunId, TriggerRef, WorkflowBindingId};
+use crate::domain::workflow::RunId;
 use async_trait::async_trait;
 
 #[async_trait]
@@ -22,10 +22,7 @@ use async_trait::async_trait;
 pub trait WorkflowBindings: Send + Sync {
     async fn admission_binding(
         &self,
-        company_id: CompanyId,
-        binding_id: WorkflowBindingId,
-        key: &IdempotencyKey,
-        trigger: &TriggerRef,
+        request: &AdmitWorkflowRequest,
         mode: AdmissionMode,
     ) -> AppResult<Option<AdmissionBinding>>;
 }

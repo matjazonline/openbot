@@ -11,6 +11,7 @@ pub(super) struct Facts {
     pub channel_id: Option<Uuid>,
     pub principal_id: Option<Uuid>,
     pub thread_id: Option<Uuid>,
+    pub financial_scope: bool,
 }
 #[derive(sqlx::FromRow)]
 struct FactsRow {
@@ -24,6 +25,7 @@ struct FactsRow {
     channel_id: Option<Uuid>,
     principal_id: Option<Uuid>,
     thread_id: Option<Uuid>,
+    financial_scope: bool,
 }
 
 /// Unlocked immutable facts are lock-order hints until the native fence is locked.
@@ -34,7 +36,8 @@ pub(super) async fn facts_on(
 ) -> AppResult<Facts> {
     let row = sqlx::query_as::<_, FactsRow>(
         "SELECT run.actor_id,run.workflow_id,stored.bundle,execution.step_id,execution.activation,execution.frozen_inputs, \
-         run.parent_run_id,run.channel_id,run.principal_id,run.thread_id FROM workflow_runs AS run \
+         run.parent_run_id,run.channel_id,run.principal_id,run.thread_id, \
+         run.meta_financial_scope IS NOT NULL AS financial_scope FROM workflow_runs AS run \
          JOIN workflow_bundles AS stored ON stored.company_id=run.company_id AND stored.digest=run.bundle_digest \
          JOIN workflow_executions AS execution ON execution.company_id=run.company_id AND execution.run_id=run.id \
          WHERE run.company_id=$1 AND run.id=$2 AND execution.id=$3 \
@@ -68,6 +71,7 @@ pub(super) async fn facts_on(
         channel_id: row.channel_id,
         principal_id: row.principal_id,
         thread_id: row.thread_id,
+        financial_scope: row.financial_scope,
     })
 }
 

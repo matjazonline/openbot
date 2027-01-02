@@ -69,6 +69,7 @@ async fn reused_session(
            ON session.company_id=mapping.company_id AND session.id=mapping.session_id \
          JOIN workflow_runs AS source ON source.company_id=mapping.company_id AND source.id=mapping.run_id \
          WHERE mapping.company_id=$1 AND mapping.run_id=$2 AND source.parent_run_id IS NULL \
+           AND source.meta_financial_scope IS NULL \
            AND session.creator_user_id=$3 AND source.actor_id=$3 \
            AND session.channel_id IS NOT DISTINCT FROM $4::uuid \
            AND session.thread_id IS NOT DISTINCT FROM $5::uuid \

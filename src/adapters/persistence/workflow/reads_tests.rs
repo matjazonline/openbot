@@ -432,6 +432,12 @@ fn run_board_queries_bind_each_scope_filter_once_in_placeholder_order() {
             "{}: {sql}",
             shape.name
         );
+        assert_eq!(
+            sql.matches(" AND meta_financial_scope IS NULL").count(),
+            parts,
+            "{}: {sql}",
+            shape.name
+        );
         let scoped = shape.scope.binding.is_some()
             || shape.scope.workflow.is_some()
             || shape.scope.agent.is_some();
@@ -465,7 +471,7 @@ fn run_board_queries_bind_each_scope_filter_once_in_placeholder_order() {
         } else {
             assert!(
                 sql.contains(
-                    " AND state IN ('queued', 'running', 'waiting') AND parent_run_id IS NULL \
+                    " AND state IN ('queued', 'running', 'waiting') AND parent_run_id IS NULL AND meta_financial_scope IS NULL \
                      UNION ALL "
                 ),
                 "{}: {sql}",

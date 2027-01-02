@@ -29,6 +29,7 @@ fn workflow_compiler_round_trip_identity_and_runtime_snapshot() {
         params: &params,
         step_outputs: &outputs,
         run: RunMetadata {
+            binding: None,
             run_id: RunId::new(Uuid::nil()),
             parent_run_id: None,
             deadline: None,

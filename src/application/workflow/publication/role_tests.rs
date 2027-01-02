@@ -244,6 +244,7 @@ fn workflow_role_publication_preserves_whole_approval_pinned_principal_defaults_
             params: &params,
             step_outputs: &outputs,
             run: RunMetadata {
+                binding: None,
                 run_id: RunId::new(Uuid::from_u128(7)),
                 parent_run_id: None,
                 deadline: None,

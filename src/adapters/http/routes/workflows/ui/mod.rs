@@ -38,6 +38,7 @@ pub fn router() -> Router<AppState> {
 
 /// What every workspace handler starts from: the engine, the use cases its pages read, and the
 /// caller.
+#[derive(Clone)]
 pub(super) struct Ui {
     engine: Engine,
     companies: Arc<CompanyUseCases>,

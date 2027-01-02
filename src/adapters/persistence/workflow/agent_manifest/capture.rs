@@ -44,6 +44,11 @@ impl Closure {
         {
             return Err(super::super::role_binding::memory_needs_department());
         }
+        if crate::application::workflow::meta_review::applies(&bundle)
+            && version != self.root_version
+        {
+            return Err(refused());
+        }
         // Every reachable workflow uses the root's explicitly bound STEP resources.
         // Validate its current contracts before any root/run/provider can exist.
         super::super::resources::check_readiness(
@@ -52,6 +57,7 @@ impl Closure {
                 company: self.company,
                 bundle: &bundle,
                 resources: &self.resources,
+                params: &self.params,
                 // The same admitted base context as the root (learning 2026-11-17).
                 reach: self.context_department_id,
                 stage: crate::app_error::UnitCheckStage::Admission,

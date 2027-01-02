@@ -106,6 +106,10 @@ impl<P> ActionService<P> {
     pub fn new(persistence: P) -> Self {
         Self { persistence }
     }
+
+    pub(crate) fn writer(&self) -> &P {
+        &self.persistence
+    }
 }
 impl<P: ActionIntents> ActionService<P> {
     pub async fn prepare_step(&self, request: ActionRequest) -> AppResult<ActionIntent> {

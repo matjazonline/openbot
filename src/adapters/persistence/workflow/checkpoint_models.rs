@@ -11,6 +11,11 @@ type Admission = WorkflowModelAdmission;
 #[path = "checkpoint_model_accounts.rs"]
 mod accounts;
 
+pub(in crate::adapters::persistence::workflow) use accounts::ModelAuthority;
+pub(in crate::adapters::persistence::workflow) use accounts::{
+    Preparation as ModelAuthorityPreparation, prepare_pending_on,
+};
+
 const MAX_HINT_ATTEMPTS: usize = 2;
 
 pub(super) async fn reserve(
@@ -60,7 +65,7 @@ pub(super) async fn settle(
     Err(accounts::changed())
 }
 
-async fn reserve_on(
+pub(super) async fn reserve_on(
     tx: &mut Transaction<'_, Postgres>,
     write: WorkflowCheckpointWrite,
     request: &WorkflowModelRequest,
@@ -89,20 +94,26 @@ async fn reserve_on(
     .await?;
     let saved = load_on(tx, write.fence).await?.ok_or_else(missing)?;
     let current = decode(saved.id, saved.checkpoint.clone())?;
+    if let Some(review) = authority.review {
+        review.check_prepared(
+            &saved.workflow_prepared,
+            &current.identity.capability_fingerprint,
+        )?;
+    }
     live(tx, write.fence, bound).await?;
     if let Some(result) = admission_replay(&saved, &current, write, &request.reservation)? {
         return Ok(End::Rollback(result));
     }
     agent_history::require_active_on(tx, write.fence, &saved.workflow_prepared, current.run_id.0)
         .await?;
+    let root = token_budget::lock_on(tx, write.fence).await?;
+    if root.protected_refusal || root.refusal.is_some() {
+        return Ok(End::Rollback(Admission::TokenRefused));
+    }
     if let Some(decision) = saved.model_blocked_decision {
         decisions::tokens::approved_request(tx, write.fence.scope, decision, request).await?;
     }
     let (next, _) = current.apply(Mutation::Reserve(request.reservation.clone()))?;
-    let root = token_budget::lock_on(tx, write.fence).await?;
-    if root.refusal.is_some() {
-        return Ok(End::Rollback(Admission::TokenRefused));
-    }
     // A room discussion's shared allowance, before any charge or approval park (09R-P04-D1 D1.6).
     let reservation = request
         .reservation
@@ -250,18 +261,31 @@ async fn settle_on(
     let current = decode(saved.id, saved.checkpoint.clone())?;
     live(tx, write.fence, bound).await?;
     if let Some(result) = settlement_replay(&saved, &current, write, turn)? {
+        if matches!(result, WriteOutcome::AlreadyApplied(_))
+            && token_budget::protected_budget_on(tx, write.fence.scope).await?
+            && !protected_settlement_replay_on(tx, write, &current, turn).await?
+        {
+            return Ok(End::Rollback(WorkflowModelSettlement::saved(
+                WriteOutcome::OwnershipLost,
+            )));
+        }
         let result = replay_policy(tx, write.fence, result).await?;
         live(tx, write.fence, bound).await?;
         return Ok(End::Rollback(result));
     }
     let (next, _) = current.apply(Mutation::Model(turn.clone()))?;
-    token_budget::lock_on(tx, write.fence).await?;
+    let before = token_budget::lock_on(tx, write.fence).await?;
     super::super::super::model_usage::persist_checkpoint_usage_on(tx, &current, &next).await?;
-    persist_on(tx, write.fence, &next, CheckpointOwnership::Model(None)).await?;
+    let ownership = if before.protected_refusal {
+        CheckpointOwnership::ProtectedModelSettlement
+    } else {
+        CheckpointOwnership::Model(None)
+    };
+    persist_on(tx, write.fence, &next, ownership).await?;
     agent_history::accepted_on(tx, write.fence, &saved.workflow_prepared, &next).await?;
     let root = token_budget::lock_on(tx, write.fence).await?;
     live(tx, write.fence, bound).await?;
-    if root.refusal.is_some() {
+    if before.protected_refusal || root.protected_refusal || root.refusal.is_some() {
         return Ok(End::Commit(WorkflowModelSettlement::Refused(Box::new(
             next,
         ))));
@@ -293,6 +317,36 @@ async fn settle_on(
     )))
 }
 
+/// A live later fence cannot present an earlier request as its own settlement.
+async fn protected_settlement_replay_on(
+    db: &mut PgConnection,
+    write: WorkflowCheckpointWrite,
+    current: &RunCheckpoint,
+    turn: &SavedModelTurn,
+) -> AppResult<bool> {
+    if write.expected_revision.0.checked_add(1) != Some(current.revision.0) {
+        return Ok(false);
+    }
+    let fence = write.fence;
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM task_harness_runs AS checkpoint
+         JOIN model_usage_calls AS usage ON (usage.company_id,usage.task_id,usage.run_id,usage.execution_id)
+              =(checkpoint.company_id,checkpoint.task_id,checkpoint.workflow_run_id,checkpoint.workflow_execution_id)
+         JOIN task_attempts AS attempt ON (attempt.task_id,attempt.attempt_number,attempt.execution_generation,attempt.worker_id)
+              =(checkpoint.task_id,checkpoint.workflow_attempt,checkpoint.workflow_generation,checkpoint.workflow_worker_id)
+         WHERE (checkpoint.company_id,checkpoint.workflow_run_id,checkpoint.workflow_execution_id,checkpoint.task_id,checkpoint.id)
+              =($1,$2,$3,$4,$5)
+           AND (attempt.attempt_number,attempt.execution_generation,attempt.worker_id)=($6,$7,$8)
+           AND attempt.status='processing' AND usage.request_id=$9 AND usage.requested_at>=attempt.started_at
+           AND usage.settled_at IS NOT NULL AND (usage.input_tokens,usage.output_tokens,to_jsonb(usage.usage_source))=($10,$11,$12)
+           AND checkpoint.model_request_id IS NULL)",
+    ).bind(fence.scope.company.as_uuid()).bind(fence.scope.run.as_uuid()).bind(fence.scope.execution.as_uuid())
+        .bind(fence.scope.job.0).bind(write.checkpoint.0).bind(fence.attempt.0).bind(fence.generation.0).bind(fence.worker.0)
+        .bind(turn.request_id.0).bind(i64::try_from(turn.input_tokens).map_err(|_| invalid())?)
+        .bind(i64::try_from(turn.output_tokens).map_err(|_| invalid())?).bind(serde_json::to_value(turn.token_usage_source).map_err(|_| invalid())?)
+        .fetch_one(db).await?)
+}
+
 async fn replay_policy(
     db: &mut PgConnection,
     fence: crate::application::workflow::lease::WorkflowFence,
@@ -302,7 +356,7 @@ async fn replay_policy(
         return Ok(WorkflowModelSettlement::saved(outcome));
     };
     let root = token_budget::lock_on(db, fence).await?;
-    if root.refusal.is_some() {
+    if root.protected_refusal || root.refusal.is_some() {
         return Ok(WorkflowModelSettlement::Refused(Box::new(checkpoint)));
     }
     if checkpoint.state == RunState::Active && root.requires_approval(0)? {

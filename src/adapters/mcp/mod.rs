@@ -1,6 +1,7 @@
 //! Guarded Streamable HTTP adapter. All rmcp types stay behind the application session port.
 mod connection;
 mod errors;
+mod financial;
 mod http;
 #[cfg(test)]
 pub(crate) mod pinned_fixture;
@@ -134,6 +135,29 @@ impl McpClient for HttpMcpClient {
         let control = preparation::Control::prepared(&self.shutdown, work);
         self.connect_control(endpoint, Some(token), control).await
     }
+
+    async fn check_meta_financial_audience(
+        &self,
+        endpoint: &McpEndpoint,
+        token: &SecretString,
+        expected: &crate::application::workflow::meta_financial::NativeAuthority,
+        request: &crate::application::workflow::meta_financial::CheckAudience,
+        authority: &dyn crate::application::services::mcp_client::McpRequestAuthority,
+    ) -> AppResult<()> {
+        self.post_financial_audience(endpoint, token, expected, request, authority)
+            .await
+    }
+
+    async fn claim_meta_financial_enrollment(
+        &self,
+        endpoint: &McpEndpoint,
+        token: &SecretString,
+        request: &crate::application::workflow::meta_financial::ClaimEnrollment<'_>,
+        authority: &dyn crate::application::services::mcp_client::McpRequestAuthority,
+    ) -> AppResult<()> {
+        self.post_financial_enrollment(endpoint, token, request, authority)
+            .await
+    }
 }
 struct Session {
     client: RunningService<RoleClient, ()>,
@@ -232,6 +256,9 @@ impl Session {
             }
             match page.next_cursor {
                 None => return Ok(tools),
+                Some(_) if self.cleanup.budget.is_some() => {
+                    return Err(failed("Scheduled review MCP discovery must fit one page"));
+                }
                 Some(next) if next.len() <= 4096 && cursors.insert(next.clone()) => {
                     cursor = Some(next)
                 }
@@ -244,8 +271,10 @@ impl Session {
 #[async_trait]
 impl McpSession for Session {
     async fn discover(&self) -> AppResult<Vec<McpDiscoveredTool>> {
-        self.remaining
-            .store(MAX_MCP_DISCOVERY_BYTES, std::sync::atomic::Ordering::SeqCst);
+        if self.cleanup.budget.is_none() {
+            self.remaining
+                .store(MAX_MCP_DISCOVERY_BYTES, std::sync::atomic::Ordering::SeqCst);
+        }
         tokio::time::timeout(Duration::from_secs(30), self.list())
             .await
             .map_err(|_| failed("MCP discovery timed out"))?
@@ -256,23 +285,142 @@ impl McpSession for Session {
         arguments: Value,
         idempotency_key: Option<&str>,
     ) -> AppResult<McpCallResult> {
-        self.remaining
-            .store(MAX_MCP_DISCOVERY_BYTES, std::sync::atomic::Ordering::SeqCst);
-        if arguments.to_string().len() > MAX_MCP_SCHEMA_BYTES {
-            return Err(failed("MCP arguments exceed 64 KiB"));
+        self.call_native(name, arguments, idempotency_key, None, None)
+            .await
+    }
+
+    async fn call_with_financial_audience(
+        &self,
+        name: &McpToolName,
+        arguments: Value,
+        idempotency_key: Option<&str>,
+        audience: &crate::application::workflow::meta_financial::OutboundAudience,
+    ) -> AppResult<McpCallResult> {
+        self.call_native(name, arguments, idempotency_key, Some(audience), None)
+            .await
+    }
+
+    async fn call_managed_publication(
+        &self,
+        name: &McpToolName,
+        arguments: Value,
+        idempotency_key: &str,
+        audience: Option<&crate::application::workflow::meta_financial::OutboundAudience>,
+        attempt: &crate::application::workflow::meta_publication::ManagedAttempt,
+    ) -> AppResult<McpCallResult> {
+        self.call_native(
+            name,
+            arguments,
+            Some(idempotency_key),
+            audience,
+            Some(attempt),
+        )
+        .await
+    }
+
+    async fn close(mut self: Box<Self>) -> AppResult<()> {
+        self.cancel_pending().await;
+        self.stop.cancel();
+        let closed = self
+            .client
+            .close_with_timeout(Duration::from_secs(35))
+            .await;
+        if let Some(finished) = self.finished.take() {
+            finished
+                .await
+                .map_err(|_| failed("MCP HTTP cleanup failed"))?;
+        }
+        self.cleanup
+            .finish()
+            .await
+            .map_err(|_| failed("MCP session cleanup failed"))?;
+        closed
+            .map_err(|_| failed("MCP shutdown failed"))?
+            .ok_or_else(|| failed("MCP shutdown timed out"))?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+mod doop_tests;
+
+impl Session {
+    async fn call_native(
+        &self,
+        name: &McpToolName,
+        arguments: Value,
+        idempotency_key: Option<&str>,
+        financial: Option<&crate::application::workflow::meta_financial::OutboundAudience>,
+        publication: Option<&crate::application::workflow::meta_publication::ManagedAttempt>,
+    ) -> AppResult<McpCallResult> {
+        use crate::application::workflow::{meta_lineage, meta_publication};
+        let argument_limit = if let Some(budget) = &self.cleanup.budget {
+            budget.argument_bytes()
+        } else {
+            self.remaining
+                .store(MAX_MCP_DISCOVERY_BYTES, std::sync::atomic::Ordering::SeqCst);
+            MAX_MCP_SCHEMA_BYTES
+        };
+        if arguments.to_string().len() > argument_limit {
+            return Err(failed("MCP arguments exceed their size limit"));
         }
         self.screen(&arguments)?;
+        let variant_plan_digest = if name.as_str() == meta_lineage::RESERVE_PLAN
+            && url::Url::parse(self.cleanup.endpoint.as_str())
+                .is_ok_and(|url| url.path() == "/mcp/marketing")
+        {
+            if idempotency_key.is_none() {
+                return Err(failed("Variant reservation requires a reviewed write key"));
+            }
+            Some(meta_lineage::reservation_digest(&arguments)?)
+        } else {
+            None
+        };
         let args = arguments
             .as_object()
             .cloned()
             .ok_or_else(|| failed("MCP arguments must be an object"))?;
         let mut params = CallToolRequestParams::new(name.as_str().to_owned()).with_arguments(args);
+        let mut meta = rmcp::model::Meta::new();
         if let Some(key) = idempotency_key {
-            let mut meta = rmcp::model::Meta::new();
             meta.0.insert(
-                crate::application::services::mcp_client::MCP_IDEMPOTENCY_META_KEY.to_owned(),
+                crate::application::services::mcp_client::MCP_IDEMPOTENCY_META_KEY.into(),
                 Value::String(key.to_owned()),
             );
+        }
+        if let Some(digest) = variant_plan_digest {
+            meta.0.insert(
+                meta_lineage::RESERVATION_INTENT.into(),
+                Value::String(digest),
+            );
+        }
+        if let Some(attempt) = publication {
+            if name.as_str() != meta_publication::FILE
+                || !idempotency_key.is_some_and(meta_publication::is_provider_key)
+                || !url::Url::parse(self.cleanup.endpoint.as_str())
+                    .is_ok_and(|url| url.path() == "/mcp/marketing" && url.query().is_none())
+            {
+                return Err(failed("Invalid managed publication destination"));
+            }
+            meta.0.insert(
+                meta_publication::METADATA.into(),
+                serde_json::to_value(attempt)
+                    .map_err(|_| failed("Invalid managed publication attempt"))?,
+            );
+        }
+        if let Some(audience) = financial {
+            meta.0.insert(
+                "openbot/meta-financial-audience-v1".into(),
+                serde_json::json!({
+                    "native":audience.native, "site":audience.site, "check":audience.check,
+                    "peer_token":audience.token.expose_secret(),
+                }),
+            );
+        }
+        if !meta.0.is_empty() {
             params.meta = Some(meta);
         }
         let request = rmcp::model::CallToolRequest::new(params);
@@ -327,44 +475,49 @@ impl McpSession for Session {
         let rmcp::model::ServerResult::CallToolResult(result) = result else {
             return Err(failed("MCP effect indeterminate; do not retry"));
         };
-        self.parse_result(result)
-    }
-    async fn close(mut self: Box<Self>) -> AppResult<()> {
-        self.cancel_pending().await;
-        self.stop.cancel();
-        let closed = self
-            .client
-            .close_with_timeout(Duration::from_secs(35))
-            .await;
-        if let Some(finished) = self.finished.take() {
-            finished
-                .await
-                .map_err(|_| failed("MCP HTTP cleanup failed"))?;
+        let result = self.parse_result(result)?;
+        if financial.is_some_and(|audience| {
+            contains_secret(&result.envelope(), audience.token.expose_secret())
+        }) {
+            return Err(failed("MCP response contained a restricted credential"));
         }
-        self.cleanup
-            .finish()
-            .await
-            .map_err(|_| failed("MCP session cleanup failed"))?;
-        closed
-            .map_err(|_| failed("MCP shutdown failed"))?
-            .ok_or_else(|| failed("MCP shutdown timed out"))?;
-        Ok(())
+        Ok(result)
     }
-}
 
-#[cfg(test)]
-mod tests;
-
-#[cfg(test)]
-mod doop_tests;
-
-impl Session {
     /// The typed boundary: `_meta` and unknown remote fields are dropped by rmcp's model,
     /// an absent `isError` is false, and an echoed bearer token is redacted rather than
     /// failing the call, so the observed result can still become the durable receipt.
     fn parse_result(&self, result: rmcp::model::CallToolResult) -> AppResult<McpCallResult> {
         self.screen(&result)?;
         let invalid = || failed("Invalid MCP result");
+        if self.cleanup.budget.is_some() {
+            use crate::application::services::mcp_client::McpSessionBudget;
+            if !serde_json::to_vec(&result)
+                .is_ok_and(|bytes| bytes.len() <= McpSessionBudget::MAX_RESULT_BYTES)
+            {
+                return Err(invalid());
+            }
+            if !result.is_error.unwrap_or(false) {
+                let [block] = result.content.as_slice() else {
+                    return Err(invalid());
+                };
+                let Some(label) = block.as_text() else {
+                    return Err(invalid());
+                };
+                if label.text.is_empty()
+                    || label.text.len() > 128
+                    || !label.text.bytes().all(|byte| (32..=126).contains(&byte))
+                    || result
+                        .structured_content
+                        .as_ref()
+                        .and_then(|value| value.get("untrusted_data"))
+                        .and_then(Value::as_bool)
+                        != Some(true)
+                {
+                    return Err(invalid());
+                }
+            }
+        }
         let mut content = result
             .content
             .iter()

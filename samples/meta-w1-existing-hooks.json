@@ -1,0 +1,491 @@
+{
+  "title": "meta-w1-existing-hooks",
+  "source": {
+    "format_version": 1,
+    "workflow_id": "41b773e1-97d7-4abc-94ed-fd43e2da53ff",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "listing": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "cursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 110
+        },
+        "first": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "maxLength": 500
+          }
+        },
+        "last": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "maxLength": 500
+          }
+        },
+        "stalled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "listing",
+        "cursor",
+        "first",
+        "last",
+        "stalled"
+      ]
+    },
+    "parameter_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": []
+    },
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "listing": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "cursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 110
+        },
+        "first": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "maxLength": 500
+          }
+        },
+        "last": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "maxLength": 500
+          }
+        },
+        "stalled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "listing",
+        "cursor",
+        "first",
+        "last",
+        "stalled"
+      ]
+    },
+    "resources": [
+      {
+        "slot": "marketing",
+        "kind": "mcp"
+      }
+    ],
+    "entry": "cursor",
+    "steps": {
+      "cursor": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "object": {}
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object"
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "ne": [
+                  {
+                    "ref": "/input/cursor"
+                  },
+                  {
+                    "literal": null
+                  }
+                ]
+              },
+              "choice": "resume"
+            }
+          ],
+          "default": "start"
+        },
+        "routes": {
+          "choices": {
+            "resume": "resume",
+            "start": "page"
+          }
+        }
+      },
+      "page": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "list_ideas"
+          },
+          "arguments": {
+            "object": {
+              "advertised_product_id": {
+                "ref": "/input/listing"
+              },
+              "limit": {
+                "literal": 10
+              },
+              "purpose": {
+                "literal": "reference"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "project"
+        }
+      },
+      "resume": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "list_ideas"
+          },
+          "arguments": {
+            "object": {
+              "advertised_product_id": {
+                "ref": "/input/listing"
+              },
+              "limit": {
+                "literal": 10
+              },
+              "cursor": {
+                "ref": "/input/cursor"
+              },
+              "purpose": {
+                "literal": "reference"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "rest"
+        }
+      },
+      "project": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "listing": {
+                "ref": "/input/listing"
+              },
+              "cursor": {
+                "default": {
+                  "ref": "/steps/page/output/structuredContent/data/next_cursor",
+                  "value": {
+                    "literal": null
+                  }
+                }
+              },
+              "first": {
+                "array": [
+                  {
+                    "default": {
+                      "ref": "/steps/page/output/structuredContent/data/items/0/hook",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  {
+                    "default": {
+                      "ref": "/steps/page/output/structuredContent/data/items/1/hook",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  {
+                    "default": {
+                      "ref": "/steps/page/output/structuredContent/data/items/2/hook",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  {
+                    "default": {
+                      "ref": "/steps/page/output/structuredContent/data/items/3/hook",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  }
+                ]
+              },
+              "last": {
+                "literal": []
+              },
+              "stalled": {
+                "literal": false
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "listing": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "cursor": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 110
+                },
+                "first": {
+                  "type": "array",
+                  "maxItems": 4,
+                  "items": {
+                    "type": [
+                      "null",
+                      "string"
+                    ],
+                    "maxLength": 500
+                  }
+                },
+                "last": {
+                  "type": "array",
+                  "maxItems": 4,
+                  "items": {
+                    "type": [
+                      "null",
+                      "string"
+                    ],
+                    "maxLength": 500
+                  }
+                },
+                "stalled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "listing",
+                "cursor",
+                "first",
+                "last",
+                "stalled"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "rest": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "listing": {
+                "ref": "/input/listing"
+              },
+              "cursor": {
+                "default": {
+                  "ref": "/steps/resume/output/structuredContent/data/next_cursor",
+                  "value": {
+                    "literal": null
+                  }
+                }
+              },
+              "first": {
+                "default": {
+                  "ref": "/steps/resume/output/structuredContent/data/first_hooks",
+                  "value": {
+                    "ref": "/input/first"
+                  }
+                }
+              },
+              "last": {
+                "array": [
+                  {
+                    "default": {
+                      "ref": "/steps/resume/output/structuredContent/data/items/0/hook",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  {
+                    "default": {
+                      "ref": "/steps/resume/output/structuredContent/data/items/1/hook",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  {
+                    "default": {
+                      "ref": "/steps/resume/output/structuredContent/data/items/2/hook",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  {
+                    "default": {
+                      "ref": "/steps/resume/output/structuredContent/data/items/3/hook",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  }
+                ]
+              },
+              "stalled": {
+                "and": [
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/resume/output/structuredContent/data/next_cursor",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/resume/output/structuredContent/data/next_cursor",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/input/cursor"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "listing": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "cursor": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 110
+                },
+                "first": {
+                  "type": "array",
+                  "maxItems": 4,
+                  "items": {
+                    "type": [
+                      "null",
+                      "string"
+                    ],
+                    "maxLength": 500
+                  }
+                },
+                "last": {
+                  "type": "array",
+                  "maxItems": 4,
+                  "items": {
+                    "type": [
+                      "null",
+                      "string"
+                    ],
+                    "maxLength": 500
+                  }
+                },
+                "stalled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "listing",
+                "cursor",
+                "first",
+                "last",
+                "stalled"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      }
+    },
+    "limits": {
+      "max_steps": 3,
+      "max_context_bytes": 49152,
+      "root_budget": {
+        "activations": 3,
+        "model_calls": 1,
+        "repetitions": 1
+      }
+    }
+  }
+}

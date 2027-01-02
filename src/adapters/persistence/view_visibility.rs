@@ -42,6 +42,16 @@ pub(super) async fn run_levels_on<'e>(
     viewer: WorkflowActor,
     runs: &[Uuid],
 ) -> AppResult<HashMap<Uuid, PayloadVisibility>> {
+    run_levels_with_scope_on(db, company, viewer, runs, None).await
+}
+
+pub(super) async fn run_levels_with_scope_on<'e>(
+    db: impl sqlx::Executor<'e, Database = Postgres>,
+    company: CompanyId,
+    viewer: WorkflowActor,
+    runs: &[Uuid],
+    checked_financial_scope: Option<Uuid>,
+) -> AppResult<HashMap<Uuid, PayloadVisibility>> {
     let rows = sqlx::query_as::<_, VisibilityRow>(
         r#"
         SELECT run.id, run.content_level::smallint AS content_level,
@@ -53,11 +63,13 @@ pub(super) async fn run_levels_on<'e>(
         LEFT JOIN LATERAL membership_of(account.id, run.company_id) AS member ON true
         WHERE run.company_id = $1 AND run.id = ANY($2)
           AND meeting_run_publications_live(run.company_id,run.id,$3)
+          AND run.meta_financial_scope IS NOT DISTINCT FROM $4::uuid
     "#,
     )
     .bind(company.as_uuid())
     .bind(runs)
     .bind(viewer.user_id())
+    .bind(checked_financial_scope)
     .fetch_all(db)
     .await?;
     levels(rows)

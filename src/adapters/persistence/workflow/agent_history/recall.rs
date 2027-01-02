@@ -26,6 +26,12 @@ impl MemoryRecallPersistence for PostgresPersistence {
         claim: &ClaimedWorkflow,
         policy: LeasePolicy,
     ) -> AppResult<RecallPlan> {
+        let scope = claim.fence.scope;
+        if super::super::meta_financial::is_restricted(self.pool(), scope.company, scope.run)
+            .await?
+        {
+            return Ok(RecallPlan::NotApplicable);
+        }
         let bound = WriteBound::start("memory.recall.plan", policy);
         let attempt = bound
             .attempt(Box::pin(async {
@@ -55,6 +61,12 @@ impl MemoryRecallPersistence for PostgresPersistence {
         claim: &ClaimedWorkflow,
         policy: LeasePolicy,
     ) -> AppResult<Vec<crate::application::memory::NamespaceOwner>> {
+        let scope = claim.fence.scope;
+        if super::super::meta_financial::is_restricted(self.pool(), scope.company, scope.run)
+            .await?
+        {
+            return Ok(Vec::new());
+        }
         let bound = WriteBound::start("memory.capture.targets", policy);
         let attempt = bound
             .attempt(Box::pin(async {

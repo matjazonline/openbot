@@ -1,0 +1,2828 @@
+{
+  "title": "meta-w1-idea-generation",
+  "source": {
+    "format_version": 1,
+    "workflow_id": "3d88e0aa-b82c-41d0-a6ef-ec7ea2855dbc",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scheduled_for": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "after": {
+          "type": "string"
+        },
+        "continuation": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "shop",
+                "hooks"
+              ]
+            },
+            "flavor": {
+              "enum": [
+                "ordinary",
+                "profit"
+              ]
+            },
+            "binding": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "scheduled_for": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "shop": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "site": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "store": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minimum_margin_minor": {
+              "type": "integer"
+            },
+            "cursor": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 2048
+            },
+            "selected_ids": {
+              "type": "array",
+              "maxItems": 3,
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "listing": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            },
+            "hook_cursor": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 110
+            }
+          },
+          "required": [
+            "kind",
+            "flavor",
+            "binding",
+            "scheduled_for",
+            "shop",
+            "site",
+            "store",
+            "minimum_margin_minor",
+            "cursor",
+            "selected_ids",
+            "listing"
+          ]
+        }
+      },
+      "required": [
+        "scheduled_for"
+      ]
+    },
+    "parameter_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "shop_slug": {
+          "type": "string"
+        },
+        "site_slug": {
+          "type": "string"
+        },
+        "min_margin_minor": {
+          "type": "integer"
+        },
+        "company": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "unit": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "shop": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "site": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "store": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "meta_financial_scope": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "shop_slug",
+        "site_slug",
+        "min_margin_minor",
+        "company",
+        "unit",
+        "shop",
+        "site",
+        "store",
+        "meta_financial_scope"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "enum": [
+            "created",
+            "replayed",
+            "duplicate",
+            "partial",
+            "empty",
+            "refused"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "idea_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "next": {
+          "type": "string"
+        },
+        "partial": {
+          "type": "boolean"
+        },
+        "continuation": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "shop",
+                "hooks"
+              ]
+            },
+            "flavor": {
+              "enum": [
+                "ordinary",
+                "profit"
+              ]
+            },
+            "binding": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "scheduled_for": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "shop": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "site": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "store": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "minimum_margin_minor": {
+              "type": "integer"
+            },
+            "cursor": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 2048
+            },
+            "selected_ids": {
+              "type": "array",
+              "maxItems": 3,
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "listing": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            },
+            "hook_cursor": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 110
+            }
+          },
+          "required": [
+            "kind",
+            "flavor",
+            "binding",
+            "scheduled_for",
+            "shop",
+            "site",
+            "store",
+            "minimum_margin_minor",
+            "cursor",
+            "selected_ids",
+            "listing"
+          ]
+        }
+      },
+      "required": [
+        "state",
+        "reason",
+        "idea_id",
+        "next",
+        "partial"
+      ]
+    },
+    "resources": [
+      {
+        "slot": "shop",
+        "kind": "mcp"
+      },
+      {
+        "slot": "marketing",
+        "kind": "mcp"
+      }
+    ],
+    "entry": "shop",
+    "steps": {
+      "shop": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "shop"
+          },
+          "tool": {
+            "literal": "get_shop"
+          },
+          "arguments": {
+            "object": {
+              "shop": {
+                "ref": "/params/shop_slug"
+              },
+              "site": {
+                "ref": "/params/site_slug"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "match_shop"
+        }
+      },
+      "match_shop": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "literal": {}
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object"
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "and": [
+                  {
+                    "and": [
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/shop/output/structuredContent/data/company_id",
+                              "value": {
+                                "literal": "00000000-0000-0000-0000-000000000000"
+                              }
+                            }
+                          },
+                          {
+                            "ref": "/params/company"
+                          }
+                        ]
+                      },
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/shop/output/structuredContent/data/business_unit_id",
+                              "value": {
+                                "literal": "00000000-0000-0000-0000-000000000000"
+                              }
+                            }
+                          },
+                          {
+                            "ref": "/params/unit"
+                          }
+                        ]
+                      },
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/shop/output/structuredContent/data/shop_id",
+                              "value": {
+                                "literal": "00000000-0000-0000-0000-000000000000"
+                              }
+                            }
+                          },
+                          {
+                            "ref": "/params/shop"
+                          }
+                        ]
+                      },
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/shop/output/structuredContent/data/site_id",
+                              "value": {
+                                "literal": "00000000-0000-0000-0000-000000000000"
+                              }
+                            }
+                          },
+                          {
+                            "ref": "/params/site"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "not": {
+                      "exists": "/input/after"
+                    }
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/input/continuation/flavor",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": "ordinary"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/input/continuation/binding",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/run/binding"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/input/continuation/scheduled_for",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/input/scheduled_for"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/input/continuation/shop",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/shop"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/input/continuation/site",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/site"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/input/continuation/store",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/store"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/input/continuation/minimum_margin_minor",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/min_margin_minor"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/input/continuation/kind",
+                          "value": {
+                            "literal": ""
+                          }
+                        }
+                      },
+                      {
+                        "literal": "hooks"
+                      }
+                    ]
+                  },
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/input/continuation/listing",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "not": {
+                      "exists": "/input/continuation/selected_ids/0"
+                    }
+                  },
+                  {
+                    "exists": "/input/continuation/hook_cursor"
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/input/continuation/cursor",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": null
+                      }
+                    ]
+                  }
+                ]
+              },
+              "choice": "hooks"
+            },
+            {
+              "when": {
+                "and": [
+                  {
+                    "and": [
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/shop/output/structuredContent/data/company_id",
+                              "value": {
+                                "literal": "00000000-0000-0000-0000-000000000000"
+                              }
+                            }
+                          },
+                          {
+                            "ref": "/params/company"
+                          }
+                        ]
+                      },
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/shop/output/structuredContent/data/business_unit_id",
+                              "value": {
+                                "literal": "00000000-0000-0000-0000-000000000000"
+                              }
+                            }
+                          },
+                          {
+                            "ref": "/params/unit"
+                          }
+                        ]
+                      },
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/shop/output/structuredContent/data/shop_id",
+                              "value": {
+                                "literal": "00000000-0000-0000-0000-000000000000"
+                              }
+                            }
+                          },
+                          {
+                            "ref": "/params/shop"
+                          }
+                        ]
+                      },
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/shop/output/structuredContent/data/site_id",
+                              "value": {
+                                "literal": "00000000-0000-0000-0000-000000000000"
+                              }
+                            }
+                          },
+                          {
+                            "ref": "/params/site"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "not": {
+                      "exists": "/input/after"
+                    }
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/input/continuation/flavor",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": "ordinary"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/input/continuation/binding",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/run/binding"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/input/continuation/scheduled_for",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/input/scheduled_for"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/input/continuation/shop",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/shop"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/input/continuation/site",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/site"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/input/continuation/store",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/store"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/input/continuation/minimum_margin_minor",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/min_margin_minor"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/input/continuation/kind",
+                          "value": {
+                            "literal": ""
+                          }
+                        }
+                      },
+                      {
+                        "literal": "shop"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/input/continuation/listing",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/input/continuation/cursor",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "not": {
+                      "exists": "/input/continuation/hook_cursor"
+                    }
+                  }
+                ]
+              },
+              "choice": "verified"
+            },
+            {
+              "when": {
+                "and": [
+                  {
+                    "and": [
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/shop/output/structuredContent/data/company_id",
+                              "value": {
+                                "literal": "00000000-0000-0000-0000-000000000000"
+                              }
+                            }
+                          },
+                          {
+                            "ref": "/params/company"
+                          }
+                        ]
+                      },
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/shop/output/structuredContent/data/business_unit_id",
+                              "value": {
+                                "literal": "00000000-0000-0000-0000-000000000000"
+                              }
+                            }
+                          },
+                          {
+                            "ref": "/params/unit"
+                          }
+                        ]
+                      },
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/shop/output/structuredContent/data/shop_id",
+                              "value": {
+                                "literal": "00000000-0000-0000-0000-000000000000"
+                              }
+                            }
+                          },
+                          {
+                            "ref": "/params/shop"
+                          }
+                        ]
+                      },
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/shop/output/structuredContent/data/site_id",
+                              "value": {
+                                "literal": "00000000-0000-0000-0000-000000000000"
+                              }
+                            }
+                          },
+                          {
+                            "ref": "/params/site"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "not": {
+                      "exists": "/input/continuation"
+                    }
+                  }
+                ]
+              },
+              "choice": "verified"
+            }
+          ],
+          "default": "stop"
+        },
+        "routes": {
+          "choices": {
+            "verified": "scan",
+            "stop": "wrong_scope",
+            "hooks": "confirm_resume"
+          }
+        }
+      },
+      "scan": {
+        "type": "flow.repeat",
+        "child_workflow_id": "f11e3ec8-0b2f-4de6-932a-d6bfefcab051",
+        "child_version_id": "1c11fd47-b574-4a83-b507-76a8de4d1aea",
+        "max_iterations": 8,
+        "with": {
+          "input": {
+            "object": {
+              "after": {
+                "default": {
+                  "ref": "/input/continuation/cursor",
+                  "value": {
+                    "default": {
+                      "ref": "/input/after",
+                      "value": {
+                        "literal": ""
+                      }
+                    }
+                  }
+                }
+              },
+              "selected_ids": {
+                "default": {
+                  "ref": "/input/continuation/selected_ids",
+                  "value": {
+                    "literal": []
+                  }
+                }
+              }
+            }
+          },
+          "params": {
+            "object": {
+              "shop_slug": {
+                "ref": "/params/shop_slug"
+              },
+              "site_slug": {
+                "ref": "/params/site_slug"
+              },
+              "min_margin_minor": {
+                "ref": "/params/min_margin_minor"
+              }
+            }
+          }
+        },
+        "repeat": {
+          "exit_when": {
+            "or": [
+              {
+                "eq": [
+                  {
+                    "ref": "/steps/scan/output/result/next"
+                  },
+                  {
+                    "literal": ""
+                  }
+                ]
+              },
+              {
+                "ref": "/steps/scan/output/result/stalled"
+              }
+            ]
+          },
+          "next_input": {
+            "object": {
+              "after": {
+                "ref": "/steps/scan/output/result/next"
+              },
+              "selected_ids": {
+                "ref": "/steps/scan/output/result/selected_ids"
+              }
+            }
+          }
+        },
+        "routes": {
+          "choices": {
+            "done": "qualify",
+            "exhausted": "shop_partial"
+          }
+        }
+      },
+      "qualify": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "object": {}
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object"
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "ref": "/steps/scan/output/result/stalled"
+              },
+              "choice": "stalled"
+            },
+            {
+              "when": {
+                "and": [
+                  {
+                    "not": {
+                      "ref": "/steps/scan/output/result/stalled"
+                    }
+                  },
+                  {
+                    "exists": "/steps/scan/output/result/selected_ids/0"
+                  }
+                ]
+              },
+              "choice": "candidate"
+            }
+          ],
+          "default": "stop"
+        },
+        "routes": {
+          "choices": {
+            "candidate": "confirm",
+            "stop": "no_selection",
+            "stalled": "stalled_scan"
+          }
+        }
+      },
+      "confirm": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "shop"
+          },
+          "tool": {
+            "literal": "confirm_ranked_product"
+          },
+          "arguments": {
+            "object": {
+              "shop": {
+                "ref": "/params/shop_slug"
+              },
+              "site": {
+                "ref": "/params/site_slug"
+              },
+              "listing_id": {
+                "default": {
+                  "ref": "/steps/scan/output/result/selected_ids/0",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              },
+              "min_margin_minor": {
+                "ref": "/params/min_margin_minor"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "check_listing"
+        }
+      },
+      "check_listing": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "object": {
+              "selected": {
+                "object": {
+                  "listing_id": {
+                    "default": {
+                      "ref": "/steps/confirm_resume/output/structuredContent/data/selected/listing_id",
+                      "value": {
+                        "default": {
+                          "ref": "/steps/confirm/output/structuredContent/data/selected/listing_id",
+                          "value": {
+                            "literal": "00000000-0000-0000-0000-000000000000"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "title": {
+                    "default": {
+                      "ref": "/steps/confirm_resume/output/structuredContent/data/selected/title",
+                      "value": {
+                        "default": {
+                          "ref": "/steps/confirm/output/structuredContent/data/selected/title",
+                          "value": {
+                            "literal": ""
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "product_url": {
+                    "default": {
+                      "ref": "/steps/confirm_resume/output/structuredContent/data/selected/product_url",
+                      "value": {
+                        "default": {
+                          "ref": "/steps/confirm/output/structuredContent/data/selected/product_url",
+                          "value": {
+                            "literal": ""
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "description": {
+                    "default": {
+                      "ref": "/steps/confirm_resume/output/structuredContent/data/selected/description",
+                      "value": {
+                        "default": {
+                          "ref": "/steps/confirm/output/structuredContent/data/selected/description",
+                          "value": {
+                            "literal": ""
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "gross_price": {
+                    "default": {
+                      "ref": "/steps/confirm_resume/output/structuredContent/data/selected/gross_price",
+                      "value": {
+                        "default": {
+                          "ref": "/steps/confirm/output/structuredContent/data/selected/gross_price",
+                          "value": {
+                            "literal": 0
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "currency": {
+                    "default": {
+                      "ref": "/steps/confirm_resume/output/structuredContent/data/selected/currency",
+                      "value": {
+                        "default": {
+                          "ref": "/steps/confirm/output/structuredContent/data/selected/currency",
+                          "value": {
+                            "literal": ""
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "selected"
+              ],
+              "properties": {
+                "selected": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "listing_id",
+                    "title",
+                    "product_url",
+                    "description",
+                    "gross_price",
+                    "currency"
+                  ],
+                  "properties": {
+                    "listing_id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "product_url": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "gross_price": {
+                      "type": "integer"
+                    },
+                    "currency": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "and": [
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/confirm_resume/output/structuredContent/data/selected/listing_id",
+                          "value": {
+                            "default": {
+                              "ref": "/steps/confirm/output/structuredContent/data/selected/listing_id",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "or": [
+                      {
+                        "and": [
+                          {
+                            "exists": "/input/continuation/hook_cursor"
+                          },
+                          {
+                            "eq": [
+                              {
+                                "default": {
+                                  "ref": "/steps/confirm_resume/output/structuredContent/data/selected/listing_id",
+                                  "value": {
+                                    "default": {
+                                      "ref": "/steps/confirm/output/structuredContent/data/selected/listing_id",
+                                      "value": {
+                                        "literal": null
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "default": {
+                                  "ref": "/input/continuation/listing",
+                                  "value": {
+                                    "literal": null
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "and": [
+                          {
+                            "not": {
+                              "exists": "/input/continuation/hook_cursor"
+                            }
+                          },
+                          {
+                            "eq": [
+                              {
+                                "default": {
+                                  "ref": "/steps/confirm_resume/output/structuredContent/data/selected/listing_id",
+                                  "value": {
+                                    "default": {
+                                      "ref": "/steps/confirm/output/structuredContent/data/selected/listing_id",
+                                      "value": {
+                                        "literal": null
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "default": {
+                                  "ref": "/steps/scan/output/result/selected_ids/0",
+                                  "value": {
+                                    "literal": null
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "choice": "current"
+            }
+          ],
+          "default": "stop"
+        },
+        "routes": {
+          "choices": {
+            "current": "existing",
+            "stop": "stalled_scan"
+          }
+        }
+      },
+      "existing": {
+        "type": "flow.repeat",
+        "child_workflow_id": "41b773e1-97d7-4abc-94ed-fd43e2da53ff",
+        "child_version_id": "defccaa0-46ed-4790-afef-85336b8734ec",
+        "max_iterations": 4,
+        "with": {
+          "input": {
+            "object": {
+              "listing": {
+                "default": {
+                  "ref": "/steps/check_listing/output/data/selected/listing_id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              },
+              "cursor": {
+                "default": {
+                  "ref": "/input/continuation/hook_cursor",
+                  "value": {
+                    "literal": null
+                  }
+                }
+              },
+              "first": {
+                "literal": []
+              },
+              "last": {
+                "literal": []
+              },
+              "stalled": {
+                "literal": false
+              }
+            }
+          }
+        },
+        "repeat": {
+          "exit_when": {
+            "or": [
+              {
+                "eq": [
+                  {
+                    "ref": "/steps/existing/output/result/cursor"
+                  },
+                  {
+                    "literal": null
+                  }
+                ]
+              },
+              {
+                "ref": "/steps/existing/output/result/stalled"
+              }
+            ]
+          },
+          "next_input": {
+            "object": {
+              "listing": {
+                "ref": "/steps/existing/output/result/listing"
+              },
+              "cursor": {
+                "ref": "/steps/existing/output/result/cursor"
+              },
+              "first": {
+                "ref": "/steps/existing/output/result/first"
+              },
+              "last": {
+                "ref": "/steps/existing/output/result/last"
+              },
+              "stalled": {
+                "ref": "/steps/existing/output/result/stalled"
+              }
+            }
+          }
+        },
+        "routes": {
+          "choices": {
+            "done": "hook_progress",
+            "exhausted": "hooks_partial"
+          }
+        }
+      },
+      "winners": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "list_ideas"
+          },
+          "arguments": {
+            "object": {
+              "advertised_product_id": {
+                "default": {
+                  "ref": "/steps/check_listing/output/data/selected/listing_id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              },
+              "status": {
+                "literal": "winner"
+              },
+              "limit": {
+                "literal": 3
+              },
+              "purpose": {
+                "literal": "reference"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "winner_evidence"
+        }
+      },
+      "winner_evidence": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "object": {}
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object"
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "exists": "/steps/winners/output/structuredContent/data/items/0/id"
+              },
+              "choice": "winner"
+            }
+          ],
+          "default": "none"
+        },
+        "routes": {
+          "choices": {
+            "winner": "performance",
+            "none": "model"
+          }
+        }
+      },
+      "performance": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "get_performance"
+          },
+          "arguments": {
+            "object": {
+              "group_by": {
+                "literal": "idea"
+              },
+              "basis": {
+                "literal": "click_time"
+              },
+              "occurrence": {
+                "ref": "/input/scheduled_for"
+              },
+              "ideas": {
+                "array": [
+                  {
+                    "default": {
+                      "ref": "/steps/winners/output/structuredContent/data/items/0/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  }
+                ]
+              },
+              "reference_listing_id": {
+                "default": {
+                  "ref": "/steps/check_listing/output/data/selected/listing_id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "model"
+        }
+      },
+      "model": {
+        "type": "agent.run",
+        "with": {
+          "agent": {
+            "literal": "meta-idea-writer"
+          },
+          "context": {
+            "object": {
+              "selected_product": {
+                "object": {
+                  "title": {
+                    "default": {
+                      "ref": "/steps/check_listing/output/data/selected/title",
+                      "value": {
+                        "literal": ""
+                      }
+                    }
+                  },
+                  "url": {
+                    "default": {
+                      "ref": "/steps/check_listing/output/data/selected/product_url",
+                      "value": {
+                        "literal": ""
+                      }
+                    }
+                  },
+                  "description": {
+                    "default": {
+                      "ref": "/steps/check_listing/output/data/selected/description",
+                      "value": {
+                        "literal": ""
+                      }
+                    }
+                  },
+                  "price_minor": {
+                    "default": {
+                      "ref": "/steps/check_listing/output/data/selected/gross_price",
+                      "value": {
+                        "literal": 0
+                      }
+                    }
+                  },
+                  "currency": {
+                    "default": {
+                      "ref": "/steps/check_listing/output/data/selected/currency",
+                      "value": {
+                        "literal": ""
+                      }
+                    }
+                  }
+                }
+              },
+              "existing_first": {
+                "ref": "/steps/existing/output/result/first"
+              },
+              "existing_last": {
+                "ref": "/steps/existing/output/result/last"
+              },
+              "more_hooks": {
+                "ref": "/steps/existing/output/result/cursor"
+              },
+              "winner_hook": {
+                "default": {
+                  "ref": "/steps/winners/output/structuredContent/data/items/0/hook",
+                  "value": {
+                    "literal": null
+                  }
+                }
+              },
+              "winner_window": {
+                "default": {
+                  "ref": "/steps/performance/output/structuredContent/data/window",
+                  "value": {
+                    "literal": null
+                  }
+                }
+              },
+              "winner_complete": {
+                "default": {
+                  "ref": "/steps/performance/output/structuredContent/data/items/0/complete",
+                  "value": {
+                    "literal": false
+                  }
+                }
+              },
+              "winner_spend_minor": {
+                "default": {
+                  "ref": "/steps/performance/output/structuredContent/data/items/0/spend_minor",
+                  "value": {
+                    "literal": null
+                  }
+                }
+              },
+              "winner_paid_orders": {
+                "default": {
+                  "ref": "/steps/performance/output/structuredContent/data/items/0/paid_orders",
+                  "value": {
+                    "literal": null
+                  }
+                }
+              },
+              "winner_net_revenue_minor": {
+                "default": {
+                  "ref": "/steps/performance/output/structuredContent/data/items/0/net_revenue_minor",
+                  "value": {
+                    "literal": null
+                  }
+                }
+              },
+              "winner_id": {
+                "default": {
+                  "ref": "/steps/performance/output/structuredContent/data/items/0/idea",
+                  "value": {
+                    "literal": null
+                  }
+                }
+              },
+              "winner_capture_reason": {
+                "default": {
+                  "ref": "/steps/performance/output/structuredContent/data/items/0/reason",
+                  "value": {
+                    "literal": null
+                  }
+                }
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120,
+                  "pattern": "^[^\\r\\n]+$"
+                },
+                "hook": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "angle": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                },
+                "audience_note": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                },
+                "rationale": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                }
+              },
+              "required": [
+                "title",
+                "hook",
+                "angle",
+                "audience_note",
+                "rationale"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "preview"
+        }
+      },
+      "preview": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "list_ideas"
+          },
+          "arguments": {
+            "object": {
+              "advertised_product_id": {
+                "default": {
+                  "ref": "/steps/check_listing/output/data/selected/listing_id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              },
+              "limit": {
+                "literal": 1
+              },
+              "preview_hook": {
+                "ref": "/steps/model/output/hook"
+              },
+              "purpose": {
+                "literal": "reference"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "preview_ok"
+        }
+      },
+      "file": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "create_idea"
+          },
+          "arguments": {
+            "object": {
+              "client_key": {
+                "default": {
+                  "ref": "/steps/preview/output/structuredContent/data/idea_key",
+                  "value": {
+                    "literal": "idea:v1:"
+                  }
+                }
+              },
+              "idea": {
+                "object": {
+                  "advertised_product_id": {
+                    "default": {
+                      "ref": "/steps/check_listing/output/data/selected/listing_id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  },
+                  "title": {
+                    "ref": "/steps/model/output/title"
+                  },
+                  "hook": {
+                    "ref": "/steps/model/output/hook"
+                  },
+                  "angle": {
+                    "ref": "/steps/model/output/angle"
+                  },
+                  "audience_note": {
+                    "ref": "/steps/model/output/audience_note"
+                  },
+                  "notes": {
+                    "ref": "/steps/model/output/rationale"
+                  }
+                }
+              }
+            }
+          },
+          "idempotency_key": {
+            "default": {
+              "ref": "/steps/preview/output/structuredContent/data/idea_key",
+              "value": {
+                "literal": "idea:v1:"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "created"
+        }
+      },
+      "created": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "state": {
+                "default": {
+                  "ref": "/steps/file/output/structuredContent/data/disposition",
+                  "value": {
+                    "literal": "refused"
+                  }
+                }
+              },
+              "reason": {
+                "literal": ""
+              },
+              "idea_id": {
+                "default": {
+                  "ref": "/steps/file/output/structuredContent/data/id",
+                  "value": {
+                    "literal": null
+                  }
+                }
+              },
+              "next": {
+                "literal": ""
+              },
+              "partial": {
+                "literal": false
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "enum": [
+                    "created",
+                    "replayed",
+                    "duplicate",
+                    "partial",
+                    "empty",
+                    "refused"
+                  ]
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "idea_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "next": {
+                  "type": "string"
+                },
+                "partial": {
+                  "type": "boolean"
+                },
+                "continuation": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "shop",
+                        "hooks"
+                      ]
+                    },
+                    "flavor": {
+                      "enum": [
+                        "ordinary",
+                        "profit"
+                      ]
+                    },
+                    "binding": {
+                      "type": "string",
+                      "maxLength": 60
+                    },
+                    "scheduled_for": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "shop": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "site": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "store": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "minimum_margin_minor": {
+                      "type": "integer"
+                    },
+                    "cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 2048
+                    },
+                    "selected_ids": {
+                      "type": "array",
+                      "maxItems": 3,
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "listing": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "hook_cursor": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 110
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "flavor",
+                    "binding",
+                    "scheduled_for",
+                    "shop",
+                    "site",
+                    "store",
+                    "minimum_margin_minor",
+                    "cursor",
+                    "selected_ids",
+                    "listing"
+                  ]
+                }
+              },
+              "required": [
+                "state",
+                "reason",
+                "idea_id",
+                "next",
+                "partial"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "wrong_scope": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "literal": {
+              "state": "refused",
+              "reason": "scope_unavailable",
+              "idea_id": null,
+              "next": "",
+              "partial": false
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "enum": [
+                    "created",
+                    "replayed",
+                    "duplicate",
+                    "partial",
+                    "empty",
+                    "refused"
+                  ]
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "idea_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "next": {
+                  "type": "string"
+                },
+                "partial": {
+                  "type": "boolean"
+                },
+                "continuation": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "shop",
+                        "hooks"
+                      ]
+                    },
+                    "flavor": {
+                      "enum": [
+                        "ordinary",
+                        "profit"
+                      ]
+                    },
+                    "binding": {
+                      "type": "string",
+                      "maxLength": 60
+                    },
+                    "scheduled_for": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "shop": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "site": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "store": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "minimum_margin_minor": {
+                      "type": "integer"
+                    },
+                    "cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 2048
+                    },
+                    "selected_ids": {
+                      "type": "array",
+                      "maxItems": 3,
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "listing": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "hook_cursor": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 110
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "flavor",
+                    "binding",
+                    "scheduled_for",
+                    "shop",
+                    "site",
+                    "store",
+                    "minimum_margin_minor",
+                    "cursor",
+                    "selected_ids",
+                    "listing"
+                  ]
+                }
+              },
+              "required": [
+                "state",
+                "reason",
+                "idea_id",
+                "next",
+                "partial"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "no_selection": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "state": {
+                "literal": "empty"
+              },
+              "reason": {
+                "literal": "no_eligible_product"
+              },
+              "idea_id": {
+                "literal": null
+              },
+              "next": {
+                "literal": ""
+              },
+              "partial": {
+                "literal": false
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "enum": [
+                    "created",
+                    "replayed",
+                    "duplicate",
+                    "partial",
+                    "empty",
+                    "refused"
+                  ]
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "idea_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "next": {
+                  "type": "string"
+                },
+                "partial": {
+                  "type": "boolean"
+                },
+                "continuation": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "shop",
+                        "hooks"
+                      ]
+                    },
+                    "flavor": {
+                      "enum": [
+                        "ordinary",
+                        "profit"
+                      ]
+                    },
+                    "binding": {
+                      "type": "string",
+                      "maxLength": 60
+                    },
+                    "scheduled_for": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "shop": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "site": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "store": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "minimum_margin_minor": {
+                      "type": "integer"
+                    },
+                    "cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 2048
+                    },
+                    "selected_ids": {
+                      "type": "array",
+                      "maxItems": 3,
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "listing": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "hook_cursor": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 110
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "flavor",
+                    "binding",
+                    "scheduled_for",
+                    "shop",
+                    "site",
+                    "store",
+                    "minimum_margin_minor",
+                    "cursor",
+                    "selected_ids",
+                    "listing"
+                  ]
+                }
+              },
+              "required": [
+                "state",
+                "reason",
+                "idea_id",
+                "next",
+                "partial"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "hook_progress": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "object": {}
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object"
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "and": [
+                  {
+                    "not": {
+                      "ref": "/steps/existing/output/result/stalled"
+                    }
+                  },
+                  {
+                    "eq": [
+                      {
+                        "ref": "/steps/existing/output/result/cursor"
+                      },
+                      {
+                        "literal": null
+                      }
+                    ]
+                  }
+                ]
+              },
+              "choice": "ok"
+            }
+          ],
+          "default": "stop"
+        },
+        "routes": {
+          "choices": {
+            "ok": "winners",
+            "stop": "stalled_scan"
+          }
+        }
+      },
+      "preview_ok": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "literal": {}
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object"
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "ne": [
+                  {
+                    "default": {
+                      "ref": "/steps/preview/output/structuredContent/data/idea_key",
+                      "value": {
+                        "literal": ""
+                      }
+                    }
+                  },
+                  {
+                    "literal": ""
+                  }
+                ]
+              },
+              "choice": "current"
+            }
+          ],
+          "default": "missing"
+        },
+        "routes": {
+          "choices": {
+            "current": "file",
+            "missing": "stalled_scan"
+          }
+        }
+      },
+      "confirm_resume": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "shop"
+          },
+          "tool": {
+            "literal": "confirm_ranked_product"
+          },
+          "arguments": {
+            "object": {
+              "shop": {
+                "ref": "/params/shop_slug"
+              },
+              "site": {
+                "ref": "/params/site_slug"
+              },
+              "listing_id": {
+                "default": {
+                  "ref": "/input/continuation/listing",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              },
+              "min_margin_minor": {
+                "ref": "/params/min_margin_minor"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "check_listing"
+        }
+      },
+      "stalled_scan": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "literal": {
+              "state": "refused",
+              "reason": "missing_or_stalled_current_selection",
+              "idea_id": null,
+              "next": "",
+              "partial": false
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "enum": [
+                    "created",
+                    "replayed",
+                    "duplicate",
+                    "partial",
+                    "empty",
+                    "refused"
+                  ]
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "idea_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "next": {
+                  "type": "string"
+                },
+                "partial": {
+                  "type": "boolean"
+                },
+                "continuation": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "shop",
+                        "hooks"
+                      ]
+                    },
+                    "flavor": {
+                      "enum": [
+                        "ordinary",
+                        "profit"
+                      ]
+                    },
+                    "binding": {
+                      "type": "string",
+                      "maxLength": 60
+                    },
+                    "scheduled_for": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "shop": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "site": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "store": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "minimum_margin_minor": {
+                      "type": "integer"
+                    },
+                    "cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 2048
+                    },
+                    "selected_ids": {
+                      "type": "array",
+                      "maxItems": 3,
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "listing": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "hook_cursor": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 110
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "flavor",
+                    "binding",
+                    "scheduled_for",
+                    "shop",
+                    "site",
+                    "store",
+                    "minimum_margin_minor",
+                    "cursor",
+                    "selected_ids",
+                    "listing"
+                  ]
+                }
+              },
+              "required": [
+                "state",
+                "reason",
+                "idea_id",
+                "next",
+                "partial"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "shop_partial": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "state": {
+                "literal": "partial"
+              },
+              "reason": {
+                "literal": "shop_page_bound"
+              },
+              "idea_id": {
+                "literal": null
+              },
+              "next": {
+                "ref": "/steps/scan/output/result/next"
+              },
+              "partial": {
+                "literal": true
+              },
+              "continuation": {
+                "object": {
+                  "kind": {
+                    "literal": "shop"
+                  },
+                  "flavor": {
+                    "literal": "ordinary"
+                  },
+                  "binding": {
+                    "ref": "/run/binding"
+                  },
+                  "scheduled_for": {
+                    "ref": "/input/scheduled_for"
+                  },
+                  "shop": {
+                    "ref": "/params/shop"
+                  },
+                  "site": {
+                    "ref": "/params/site"
+                  },
+                  "store": {
+                    "ref": "/params/store"
+                  },
+                  "minimum_margin_minor": {
+                    "ref": "/params/min_margin_minor"
+                  },
+                  "cursor": {
+                    "ref": "/steps/scan/output/result/next"
+                  },
+                  "selected_ids": {
+                    "ref": "/steps/scan/output/result/selected_ids"
+                  },
+                  "listing": {
+                    "literal": null
+                  }
+                }
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "enum": [
+                    "created",
+                    "replayed",
+                    "duplicate",
+                    "partial",
+                    "empty",
+                    "refused"
+                  ]
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "idea_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "next": {
+                  "type": "string"
+                },
+                "partial": {
+                  "type": "boolean"
+                },
+                "continuation": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "shop",
+                        "hooks"
+                      ]
+                    },
+                    "flavor": {
+                      "enum": [
+                        "ordinary",
+                        "profit"
+                      ]
+                    },
+                    "binding": {
+                      "type": "string",
+                      "maxLength": 60
+                    },
+                    "scheduled_for": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "shop": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "site": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "store": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "minimum_margin_minor": {
+                      "type": "integer"
+                    },
+                    "cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 2048
+                    },
+                    "selected_ids": {
+                      "type": "array",
+                      "maxItems": 3,
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "listing": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "hook_cursor": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 110
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "flavor",
+                    "binding",
+                    "scheduled_for",
+                    "shop",
+                    "site",
+                    "store",
+                    "minimum_margin_minor",
+                    "cursor",
+                    "selected_ids",
+                    "listing"
+                  ]
+                }
+              },
+              "required": [
+                "state",
+                "reason",
+                "idea_id",
+                "next",
+                "partial"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "hooks_partial": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "state": {
+                "literal": "partial"
+              },
+              "reason": {
+                "literal": "hook_page_bound"
+              },
+              "idea_id": {
+                "literal": null
+              },
+              "next": {
+                "ref": "/steps/existing/output/result/cursor"
+              },
+              "partial": {
+                "literal": true
+              },
+              "continuation": {
+                "object": {
+                  "kind": {
+                    "literal": "hooks"
+                  },
+                  "flavor": {
+                    "literal": "ordinary"
+                  },
+                  "binding": {
+                    "ref": "/run/binding"
+                  },
+                  "scheduled_for": {
+                    "ref": "/input/scheduled_for"
+                  },
+                  "shop": {
+                    "ref": "/params/shop"
+                  },
+                  "site": {
+                    "ref": "/params/site"
+                  },
+                  "store": {
+                    "ref": "/params/store"
+                  },
+                  "minimum_margin_minor": {
+                    "ref": "/params/min_margin_minor"
+                  },
+                  "cursor": {
+                    "literal": null
+                  },
+                  "selected_ids": {
+                    "literal": []
+                  },
+                  "listing": {
+                    "ref": "/steps/existing/output/result/listing"
+                  },
+                  "hook_cursor": {
+                    "ref": "/steps/existing/output/result/cursor"
+                  }
+                }
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "enum": [
+                    "created",
+                    "replayed",
+                    "duplicate",
+                    "partial",
+                    "empty",
+                    "refused"
+                  ]
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "idea_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "next": {
+                  "type": "string"
+                },
+                "partial": {
+                  "type": "boolean"
+                },
+                "continuation": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "shop",
+                        "hooks"
+                      ]
+                    },
+                    "flavor": {
+                      "enum": [
+                        "ordinary",
+                        "profit"
+                      ]
+                    },
+                    "binding": {
+                      "type": "string",
+                      "maxLength": 60
+                    },
+                    "scheduled_for": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "shop": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "site": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "store": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "minimum_margin_minor": {
+                      "type": "integer"
+                    },
+                    "cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 2048
+                    },
+                    "selected_ids": {
+                      "type": "array",
+                      "maxItems": 3,
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "listing": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "hook_cursor": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 110
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "flavor",
+                    "binding",
+                    "scheduled_for",
+                    "shop",
+                    "site",
+                    "store",
+                    "minimum_margin_minor",
+                    "cursor",
+                    "selected_ids",
+                    "listing"
+                  ]
+                }
+              },
+              "required": [
+                "state",
+                "reason",
+                "idea_id",
+                "next",
+                "partial"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      }
+    },
+    "limits": {
+      "max_steps": 54,
+      "max_context_bytes": 57344,
+      "root_budget": {
+        "activations": 54,
+        "model_calls": 1,
+        "repetitions": 12
+      }
+    }
+  }
+}

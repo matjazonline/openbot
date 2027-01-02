@@ -126,6 +126,7 @@ async fn source_on(
         JOIN workflow_escalation_control_events AS control ON control.company_id=escalation.company_id AND control.case_id=escalation.id \
         LEFT JOIN workflow_run_escalations AS hop ON hop.company_id=progress.company_id AND hop.case_id=progress.case_id AND hop.hop=progress.current_hop \
         WHERE escalation.company_id=$1 AND escalation.id=$2 AND control.event_id=$3 AND control.phase=$4 \
+          AND NOT workflow_meta_financial_budget(escalation.company_id,escalation.run_id) \
         FOR UPDATE OF progress")
         .bind(event.company_id).bind(event.source_id).bind(event.id.as_uuid())
         .bind(i64::try_from(event.source_generation).map_err(|_|invalid())?).fetch_optional(db).await.map_err(AppError::from)

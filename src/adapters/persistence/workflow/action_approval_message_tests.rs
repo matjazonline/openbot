@@ -47,6 +47,9 @@ impl ActionIntents for ProtectedMessages {
 pub(super) fn suspended(outcome: WorkflowHandlerOutcome) -> crate::domain::workflow::WaitId {
     match outcome {
         WorkflowHandlerOutcome::Suspended(wait) => wait.wait,
+        WorkflowHandlerOutcome::AuthorityDeferred(delay) => {
+            panic!("unexpected protected authority delay: {delay:?}")
+        }
         WorkflowHandlerOutcome::Completed(result) => panic!("expected suspension: {result:?}"),
     }
 }

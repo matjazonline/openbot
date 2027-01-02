@@ -66,6 +66,7 @@ fn observation(observed: &AppResult<RemoteDispatchObservation>) -> String {
         Ok(RemoteDispatchObservation::Committed(receipt)) => {
             format!("Ok(Committed(result={}))", receipt.result)
         }
+        Ok(RemoteDispatchObservation::PublicationUnavailable) => "PublicationUnavailable".into(),
         Ok(RemoteDispatchObservation::Interrupted) => "Ok(Interrupted)".into(),
     }
 }

@@ -114,6 +114,29 @@ async fn attention_lists_a_decision_for_its_reviewers_and_once_in_team_work() {
     assert_eq!(summary.open_decision_count, 1);
     assert!(summary.oldest_open_decision_age_seconds.is_some());
 
+    // Simulate ordinary saved decision data attached to a classified owner.
+    let mark = sqlx::query("UPDATE workflow_runs SET params=params||'{\"meta_financial_scope\":null}'::jsonb WHERE (company_id,id)=($1,$2) AND NOT requires_meta_financial_scope")
+        .bind(company).bind(f.scope.run.as_uuid()).execute(p.pool()).await.unwrap();
+    assert_eq!(mark.rows_affected(), 1);
+    for reviewer in reviewers {
+        assert!(
+            listed(p, company, reviewer, AttentionView::MyWork, true)
+                .await
+                .is_empty()
+        );
+    }
+    assert!(
+        listed(p, company, owner, AttentionView::TeamWork, true)
+            .await
+            .is_empty()
+    );
+    let classified = p.operational_summary(company, &[], owner).await.unwrap();
+    assert_eq!(classified.open_decision_count, 0);
+    assert!(classified.oldest_open_decision_age_seconds.is_none());
+    let restore = sqlx::query("UPDATE workflow_runs SET params=params-'meta_financial_scope' WHERE (company_id,id)=($1,$2) AND requires_meta_financial_scope")
+        .bind(company).bind(f.scope.run.as_uuid()).execute(p.pool()).await.unwrap();
+    assert_eq!(restore.rows_affected(), 1);
+
     p.submit_decision(f.submit(&view, 0, "accept"))
         .await
         .unwrap();

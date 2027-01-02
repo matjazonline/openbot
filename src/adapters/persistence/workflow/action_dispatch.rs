@@ -4,10 +4,15 @@ use super::persistence_bound::{Attempt, End, Evidence, WriteBound};
 use super::*;
 use crate::application::workflow::actions::*;
 use crate::application::workflow::binding::ResourceStatus;
-use crate::application::workflow::lease::LeaseWindow;
+use crate::application::workflow::lease::{
+    ClaimedWorkflow, LeaseReleaseCause, LeaseWindow, WorkflowFence,
+};
 use serde_json::{Value, json};
+use sqlx::Acquire;
 use std::sync::Mutex;
 use std::time::Duration;
+#[cfg(test)]
+use std::{collections::HashMap, sync::OnceLock};
 use tokio::time::Instant;
 
 pub(super) struct AuthorizedAction {
@@ -125,6 +130,15 @@ impl<A: SqlActionAuthority, L> PostgresActionDispatch<A, L> {
         server: Duration,
         prefix: action_authority::AccountPrefix,
     ) -> AppResult<AuthorizedAction> {
+        let scope = request.scope();
+        Box::pin(super::meta_review_authority::step_on(
+            tx,
+            scope.company,
+            scope.run,
+            scope.execution,
+            &["propose"],
+        ))
+        .await?;
         if !lease::lock_prelocked_fence(tx, request.fence, server).await? {
             return Err(conflict());
         }
@@ -157,9 +171,25 @@ impl<A: SqlActionAuthority, L> PostgresActionDispatch<A, L> {
         .await
         .map_err(|error| prefix.error(error))?;
         validate_run_authority(request.scope(), &request.subject, &authority)?;
+        let action = authority.action.request();
+        let protected = super::meta_financial::restricted_action_on(
+            tx,
+            request.scope(),
+            Some(request.fence.scope.job),
+        )
+        .await?;
+        if protected
+            && (action.context.integration.is_some()
+                || super::mcp::mcp_target(&action.target).is_err())
+        {
+            return Err(crate::application::workflow::meta_financial::denied());
+        }
         let current = self.authority.lock_current(tx, &authority).await?;
-        validate_resource(authority.action.request(), &current.resource)?;
-        let decision = validate_current_authority(authority.action.request(), &current.policy)?;
+        validate_resource(action, &current.resource)?;
+        let decision = validate_current_authority(action, &current.policy)?;
+        if protected && decision == ActionAccessDecision::ApprovalRequired {
+            return Err(crate::application::workflow::meta_financial::denied());
+        }
         // Lock the exact immutable intent after all authoritative owners. No caller
         // observation or stored marker can substitute for these current checks.
         let intent: Option<Uuid> = sqlx::query_scalar(
@@ -177,13 +207,17 @@ impl<A: SqlActionAuthority, L> PostgresActionDispatch<A, L> {
             return Err(missing());
         }
         let mut policy = json!({"tool":current.policy.tool,"approval_required":current.policy.approval_required});
-        let approved = decisions::approvals::approved(
-            tx,
-            request.fence.scope,
-            &request.subject,
-            authority.action.operation_digest().as_str(),
-        )
-        .await?;
+        let approved = if protected {
+            None
+        } else {
+            decisions::approvals::approved(
+                tx,
+                request.fence.scope,
+                &request.subject,
+                authority.action.operation_digest().as_str(),
+            )
+            .await?
+        };
         let google_write = decisions::approvals::google_write(&authority.action);
         if let Some(id) = approved {
             if google_write {
@@ -244,6 +278,13 @@ impl<A: SqlActionAuthority, L> PostgresActionDispatch<A, L> {
 #[async_trait]
 impl<A: SqlActionAuthority, L: SqlLocalAction> ActionDispatch for PostgresActionDispatch<A, L> {
     async fn local(&self, request: &ActionDispatchRequest) -> AppResult<LocalDispatchResult> {
+        let scope = request.scope();
+        if super::meta_financial::guard_run(&self.persistence, scope.company, scope.run, None, None)
+            .await?
+            .is_some()
+        {
+            return Err(crate::application::workflow::meta_financial::denied());
+        }
         let bound = WriteBound::start("action.local", request.lease);
         let attempt = bound.attempt(Box::pin(async {
             let started = bound.started();
@@ -523,6 +564,12 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> PostgresActionDispatch<A, L> {
         contract: Option<&ProviderReplayContract>,
         mode: ReserveMode,
     ) -> AppResult<RemoteReservationResult> {
+        super::meta_financial::guard_io(
+            &self.persistence,
+            request.fence,
+            crate::application::workflow::lease::ProtectedAuthorityBoundary::ActionEntry,
+        )
+        .await?;
         // Minted before the timer: the only COMMIT this operation sends inserts the remote
         // entry with exactly this id, which is what an ambiguous outcome is resolved by.
         let entry = Uuid::new_v4();
@@ -695,11 +742,50 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> PostgresActionDispatch<A, L> {
         attempt: &ReservationAttempt<'_>,
         ready: ReadyReservation,
     ) -> AppResult<End<Reserving>> {
+        if matches!(attempt.mode, ReserveMode::Prepare) {
+            if matches!(
+                self.marker_state_on(tx, attempt.request, &ready.action, &ready.provider)
+                    .await?,
+                super::action_receipts::RemoteMarkerState::Refused
+            ) {
+                return Ok(End::Rollback(Reserving::Refused(
+                    RemoteReservationResult::PossibleDispatchExists,
+                )));
+            }
+            return Ok(End::Rollback(Reserving::Prepared(
+                Box::new(ready.action),
+                ready.window,
+            )));
+        }
+        if !super::meta_publication_entry::candidate(&ready.action) {
+            return Box::pin(self.write_entry(tx, attempt, ready)).await;
+        }
+        // A denied publication must leave neither a marker nor a possible entry.
+        // The protected caller may still retire its validated outer claim.
+        let mut reservation = tx.begin().await?;
+        let result = Box::pin(self.write_entry(&mut reservation, attempt, ready)).await;
+        match result {
+            Ok(End::Commit(value)) => {
+                reservation.commit().await?;
+                Ok(End::Commit(value))
+            }
+            other => {
+                reservation.rollback().await?;
+                other
+            }
+        }
+    }
+
+    async fn write_entry(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        attempt: &ReservationAttempt<'_>,
+        ready: ReadyReservation,
+    ) -> AppResult<End<Reserving>> {
         let ReservationAttempt {
             request,
             entry,
             pending,
-            mode,
             ..
         } = *attempt;
         let ReadyReservation {
@@ -708,18 +794,6 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> PostgresActionDispatch<A, L> {
             window,
             provider,
         } = ready;
-        if matches!(mode, ReserveMode::Prepare) {
-            if matches!(
-                self.marker_state_on(tx, request, &action, &provider)
-                    .await?,
-                super::action_receipts::RemoteMarkerState::Refused
-            ) {
-                return Ok(End::Rollback(Reserving::Refused(
-                    RemoteReservationResult::PossibleDispatchExists,
-                )));
-            }
-            return Ok(End::Rollback(Reserving::Prepared(Box::new(action), window)));
-        }
         let Some(marker) = self
             .marker_on(tx, request, &action, policy, &provider)
             .await?
@@ -733,6 +807,26 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> PostgresActionDispatch<A, L> {
                 RemoteReservationResult::PossibleDispatchExists,
             )));
         }
+        use super::meta_publication_entry::PublicationClaim;
+        let publication = Box::pin(super::meta_publication_entry::claim_on(
+            tx,
+            &action,
+            &request.subject,
+            marker,
+            entry,
+            provider.provider_key(),
+        ))
+        .await?;
+        let publication = match publication {
+            PublicationClaim::Ungoverned => None,
+            PublicationClaim::Claimed(publication) => Some(publication),
+            PublicationClaim::Unavailable => {
+                return Ok(End::Rollback(Reserving::Refused(
+                    RemoteReservationResult::PublicationUnavailable,
+                )));
+            }
+        };
+        let provider = provider.with_publication(publication);
         // Held before COMMIT is sent, so an ambiguous acknowledgement can still hand
         // back this same reservation once the resolution proves it committed.
         *pending.lock().map_err(|_| conflict())? = Some(RemoteReservation {
@@ -744,6 +838,426 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> PostgresActionDispatch<A, L> {
             provider,
         });
         Ok(End::Commit(Reserving::Reserved))
+    }
+}
+
+pub(crate) enum PendingMcpCommit {
+    Deferred,
+    PublicationUnavailable,
+    Reserved {
+        claim: Box<ClaimedWorkflow>,
+        reservation: Box<RemoteReservation>,
+    },
+}
+
+enum PendingMcpEvidence {
+    Entry(Box<(ClaimedWorkflow, ActionDispatchRequest)>),
+    PublicationUnavailable(WorkflowFence),
+}
+
+enum PendingMcpAttempt {
+    Complete(PendingMcpCommit),
+    PublicationNotApplied,
+    PublicationUnknown(WorkflowFence),
+}
+
+#[cfg(test)]
+type HandoffSignal = (
+    tokio::sync::oneshot::Sender<()>,
+    tokio::sync::oneshot::Receiver<()>,
+);
+#[cfg(test)]
+static PENDING_MCP_HANDOFF: OnceLock<Mutex<HashMap<Uuid, HandoffSignal>>> = OnceLock::new();
+
+#[cfg(test)]
+pub(super) fn pending_mcp_handoff_gate(
+    job: Uuid,
+) -> (
+    tokio::sync::oneshot::Receiver<()>,
+    tokio::sync::oneshot::Sender<()>,
+) {
+    let (reached, observed) = tokio::sync::oneshot::channel();
+    let (resume, continued) = tokio::sync::oneshot::channel();
+    PENDING_MCP_HANDOFF
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap()
+        .insert(job, (reached, continued));
+    (observed, resume)
+}
+
+#[cfg(test)]
+async fn pause_after_first_pending_mcp_commit(job: Uuid) {
+    let handoff = PENDING_MCP_HANDOFF
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap()
+        .remove(&job);
+    if let Some((reached, continued)) = handoff {
+        let _ = reached.send(());
+        let _ = continued.await;
+    }
+}
+
+pub(super) fn publication_unavailable_failure()
+-> crate::application::workflow::lease::WorkflowFailure {
+    action_step_failure(ActionFamily::Mcp, ActionStepOutcome::PublicationUnavailable)
+}
+
+impl<A: SqlActionAuthority, L: SqlLocalAction> PostgresActionDispatch<A, L> {
+    async fn arm_pending_publication(
+        &self,
+        start: &super::meta_financial_start::McpStart,
+        worker: crate::application::workflow::lease::WorkflowWorkerId,
+        policy: crate::application::workflow::lease::LeasePolicy,
+        data: (
+            &super::meta_financial_start::DataSessionOwner,
+            &crate::application::workflow::mcp::PendingMcpSession,
+        ),
+    ) -> AppResult<bool> {
+        let bound = WriteBound::start("action.protected_publication.arm", policy);
+        match bound
+            .attempt(Box::pin(async {
+                let mut connection = bound.acquire(self.persistence.pool()).await?;
+                let mut tx = bound.begin(&mut connection).await?;
+                start.lock_on(&mut tx).await?;
+                let prefix =
+                    super::action_authority::prelock_live_on(&mut tx, start.action.scope(), None)
+                        .await?;
+                if prefix.actor.is_none()
+                    || super::lease::lock_scope(&mut tx, start.scope, bound.server_timeout())
+                        .await?
+                        .is_none()
+                    || !start.verify_on(&mut tx, data).await?
+                    || !start
+                        .authority
+                        .checked()
+                        .permits_on(&mut tx, start.scope)
+                        .await?
+                {
+                    return bound.roll_back(tx, Ok(false)).await;
+                }
+                let armed = super::publication_restart::arm_on(
+                    &mut tx,
+                    start.scope,
+                    start.generation(),
+                    worker,
+                )
+                .await?;
+                bound.end(tx, Ok(End::Commit(armed))).await
+            }))
+            .await
+        {
+            Attempt::Done(armed) => Ok(armed),
+            Attempt::Failed(error) => Err(error),
+            Attempt::Ambiguous => Err(bound.unresolved()),
+        }
+    }
+
+    /// Keep the paid pending session through one exact post-COMMIT resolution and,
+    /// only after proven rollback, one new full current-authority transaction.
+    pub(crate) async fn commit_pending_mcp(
+        &self,
+        start: &super::meta_financial_start::McpStart,
+        worker: crate::application::workflow::lease::WorkflowWorkerId,
+        policy: crate::application::workflow::lease::LeasePolicy,
+        data: (
+            &super::meta_financial_start::DataSessionOwner,
+            &crate::application::workflow::mcp::PendingMcpSession,
+        ),
+    ) -> AppResult<PendingMcpCommit> {
+        if start.publication_grant(worker, policy).is_some()
+            && !Box::pin(self.arm_pending_publication(start, worker, policy, data)).await?
+        {
+            return Ok(PendingMcpCommit::Deferred);
+        }
+        let first = Box::pin(self.commit_pending_mcp_once(start, worker, policy, data)).await?;
+        #[cfg(test)]
+        if matches!(
+            &first,
+            PendingMcpAttempt::PublicationNotApplied
+                | PendingMcpAttempt::PublicationUnknown(_)
+                | PendingMcpAttempt::Complete(PendingMcpCommit::PublicationUnavailable)
+        ) {
+            pause_after_first_pending_mcp_commit(start.scope.job.0).await;
+        }
+        match first {
+            PendingMcpAttempt::Complete(result) => return Ok(result),
+            PendingMcpAttempt::PublicationNotApplied => {}
+            PendingMcpAttempt::PublicationUnknown(fence) => {
+                // The first bound has dropped. A blocked COMMIT can now finish and
+                // this separate read gets its own finite deadline and scope lock.
+                let read = WriteBound::read_only("action.protected_pending_mcp.recheck", policy);
+                let settled =
+                    Box::pin(self.resolve_publication_unavailable(&read, start, fence)).await;
+                drop(read);
+                if let Some(result) = settled? {
+                    return Ok(result);
+                }
+            }
+        }
+        // A fresh transaction repeats the current publication decision, not a
+        // stale terminal-only write. The original native checks remain charged.
+        match Box::pin(self.commit_pending_mcp_once(start, worker, policy, data)).await? {
+            PendingMcpAttempt::Complete(result) => Ok(result),
+            PendingMcpAttempt::PublicationNotApplied => Ok(PendingMcpCommit::Deferred),
+            PendingMcpAttempt::PublicationUnknown(_) => Err(AppError::Conflict(
+                "Workflow action.protected_pending_mcp commit outcome unknown".into(),
+            )),
+        }
+    }
+
+    /// One processing claim and its possible entry share one bounded local transaction.
+    async fn commit_pending_mcp_once(
+        &self,
+        start: &super::meta_financial_start::McpStart,
+        worker: crate::application::workflow::lease::WorkflowWorkerId,
+        policy: crate::application::workflow::lease::LeasePolicy,
+        data: (
+            &super::meta_financial_start::DataSessionOwner,
+            &crate::application::workflow::mcp::PendingMcpSession,
+        ),
+    ) -> AppResult<PendingMcpAttempt> {
+        use super::{lease::ClaimIdentity, lease_claim::ClaimSource};
+        use crate::application::workflow::lease::WorkflowGeneration;
+
+        let bound = WriteBound::start("action.protected_pending_mcp", policy);
+        let entry = Uuid::new_v4();
+        let pending = PendingReservation::default();
+        let commit_evidence: Mutex<Option<PendingMcpEvidence>> = Mutex::new(None);
+        let attempted = bound
+            .attempt(Box::pin(async {
+                let mut connection = bound.acquire(self.persistence.pool()).await?;
+                let mut tx = bound.begin(&mut connection).await?;
+                start.lock_on(&mut tx).await?;
+                let prefix =
+                    super::action_authority::prelock_live_on(&mut tx, start.action.scope(), None)
+                        .await?;
+                if prefix.actor.is_none() {
+                    return bound
+                        .end(tx, Ok(End::Rollback(PendingMcpCommit::Deferred)))
+                        .await;
+                }
+                if super::lease::lock_scope(&mut tx, start.scope, bound.server_timeout())
+                    .await?
+                    .is_none()
+                    || !start.verify_on(&mut tx, data).await?
+                {
+                    return bound
+                        .end(tx, Ok(End::Rollback(PendingMcpCommit::Deferred)))
+                        .await;
+                }
+                if let Some(grant) = start.publication_grant(worker, policy)
+                    && !super::publication_restart::armed_on(
+                        &mut tx,
+                        start.scope,
+                        start.generation(),
+                        grant,
+                    )
+                    .await?
+                {
+                    return bound.roll_back(tx, Ok(PendingMcpCommit::Deferred)).await;
+                }
+                let identity = ClaimIdentity {
+                    scope: start.scope,
+                    worker,
+                    generation: WorkflowGeneration(start.generation()),
+                };
+                let Some(claim) = Box::pin(super::lease_claim::claim_on(
+                    &mut tx,
+                    identity,
+                    &bound,
+                    policy,
+                    &start.authority.checked(),
+                    ClaimSource::ProtectedStart(start.authority.financial()),
+                ))
+                .await?
+                else {
+                    return bound
+                        .end(tx, Ok(End::Commit(PendingMcpCommit::Deferred)))
+                        .await;
+                };
+                if claim.activation != start.activation
+                    || claim.fence.attempt.0 != start.witness.ordinal
+                {
+                    return bound
+                        .end(tx, Ok(End::Rollback(PendingMcpCommit::Deferred)))
+                        .await;
+                }
+                let intent = super::actions::prepare_pending_mcp_on(
+                    &mut tx,
+                    self.persistence.app_domain(),
+                    &start.action,
+                )
+                .await?;
+                let request = ActionDispatchRequest {
+                    subject: intent.approval_subject(),
+                    fence: claim.fence,
+                    lease: policy,
+                };
+                let decision = Box::pin(self.reserve_action(
+                    &mut tx,
+                    &ReservationAttempt {
+                        request: &request,
+                        contract: None,
+                        bound: &bound,
+                        entry,
+                        pending: &pending,
+                        mode: ReserveMode::Dispatch,
+                    },
+                ))
+                .await?;
+                let result = match decision {
+                    End::Commit(Reserving::Reserved) => {
+                        let mut observed = commit_evidence.lock().map_err(|_| conflict())?;
+                        *observed = Some(PendingMcpEvidence::Entry(Box::new((claim, request))));
+                        End::Commit(())
+                    }
+                    End::Rollback(Reserving::Refused(
+                        RemoteReservationResult::PublicationUnavailable,
+                    )) => {
+                        let fence = claim.fence;
+                        let safe: Option<bool> =
+                            sqlx::query_scalar("SELECT workflow_action_retry_safe($1,$2)")
+                                .bind(fence.scope.company.as_uuid())
+                                .bind(fence.scope.execution.as_uuid())
+                                .fetch_one(&mut *tx)
+                                .await?;
+                        if safe == Some(false)
+                            || super::lease::live_window(&mut tx, fence, Instant::now())
+                                .await?
+                                .is_none()
+                        {
+                            return bound
+                                .end(tx, Ok(End::Rollback(PendingMcpCommit::Deferred)))
+                                .await;
+                        }
+                        Box::pin(super::lease::retire(
+                            &mut tx,
+                            fence,
+                            policy,
+                            super::lease::Retirement::Interrupted(LeaseReleaseCause::Classified(
+                                publication_unavailable_failure(),
+                            )),
+                        ))
+                        .await?;
+                        *commit_evidence.lock().map_err(|_| conflict())? =
+                            Some(PendingMcpEvidence::PublicationUnavailable(fence));
+                        return bound
+                            .end(
+                                tx,
+                                Ok(End::Commit(PendingMcpCommit::PublicationUnavailable)),
+                            )
+                            .await;
+                    }
+                    _ => {
+                        return bound
+                            .end(tx, Ok(End::Rollback(PendingMcpCommit::Deferred)))
+                            .await;
+                    }
+                };
+                bound.end(tx, Ok(result)).await?;
+                let Some(PendingMcpEvidence::Entry(accepted)) =
+                    commit_evidence.lock().map_err(|_| conflict())?.take()
+                else {
+                    return Err(bound.unresolved());
+                };
+                let (claim, _) = *accepted;
+                let reservation = take(&pending).ok_or_else(|| bound.unresolved())?;
+                Ok(PendingMcpCommit::Reserved {
+                    claim: Box::new(claim),
+                    reservation: Box::new(reservation),
+                })
+            }))
+            .await;
+        match attempted {
+            Attempt::Done(result) => Ok(PendingMcpAttempt::Complete(result)),
+            Attempt::Failed(AppError::DatabaseTimeout(_) | AppError::Forbidden(_)) => {
+                Ok(PendingMcpAttempt::Complete(PendingMcpCommit::Deferred))
+            }
+            Attempt::Failed(error) => Err(error),
+            Attempt::Ambiguous => {
+                let evidence = commit_evidence.lock().map_err(|_| conflict())?.take();
+                let (mut claim, request) = match evidence {
+                    Some(PendingMcpEvidence::Entry(accepted)) => *accepted,
+                    Some(PendingMcpEvidence::PublicationUnavailable(fence)) => {
+                        return Ok(
+                            match Box::pin(
+                                self.resolve_publication_unavailable(&bound, start, fence),
+                            )
+                            .await
+                            {
+                                Ok(Some(result)) => PendingMcpAttempt::Complete(result),
+                                Ok(None) => PendingMcpAttempt::PublicationNotApplied,
+                                Err(_) => PendingMcpAttempt::PublicationUnknown(fence),
+                            },
+                        );
+                    }
+                    None => return Err(bound.unresolved()),
+                };
+                match Box::pin(self.resolve_reservation(&bound, &request, entry, take(&pending)))
+                    .await
+                {
+                    Ok(RemoteReservationResult::Reserved(reservation)) => {
+                        claim.window = reservation.window;
+                        Ok(PendingMcpAttempt::Complete(PendingMcpCommit::Reserved {
+                            claim: Box::new(claim),
+                            reservation,
+                        }))
+                    }
+                    // The resolver emits this only with exact evidence of absence.
+                    Err(AppError::DatabaseTimeout(_)) => {
+                        Ok(PendingMcpAttempt::Complete(PendingMcpCommit::Deferred))
+                    }
+                    Err(error) => Err(error),
+                    Ok(_) => Err(bound.unresolved()),
+                }
+            }
+        }
+    }
+    async fn resolve_publication_unavailable(
+        &self,
+        bound: &WriteBound,
+        start: &super::meta_financial_start::McpStart,
+        fence: WorkflowFence,
+    ) -> AppResult<Option<PendingMcpCommit>> {
+        let settled = bound.resolve_retryable(Box::pin(async {
+            let mut connection = bound.acquire(self.persistence.pool()).await?;
+            let mut tx = bound.begin(&mut connection).await?;
+            let evidence = async {
+                // The company lock also serializes a finish whose run is already terminal.
+                let active = super::lease::lock_scope(&mut tx, fence.scope, bound.server_timeout())
+                    .await?
+                    .is_some();
+                let failure = publication_unavailable_failure();
+                let settled: Option<bool> = sqlx::query_scalar(
+                    "SELECT COALESCE(a.status='failed' AND a.finished_at IS NOT NULL
+                                 AND a.workflow_failure_class='terminal' AND a.workflow_failure_code=$7
+                                 AND NOT EXISTS(SELECT FROM workflow_action_dispatches d
+                                   WHERE (d.company_id,d.run_id,d.execution_id,d.job_id,d.attempt_number,d.execution_generation,d.worker_id)
+                                           =($1,$2,$3,$4,$5,$6,$8)), false)
+                       FROM task_attempts a
+                       JOIN background_tasks j ON j.id=a.task_id
+                       JOIN workflow_executions e ON (e.company_id,e.id)=(j.company_id,j.workflow_execution_id)
+                      WHERE (e.company_id,e.run_id,e.id,a.task_id,a.attempt_number,a.execution_generation,a.worker_id)
+                            =($1,$2,$3,$4,$5,$6,$8)",
+                )
+                .bind(fence.scope.company.as_uuid()).bind(fence.scope.run.as_uuid())
+                .bind(fence.scope.execution.as_uuid()).bind(fence.scope.job.0)
+                .bind(fence.attempt.0).bind(fence.generation.0)
+                .bind(failure.failure.code().as_str()).bind(fence.worker.0)
+                .fetch_optional(&mut *tx).await?;
+                match settled {
+                    Some(true) => Ok(Evidence::Applied(PendingMcpCommit::PublicationUnavailable)),
+                    None if active && start.witness.matches_on(&mut tx, fence.scope, start.authority.financial()).await? => {
+                        Ok(Evidence::NotApplied)
+                    }
+                    _ => Err(bound.unresolved()),
+                }
+            }.await;
+            bound.roll_back(tx, evidence).await
+        })).await?;
+        Ok(settled)
     }
 }
 
@@ -760,6 +1274,10 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> RemoteDispatch for PostgresAction
 
     async fn enter_remote(&self, reservation: RemoteReservation) -> AppResult<RemoteEntry> {
         let request = &reservation.request;
+        // The pre-reservation check already debited the native permission endpoint.
+        // The entry path rechecks local actor/fence here. MCP then verifies current
+        // source pins and the data owner reauthorizes the audience on the actual call.
+        // A second rate-limited precheck here would strand a known-unsent entry.
         let bound = WriteBound::read_only("action.enter_remote", request.lease);
         let window = bound.read(Box::pin(async {
             let started = bound.started();
@@ -783,6 +1301,16 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> RemoteDispatch for PostgresAction
                     &reservation.provider,
                 )
                 .await?;
+                if reservation.provider.publication().is_some() {
+                    super::meta_publication_entry::exact_on(
+                        &mut tx,
+                        reservation.action.request(),
+                        &request.subject,
+                        reservation.marker,
+                        reservation.entry,
+                        reservation.provider.provider_key().map(ProviderIdempotencyKey::as_str),
+                    ).await?;
+                }
                 let allowed: bool = sqlx::query_scalar("SELECT NOT workflow_action_has_evidence_conflict($1,$2) AND NOT EXISTS(SELECT 1 FROM workflow_action_evidence WHERE company_id=$1 AND invocation_id=$3 AND disposition='applied') AND (NOT EXISTS(SELECT 1 FROM workflow_action_evidence_consumptions WHERE company_id=$1 AND remote_entry_id=$4) OR workflow_action_not_applied_available($1,$3,$4) IS NOT NULL)")
                     .bind(request.scope().company.as_uuid()).bind(request.scope().execution.as_uuid())
                     .bind(request.subject.invocation.as_uuid()).bind(reservation.entry).fetch_one(&mut *tx).await?;

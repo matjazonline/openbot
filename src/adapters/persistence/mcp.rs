@@ -238,6 +238,32 @@ pub(super) async fn replace_grants(
 }
 #[async_trait]
 impl McpPersistence for PostgresPersistence {
+    async fn reserve_review_discovery(
+        &self,
+        identity: &crate::application::workflow::mcp::ReviewSessionIdentity,
+        pin: crate::application::use_cases::mcp::ReviewDiscoveryPin,
+    ) -> AppResult<crate::application::workflow::mcp::ReviewSessionAdmission> {
+        super::workflow::mcp::review_permits::reserve_discovery(self, identity, pin).await
+    }
+
+    async fn review_discovery_live(
+        &self,
+        identity: &crate::application::workflow::mcp::ReviewSessionIdentity,
+        pin: crate::application::use_cases::mcp::ReviewDiscoveryPin,
+        lease: Uuid,
+    ) -> AppResult<bool> {
+        super::workflow::mcp::review_permits::discovery_live(self, identity, pin, lease).await
+    }
+
+    async fn close_review_discovery(
+        &self,
+        identity: &crate::application::workflow::mcp::ReviewSessionIdentity,
+        lease: Uuid,
+        retry_after: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> AppResult<()> {
+        super::workflow::mcp::review_permits::close(self, identity, lease, retry_after).await
+    }
+
     async fn set_mcp_level(
         &self,
         command: crate::application::workflow::connection_level::ConnectionLevelCommand,

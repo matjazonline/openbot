@@ -18,7 +18,7 @@ pub(in crate::adapters::persistence::workflow) const HANG_GUARD: Duration = Dura
 const POLL: Duration = Duration::from_millis(5);
 
 /// A 6 s lease: A = 2 s, R = 1 s, T = 3 s, a = 1 s, G = 3.5 s.
-pub(super) fn gated_policy() -> LeasePolicy {
+pub(in crate::adapters::persistence::workflow) fn gated_policy() -> LeasePolicy {
     LeasePolicy::new(Duration::from_secs(6)).unwrap()
 }
 
@@ -334,7 +334,7 @@ pub(super) fn not_applied(result: &AppError, op: &str) -> bool {
         if message == &format!("Workflow {op} not applied: persistence bound elapsed before commit"))
 }
 
-pub(super) fn unknown(result: &AppError, op: &str) -> bool {
+pub(in crate::adapters::persistence::workflow) fn unknown(result: &AppError, op: &str) -> bool {
     matches!(result, AppError::Conflict(message)
         if message == &format!("Workflow {op} commit outcome unknown"))
 }

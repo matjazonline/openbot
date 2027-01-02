@@ -102,6 +102,23 @@ pub(super) const BINDING_FROM: &str = "FROM workflow_bindings AS binding \
     JOIN workflow_versions AS version ON version.company_id = revision.company_id \
       AND version.id = revision.version_id";
 
+impl PostgresPersistence {
+    pub(crate) async fn ordinary_binding_summary(
+        &self,
+        company: CompanyId,
+        binding: WorkflowBindingId,
+    ) -> AppResult<Option<BindingSummary>> {
+        sqlx::query_as::<_, BindingRow>(&format!(
+            "SELECT {BINDING_COLUMNS} {BINDING_FROM} WHERE (binding.company_id,binding.id)=($1,$2)
+             AND NOT revision.requires_meta_financial_scope
+             AND NOT EXISTS(SELECT FROM workflow_meta_financial_scopes s WHERE (s.company_id,s.binding_id,s.binding_revision)=(revision.company_id,revision.binding_id,revision.revision))
+             AND NOT EXISTS(SELECT FROM native_mcp_brokers n WHERE (n.company_id,n.workflow_binding_id)=(binding.company_id,binding.id))"
+        ))
+        .bind(company.as_uuid()).bind(binding.as_uuid()).fetch_optional(self.pool()).await?
+        .map(binding_summary).transpose()
+    }
+}
+
 pub(super) fn binding_summary(row: BindingRow) -> AppResult<BindingSummary> {
     Ok(BindingSummary {
         escalation: row
@@ -296,6 +313,7 @@ fn push_run_page(
             "SELECT {RUN_COLUMNS} FROM workflow_runs WHERE company_id = "
         ))
         .push_bind(company.as_uuid());
+    query.push(" AND meta_financial_scope IS NULL");
     match selection {
         RunPageSelection::All => {}
         RunPageSelection::Version(version) => {
@@ -678,7 +696,8 @@ impl WorkflowReads for PostgresPersistence {
             None => None,
             Some(after) => Some(
                 sqlx::query_as(
-                    "SELECT created_at, id FROM workflow_runs WHERE company_id = $1 AND id = $2",
+                    "SELECT created_at, id FROM workflow_runs \
+                     WHERE company_id = $1 AND id = $2 AND meta_financial_scope IS NULL",
                 )
                 .bind(company.as_uuid())
                 .bind(after)
@@ -784,6 +803,7 @@ impl WorkflowReads for PostgresPersistence {
                JOIN workflow_runs AS child ON child.company_id = link.company_id \
                 AND child.id = link.child_run_id \
               WHERE link.company_id = $1 AND link.parent_run_id = ANY($2) \
+                AND child.meta_financial_scope IS NULL \
               GROUP BY link.parent_run_id, child.state",
         )
         .bind(company.as_uuid())
@@ -841,6 +861,7 @@ impl WorkflowReads for PostgresPersistence {
                  FROM workflow_waits AS wait \
                  LEFT JOIN workflow_decisions AS decision ON decision.company_id = wait.company_id \
                    AND decision.wait_id = wait.id \
+                   AND NOT workflow_meta_financial_budget(decision.company_id,decision.run_id) \
                  WHERE wait.company_id = $1 AND wait.run_id = $2 \
                  ORDER BY wait.created_at DESC, wait.id DESC LIMIT $3",
         )
@@ -895,8 +916,12 @@ impl WorkflowReads for PostgresPersistence {
 
     async fn decision_company(&self, decision: Uuid) -> AppResult<Option<CompanyId>> {
         Ok(sqlx::query_scalar::<_, Uuid>(
-            "SELECT company_id FROM workflow_decisions WHERE id = $1 \
-                 UNION SELECT company_id FROM workflow_escalation_decisions WHERE id = $1",
+            "SELECT company_id FROM workflow_decisions WHERE id=$1
+               AND NOT workflow_meta_financial_budget(company_id,run_id)
+             UNION SELECT assignment.company_id FROM workflow_escalation_decisions AS assignment
+               JOIN workflow_escalation_cases AS escalation
+                 ON (escalation.company_id,escalation.id)=(assignment.company_id,assignment.case_id)
+               WHERE assignment.id=$1 AND NOT workflow_meta_financial_budget(escalation.company_id,escalation.run_id)",
         )
         .bind(decision)
         .fetch_optional(self.pool())
@@ -922,7 +947,9 @@ impl WorkflowReads for PostgresPersistence {
              JOIN agent_history_exchanges AS exchange ON exchange.company_id = execution.company_id \
               AND exchange.run_id = execution.run_id AND exchange.execution_id = execution.id \
              JOIN agents AS agent ON agent.company_id = exchange.company_id AND agent.id = exchange.agent_id \
+             JOIN workflow_runs AS run ON run.company_id = execution.company_id AND run.id = execution.run_id \
              WHERE execution.company_id = $1 AND execution.run_id = ANY($2) \
+               AND run.meta_financial_scope IS NULL \
                AND execution.activated_at IS NOT NULL AND execution.completed_at IS NULL \
              GROUP BY execution.run_id",
         )
@@ -982,7 +1009,7 @@ pub(crate) const CHANNEL_ACTIVITY_SQL: &str = "SELECT event.run_id, event.sequen
  FROM workflow_run_events AS event \
  JOIN workflow_runs AS run ON run.company_id = event.company_id AND run.id = event.run_id \
  LEFT JOIN users AS account ON account.id = event.actor_id \
- WHERE event.company_id = $1 AND run.channel_id = ANY($2) \
+ WHERE event.company_id = $1 AND run.channel_id = ANY($2) AND run.meta_financial_scope IS NULL \
    AND ($3::timestamptz IS NULL \
         OR (event.created_at, event.run_id, event.sequence) < ($3, $4, $5)) \
  ORDER BY event.created_at DESC, event.run_id DESC, event.sequence DESC \

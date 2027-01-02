@@ -1,0 +1,3891 @@
+{
+  "title": "meta-w2-write-variants",
+  "source": {
+    "format_version": 1,
+    "workflow_id": "ff04d8a5-caa6-4f01-8b84-e037ac68c072",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "idea_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "listing": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "listing_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "product_url": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "images": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 2,
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "listing_id",
+            "product_url",
+            "title",
+            "description",
+            "images"
+          ]
+        }
+      },
+      "required": [
+        "idea_id",
+        "revision",
+        "listing"
+      ]
+    },
+    "parameter_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ad_set_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "store": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "test_budget_minor": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "activate": {
+          "type": "boolean"
+        },
+        "business_origin": {
+          "type": "string",
+          "format": "uri"
+        },
+        "shop": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "meta_financial_scope": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "ad_set_id",
+        "store",
+        "test_budget_minor",
+        "activate",
+        "business_origin",
+        "shop"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "slots": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "proposals": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "object"
+          }
+        },
+        "next": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "state",
+        "reason",
+        "slots",
+        "proposals"
+      ]
+    },
+    "resources": [
+      {
+        "slot": "marketing",
+        "kind": "mcp"
+      }
+    ],
+    "entry": "copy",
+    "steps": {
+      "copy": {
+        "type": "agent.run",
+        "with": {
+          "agent": {
+            "literal": "meta-variant-writer"
+          },
+          "context": {
+            "ref": "/input/listing"
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "slot_1": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "primary_text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    },
+                    "headline": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255
+                    },
+                    "description": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 255
+                    },
+                    "call_to_action": {
+                      "enum": [
+                        "SHOP_NOW",
+                        "LEARN_MORE",
+                        "ORDER_NOW",
+                        "BUY_NOW",
+                        "GET_OFFER"
+                      ]
+                    },
+                    "image": {
+                      "type": "string",
+                      "maxLength": 2048
+                    }
+                  },
+                  "required": [
+                    "primary_text",
+                    "headline",
+                    "description",
+                    "call_to_action",
+                    "image"
+                  ]
+                },
+                "slot_2": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "primary_text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    },
+                    "headline": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255
+                    },
+                    "description": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 255
+                    },
+                    "call_to_action": {
+                      "enum": [
+                        "SHOP_NOW",
+                        "LEARN_MORE",
+                        "ORDER_NOW",
+                        "BUY_NOW",
+                        "GET_OFFER"
+                      ]
+                    },
+                    "image": {
+                      "type": "string",
+                      "maxLength": 2048
+                    }
+                  },
+                  "required": [
+                    "primary_text",
+                    "headline",
+                    "description",
+                    "call_to_action",
+                    "image"
+                  ]
+                },
+                "slot_3": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "primary_text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    },
+                    "headline": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255
+                    },
+                    "description": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 255
+                    },
+                    "call_to_action": {
+                      "enum": [
+                        "SHOP_NOW",
+                        "LEARN_MORE",
+                        "ORDER_NOW",
+                        "BUY_NOW",
+                        "GET_OFFER"
+                      ]
+                    },
+                    "image": {
+                      "type": "string",
+                      "maxLength": 2048
+                    }
+                  },
+                  "required": [
+                    "primary_text",
+                    "headline",
+                    "description",
+                    "call_to_action",
+                    "image"
+                  ]
+                },
+                "slot_4": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "primary_text": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "headline": {
+                      "type": "string",
+                      "maxLength": 255
+                    },
+                    "description": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 255
+                    },
+                    "call_to_action": {
+                      "enum": [
+                        "SHOP_NOW",
+                        "LEARN_MORE",
+                        "ORDER_NOW",
+                        "BUY_NOW",
+                        "GET_OFFER"
+                      ]
+                    },
+                    "image": {
+                      "type": "string",
+                      "maxLength": 2048
+                    },
+                    "selected": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "primary_text",
+                    "headline",
+                    "description",
+                    "call_to_action",
+                    "image",
+                    "selected"
+                  ]
+                },
+                "slot_5": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "primary_text": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "headline": {
+                      "type": "string",
+                      "maxLength": 255
+                    },
+                    "description": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 255
+                    },
+                    "call_to_action": {
+                      "enum": [
+                        "SHOP_NOW",
+                        "LEARN_MORE",
+                        "ORDER_NOW",
+                        "BUY_NOW",
+                        "GET_OFFER"
+                      ]
+                    },
+                    "image": {
+                      "type": "string",
+                      "maxLength": 2048
+                    },
+                    "selected": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "primary_text",
+                    "headline",
+                    "description",
+                    "call_to_action",
+                    "image",
+                    "selected"
+                  ]
+                }
+              },
+              "required": [
+                "slot_1",
+                "slot_2",
+                "slot_3",
+                "slot_4",
+                "slot_5"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "validate"
+        }
+      },
+      "validate": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "object": {}
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object"
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "and": [
+                  {
+                    "and": [
+                      {
+                        "ne": [
+                          {
+                            "ref": "/steps/copy/output/slot_1/image"
+                          },
+                          {
+                            "literal": ""
+                          }
+                        ]
+                      },
+                      {
+                        "in": [
+                          {
+                            "ref": "/steps/copy/output/slot_1/image"
+                          },
+                          {
+                            "ref": "/input/listing/images"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "ne": [
+                          {
+                            "ref": "/steps/copy/output/slot_2/image"
+                          },
+                          {
+                            "literal": ""
+                          }
+                        ]
+                      },
+                      {
+                        "in": [
+                          {
+                            "ref": "/steps/copy/output/slot_2/image"
+                          },
+                          {
+                            "ref": "/input/listing/images"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "ne": [
+                          {
+                            "ref": "/steps/copy/output/slot_3/image"
+                          },
+                          {
+                            "literal": ""
+                          }
+                        ]
+                      },
+                      {
+                        "in": [
+                          {
+                            "ref": "/steps/copy/output/slot_3/image"
+                          },
+                          {
+                            "ref": "/input/listing/images"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "ref": "/steps/copy/output/slot_4/selected"
+                      },
+                      {
+                        "literal": false
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "ref": "/steps/copy/output/slot_5/selected"
+                      },
+                      {
+                        "literal": false
+                      }
+                    ]
+                  }
+                ]
+              },
+              "choice": "three"
+            },
+            {
+              "when": {
+                "and": [
+                  {
+                    "and": [
+                      {
+                        "ne": [
+                          {
+                            "ref": "/steps/copy/output/slot_1/image"
+                          },
+                          {
+                            "literal": ""
+                          }
+                        ]
+                      },
+                      {
+                        "in": [
+                          {
+                            "ref": "/steps/copy/output/slot_1/image"
+                          },
+                          {
+                            "ref": "/input/listing/images"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "ne": [
+                          {
+                            "ref": "/steps/copy/output/slot_2/image"
+                          },
+                          {
+                            "literal": ""
+                          }
+                        ]
+                      },
+                      {
+                        "in": [
+                          {
+                            "ref": "/steps/copy/output/slot_2/image"
+                          },
+                          {
+                            "ref": "/input/listing/images"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "ne": [
+                          {
+                            "ref": "/steps/copy/output/slot_3/image"
+                          },
+                          {
+                            "literal": ""
+                          }
+                        ]
+                      },
+                      {
+                        "in": [
+                          {
+                            "ref": "/steps/copy/output/slot_3/image"
+                          },
+                          {
+                            "ref": "/input/listing/images"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "ref": "/steps/copy/output/slot_4/selected"
+                      },
+                      {
+                        "literal": true
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "ne": [
+                          {
+                            "ref": "/steps/copy/output/slot_4/image"
+                          },
+                          {
+                            "literal": ""
+                          }
+                        ]
+                      },
+                      {
+                        "in": [
+                          {
+                            "ref": "/steps/copy/output/slot_4/image"
+                          },
+                          {
+                            "ref": "/input/listing/images"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "ref": "/steps/copy/output/slot_5/selected"
+                      },
+                      {
+                        "literal": false
+                      }
+                    ]
+                  }
+                ]
+              },
+              "choice": "four"
+            },
+            {
+              "when": {
+                "and": [
+                  {
+                    "and": [
+                      {
+                        "ne": [
+                          {
+                            "ref": "/steps/copy/output/slot_1/image"
+                          },
+                          {
+                            "literal": ""
+                          }
+                        ]
+                      },
+                      {
+                        "in": [
+                          {
+                            "ref": "/steps/copy/output/slot_1/image"
+                          },
+                          {
+                            "ref": "/input/listing/images"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "ne": [
+                          {
+                            "ref": "/steps/copy/output/slot_2/image"
+                          },
+                          {
+                            "literal": ""
+                          }
+                        ]
+                      },
+                      {
+                        "in": [
+                          {
+                            "ref": "/steps/copy/output/slot_2/image"
+                          },
+                          {
+                            "ref": "/input/listing/images"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "ne": [
+                          {
+                            "ref": "/steps/copy/output/slot_3/image"
+                          },
+                          {
+                            "literal": ""
+                          }
+                        ]
+                      },
+                      {
+                        "in": [
+                          {
+                            "ref": "/steps/copy/output/slot_3/image"
+                          },
+                          {
+                            "ref": "/input/listing/images"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "ref": "/steps/copy/output/slot_4/selected"
+                      },
+                      {
+                        "literal": true
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "ne": [
+                          {
+                            "ref": "/steps/copy/output/slot_4/image"
+                          },
+                          {
+                            "literal": ""
+                          }
+                        ]
+                      },
+                      {
+                        "in": [
+                          {
+                            "ref": "/steps/copy/output/slot_4/image"
+                          },
+                          {
+                            "ref": "/input/listing/images"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "ref": "/steps/copy/output/slot_5/selected"
+                      },
+                      {
+                        "literal": true
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "ne": [
+                          {
+                            "ref": "/steps/copy/output/slot_5/image"
+                          },
+                          {
+                            "literal": ""
+                          }
+                        ]
+                      },
+                      {
+                        "in": [
+                          {
+                            "ref": "/steps/copy/output/slot_5/image"
+                          },
+                          {
+                            "ref": "/input/listing/images"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "choice": "five"
+            }
+          ],
+          "default": "stop"
+        },
+        "routes": {
+          "choices": {
+            "three": "plan_3",
+            "four": "plan_4",
+            "five": "plan_5",
+            "stop": "invalid"
+          }
+        }
+      },
+      "invalid": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "literal": {
+              "state": "stopped",
+              "reason": "invalid_model_copy_or_image",
+              "slots": [],
+              "proposals": []
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "slots": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "proposals": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "next": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "state",
+                "reason",
+                "slots",
+                "proposals"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "plan_3": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "idea_id": {
+                "ref": "/input/idea_id"
+              },
+              "expected_idea_revision": {
+                "ref": "/input/revision"
+              },
+              "store_id": {
+                "ref": "/params/store"
+              },
+              "shop_id": {
+                "ref": "/params/shop"
+              },
+              "listing_id": {
+                "ref": "/input/listing/listing_id"
+              },
+              "slots": {
+                "array": [
+                  {
+                    "object": {
+                      "client_key": {
+                        "concat": [
+                          {
+                            "literal": "variant:v1:"
+                          },
+                          {
+                            "ref": "/input/idea_id"
+                          },
+                          {
+                            "literal": ":1"
+                          }
+                        ]
+                      },
+                      "variant": {
+                        "object": {
+                          "format": {
+                            "literal": "single_image"
+                          },
+                          "status": {
+                            "literal": "ready"
+                          },
+                          "primary_text": {
+                            "ref": "/steps/copy/output/slot_1/primary_text"
+                          },
+                          "headline": {
+                            "ref": "/steps/copy/output/slot_1/headline"
+                          },
+                          "description": {
+                            "ref": "/steps/copy/output/slot_1/description"
+                          },
+                          "call_to_action": {
+                            "ref": "/steps/copy/output/slot_1/call_to_action"
+                          },
+                          "image_urls": {
+                            "array": [
+                              {
+                                "ref": "/steps/copy/output/slot_1/image"
+                              }
+                            ]
+                          },
+                          "prepared_images": {
+                            "literal": null
+                          },
+                          "destination": {
+                            "ref": "/input/listing/product_url"
+                          },
+                          "generator": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "object": {
+                      "client_key": {
+                        "concat": [
+                          {
+                            "literal": "variant:v1:"
+                          },
+                          {
+                            "ref": "/input/idea_id"
+                          },
+                          {
+                            "literal": ":2"
+                          }
+                        ]
+                      },
+                      "variant": {
+                        "object": {
+                          "format": {
+                            "literal": "single_image"
+                          },
+                          "status": {
+                            "literal": "ready"
+                          },
+                          "primary_text": {
+                            "ref": "/steps/copy/output/slot_2/primary_text"
+                          },
+                          "headline": {
+                            "ref": "/steps/copy/output/slot_2/headline"
+                          },
+                          "description": {
+                            "ref": "/steps/copy/output/slot_2/description"
+                          },
+                          "call_to_action": {
+                            "ref": "/steps/copy/output/slot_2/call_to_action"
+                          },
+                          "image_urls": {
+                            "array": [
+                              {
+                                "ref": "/steps/copy/output/slot_2/image"
+                              }
+                            ]
+                          },
+                          "prepared_images": {
+                            "literal": null
+                          },
+                          "destination": {
+                            "ref": "/input/listing/product_url"
+                          },
+                          "generator": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "object": {
+                      "client_key": {
+                        "concat": [
+                          {
+                            "literal": "variant:v1:"
+                          },
+                          {
+                            "ref": "/input/idea_id"
+                          },
+                          {
+                            "literal": ":3"
+                          }
+                        ]
+                      },
+                      "variant": {
+                        "object": {
+                          "format": {
+                            "literal": "single_image"
+                          },
+                          "status": {
+                            "literal": "ready"
+                          },
+                          "primary_text": {
+                            "ref": "/steps/copy/output/slot_3/primary_text"
+                          },
+                          "headline": {
+                            "ref": "/steps/copy/output/slot_3/headline"
+                          },
+                          "description": {
+                            "ref": "/steps/copy/output/slot_3/description"
+                          },
+                          "call_to_action": {
+                            "ref": "/steps/copy/output/slot_3/call_to_action"
+                          },
+                          "image_urls": {
+                            "array": [
+                              {
+                                "ref": "/steps/copy/output/slot_3/image"
+                              }
+                            ]
+                          },
+                          "prepared_images": {
+                            "literal": null
+                          },
+                          "destination": {
+                            "ref": "/input/listing/product_url"
+                          },
+                          "generator": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "literal": null
+                  },
+                  {
+                    "literal": null
+                  }
+                ]
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "idea_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "expected_idea_revision": {
+                  "type": "integer"
+                },
+                "store_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "shop_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "listing_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "slots": {
+                  "type": "array",
+                  "minItems": 5,
+                  "maxItems": 5
+                }
+              },
+              "required": [
+                "idea_id",
+                "expected_idea_revision",
+                "store_id",
+                "shop_id",
+                "listing_id",
+                "slots"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "reserve_3"
+        }
+      },
+      "reserve_3": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "reserve_variant_plan"
+          },
+          "arguments": {
+            "object": {
+              "client_key": {
+                "concat": [
+                  {
+                    "literal": "variant-plan:v1:"
+                  },
+                  {
+                    "ref": "/input/idea_id"
+                  }
+                ]
+              },
+              "plan": {
+                "ref": "/steps/plan_3/output"
+              }
+            }
+          },
+          "idempotency_key": {
+            "concat": [
+              {
+                "literal": "variant-plan:v1:"
+              },
+              {
+                "ref": "/input/idea_id"
+              }
+            ]
+          }
+        },
+        "routes": {
+          "success": "create_3_1"
+        }
+      },
+      "create_3_1": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "create_variant"
+          },
+          "arguments": {
+            "object": {
+              "client_key": {
+                "concat": [
+                  {
+                    "literal": "variant:v1:"
+                  },
+                  {
+                    "ref": "/input/idea_id"
+                  },
+                  {
+                    "literal": ":1"
+                  }
+                ]
+              },
+              "idea_id": {
+                "ref": "/input/idea_id"
+              },
+              "variant": {
+                "object": {
+                  "format": {
+                    "literal": "single_image"
+                  },
+                  "status": {
+                    "literal": "ready"
+                  },
+                  "primary_text": {
+                    "ref": "/steps/copy/output/slot_1/primary_text"
+                  },
+                  "headline": {
+                    "ref": "/steps/copy/output/slot_1/headline"
+                  },
+                  "description": {
+                    "ref": "/steps/copy/output/slot_1/description"
+                  },
+                  "call_to_action": {
+                    "ref": "/steps/copy/output/slot_1/call_to_action"
+                  },
+                  "image_urls": {
+                    "array": [
+                      {
+                        "ref": "/steps/copy/output/slot_1/image"
+                      }
+                    ]
+                  },
+                  "prepared_images": {
+                    "literal": null
+                  },
+                  "destination": {
+                    "ref": "/input/listing/product_url"
+                  },
+                  "generator": {
+                    "literal": null
+                  }
+                }
+              },
+              "plan": {
+                "object": {
+                  "id": {
+                    "default": {
+                      "ref": "/steps/reserve_3/output/structuredContent/data/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  },
+                  "ordinal": {
+                    "literal": 1
+                  }
+                }
+              }
+            }
+          },
+          "idempotency_key": {
+            "concat": [
+              {
+                "literal": "variant:v1:"
+              },
+              {
+                "ref": "/input/idea_id"
+              },
+              {
+                "literal": ":1"
+              }
+            ]
+          }
+        },
+        "routes": {
+          "success": "create_3_2"
+        }
+      },
+      "file_3_1": {
+        "type": "workflow.call",
+        "child_workflow_id": "eb94f5a6-fbcb-4a2c-9a7f-d28d1c856a06",
+        "child_version_id": "a2df168a-2e6e-4e8d-a4b7-ac492b57866f",
+        "with": {
+          "input": {
+            "object": {
+              "variant_id": {
+                "default": {
+                  "ref": "/steps/create_3_1/output/structuredContent/data/id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              }
+            }
+          },
+          "params": {
+            "object": {
+              "ad_set_id": {
+                "ref": "/params/ad_set_id"
+              },
+              "store": {
+                "ref": "/params/store"
+              },
+              "test_budget_minor": {
+                "ref": "/params/test_budget_minor"
+              },
+              "activate": {
+                "ref": "/params/activate"
+              },
+              "business_origin": {
+                "ref": "/params/business_origin"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "file_3_2"
+        }
+      },
+      "create_3_2": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "create_variant"
+          },
+          "arguments": {
+            "object": {
+              "client_key": {
+                "concat": [
+                  {
+                    "literal": "variant:v1:"
+                  },
+                  {
+                    "ref": "/input/idea_id"
+                  },
+                  {
+                    "literal": ":2"
+                  }
+                ]
+              },
+              "idea_id": {
+                "ref": "/input/idea_id"
+              },
+              "variant": {
+                "object": {
+                  "format": {
+                    "literal": "single_image"
+                  },
+                  "status": {
+                    "literal": "ready"
+                  },
+                  "primary_text": {
+                    "ref": "/steps/copy/output/slot_2/primary_text"
+                  },
+                  "headline": {
+                    "ref": "/steps/copy/output/slot_2/headline"
+                  },
+                  "description": {
+                    "ref": "/steps/copy/output/slot_2/description"
+                  },
+                  "call_to_action": {
+                    "ref": "/steps/copy/output/slot_2/call_to_action"
+                  },
+                  "image_urls": {
+                    "array": [
+                      {
+                        "ref": "/steps/copy/output/slot_2/image"
+                      }
+                    ]
+                  },
+                  "prepared_images": {
+                    "literal": null
+                  },
+                  "destination": {
+                    "ref": "/input/listing/product_url"
+                  },
+                  "generator": {
+                    "literal": null
+                  }
+                }
+              },
+              "plan": {
+                "object": {
+                  "id": {
+                    "default": {
+                      "ref": "/steps/reserve_3/output/structuredContent/data/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  },
+                  "ordinal": {
+                    "literal": 2
+                  }
+                }
+              }
+            }
+          },
+          "idempotency_key": {
+            "concat": [
+              {
+                "literal": "variant:v1:"
+              },
+              {
+                "ref": "/input/idea_id"
+              },
+              {
+                "literal": ":2"
+              }
+            ]
+          }
+        },
+        "routes": {
+          "success": "create_3_3"
+        }
+      },
+      "file_3_2": {
+        "type": "workflow.call",
+        "child_workflow_id": "eb94f5a6-fbcb-4a2c-9a7f-d28d1c856a06",
+        "child_version_id": "a2df168a-2e6e-4e8d-a4b7-ac492b57866f",
+        "with": {
+          "input": {
+            "object": {
+              "variant_id": {
+                "default": {
+                  "ref": "/steps/create_3_2/output/structuredContent/data/id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              }
+            }
+          },
+          "params": {
+            "object": {
+              "ad_set_id": {
+                "ref": "/params/ad_set_id"
+              },
+              "store": {
+                "ref": "/params/store"
+              },
+              "test_budget_minor": {
+                "ref": "/params/test_budget_minor"
+              },
+              "activate": {
+                "ref": "/params/activate"
+              },
+              "business_origin": {
+                "ref": "/params/business_origin"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "file_3_3"
+        }
+      },
+      "create_3_3": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "create_variant"
+          },
+          "arguments": {
+            "object": {
+              "client_key": {
+                "concat": [
+                  {
+                    "literal": "variant:v1:"
+                  },
+                  {
+                    "ref": "/input/idea_id"
+                  },
+                  {
+                    "literal": ":3"
+                  }
+                ]
+              },
+              "idea_id": {
+                "ref": "/input/idea_id"
+              },
+              "variant": {
+                "object": {
+                  "format": {
+                    "literal": "single_image"
+                  },
+                  "status": {
+                    "literal": "ready"
+                  },
+                  "primary_text": {
+                    "ref": "/steps/copy/output/slot_3/primary_text"
+                  },
+                  "headline": {
+                    "ref": "/steps/copy/output/slot_3/headline"
+                  },
+                  "description": {
+                    "ref": "/steps/copy/output/slot_3/description"
+                  },
+                  "call_to_action": {
+                    "ref": "/steps/copy/output/slot_3/call_to_action"
+                  },
+                  "image_urls": {
+                    "array": [
+                      {
+                        "ref": "/steps/copy/output/slot_3/image"
+                      }
+                    ]
+                  },
+                  "prepared_images": {
+                    "literal": null
+                  },
+                  "destination": {
+                    "ref": "/input/listing/product_url"
+                  },
+                  "generator": {
+                    "literal": null
+                  }
+                }
+              },
+              "plan": {
+                "object": {
+                  "id": {
+                    "default": {
+                      "ref": "/steps/reserve_3/output/structuredContent/data/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  },
+                  "ordinal": {
+                    "literal": 3
+                  }
+                }
+              }
+            }
+          },
+          "idempotency_key": {
+            "concat": [
+              {
+                "literal": "variant:v1:"
+              },
+              {
+                "ref": "/input/idea_id"
+              },
+              {
+                "literal": ":3"
+              }
+            ]
+          }
+        },
+        "routes": {
+          "success": "file_3_1"
+        }
+      },
+      "file_3_3": {
+        "type": "workflow.call",
+        "child_workflow_id": "eb94f5a6-fbcb-4a2c-9a7f-d28d1c856a06",
+        "child_version_id": "a2df168a-2e6e-4e8d-a4b7-ac492b57866f",
+        "with": {
+          "input": {
+            "object": {
+              "variant_id": {
+                "default": {
+                  "ref": "/steps/create_3_3/output/structuredContent/data/id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              }
+            }
+          },
+          "params": {
+            "object": {
+              "ad_set_id": {
+                "ref": "/params/ad_set_id"
+              },
+              "store": {
+                "ref": "/params/store"
+              },
+              "test_budget_minor": {
+                "ref": "/params/test_budget_minor"
+              },
+              "activate": {
+                "ref": "/params/activate"
+              },
+              "business_origin": {
+                "ref": "/params/business_origin"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "report_3"
+        }
+      },
+      "report_3": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "state": {
+                "literal": "ready"
+              },
+              "reason": {
+                "literal": ""
+              },
+              "slots": {
+                "array": [
+                  {
+                    "default": {
+                      "ref": "/steps/create_3_1/output/structuredContent/data/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  },
+                  {
+                    "default": {
+                      "ref": "/steps/create_3_2/output/structuredContent/data/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  },
+                  {
+                    "default": {
+                      "ref": "/steps/create_3_3/output/structuredContent/data/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  }
+                ]
+              },
+              "proposals": {
+                "array": [
+                  {
+                    "ref": "/steps/file_3_1/output"
+                  },
+                  {
+                    "ref": "/steps/file_3_2/output"
+                  },
+                  {
+                    "ref": "/steps/file_3_3/output"
+                  }
+                ]
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "slots": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "proposals": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "next": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "state",
+                "reason",
+                "slots",
+                "proposals"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "plan_4": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "idea_id": {
+                "ref": "/input/idea_id"
+              },
+              "expected_idea_revision": {
+                "ref": "/input/revision"
+              },
+              "store_id": {
+                "ref": "/params/store"
+              },
+              "shop_id": {
+                "ref": "/params/shop"
+              },
+              "listing_id": {
+                "ref": "/input/listing/listing_id"
+              },
+              "slots": {
+                "array": [
+                  {
+                    "object": {
+                      "client_key": {
+                        "concat": [
+                          {
+                            "literal": "variant:v1:"
+                          },
+                          {
+                            "ref": "/input/idea_id"
+                          },
+                          {
+                            "literal": ":1"
+                          }
+                        ]
+                      },
+                      "variant": {
+                        "object": {
+                          "format": {
+                            "literal": "single_image"
+                          },
+                          "status": {
+                            "literal": "ready"
+                          },
+                          "primary_text": {
+                            "ref": "/steps/copy/output/slot_1/primary_text"
+                          },
+                          "headline": {
+                            "ref": "/steps/copy/output/slot_1/headline"
+                          },
+                          "description": {
+                            "ref": "/steps/copy/output/slot_1/description"
+                          },
+                          "call_to_action": {
+                            "ref": "/steps/copy/output/slot_1/call_to_action"
+                          },
+                          "image_urls": {
+                            "array": [
+                              {
+                                "ref": "/steps/copy/output/slot_1/image"
+                              }
+                            ]
+                          },
+                          "prepared_images": {
+                            "literal": null
+                          },
+                          "destination": {
+                            "ref": "/input/listing/product_url"
+                          },
+                          "generator": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "object": {
+                      "client_key": {
+                        "concat": [
+                          {
+                            "literal": "variant:v1:"
+                          },
+                          {
+                            "ref": "/input/idea_id"
+                          },
+                          {
+                            "literal": ":2"
+                          }
+                        ]
+                      },
+                      "variant": {
+                        "object": {
+                          "format": {
+                            "literal": "single_image"
+                          },
+                          "status": {
+                            "literal": "ready"
+                          },
+                          "primary_text": {
+                            "ref": "/steps/copy/output/slot_2/primary_text"
+                          },
+                          "headline": {
+                            "ref": "/steps/copy/output/slot_2/headline"
+                          },
+                          "description": {
+                            "ref": "/steps/copy/output/slot_2/description"
+                          },
+                          "call_to_action": {
+                            "ref": "/steps/copy/output/slot_2/call_to_action"
+                          },
+                          "image_urls": {
+                            "array": [
+                              {
+                                "ref": "/steps/copy/output/slot_2/image"
+                              }
+                            ]
+                          },
+                          "prepared_images": {
+                            "literal": null
+                          },
+                          "destination": {
+                            "ref": "/input/listing/product_url"
+                          },
+                          "generator": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "object": {
+                      "client_key": {
+                        "concat": [
+                          {
+                            "literal": "variant:v1:"
+                          },
+                          {
+                            "ref": "/input/idea_id"
+                          },
+                          {
+                            "literal": ":3"
+                          }
+                        ]
+                      },
+                      "variant": {
+                        "object": {
+                          "format": {
+                            "literal": "single_image"
+                          },
+                          "status": {
+                            "literal": "ready"
+                          },
+                          "primary_text": {
+                            "ref": "/steps/copy/output/slot_3/primary_text"
+                          },
+                          "headline": {
+                            "ref": "/steps/copy/output/slot_3/headline"
+                          },
+                          "description": {
+                            "ref": "/steps/copy/output/slot_3/description"
+                          },
+                          "call_to_action": {
+                            "ref": "/steps/copy/output/slot_3/call_to_action"
+                          },
+                          "image_urls": {
+                            "array": [
+                              {
+                                "ref": "/steps/copy/output/slot_3/image"
+                              }
+                            ]
+                          },
+                          "prepared_images": {
+                            "literal": null
+                          },
+                          "destination": {
+                            "ref": "/input/listing/product_url"
+                          },
+                          "generator": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "object": {
+                      "client_key": {
+                        "concat": [
+                          {
+                            "literal": "variant:v1:"
+                          },
+                          {
+                            "ref": "/input/idea_id"
+                          },
+                          {
+                            "literal": ":4"
+                          }
+                        ]
+                      },
+                      "variant": {
+                        "object": {
+                          "format": {
+                            "literal": "single_image"
+                          },
+                          "status": {
+                            "literal": "ready"
+                          },
+                          "primary_text": {
+                            "ref": "/steps/copy/output/slot_4/primary_text"
+                          },
+                          "headline": {
+                            "ref": "/steps/copy/output/slot_4/headline"
+                          },
+                          "description": {
+                            "ref": "/steps/copy/output/slot_4/description"
+                          },
+                          "call_to_action": {
+                            "ref": "/steps/copy/output/slot_4/call_to_action"
+                          },
+                          "image_urls": {
+                            "array": [
+                              {
+                                "ref": "/steps/copy/output/slot_4/image"
+                              }
+                            ]
+                          },
+                          "prepared_images": {
+                            "literal": null
+                          },
+                          "destination": {
+                            "ref": "/input/listing/product_url"
+                          },
+                          "generator": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "literal": null
+                  }
+                ]
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "idea_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "expected_idea_revision": {
+                  "type": "integer"
+                },
+                "store_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "shop_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "listing_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "slots": {
+                  "type": "array",
+                  "minItems": 5,
+                  "maxItems": 5
+                }
+              },
+              "required": [
+                "idea_id",
+                "expected_idea_revision",
+                "store_id",
+                "shop_id",
+                "listing_id",
+                "slots"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "reserve_4"
+        }
+      },
+      "reserve_4": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "reserve_variant_plan"
+          },
+          "arguments": {
+            "object": {
+              "client_key": {
+                "concat": [
+                  {
+                    "literal": "variant-plan:v1:"
+                  },
+                  {
+                    "ref": "/input/idea_id"
+                  }
+                ]
+              },
+              "plan": {
+                "ref": "/steps/plan_4/output"
+              }
+            }
+          },
+          "idempotency_key": {
+            "concat": [
+              {
+                "literal": "variant-plan:v1:"
+              },
+              {
+                "ref": "/input/idea_id"
+              }
+            ]
+          }
+        },
+        "routes": {
+          "success": "create_4_1"
+        }
+      },
+      "create_4_1": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "create_variant"
+          },
+          "arguments": {
+            "object": {
+              "client_key": {
+                "concat": [
+                  {
+                    "literal": "variant:v1:"
+                  },
+                  {
+                    "ref": "/input/idea_id"
+                  },
+                  {
+                    "literal": ":1"
+                  }
+                ]
+              },
+              "idea_id": {
+                "ref": "/input/idea_id"
+              },
+              "variant": {
+                "object": {
+                  "format": {
+                    "literal": "single_image"
+                  },
+                  "status": {
+                    "literal": "ready"
+                  },
+                  "primary_text": {
+                    "ref": "/steps/copy/output/slot_1/primary_text"
+                  },
+                  "headline": {
+                    "ref": "/steps/copy/output/slot_1/headline"
+                  },
+                  "description": {
+                    "ref": "/steps/copy/output/slot_1/description"
+                  },
+                  "call_to_action": {
+                    "ref": "/steps/copy/output/slot_1/call_to_action"
+                  },
+                  "image_urls": {
+                    "array": [
+                      {
+                        "ref": "/steps/copy/output/slot_1/image"
+                      }
+                    ]
+                  },
+                  "prepared_images": {
+                    "literal": null
+                  },
+                  "destination": {
+                    "ref": "/input/listing/product_url"
+                  },
+                  "generator": {
+                    "literal": null
+                  }
+                }
+              },
+              "plan": {
+                "object": {
+                  "id": {
+                    "default": {
+                      "ref": "/steps/reserve_4/output/structuredContent/data/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  },
+                  "ordinal": {
+                    "literal": 1
+                  }
+                }
+              }
+            }
+          },
+          "idempotency_key": {
+            "concat": [
+              {
+                "literal": "variant:v1:"
+              },
+              {
+                "ref": "/input/idea_id"
+              },
+              {
+                "literal": ":1"
+              }
+            ]
+          }
+        },
+        "routes": {
+          "success": "create_4_2"
+        }
+      },
+      "file_4_1": {
+        "type": "workflow.call",
+        "child_workflow_id": "eb94f5a6-fbcb-4a2c-9a7f-d28d1c856a06",
+        "child_version_id": "a2df168a-2e6e-4e8d-a4b7-ac492b57866f",
+        "with": {
+          "input": {
+            "object": {
+              "variant_id": {
+                "default": {
+                  "ref": "/steps/create_4_1/output/structuredContent/data/id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              }
+            }
+          },
+          "params": {
+            "object": {
+              "ad_set_id": {
+                "ref": "/params/ad_set_id"
+              },
+              "store": {
+                "ref": "/params/store"
+              },
+              "test_budget_minor": {
+                "ref": "/params/test_budget_minor"
+              },
+              "activate": {
+                "ref": "/params/activate"
+              },
+              "business_origin": {
+                "ref": "/params/business_origin"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "file_4_2"
+        }
+      },
+      "create_4_2": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "create_variant"
+          },
+          "arguments": {
+            "object": {
+              "client_key": {
+                "concat": [
+                  {
+                    "literal": "variant:v1:"
+                  },
+                  {
+                    "ref": "/input/idea_id"
+                  },
+                  {
+                    "literal": ":2"
+                  }
+                ]
+              },
+              "idea_id": {
+                "ref": "/input/idea_id"
+              },
+              "variant": {
+                "object": {
+                  "format": {
+                    "literal": "single_image"
+                  },
+                  "status": {
+                    "literal": "ready"
+                  },
+                  "primary_text": {
+                    "ref": "/steps/copy/output/slot_2/primary_text"
+                  },
+                  "headline": {
+                    "ref": "/steps/copy/output/slot_2/headline"
+                  },
+                  "description": {
+                    "ref": "/steps/copy/output/slot_2/description"
+                  },
+                  "call_to_action": {
+                    "ref": "/steps/copy/output/slot_2/call_to_action"
+                  },
+                  "image_urls": {
+                    "array": [
+                      {
+                        "ref": "/steps/copy/output/slot_2/image"
+                      }
+                    ]
+                  },
+                  "prepared_images": {
+                    "literal": null
+                  },
+                  "destination": {
+                    "ref": "/input/listing/product_url"
+                  },
+                  "generator": {
+                    "literal": null
+                  }
+                }
+              },
+              "plan": {
+                "object": {
+                  "id": {
+                    "default": {
+                      "ref": "/steps/reserve_4/output/structuredContent/data/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  },
+                  "ordinal": {
+                    "literal": 2
+                  }
+                }
+              }
+            }
+          },
+          "idempotency_key": {
+            "concat": [
+              {
+                "literal": "variant:v1:"
+              },
+              {
+                "ref": "/input/idea_id"
+              },
+              {
+                "literal": ":2"
+              }
+            ]
+          }
+        },
+        "routes": {
+          "success": "create_4_3"
+        }
+      },
+      "file_4_2": {
+        "type": "workflow.call",
+        "child_workflow_id": "eb94f5a6-fbcb-4a2c-9a7f-d28d1c856a06",
+        "child_version_id": "a2df168a-2e6e-4e8d-a4b7-ac492b57866f",
+        "with": {
+          "input": {
+            "object": {
+              "variant_id": {
+                "default": {
+                  "ref": "/steps/create_4_2/output/structuredContent/data/id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              }
+            }
+          },
+          "params": {
+            "object": {
+              "ad_set_id": {
+                "ref": "/params/ad_set_id"
+              },
+              "store": {
+                "ref": "/params/store"
+              },
+              "test_budget_minor": {
+                "ref": "/params/test_budget_minor"
+              },
+              "activate": {
+                "ref": "/params/activate"
+              },
+              "business_origin": {
+                "ref": "/params/business_origin"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "file_4_3"
+        }
+      },
+      "create_4_3": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "create_variant"
+          },
+          "arguments": {
+            "object": {
+              "client_key": {
+                "concat": [
+                  {
+                    "literal": "variant:v1:"
+                  },
+                  {
+                    "ref": "/input/idea_id"
+                  },
+                  {
+                    "literal": ":3"
+                  }
+                ]
+              },
+              "idea_id": {
+                "ref": "/input/idea_id"
+              },
+              "variant": {
+                "object": {
+                  "format": {
+                    "literal": "single_image"
+                  },
+                  "status": {
+                    "literal": "ready"
+                  },
+                  "primary_text": {
+                    "ref": "/steps/copy/output/slot_3/primary_text"
+                  },
+                  "headline": {
+                    "ref": "/steps/copy/output/slot_3/headline"
+                  },
+                  "description": {
+                    "ref": "/steps/copy/output/slot_3/description"
+                  },
+                  "call_to_action": {
+                    "ref": "/steps/copy/output/slot_3/call_to_action"
+                  },
+                  "image_urls": {
+                    "array": [
+                      {
+                        "ref": "/steps/copy/output/slot_3/image"
+                      }
+                    ]
+                  },
+                  "prepared_images": {
+                    "literal": null
+                  },
+                  "destination": {
+                    "ref": "/input/listing/product_url"
+                  },
+                  "generator": {
+                    "literal": null
+                  }
+                }
+              },
+              "plan": {
+                "object": {
+                  "id": {
+                    "default": {
+                      "ref": "/steps/reserve_4/output/structuredContent/data/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  },
+                  "ordinal": {
+                    "literal": 3
+                  }
+                }
+              }
+            }
+          },
+          "idempotency_key": {
+            "concat": [
+              {
+                "literal": "variant:v1:"
+              },
+              {
+                "ref": "/input/idea_id"
+              },
+              {
+                "literal": ":3"
+              }
+            ]
+          }
+        },
+        "routes": {
+          "success": "create_4_4"
+        }
+      },
+      "file_4_3": {
+        "type": "workflow.call",
+        "child_workflow_id": "eb94f5a6-fbcb-4a2c-9a7f-d28d1c856a06",
+        "child_version_id": "a2df168a-2e6e-4e8d-a4b7-ac492b57866f",
+        "with": {
+          "input": {
+            "object": {
+              "variant_id": {
+                "default": {
+                  "ref": "/steps/create_4_3/output/structuredContent/data/id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              }
+            }
+          },
+          "params": {
+            "object": {
+              "ad_set_id": {
+                "ref": "/params/ad_set_id"
+              },
+              "store": {
+                "ref": "/params/store"
+              },
+              "test_budget_minor": {
+                "ref": "/params/test_budget_minor"
+              },
+              "activate": {
+                "ref": "/params/activate"
+              },
+              "business_origin": {
+                "ref": "/params/business_origin"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "file_4_4"
+        }
+      },
+      "create_4_4": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "create_variant"
+          },
+          "arguments": {
+            "object": {
+              "client_key": {
+                "concat": [
+                  {
+                    "literal": "variant:v1:"
+                  },
+                  {
+                    "ref": "/input/idea_id"
+                  },
+                  {
+                    "literal": ":4"
+                  }
+                ]
+              },
+              "idea_id": {
+                "ref": "/input/idea_id"
+              },
+              "variant": {
+                "object": {
+                  "format": {
+                    "literal": "single_image"
+                  },
+                  "status": {
+                    "literal": "ready"
+                  },
+                  "primary_text": {
+                    "ref": "/steps/copy/output/slot_4/primary_text"
+                  },
+                  "headline": {
+                    "ref": "/steps/copy/output/slot_4/headline"
+                  },
+                  "description": {
+                    "ref": "/steps/copy/output/slot_4/description"
+                  },
+                  "call_to_action": {
+                    "ref": "/steps/copy/output/slot_4/call_to_action"
+                  },
+                  "image_urls": {
+                    "array": [
+                      {
+                        "ref": "/steps/copy/output/slot_4/image"
+                      }
+                    ]
+                  },
+                  "prepared_images": {
+                    "literal": null
+                  },
+                  "destination": {
+                    "ref": "/input/listing/product_url"
+                  },
+                  "generator": {
+                    "literal": null
+                  }
+                }
+              },
+              "plan": {
+                "object": {
+                  "id": {
+                    "default": {
+                      "ref": "/steps/reserve_4/output/structuredContent/data/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  },
+                  "ordinal": {
+                    "literal": 4
+                  }
+                }
+              }
+            }
+          },
+          "idempotency_key": {
+            "concat": [
+              {
+                "literal": "variant:v1:"
+              },
+              {
+                "ref": "/input/idea_id"
+              },
+              {
+                "literal": ":4"
+              }
+            ]
+          }
+        },
+        "routes": {
+          "success": "file_4_1"
+        }
+      },
+      "file_4_4": {
+        "type": "workflow.call",
+        "child_workflow_id": "eb94f5a6-fbcb-4a2c-9a7f-d28d1c856a06",
+        "child_version_id": "a2df168a-2e6e-4e8d-a4b7-ac492b57866f",
+        "with": {
+          "input": {
+            "object": {
+              "variant_id": {
+                "default": {
+                  "ref": "/steps/create_4_4/output/structuredContent/data/id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              }
+            }
+          },
+          "params": {
+            "object": {
+              "ad_set_id": {
+                "ref": "/params/ad_set_id"
+              },
+              "store": {
+                "ref": "/params/store"
+              },
+              "test_budget_minor": {
+                "ref": "/params/test_budget_minor"
+              },
+              "activate": {
+                "ref": "/params/activate"
+              },
+              "business_origin": {
+                "ref": "/params/business_origin"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "report_4"
+        }
+      },
+      "report_4": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "state": {
+                "literal": "ready"
+              },
+              "reason": {
+                "literal": ""
+              },
+              "slots": {
+                "array": [
+                  {
+                    "default": {
+                      "ref": "/steps/create_4_1/output/structuredContent/data/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  },
+                  {
+                    "default": {
+                      "ref": "/steps/create_4_2/output/structuredContent/data/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  },
+                  {
+                    "default": {
+                      "ref": "/steps/create_4_3/output/structuredContent/data/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  },
+                  {
+                    "default": {
+                      "ref": "/steps/create_4_4/output/structuredContent/data/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  }
+                ]
+              },
+              "proposals": {
+                "array": [
+                  {
+                    "ref": "/steps/file_4_1/output"
+                  },
+                  {
+                    "ref": "/steps/file_4_2/output"
+                  },
+                  {
+                    "ref": "/steps/file_4_3/output"
+                  },
+                  {
+                    "ref": "/steps/file_4_4/output"
+                  }
+                ]
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "slots": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "proposals": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "next": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "state",
+                "reason",
+                "slots",
+                "proposals"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "plan_5": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "idea_id": {
+                "ref": "/input/idea_id"
+              },
+              "expected_idea_revision": {
+                "ref": "/input/revision"
+              },
+              "store_id": {
+                "ref": "/params/store"
+              },
+              "shop_id": {
+                "ref": "/params/shop"
+              },
+              "listing_id": {
+                "ref": "/input/listing/listing_id"
+              },
+              "slots": {
+                "array": [
+                  {
+                    "object": {
+                      "client_key": {
+                        "concat": [
+                          {
+                            "literal": "variant:v1:"
+                          },
+                          {
+                            "ref": "/input/idea_id"
+                          },
+                          {
+                            "literal": ":1"
+                          }
+                        ]
+                      },
+                      "variant": {
+                        "object": {
+                          "format": {
+                            "literal": "single_image"
+                          },
+                          "status": {
+                            "literal": "ready"
+                          },
+                          "primary_text": {
+                            "ref": "/steps/copy/output/slot_1/primary_text"
+                          },
+                          "headline": {
+                            "ref": "/steps/copy/output/slot_1/headline"
+                          },
+                          "description": {
+                            "ref": "/steps/copy/output/slot_1/description"
+                          },
+                          "call_to_action": {
+                            "ref": "/steps/copy/output/slot_1/call_to_action"
+                          },
+                          "image_urls": {
+                            "array": [
+                              {
+                                "ref": "/steps/copy/output/slot_1/image"
+                              }
+                            ]
+                          },
+                          "prepared_images": {
+                            "literal": null
+                          },
+                          "destination": {
+                            "ref": "/input/listing/product_url"
+                          },
+                          "generator": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "object": {
+                      "client_key": {
+                        "concat": [
+                          {
+                            "literal": "variant:v1:"
+                          },
+                          {
+                            "ref": "/input/idea_id"
+                          },
+                          {
+                            "literal": ":2"
+                          }
+                        ]
+                      },
+                      "variant": {
+                        "object": {
+                          "format": {
+                            "literal": "single_image"
+                          },
+                          "status": {
+                            "literal": "ready"
+                          },
+                          "primary_text": {
+                            "ref": "/steps/copy/output/slot_2/primary_text"
+                          },
+                          "headline": {
+                            "ref": "/steps/copy/output/slot_2/headline"
+                          },
+                          "description": {
+                            "ref": "/steps/copy/output/slot_2/description"
+                          },
+                          "call_to_action": {
+                            "ref": "/steps/copy/output/slot_2/call_to_action"
+                          },
+                          "image_urls": {
+                            "array": [
+                              {
+                                "ref": "/steps/copy/output/slot_2/image"
+                              }
+                            ]
+                          },
+                          "prepared_images": {
+                            "literal": null
+                          },
+                          "destination": {
+                            "ref": "/input/listing/product_url"
+                          },
+                          "generator": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "object": {
+                      "client_key": {
+                        "concat": [
+                          {
+                            "literal": "variant:v1:"
+                          },
+                          {
+                            "ref": "/input/idea_id"
+                          },
+                          {
+                            "literal": ":3"
+                          }
+                        ]
+                      },
+                      "variant": {
+                        "object": {
+                          "format": {
+                            "literal": "single_image"
+                          },
+                          "status": {
+                            "literal": "ready"
+                          },
+                          "primary_text": {
+                            "ref": "/steps/copy/output/slot_3/primary_text"
+                          },
+                          "headline": {
+                            "ref": "/steps/copy/output/slot_3/headline"
+                          },
+                          "description": {
+                            "ref": "/steps/copy/output/slot_3/description"
+                          },
+                          "call_to_action": {
+                            "ref": "/steps/copy/output/slot_3/call_to_action"
+                          },
+                          "image_urls": {
+                            "array": [
+                              {
+                                "ref": "/steps/copy/output/slot_3/image"
+                              }
+                            ]
+                          },
+                          "prepared_images": {
+                            "literal": null
+                          },
+                          "destination": {
+                            "ref": "/input/listing/product_url"
+                          },
+                          "generator": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "object": {
+                      "client_key": {
+                        "concat": [
+                          {
+                            "literal": "variant:v1:"
+                          },
+                          {
+                            "ref": "/input/idea_id"
+                          },
+                          {
+                            "literal": ":4"
+                          }
+                        ]
+                      },
+                      "variant": {
+                        "object": {
+                          "format": {
+                            "literal": "single_image"
+                          },
+                          "status": {
+                            "literal": "ready"
+                          },
+                          "primary_text": {
+                            "ref": "/steps/copy/output/slot_4/primary_text"
+                          },
+                          "headline": {
+                            "ref": "/steps/copy/output/slot_4/headline"
+                          },
+                          "description": {
+                            "ref": "/steps/copy/output/slot_4/description"
+                          },
+                          "call_to_action": {
+                            "ref": "/steps/copy/output/slot_4/call_to_action"
+                          },
+                          "image_urls": {
+                            "array": [
+                              {
+                                "ref": "/steps/copy/output/slot_4/image"
+                              }
+                            ]
+                          },
+                          "prepared_images": {
+                            "literal": null
+                          },
+                          "destination": {
+                            "ref": "/input/listing/product_url"
+                          },
+                          "generator": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "object": {
+                      "client_key": {
+                        "concat": [
+                          {
+                            "literal": "variant:v1:"
+                          },
+                          {
+                            "ref": "/input/idea_id"
+                          },
+                          {
+                            "literal": ":5"
+                          }
+                        ]
+                      },
+                      "variant": {
+                        "object": {
+                          "format": {
+                            "literal": "single_image"
+                          },
+                          "status": {
+                            "literal": "ready"
+                          },
+                          "primary_text": {
+                            "ref": "/steps/copy/output/slot_5/primary_text"
+                          },
+                          "headline": {
+                            "ref": "/steps/copy/output/slot_5/headline"
+                          },
+                          "description": {
+                            "ref": "/steps/copy/output/slot_5/description"
+                          },
+                          "call_to_action": {
+                            "ref": "/steps/copy/output/slot_5/call_to_action"
+                          },
+                          "image_urls": {
+                            "array": [
+                              {
+                                "ref": "/steps/copy/output/slot_5/image"
+                              }
+                            ]
+                          },
+                          "prepared_images": {
+                            "literal": null
+                          },
+                          "destination": {
+                            "ref": "/input/listing/product_url"
+                          },
+                          "generator": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "idea_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "expected_idea_revision": {
+                  "type": "integer"
+                },
+                "store_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "shop_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "listing_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "slots": {
+                  "type": "array",
+                  "minItems": 5,
+                  "maxItems": 5
+                }
+              },
+              "required": [
+                "idea_id",
+                "expected_idea_revision",
+                "store_id",
+                "shop_id",
+                "listing_id",
+                "slots"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "reserve_5"
+        }
+      },
+      "reserve_5": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "reserve_variant_plan"
+          },
+          "arguments": {
+            "object": {
+              "client_key": {
+                "concat": [
+                  {
+                    "literal": "variant-plan:v1:"
+                  },
+                  {
+                    "ref": "/input/idea_id"
+                  }
+                ]
+              },
+              "plan": {
+                "ref": "/steps/plan_5/output"
+              }
+            }
+          },
+          "idempotency_key": {
+            "concat": [
+              {
+                "literal": "variant-plan:v1:"
+              },
+              {
+                "ref": "/input/idea_id"
+              }
+            ]
+          }
+        },
+        "routes": {
+          "success": "create_5_1"
+        }
+      },
+      "create_5_1": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "create_variant"
+          },
+          "arguments": {
+            "object": {
+              "client_key": {
+                "concat": [
+                  {
+                    "literal": "variant:v1:"
+                  },
+                  {
+                    "ref": "/input/idea_id"
+                  },
+                  {
+                    "literal": ":1"
+                  }
+                ]
+              },
+              "idea_id": {
+                "ref": "/input/idea_id"
+              },
+              "variant": {
+                "object": {
+                  "format": {
+                    "literal": "single_image"
+                  },
+                  "status": {
+                    "literal": "ready"
+                  },
+                  "primary_text": {
+                    "ref": "/steps/copy/output/slot_1/primary_text"
+                  },
+                  "headline": {
+                    "ref": "/steps/copy/output/slot_1/headline"
+                  },
+                  "description": {
+                    "ref": "/steps/copy/output/slot_1/description"
+                  },
+                  "call_to_action": {
+                    "ref": "/steps/copy/output/slot_1/call_to_action"
+                  },
+                  "image_urls": {
+                    "array": [
+                      {
+                        "ref": "/steps/copy/output/slot_1/image"
+                      }
+                    ]
+                  },
+                  "prepared_images": {
+                    "literal": null
+                  },
+                  "destination": {
+                    "ref": "/input/listing/product_url"
+                  },
+                  "generator": {
+                    "literal": null
+                  }
+                }
+              },
+              "plan": {
+                "object": {
+                  "id": {
+                    "default": {
+                      "ref": "/steps/reserve_5/output/structuredContent/data/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  },
+                  "ordinal": {
+                    "literal": 1
+                  }
+                }
+              }
+            }
+          },
+          "idempotency_key": {
+            "concat": [
+              {
+                "literal": "variant:v1:"
+              },
+              {
+                "ref": "/input/idea_id"
+              },
+              {
+                "literal": ":1"
+              }
+            ]
+          }
+        },
+        "routes": {
+          "success": "create_5_2"
+        }
+      },
+      "file_5_1": {
+        "type": "workflow.call",
+        "child_workflow_id": "eb94f5a6-fbcb-4a2c-9a7f-d28d1c856a06",
+        "child_version_id": "a2df168a-2e6e-4e8d-a4b7-ac492b57866f",
+        "with": {
+          "input": {
+            "object": {
+              "variant_id": {
+                "default": {
+                  "ref": "/steps/create_5_1/output/structuredContent/data/id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              }
+            }
+          },
+          "params": {
+            "object": {
+              "ad_set_id": {
+                "ref": "/params/ad_set_id"
+              },
+              "store": {
+                "ref": "/params/store"
+              },
+              "test_budget_minor": {
+                "ref": "/params/test_budget_minor"
+              },
+              "activate": {
+                "ref": "/params/activate"
+              },
+              "business_origin": {
+                "ref": "/params/business_origin"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "file_5_2"
+        }
+      },
+      "create_5_2": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "create_variant"
+          },
+          "arguments": {
+            "object": {
+              "client_key": {
+                "concat": [
+                  {
+                    "literal": "variant:v1:"
+                  },
+                  {
+                    "ref": "/input/idea_id"
+                  },
+                  {
+                    "literal": ":2"
+                  }
+                ]
+              },
+              "idea_id": {
+                "ref": "/input/idea_id"
+              },
+              "variant": {
+                "object": {
+                  "format": {
+                    "literal": "single_image"
+                  },
+                  "status": {
+                    "literal": "ready"
+                  },
+                  "primary_text": {
+                    "ref": "/steps/copy/output/slot_2/primary_text"
+                  },
+                  "headline": {
+                    "ref": "/steps/copy/output/slot_2/headline"
+                  },
+                  "description": {
+                    "ref": "/steps/copy/output/slot_2/description"
+                  },
+                  "call_to_action": {
+                    "ref": "/steps/copy/output/slot_2/call_to_action"
+                  },
+                  "image_urls": {
+                    "array": [
+                      {
+                        "ref": "/steps/copy/output/slot_2/image"
+                      }
+                    ]
+                  },
+                  "prepared_images": {
+                    "literal": null
+                  },
+                  "destination": {
+                    "ref": "/input/listing/product_url"
+                  },
+                  "generator": {
+                    "literal": null
+                  }
+                }
+              },
+              "plan": {
+                "object": {
+                  "id": {
+                    "default": {
+                      "ref": "/steps/reserve_5/output/structuredContent/data/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  },
+                  "ordinal": {
+                    "literal": 2
+                  }
+                }
+              }
+            }
+          },
+          "idempotency_key": {
+            "concat": [
+              {
+                "literal": "variant:v1:"
+              },
+              {
+                "ref": "/input/idea_id"
+              },
+              {
+                "literal": ":2"
+              }
+            ]
+          }
+        },
+        "routes": {
+          "success": "create_5_3"
+        }
+      },
+      "file_5_2": {
+        "type": "workflow.call",
+        "child_workflow_id": "eb94f5a6-fbcb-4a2c-9a7f-d28d1c856a06",
+        "child_version_id": "a2df168a-2e6e-4e8d-a4b7-ac492b57866f",
+        "with": {
+          "input": {
+            "object": {
+              "variant_id": {
+                "default": {
+                  "ref": "/steps/create_5_2/output/structuredContent/data/id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              }
+            }
+          },
+          "params": {
+            "object": {
+              "ad_set_id": {
+                "ref": "/params/ad_set_id"
+              },
+              "store": {
+                "ref": "/params/store"
+              },
+              "test_budget_minor": {
+                "ref": "/params/test_budget_minor"
+              },
+              "activate": {
+                "ref": "/params/activate"
+              },
+              "business_origin": {
+                "ref": "/params/business_origin"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "file_5_3"
+        }
+      },
+      "create_5_3": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "create_variant"
+          },
+          "arguments": {
+            "object": {
+              "client_key": {
+                "concat": [
+                  {
+                    "literal": "variant:v1:"
+                  },
+                  {
+                    "ref": "/input/idea_id"
+                  },
+                  {
+                    "literal": ":3"
+                  }
+                ]
+              },
+              "idea_id": {
+                "ref": "/input/idea_id"
+              },
+              "variant": {
+                "object": {
+                  "format": {
+                    "literal": "single_image"
+                  },
+                  "status": {
+                    "literal": "ready"
+                  },
+                  "primary_text": {
+                    "ref": "/steps/copy/output/slot_3/primary_text"
+                  },
+                  "headline": {
+                    "ref": "/steps/copy/output/slot_3/headline"
+                  },
+                  "description": {
+                    "ref": "/steps/copy/output/slot_3/description"
+                  },
+                  "call_to_action": {
+                    "ref": "/steps/copy/output/slot_3/call_to_action"
+                  },
+                  "image_urls": {
+                    "array": [
+                      {
+                        "ref": "/steps/copy/output/slot_3/image"
+                      }
+                    ]
+                  },
+                  "prepared_images": {
+                    "literal": null
+                  },
+                  "destination": {
+                    "ref": "/input/listing/product_url"
+                  },
+                  "generator": {
+                    "literal": null
+                  }
+                }
+              },
+              "plan": {
+                "object": {
+                  "id": {
+                    "default": {
+                      "ref": "/steps/reserve_5/output/structuredContent/data/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  },
+                  "ordinal": {
+                    "literal": 3
+                  }
+                }
+              }
+            }
+          },
+          "idempotency_key": {
+            "concat": [
+              {
+                "literal": "variant:v1:"
+              },
+              {
+                "ref": "/input/idea_id"
+              },
+              {
+                "literal": ":3"
+              }
+            ]
+          }
+        },
+        "routes": {
+          "success": "create_5_4"
+        }
+      },
+      "file_5_3": {
+        "type": "workflow.call",
+        "child_workflow_id": "eb94f5a6-fbcb-4a2c-9a7f-d28d1c856a06",
+        "child_version_id": "a2df168a-2e6e-4e8d-a4b7-ac492b57866f",
+        "with": {
+          "input": {
+            "object": {
+              "variant_id": {
+                "default": {
+                  "ref": "/steps/create_5_3/output/structuredContent/data/id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              }
+            }
+          },
+          "params": {
+            "object": {
+              "ad_set_id": {
+                "ref": "/params/ad_set_id"
+              },
+              "store": {
+                "ref": "/params/store"
+              },
+              "test_budget_minor": {
+                "ref": "/params/test_budget_minor"
+              },
+              "activate": {
+                "ref": "/params/activate"
+              },
+              "business_origin": {
+                "ref": "/params/business_origin"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "file_5_4"
+        }
+      },
+      "create_5_4": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "create_variant"
+          },
+          "arguments": {
+            "object": {
+              "client_key": {
+                "concat": [
+                  {
+                    "literal": "variant:v1:"
+                  },
+                  {
+                    "ref": "/input/idea_id"
+                  },
+                  {
+                    "literal": ":4"
+                  }
+                ]
+              },
+              "idea_id": {
+                "ref": "/input/idea_id"
+              },
+              "variant": {
+                "object": {
+                  "format": {
+                    "literal": "single_image"
+                  },
+                  "status": {
+                    "literal": "ready"
+                  },
+                  "primary_text": {
+                    "ref": "/steps/copy/output/slot_4/primary_text"
+                  },
+                  "headline": {
+                    "ref": "/steps/copy/output/slot_4/headline"
+                  },
+                  "description": {
+                    "ref": "/steps/copy/output/slot_4/description"
+                  },
+                  "call_to_action": {
+                    "ref": "/steps/copy/output/slot_4/call_to_action"
+                  },
+                  "image_urls": {
+                    "array": [
+                      {
+                        "ref": "/steps/copy/output/slot_4/image"
+                      }
+                    ]
+                  },
+                  "prepared_images": {
+                    "literal": null
+                  },
+                  "destination": {
+                    "ref": "/input/listing/product_url"
+                  },
+                  "generator": {
+                    "literal": null
+                  }
+                }
+              },
+              "plan": {
+                "object": {
+                  "id": {
+                    "default": {
+                      "ref": "/steps/reserve_5/output/structuredContent/data/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  },
+                  "ordinal": {
+                    "literal": 4
+                  }
+                }
+              }
+            }
+          },
+          "idempotency_key": {
+            "concat": [
+              {
+                "literal": "variant:v1:"
+              },
+              {
+                "ref": "/input/idea_id"
+              },
+              {
+                "literal": ":4"
+              }
+            ]
+          }
+        },
+        "routes": {
+          "success": "create_5_5"
+        }
+      },
+      "file_5_4": {
+        "type": "workflow.call",
+        "child_workflow_id": "eb94f5a6-fbcb-4a2c-9a7f-d28d1c856a06",
+        "child_version_id": "a2df168a-2e6e-4e8d-a4b7-ac492b57866f",
+        "with": {
+          "input": {
+            "object": {
+              "variant_id": {
+                "default": {
+                  "ref": "/steps/create_5_4/output/structuredContent/data/id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              }
+            }
+          },
+          "params": {
+            "object": {
+              "ad_set_id": {
+                "ref": "/params/ad_set_id"
+              },
+              "store": {
+                "ref": "/params/store"
+              },
+              "test_budget_minor": {
+                "ref": "/params/test_budget_minor"
+              },
+              "activate": {
+                "ref": "/params/activate"
+              },
+              "business_origin": {
+                "ref": "/params/business_origin"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "file_5_5"
+        }
+      },
+      "create_5_5": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "create_variant"
+          },
+          "arguments": {
+            "object": {
+              "client_key": {
+                "concat": [
+                  {
+                    "literal": "variant:v1:"
+                  },
+                  {
+                    "ref": "/input/idea_id"
+                  },
+                  {
+                    "literal": ":5"
+                  }
+                ]
+              },
+              "idea_id": {
+                "ref": "/input/idea_id"
+              },
+              "variant": {
+                "object": {
+                  "format": {
+                    "literal": "single_image"
+                  },
+                  "status": {
+                    "literal": "ready"
+                  },
+                  "primary_text": {
+                    "ref": "/steps/copy/output/slot_5/primary_text"
+                  },
+                  "headline": {
+                    "ref": "/steps/copy/output/slot_5/headline"
+                  },
+                  "description": {
+                    "ref": "/steps/copy/output/slot_5/description"
+                  },
+                  "call_to_action": {
+                    "ref": "/steps/copy/output/slot_5/call_to_action"
+                  },
+                  "image_urls": {
+                    "array": [
+                      {
+                        "ref": "/steps/copy/output/slot_5/image"
+                      }
+                    ]
+                  },
+                  "prepared_images": {
+                    "literal": null
+                  },
+                  "destination": {
+                    "ref": "/input/listing/product_url"
+                  },
+                  "generator": {
+                    "literal": null
+                  }
+                }
+              },
+              "plan": {
+                "object": {
+                  "id": {
+                    "default": {
+                      "ref": "/steps/reserve_5/output/structuredContent/data/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  },
+                  "ordinal": {
+                    "literal": 5
+                  }
+                }
+              }
+            }
+          },
+          "idempotency_key": {
+            "concat": [
+              {
+                "literal": "variant:v1:"
+              },
+              {
+                "ref": "/input/idea_id"
+              },
+              {
+                "literal": ":5"
+              }
+            ]
+          }
+        },
+        "routes": {
+          "success": "file_5_1"
+        }
+      },
+      "file_5_5": {
+        "type": "workflow.call",
+        "child_workflow_id": "eb94f5a6-fbcb-4a2c-9a7f-d28d1c856a06",
+        "child_version_id": "a2df168a-2e6e-4e8d-a4b7-ac492b57866f",
+        "with": {
+          "input": {
+            "object": {
+              "variant_id": {
+                "default": {
+                  "ref": "/steps/create_5_5/output/structuredContent/data/id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              }
+            }
+          },
+          "params": {
+            "object": {
+              "ad_set_id": {
+                "ref": "/params/ad_set_id"
+              },
+              "store": {
+                "ref": "/params/store"
+              },
+              "test_budget_minor": {
+                "ref": "/params/test_budget_minor"
+              },
+              "activate": {
+                "ref": "/params/activate"
+              },
+              "business_origin": {
+                "ref": "/params/business_origin"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "report_5"
+        }
+      },
+      "report_5": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "state": {
+                "literal": "ready"
+              },
+              "reason": {
+                "literal": ""
+              },
+              "slots": {
+                "array": [
+                  {
+                    "default": {
+                      "ref": "/steps/create_5_1/output/structuredContent/data/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  },
+                  {
+                    "default": {
+                      "ref": "/steps/create_5_2/output/structuredContent/data/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  },
+                  {
+                    "default": {
+                      "ref": "/steps/create_5_3/output/structuredContent/data/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  },
+                  {
+                    "default": {
+                      "ref": "/steps/create_5_4/output/structuredContent/data/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  },
+                  {
+                    "default": {
+                      "ref": "/steps/create_5_5/output/structuredContent/data/id",
+                      "value": {
+                        "literal": "00000000-0000-0000-0000-000000000000"
+                      }
+                    }
+                  }
+                ]
+              },
+              "proposals": {
+                "array": [
+                  {
+                    "ref": "/steps/file_5_1/output"
+                  },
+                  {
+                    "ref": "/steps/file_5_2/output"
+                  },
+                  {
+                    "ref": "/steps/file_5_3/output"
+                  },
+                  {
+                    "ref": "/steps/file_5_4/output"
+                  },
+                  {
+                    "ref": "/steps/file_5_5/output"
+                  }
+                ]
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "slots": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "proposals": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "next": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "state",
+                "reason",
+                "slots",
+                "proposals"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      }
+    },
+    "limits": {
+      "max_steps": 48,
+      "max_context_bytes": 65536,
+      "root_budget": {
+        "activations": 84,
+        "model_calls": 1,
+        "repetitions": 1
+      }
+    }
+  }
+}

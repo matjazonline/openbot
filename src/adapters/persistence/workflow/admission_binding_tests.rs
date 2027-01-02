@@ -1,10 +1,36 @@
 use super::super::admission_binding::SourceKey;
 use super::*;
+use crate::domain::entities::correlation::CorrelationId;
 use binding_tests::BindingFixture;
 use serde_json::json;
 
 fn trigger(company: CompanyId, source: TriggerSource) -> TriggerRef {
     TriggerRef::new(company, TriggerId::new(Uuid::new_v4()), source).unwrap()
+}
+
+fn selected_request(
+    f: &BindingFixture,
+    company_id: CompanyId,
+    binding_id: WorkflowBindingId,
+    key: &str,
+    trigger: &TriggerRef,
+) -> crate::application::workflow::AdmitWorkflowRequest {
+    crate::application::workflow::AdmitWorkflowRequest {
+        company_id,
+        binding_id,
+        actor: f.target.actor,
+        association: RelatedAssociation::Company,
+        trigger: trigger.clone(),
+        correlation_id: CorrelationId::new(),
+        idempotency_key: IdempotencyKey::parse(key).unwrap(),
+        input: json!({}),
+        rerun_of: None,
+        history_session: None,
+        delivery_policy: crate::application::workflow::DeliveryPolicy::Deliver,
+        expected_binding_revision: None,
+        selection: None,
+        admission_claim: None,
+    }
 }
 
 async fn select(
@@ -15,10 +41,7 @@ async fn select(
     f.fixture
         .persistence
         .admission_binding(
-            f.target.company,
-            f.target.binding,
-            &IdempotencyKey::parse(key).unwrap(),
-            trigger,
+            &selected_request(f, f.target.company, f.target.binding, key, trigger),
             AdmissionMode::StartOrReplay,
         )
         .await
@@ -185,10 +208,13 @@ async fn workflow_admission_binding_command_conflicts_and_company_scope() {
         f.fixture
             .persistence
             .admission_binding(
-                f.target.company,
-                WorkflowBindingId::new(Uuid::new_v4()),
-                &IdempotencyKey::parse("original").unwrap(),
-                &event,
+                &selected_request(
+                    &f,
+                    f.target.company,
+                    WorkflowBindingId::new(Uuid::new_v4()),
+                    "original",
+                    &event
+                ),
                 AdmissionMode::StartOrReplay,
             )
             .await,
@@ -202,10 +228,7 @@ async fn workflow_admission_binding_command_conflicts_and_company_scope() {
         f.fixture
             .persistence
             .admission_binding(
-                foreign_company,
-                f.target.binding,
-                &IdempotencyKey::parse("original").unwrap(),
-                &foreign,
+                &selected_request(&f, foreign_company, f.target.binding, "original", &foreign),
                 AdmissionMode::StartOrReplay,
             )
             .await

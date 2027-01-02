@@ -19,6 +19,11 @@ pub(super) enum HistoryRequest {
     Exchange(AgentExchangeId),
 }
 impl HistoryQuery {
+    pub fn fingerprint(&self, execution: Uuid) -> AppResult<Vec<u8>> {
+        serde_json::to_vec(&(execution, &self.after, self.limit, self.exchange))
+            .map_err(|_| AppError::BadRequest("Invalid workflow history query".into()))
+    }
+
     pub fn request(self) -> AppResult<HistoryRequest> {
         if let Some(exchange) = self.exchange {
             if self.after.is_some() || self.limit.is_some() {
@@ -45,7 +50,30 @@ pub(super) async fn read(
         run: RunId::new(run),
         viewer: actor(&user)?,
     };
-    let value = match query.request()? {
+    let fingerprint = query.fingerprint(execution)?;
+    let request = query.request()?;
+    let scoped = protect_read(
+        &engine,
+        scope,
+        "json-agent-history",
+        &fingerprint,
+        &crate::adapters::persistence::workflow::meta_financial_http::HISTORY,
+    )
+    .await?;
+    let result = read_scoped(&scoped.engine, scope, execution, request).await;
+    let closed = scoped.finish().await;
+    let result = result?;
+    closed?;
+    Ok(result)
+}
+
+async fn read_scoped(
+    engine: &Engine,
+    scope: RunReadScope,
+    execution: Uuid,
+    request: HistoryRequest,
+) -> WorkflowResult<Json<Value>> {
+    let value = match request {
         HistoryRequest::Page(request) => serde_json::to_value(
             engine
                 .run_views()

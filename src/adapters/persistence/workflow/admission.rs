@@ -23,6 +23,9 @@ impl WorkflowAdmission for PostgresPersistence {
         if private {
             return Err(missing());
         }
+        super::meta_financial::admit(self, command).await?;
+        #[cfg(test)]
+        Box::pin(protected_writer_fixture::pause(command)).await;
 
         let mut tx = self.pool.begin().await?;
         if command.admission_claim().is_some() {
@@ -50,6 +53,7 @@ impl WorkflowAdmission for PostgresPersistence {
             )
             .await?;
         }
+        admission_binding::verify_writer_target(&mut tx, command).await?;
         let external_trigger = admission_source::authorize(&mut tx, command).await?;
         if !claim_holds(&mut tx, command).await? {
             tx.rollback().await?;
@@ -81,8 +85,10 @@ impl WorkflowAdmission for PostgresPersistence {
         }
         let predecessor = super::google_selection::predecessor_on(&mut tx, command).await?;
         if !verify_current(&mut tx, command).await? {
-            // Nothing was written; the caller re-reads the binding and decides again.
             tx.rollback().await?;
+            if command.protection().is_some() {
+                return Err(admission_binding::selection_changed());
+            }
             return Ok(AdmissionResult::Stale);
         }
         if command.rerun_of().is_some() {
@@ -144,6 +150,7 @@ pub(super) async fn claim_holds(
         return Ok(true);
     };
     match claim {
+        AdmissionClaim::MetaReviewRerun(_) => Ok(true),
         AdmissionClaim::Message(claim) => {
             if claim.company != command.company_id()
                 || claim.intent != command.trigger().trigger_id().as_uuid()
@@ -318,6 +325,7 @@ async fn settle_claim(
     }
     match command.admission_claim() {
         None => Ok(true),
+        Some(AdmissionClaim::MetaReviewRerun(_)) => Ok(true),
         Some(AdmissionClaim::Message(claim)) => {
             sqlx::query(
                 "INSERT INTO workflow_message_intent_bindings \
@@ -423,6 +431,7 @@ async fn authorize_token_reviewers(
     db: &mut PgConnection,
     command: &PreparedAdmission,
 ) -> AppResult<()> {
+    super::meta_financial::validate_token_configuration(command.binding())?;
     for principal in token_reviewers(command) {
         let user: Uuid = sqlx::query_scalar(
             "SELECT user_id FROM principals WHERE company_id=$1 AND id=$2 AND kind='person'",
@@ -485,6 +494,9 @@ async fn verify_current(
         command.trigger(),
     )
     .await?;
+    if !admission_binding::require_current_selection(tx, command, frozen).await? {
+        return Ok(false);
+    }
     let Some(current) =
         binding_rows::read_binding_at(tx, command.company_id(), command.binding().id(), frozen)
             .await?
@@ -576,4 +588,59 @@ async fn meeting_claim_holds(
         .bind(selection.channel).bind(selection.thread).bind(selection.manifest).bind(selection.message)
         .bind(claim.lease.row.as_uuid()).bind(claim.lease.owner.as_uuid()).bind(claim.lease.execution.as_uuid()).fetch_optional(&mut **tx).await?;
     Ok(owned.is_some())
+}
+
+#[cfg(test)]
+pub(super) mod protected_writer_fixture {
+    use super::*;
+    use std::{
+        collections::BTreeMap,
+        sync::{LazyLock, Mutex},
+    };
+    use tokio::sync::Notify;
+
+    #[derive(Clone, Default)]
+    pub(crate) struct Hold {
+        pub prepared: Arc<Notify>,
+        pub resume: Arc<Notify>,
+    }
+
+    type Command = (Uuid, Uuid, String);
+    static HOLDS: LazyLock<Mutex<BTreeMap<Command, Hold>>> = LazyLock::new(Mutex::default);
+
+    pub(crate) fn hold(
+        company: CompanyId,
+        binding: WorkflowBindingId,
+        key: &IdempotencyKey,
+    ) -> Hold {
+        let hold = Hold::default();
+        let old = HOLDS.lock().unwrap().insert(
+            (
+                company.as_uuid(),
+                binding.as_uuid(),
+                key.as_str().to_owned(),
+            ),
+            hold.clone(),
+        );
+        assert!(old.is_none());
+        hold
+    }
+
+    pub(super) async fn pause(command: &PreparedAdmission) {
+        if command.protection().is_none() {
+            return;
+        }
+        let owner = (
+            command.company_id().as_uuid(),
+            command.binding().id().as_uuid(),
+            command.idempotency_key().as_str().to_owned(),
+        );
+        let hold = HOLDS.lock().unwrap().remove(&owner);
+        if let Some(hold) = hold {
+            hold.prepared.notify_one();
+            tokio::time::timeout(std::time::Duration::from_secs(30), hold.resume.notified())
+                .await
+                .expect("test releases its exact protected writer before turn expiry");
+        }
+    }
 }

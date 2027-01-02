@@ -383,6 +383,31 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> PostgresActionDispatch<A, L> {
                     )
                     .await?;
                     let result = validate_action_result(&entry.action, result)?;
+                    if entry.provider.publication().is_some() {
+                        let provider_key = entry
+                            .provider
+                            .provider_key()
+                            .map(ProviderIdempotencyKey::as_str)
+                            .ok_or_else(invalid)?;
+                        let (variant, attempt) = super::meta_publication_entry::exact_on(
+                            &mut tx,
+                            entry.action.request(),
+                            &entry.request.subject,
+                            entry.marker,
+                            entry.entry,
+                            Some(provider_key),
+                        )
+                        .await?;
+                        super::meta_publication_entry::record_on(
+                            &mut tx,
+                            entry.action.scope(),
+                            variant,
+                            &attempt,
+                            provider_key,
+                            &result,
+                        )
+                        .await?;
+                    }
                     Self::insert_receipt_on(&mut tx, entry, result).await?;
                     let receipt = self
                         .receipt_on(&mut tx, &entry.request, &entry.action)
@@ -464,6 +489,12 @@ impl<A: SqlActionAuthority, L: SqlLocalAction> PostgresActionDispatch<A, L> {
     }
 
     pub(super) async fn return_authorized(&self, entry: &RemoteEntry) -> AppResult<bool> {
+        super::meta_financial::guard_io(
+            &self.persistence,
+            entry.request.fence,
+            crate::application::workflow::lease::ProtectedAuthorityBoundary::ActionResult,
+        )
+        .await?;
         let bound = WriteBound::read_only("action.return_authorized", entry.request.lease);
         bound
             .read(Box::pin(async {

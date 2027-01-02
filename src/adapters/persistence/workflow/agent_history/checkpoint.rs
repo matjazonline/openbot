@@ -40,10 +40,17 @@ async fn record_on(
         return Err(invalid());
     }
     let reference = reference(prepared)?;
+    if eligibility.meta_review {
+        crate::application::workflow::agent::check_meta_review_preparation(prepared)?;
+    }
     if eligibility.screened {
         crate::application::workflow::agent::screen_saved_google_preparation(prepared)?;
     } else if !prepared["google_screening"].is_null() {
         return Err(invalid());
+    }
+    if eligibility.financial {
+        crate::application::workflow::agent::check_financial_preparation(prepared)?;
+        return Ok(None);
     }
     if eligibility.mode == AgentUseMode::ModelOnly || eligibility.screened {
         let valid_skills = prepared
@@ -111,6 +118,7 @@ async fn record_on(
 struct StepSource {
     bundle: Vec<u8>,
     step_id: String,
+    financial: bool,
 }
 
 /// Generic native checkpoint fixtures may be non-model work. The immutable program, rather
@@ -118,6 +126,8 @@ struct StepSource {
 struct CheckpointEligibility {
     mode: AgentUseMode,
     screened: bool,
+    meta_review: bool,
+    financial: bool,
 }
 
 async fn eligible_on(
@@ -125,7 +135,7 @@ async fn eligible_on(
     scope: ActionScope,
 ) -> AppResult<CheckpointEligibility> {
     let source=sqlx::query_as::<_,StepSource>(
-        "SELECT stored.bundle,execution.step_id FROM workflow_runs AS run \
+        "SELECT stored.bundle,execution.step_id,(run.meta_financial_scope IS NOT NULL) AS financial FROM workflow_runs AS run \
          JOIN workflow_bundles AS stored ON stored.company_id=run.company_id AND stored.digest=run.bundle_digest \
          JOIN workflow_executions AS execution ON execution.company_id=run.company_id AND execution.run_id=run.id \
          WHERE run.company_id=$1 AND run.id=$2 AND execution.id=$3 AND octet_length(stored.bundle)<=$4",
@@ -151,6 +161,8 @@ async fn eligible_on(
     Ok(CheckpointEligibility {
         mode,
         screened: super::super::gmail_runtime::needs_screened_agent_on(db, scope, &bundle).await?,
+        meta_review: crate::application::workflow::meta_review::applies(&bundle),
+        financial: source.financial,
     })
 }
 
@@ -160,6 +172,7 @@ pub(in crate::adapters::persistence::workflow) async fn check_prepared_on(
     actual_mode: AgentUseMode,
     bundle: &crate::application::workflow::publication::PublishedBundle,
     prepared: &Value,
+    financial: bool,
 ) -> AppResult<()> {
     if prepared["version"] != crate::application::workflow::agent::PREPARED_AGENT_VERSION {
         return Err(invalid());
@@ -171,6 +184,8 @@ pub(in crate::adapters::persistence::workflow) async fn check_prepared_on(
         CheckpointEligibility {
             mode: actual_mode,
             screened,
+            meta_review: crate::application::workflow::meta_review::applies(bundle),
+            financial,
         },
         prepared,
     )

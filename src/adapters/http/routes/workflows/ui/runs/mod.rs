@@ -220,6 +220,18 @@ fn state_filter(state: Option<&str>) -> Option<String> {
 }
 
 impl Ui {
+    fn run_read_scope(
+        &self,
+        company: Uuid,
+        run: Uuid,
+    ) -> AppResult<crate::application::workflow::run_views::RunReadScope> {
+        Ok(crate::application::workflow::run_views::RunReadScope {
+            company: super::company(company),
+            run: RunId::new(run),
+            viewer: self.actor()?,
+        })
+    }
+
     /// The run, when the caller may see it: the company is one they manage (`self.company`
     /// first), and the run's channel is one they can see. Anything else is not found.
     async fn visible_run(&self, company: Uuid, run: Uuid) -> AppResult<RunView> {
@@ -273,6 +285,31 @@ impl Ui {
 
     /// What a pane renders from, for a run the caller may see.
     async fn pane_parts(&self, company: Uuid, run: Uuid) -> AppResult<PaneParts> {
+        if self
+            .engine
+            .request_persistence()
+            .has_meta_financial_request()
+        {
+            return self.pane_parts_in_scope(company, run).await;
+        }
+        let scoped = super::super::protect_read(
+            &self.engine,
+            self.run_read_scope(company, run)?,
+            "html-run-pane",
+            &[],
+            &crate::adapters::persistence::workflow::meta_financial_http::VISIBILITY,
+        )
+        .await?;
+        let mut ui = self.clone();
+        ui.engine = scoped.engine.clone();
+        let result = ui.pane_parts_in_scope(company, run).await;
+        let closed = scoped.finish().await;
+        let result = result?;
+        closed?;
+        Ok(result)
+    }
+
+    async fn pane_parts_in_scope(&self, company: Uuid, run: Uuid) -> AppResult<PaneParts> {
         let mut view = self.visible_run(company, run).await?;
         let company_id = super::company(company);
         let run_id = RunId::new(run);
@@ -976,7 +1013,34 @@ async fn step(
     Path((run, execution)): Path<(Uuid, Uuid)>,
     Query(query): Query<StepQuery>,
 ) -> AppResult<Html<String>> {
+    use crate::adapters::persistence::workflow::meta_financial_http::{STEP, VISIBILITY};
     let company = ui.company(query.company_id).await?.id;
+    let fingerprint = serde_json::to_vec(&(execution, query.gmail_after, query.calendar_after))
+        .map_err(|_| AppError::BadRequest("Invalid workflow step query".into()))?;
+    let scoped = super::super::protect_read(
+        &ui.engine,
+        ui.run_read_scope(company, run)?,
+        "html-run-step",
+        &fingerprint,
+        &[VISIBILITY[0], VISIBILITY[1], STEP[0], STEP[1]],
+    )
+    .await?;
+    let mut ui = ui;
+    ui.engine = scoped.engine.clone();
+    let result = step_in_scope(ui, company, run, execution, query).await;
+    let closed = scoped.finish().await;
+    let result = result?;
+    closed?;
+    Ok(result)
+}
+
+async fn step_in_scope(
+    ui: Ui,
+    company: Uuid,
+    run: Uuid,
+    execution: Uuid,
+    query: StepQuery,
+) -> AppResult<Html<String>> {
     let authorized = ui.visible_run(company, run).await?;
     let company_id = super::company(company);
     let actor = ui.actor()?;
@@ -1187,6 +1251,36 @@ pub(crate) fn fixture_browser_routes(
             ),
         )
         .route(
+            "/ui/workflow-runs/{run_id}/steps/{execution_id}/history",
+            get(
+                |State((persistence, engine)): State<FixtureState>,
+                 user: AuthenticatedUser,
+                 path,
+                 query| async move {
+                    history::history(tests::ui_over(&persistence, &engine, user.id), path, query)
+                        .await
+                },
+            ),
+        )
+        .route(
+            RECONCILE_ROUTE,
+            post(
+                |State((persistence, engine)): State<FixtureState>,
+                 user: AuthenticatedUser,
+                 path,
+                 query,
+                 body: Bytes| async move {
+                    controls::reconcile(
+                        tests::ui_over(&persistence, &engine, user.id),
+                        path,
+                        query,
+                        body,
+                    )
+                    .await
+                },
+            ),
+        )
+        .route(
             gmail::ROUTE,
             get(
                 |State((persistence, engine)): State<FixtureState>,
@@ -1201,6 +1295,42 @@ pub(crate) fn fixture_browser_routes(
                  query,
                  body: Bytes| async move {
                     gmail::submit(tests::ui_over(&persistence, &engine, user.id), query, body).await
+                },
+            ),
+        )
+        .route(
+            CANCEL_ROUTE,
+            post(
+                |State((persistence, engine)): State<FixtureState>,
+                 user: AuthenticatedUser,
+                 path,
+                 query,
+                 body: Bytes| async move {
+                    controls::cancel(
+                        tests::ui_over(&persistence, &engine, user.id),
+                        path,
+                        query,
+                        body,
+                    )
+                    .await
+                },
+            ),
+        )
+        .route(
+            RETRY_ROUTE,
+            post(
+                |State((persistence, engine)): State<FixtureState>,
+                 user: AuthenticatedUser,
+                 path,
+                 query,
+                 body: Bytes| async move {
+                    controls::retry(
+                        tests::ui_over(&persistence, &engine, user.id),
+                        path,
+                        query,
+                        body,
+                    )
+                    .await
                 },
             ),
         )

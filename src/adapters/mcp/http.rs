@@ -1,7 +1,37 @@
 //! rmcp's stock reqwest adapter buffers unbounded JSON/error bodies. Enforce byte ceilings before
 //! parsing either JSON or SSE, and never include remote errors, headers or bodies in diagnostics.
+pub(super) fn retry_after(response: &reqwest::Response) -> Option<chrono::DateTime<chrono::Utc>> {
+    use chrono::{DateTime, TimeDelta, Utc};
+    if response.status() != StatusCode::TOO_MANY_REQUESTS {
+        return None;
+    }
+    let now = Utc::now();
+    let minimum = now + TimeDelta::seconds(1);
+    let retry = response
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| {
+            if let Ok(seconds) = value.parse::<i64>() {
+                Some(
+                    TimeDelta::try_seconds(seconds.max(1))
+                        .and_then(|delay| now.checked_add_signed(delay))
+                        .unwrap_or(DateTime::<Utc>::MAX_UTC),
+                )
+            } else {
+                DateTime::parse_from_rfc2822(value)
+                    .ok()
+                    .map(|date| date.to_utc())
+            }
+        })
+        .unwrap_or(minimum);
+    Some(retry.max(minimum))
+}
+
 use super::preparation::{Control, HttpLifetime};
-use crate::application::services::mcp_client::McpPreparationFailure;
+use crate::application::services::mcp_client::{
+    McpPreparation, McpPreparationFailure, McpSessionBudget,
+};
 #[cfg(test)]
 #[path = "body_lifetime_tests.rs"]
 mod body_lifetime_tests;
@@ -46,6 +76,8 @@ pub(super) struct Cleanup {
     pub client: reqwest::Client,
     pub endpoint: String,
     pub screening_denied: Arc<std::sync::atomic::AtomicBool>,
+    pub budget: Option<McpSessionBudget>,
+    pub review_control: Option<McpPreparation>,
     pub token: Option<SecretString>,
     pub session: Arc<std::sync::Mutex<Option<SessionIdentity>>>,
     pub pending_call: Arc<std::sync::Mutex<Option<rmcp::model::RequestId>>>,
@@ -61,6 +93,26 @@ pub(super) struct SessionIdentity {
     headers: HashMap<HeaderName, HeaderValue>,
 }
 impl Cleanup {
+    fn charge(&self) -> Result<(), Error> {
+        if let Some(budget) = &self.budget {
+            budget.take().map_err(|_| failed())?;
+        }
+        Ok(())
+    }
+
+    async fn charge_cleanup(&self) -> Result<(), Error> {
+        if let Some(control) = &self.review_control {
+            control.check().await.map_err(|_| failed())?;
+        }
+        self.charge()
+    }
+
+    fn remember_throttle(&self, response: &reqwest::Response) {
+        if let (Some(budget), Some(retry)) = (&self.budget, retry_after(response)) {
+            budget.record_retry_after(retry);
+        }
+    }
+
     pub(super) fn screening_denied(&self) -> bool {
         self.screening_denied
             .load(std::sync::atomic::Ordering::Acquire)
@@ -122,10 +174,12 @@ impl Cleanup {
             identity.headers,
         )?
         .json(&message);
+        self.charge_cleanup().await?;
         let response = tokio::time::timeout(std::time::Duration::from_secs(3), request.send())
             .await
             .map_err(|_| failed())?
             .map_err(|_| failed())?;
+        self.remember_throttle(&response);
         if response.status().is_success() {
             Ok(())
         } else {
@@ -149,7 +203,7 @@ impl Cleanup {
             }) = session
             {
                 delete(
-                    &self.client,
+                    self,
                     self.request_target(&self.endpoint),
                     &id,
                     self.token.as_ref().map(|t| t.expose_secret().to_owned()),
@@ -278,11 +332,13 @@ impl StreamableHttpClient for BoundedHttp {
         )?
         .json(&message);
         let response = if cleanup {
+            self.cleanup.charge_cleanup().await?;
             tokio::time::timeout(std::time::Duration::from_secs(5), request.send())
                 .await
                 .map_err(|_| failed())?
                 .map_err(|_| failed())?
         } else {
+            self.cleanup.charge()?;
             self.control
                 .run(async {
                     request
@@ -293,6 +349,7 @@ impl StreamableHttpClient for BoundedHttp {
                 .await
                 .map_err(|_| failed())?
         };
+        self.cleanup.remember_throttle(&response);
         let status = response.status();
         if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
             return Err(StreamableHttpError::Client(HttpFailure::Authentication));
@@ -393,7 +450,7 @@ impl StreamableHttpClient for BoundedHttp {
             probe.cleanup_claimed.notify_one();
         }
         delete(
-            &self.client,
+            &self.cleanup,
             self.cleanup.request_target(&uri),
             &session,
             auth,
@@ -422,16 +479,25 @@ impl StreamableHttpClient for BoundedHttp {
 }
 
 async fn delete(
-    client: &reqwest::Client,
+    cleanup: &Cleanup,
     uri: &str,
     session: &str,
     auth: Option<String>,
     headers: HashMap<HeaderName, HeaderValue>,
 ) -> Result<(), Error> {
-    let response = BoundedHttp::request(client, Method::DELETE, uri, Some(session), auth, headers)?
-        .send()
-        .await
-        .map_err(|_| failed())?;
+    cleanup.charge_cleanup().await?;
+    let response = BoundedHttp::request(
+        &cleanup.client,
+        Method::DELETE,
+        uri,
+        Some(session),
+        auth,
+        headers,
+    )?
+    .send()
+    .await
+    .map_err(|_| failed())?;
+    cleanup.remember_throttle(&response);
     if response.status().is_success()
         || matches!(
             response.status(),

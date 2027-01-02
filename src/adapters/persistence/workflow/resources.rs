@@ -125,6 +125,7 @@ pub(super) struct ReadinessSelection<'a> {
     pub bundle: &'a PublishedBundle,
     pub resources:
         &'a std::collections::BTreeMap<crate::domain::workflow::ResourceName, RuntimeResourceId>,
+    pub params: &'a serde_json::Value,
     /// Where workflow-level connections must be reachable from (Plan07): the association's base
     /// department, the root when `None`.
     pub reach: Option<crate::entities::department::DepartmentId>,
@@ -141,6 +142,7 @@ impl<'a> ReadinessSelection<'a> {
             company: binding.company_id(),
             bundle: binding.bundle(),
             resources: binding.resources(),
+            params: binding.params(),
             reach,
             stage,
         }
@@ -220,6 +222,11 @@ pub(super) async fn check_readiness(
     configuration: ReadinessSelection<'_>,
 ) -> AppResult<()> {
     let company = configuration.company;
+    use crate::application::workflow::meta_review;
+    if meta_review::applies(configuration.bundle) {
+        let pins = meta_review::connection_pins(configuration.resources, configuration.params)?;
+        mcp::verify_review_pins_on(tx, company, &pins).await?;
+    }
     let definition = configuration.bundle.compiled().graph().definition();
     for tool in &configuration.bundle.snapshots().tools {
         let slot = match tool.kind() {

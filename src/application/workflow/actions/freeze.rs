@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 pub(super) const MAX_ARGUMENT_BYTES: usize = 65_536;
 pub(super) const MAX_OPERATION_BYTES: usize = 262_144;
 
-pub(super) fn freeze(mut request: ActionRequest) -> AppResult<FrozenAction> {
+pub(crate) fn freeze(mut request: ActionRequest) -> AppResult<FrozenAction> {
     validate_scope(&mut request)?;
     canonical(&request.arguments, MAX_ARGUMENT_BYTES)?;
     canonical(&request.contract.contract.input_schema, MAX_ARGUMENT_BYTES)?;
@@ -46,6 +46,9 @@ pub(super) fn freeze(mut request: ActionRequest) -> AppResult<FrozenAction> {
     if let Some(sheets) = &request.context.sheets {
         operation["sheets"] = json!(sheets);
         operation["sheets_authorization"] = json!(request.context.integration);
+    }
+    if let Some(pins) = &request.context.meta_review {
+        operation["meta_review"] = json!(pins);
     }
     let operation = canonical(&operation, MAX_OPERATION_BYTES)?;
     let operation_digest = digest(&operation)?;

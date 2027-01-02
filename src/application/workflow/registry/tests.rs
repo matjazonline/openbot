@@ -2,6 +2,105 @@ use super::*;
 use crate::adapters::workflow_source::decode;
 use crate::domain::workflow::Context;
 use uuid::Uuid;
+
+#[test]
+fn meta_workflow_sources_compile_with_their_declared_child_contracts() {
+    let names = [
+        "meta-w1-scan",
+        "meta-w1-existing-hooks",
+        "meta-w1-idea-generation",
+        "meta-w1-idea-generation-profit",
+        "meta-w2-inspect-idea",
+        "meta-w2-write-variants",
+        "meta-w2-prepare-idea",
+        "meta-w2-generate-variants",
+        "meta-w3-file-variant",
+        "meta-w3-file-page",
+        "meta-w3-scheduled-pickup",
+        "meta-w4-review-verdict",
+    ];
+    let samples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("samples");
+    let uuid = |v: &Value| Uuid::parse_str(v.as_str().unwrap()).unwrap();
+    let sources: Vec<(&str, Value)> = names
+        .into_iter()
+        .map(|name| {
+            let file = std::fs::read(samples.join(format!("{name}.json"))).unwrap();
+            let sample: Value = serde_json::from_slice(&file).unwrap();
+            (name, sample["source"].clone())
+        })
+        .collect();
+    let dependencies = sources
+        .iter()
+        .map(|(_, source)| {
+            let children = source["steps"]
+                .as_object()
+                .unwrap()
+                .values()
+                .filter_map(|step| {
+                    step.get("child_workflow_id")
+                        .map(|id| WorkflowId::new(uuid(id)))
+                })
+                .collect();
+            (WorkflowId::new(uuid(&source["workflow_id"])), children)
+        })
+        .collect();
+    let mut failures = Vec::new();
+    for (name, source) in &sources {
+        let mut tools = BTreeMap::new();
+        let mut children = BTreeMap::new();
+        for step in source["steps"].as_object().unwrap().values() {
+            if let Some(child) = step.get("child_workflow_id") {
+                let version = VersionId::new(uuid(&step["child_version_id"]));
+                let (_, saved) = sources
+                    .iter()
+                    .find(|(_, candidate)| &candidate["workflow_id"] == child)
+                    .unwrap();
+                children.entry(version).or_insert_with(|| ChildContract {
+                    workflow_id: WorkflowId::new(uuid(child)),
+                    version_id: version,
+                    input_schema: saved["input_schema"].clone(),
+                    output_schema: saved["output_schema"].clone(),
+                    parameter_schema: saved["parameter_schema"].clone(),
+                    resources: compiler::parse_workflow(
+                        &decode(&saved.to_string()).unwrap(),
+                        version,
+                    )
+                    .unwrap()
+                    .definition
+                    .resources,
+                });
+            } else if step["type"] == "mcp.call" {
+                let name = step["with"]["tool"]["literal"].as_str().unwrap();
+                let connection = step["with"]["connection"]["literal"].as_str().unwrap();
+                tools
+                    .entry((connection, name))
+                    .or_insert_with(|| ToolContract {
+                        name: TypeName::parse(name).unwrap(),
+                        connection: Some(ResourceName::parse(connection).unwrap()),
+                        input_schema: json!({"type":"object"}),
+                        output_schema: json!({"type":"object"}),
+                    });
+            }
+        }
+        let facts = CatalogueFacts {
+            tools: tools.into_values().collect(),
+            children: children.into_values().collect(),
+            ..Default::default()
+        };
+        if let Err(error) = compile(
+            decode(&source.to_string()).unwrap(),
+            VersionId::new(Uuid::new_v4()),
+            &facts,
+            &dependencies,
+        ) {
+            failures.push(format!(
+                "{name}: {} {} {}",
+                error.code, error.field_path, error.message
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
 pub(super) fn compile_example(example: &AuthoringExample) -> Result<CompiledWorkflow, Diagnostic> {
     compile(
         decode(&example.source)?,
@@ -29,6 +128,7 @@ pub(super) fn context<'a>(
         params,
         step_outputs: outputs,
         run: crate::domain::workflow::RunMetadata {
+            binding: None,
             run_id: crate::domain::workflow::RunId::new(Uuid::nil()),
             parent_run_id: None,
             deadline: None,

@@ -9,11 +9,19 @@ pub(super) async fn create(
     command: &PreparedAdmission,
     source: &SourceKey,
 ) -> AppResult<()> {
+    let review = if crate::application::workflow::meta_review::writes(command.binding().bundle()) {
+        Some(Box::pin(super::meta_review_authority::admission_on(tx, command)).await?)
+    } else {
+        None
+    };
     let manifest = super::agent_manifest::capture_on(
         tx,
         super::agent_manifest::CaptureScope::admission(command),
     )
     .await?;
+    if let Some(review) = &review {
+        review.check_manifest(&manifest)?;
+    }
     let knowledge = super::knowledge::admission_levels_on(tx, command).await?;
     // A room turn continues its discussion's goal (09R-P04-D2 D2.1). Every admission holds the
     // company row, so the discussion's goal is read and frozen by one admission at a time.
@@ -58,6 +66,7 @@ pub(super) async fn create(
             delivery_policy: command.delivery_policy(),
             native_mcp_call: None,
             goal,
+            meta_review_activation: review.map(|pin| pin.state_revision),
         },
     )
     .await?;
@@ -158,6 +167,7 @@ pub(super) struct RunRow<'a> {
     pub native_mcp_call: Option<crate::domain::local_agents::NativeMcpCallId>,
     /// The goal the run serves, resolved by `goals::resolve_on` (Plan08 03B); fixed at insert.
     pub goal: Option<crate::entities::department::DepartmentId>,
+    pub meta_review_activation: Option<i64>,
 }
 
 /// The deferred root-budget FK permits inserting the budget before its run; the run's
@@ -184,6 +194,22 @@ async fn insert_root_budget(
 }
 
 pub(super) async fn insert_run(db: &mut PgConnection, row: &RunRow<'_>) -> AppResult<()> {
+    super::meta_financial::validate_token_configuration(row.binding)?;
+    if let Some(parent) = row.parent
+        && super::meta_financial::is_restricted(&mut *db, row.company, parent.run).await?
+        && row
+            .binding
+            .bundle()
+            .compiled()
+            .graph()
+            .definition()
+            .limits
+            .root_budget
+            .tokens()
+            .is_some()
+    {
+        return Err(crate::application::workflow::meta_financial::denied());
+    }
     let bytes = store_bundle(row.binding.bundle())?;
     let digest = super::bundle_store::insert_on(db, row.company, &bytes).await?;
     let association = association::association_columns(row.association);
@@ -221,11 +247,11 @@ pub(super) async fn insert_run(db: &mut PgConnection, row: &RunRow<'_>) -> AppRe
          channel_id, thread_id, actor_id, trigger_id, correlation_id, bundle_digest, input, params, resources, \
          max_steps, max_context_bytes, deadline, parent_run_id, parent_execution_id, rerun_of_run_id, \
          delivery_policy, knowledge_ceiling, content_level, content_exact, escalation, principal_id, native_mcp_call_id, \
-         goal_unit_id, is_learning_pass, learning_external_input, google_selection) \
+         goal_unit_id, is_learning_pass, learning_external_input, google_selection, meta_review_activation_state_revision) \
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17, \
          COALESCE($18, CURRENT_TIMESTAMP + make_interval(secs => $19)), $20, $21, $22, $23, $24::smallint, $25::smallint, $26, $27, $28, $29, $30, $31, \
          COALESCE((SELECT parent.learning_external_input FROM workflow_runs AS parent \
-                     WHERE parent.company_id = $1 AND parent.id = $20), false), $32)",
+                     WHERE parent.company_id = $1 AND parent.id = $20), false), $32, $33)",
     ).bind(row.company.as_uuid()).bind(row.run.as_uuid())
         .bind(row.binding.id().as_uuid()).bind(revision(row.binding.revision().get())?)
         .bind(definition.workflow_id.as_uuid()).bind(definition.version_id.as_uuid()).bind(association.channel_id).bind(association.thread_id)
@@ -247,6 +273,7 @@ pub(super) async fn insert_run(db: &mut PgConnection, row: &RunRow<'_>) -> AppRe
         .bind(row.goal.map(crate::entities::department::DepartmentId::as_uuid))
         .bind(is_learning_pass)
         .bind(&row.google_selection)
+        .bind(row.meta_review_activation)
         .execute(db).await?;
     Ok(())
 }

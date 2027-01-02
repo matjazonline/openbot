@@ -196,6 +196,7 @@ async fn frozen_message_action(
             calendar: None,
             sheets: None,
             gmail: None,
+            meta_review: None,
             integration: None,
             actor,
             capability_ceiling: vec![name],

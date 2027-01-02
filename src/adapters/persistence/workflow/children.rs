@@ -19,25 +19,36 @@ use std::time::Duration;
 #[async_trait]
 impl WorkflowChildren for PostgresPersistence {
     async fn park_child(&self, scope: ActivationRequest) -> AppResult<Option<ParkedWorkflow>> {
-        tokio::time::timeout(Duration::from_secs(2), async {
+        let authority = Box::pin(super::meta_financial::ActivationAuthority::prepare_local(
+            self, scope,
+        ))
+        .await?;
+        let result = tokio::time::timeout(Duration::from_secs(2), async {
             let mut tx = self.pool.begin().await?;
             // Box the transition: it activates, debits and writes a whole child run.
-            let result = Box::pin(park_on(&mut tx, scope)).await?;
+            let result = Box::pin(park_on(&mut tx, scope, &authority)).await?;
             tx.commit().await?;
             Ok(result)
         })
         .await
-        .map_err(|_| lease::timed_out())?
+        .map_err(|_| lease::timed_out())
+        .and_then(|result| result);
+        authority.finish_local(self).await;
+        result
     }
 }
 
 async fn park_on(
     db: &mut PgConnection,
     scope: ActivationRequest,
+    authority: &super::meta_financial::ActivationAuthority,
 ) -> AppResult<Option<ParkedWorkflow>> {
     let Some(run) = waits::lock(db, scope, waits::LockPurpose::Transition).await? else {
         return Ok(None);
     };
+    if !Box::pin(authority.permits_on(db, scope)).await? {
+        return Ok(None);
+    }
     if let Some(wait) = waits::row(db, scope, waits::WaitSelection::Execution).await? {
         return Ok(Some(ParkedWorkflow {
             wait: WaitId::new(wait.id),
@@ -611,6 +622,7 @@ async fn insert_child_on(
             // A simulation's child is a simulation too: it cannot send what its parent may not.
             delivery_policy: DeliveryPolicy::parse(&parent.delivery_policy)?,
             native_mcp_call: None,
+            meta_review_activation: None,
         },
     )
     .await?;

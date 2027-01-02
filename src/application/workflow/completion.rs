@@ -1,5 +1,10 @@
 //! Validated successful progression. Failure recovery and parking have separate owners.
-use super::{activation::*, batch::*, lease::FencedWorkflowResult, publication::PublishedBundle};
+use super::{
+    activation::*,
+    batch::*,
+    lease::{FencedWorkflowResult, LeasePolicy, WorkflowWorkerId},
+    publication::PublishedBundle,
+};
 use crate::application::app_error::{AppError, AppResult};
 use crate::domain::workflow::{ChoiceName, ResponseDisposition, RouteSelection, TransitionTarget};
 use async_trait::async_trait;
@@ -21,8 +26,23 @@ pub struct CommittedWorkflowStep {
     pub successor: Option<ActivationRequest>,
 }
 
+pub enum ProtectedResultProgress {
+    NoResult,
+    Deferred,
+    Finished(Option<ActivationRequest>),
+}
+
 #[async_trait]
 pub trait WorkflowCompletion: Send + Sync {
+    /// A protected pending result advances under its exact settled witness. A
+    /// production adapter must select this before the ordinary handler claim.
+    async fn advance_protected_result(
+        &self,
+        scope: ActivationRequest,
+        worker: WorkflowWorkerId,
+        policy: LeasePolicy,
+    ) -> AppResult<ProtectedResultProgress>;
+
     /// Some returns a committed successful result or its exact replay. None means
     /// no successful result: either read-only fence/replay refusal, or durable
     /// validation/budget failure retirement (possibly requiring reconciliation).
@@ -61,7 +81,7 @@ pub fn is_io_kind(kind: &str) -> bool {
 pub fn prepare_io(
     bundle: &PublishedBundle,
     activation: &ActivatedExecution,
-    output: Value,
+    mut output: Value,
     selected_thread: Option<&Value>,
 ) -> AppResult<PureCompletion> {
     let step = bundle
@@ -77,6 +97,9 @@ pub fn prepare_io(
         ));
     }
     super::gmail::check_result(bundle, activation, &output, selected_thread)?;
+    if activation.step.as_str() == "propose" && super::meta_review::writes(bundle) {
+        super::meta_review::annotate_receipt(&activation.inputs["arguments"], &mut output);
+    }
     let route = if step.step_type.as_str() == "decision.agent" {
         RouteSelection::Choice(
             ChoiceName::parse(

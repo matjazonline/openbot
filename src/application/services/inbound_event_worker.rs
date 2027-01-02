@@ -908,6 +908,8 @@ fn classify_commit_error(error: &AppError) -> (InboundEventErrorClass, bool) {
         AppError::Database(_)
         | AppError::WorkflowGuard(_)
         | AppError::DatabaseTimeout(_)
+        | AppError::McpPreparationDeferred(_)
+        | AppError::ProtectedAuthorityDeferred(_)
         | AppError::ServiceUnavailable(_)
         | AppError::Internal(_)
         | AppError::InvalidCredentials => (InboundEventErrorClass::Internal, false),

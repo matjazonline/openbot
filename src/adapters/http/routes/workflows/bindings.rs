@@ -1,6 +1,7 @@
 //! Bindings and runs: a binding configured with the revision the caller saw and switched on or
 //! off; runs started by key, listed, inspected, cancelled and retried.
 use super::*;
+use crate::adapters::persistence::workflow::meta_financial_http::{Purpose, VISIBILITY};
 use crate::application::workflow::lifecycle::{
     BindingState, BindingTarget, ConfigureBinding, SetBindingActivity,
 };
@@ -8,6 +9,7 @@ use crate::application::workflow::manual::{StartRun, start};
 use crate::application::workflow::reads::{
     BindingSummary, PageRequest, RunFilter, RunLineage, RunSummary,
 };
+use crate::application::workflow::run_views::RunReadScope;
 use crate::application::workflow::{
     CancelResult, CancelWorkflowRequest, IdempotencyKey, RetryResult, RetryWorkflowRequest,
     RunRevision,
@@ -187,6 +189,25 @@ pub(super) async fn visible_binding(
     Ok(binding)
 }
 
+pub(super) async fn visible_google_binding(
+    engine: &WorkflowServices,
+    company: CompanyId,
+    actor: WorkflowActor,
+    binding: Uuid,
+) -> AppResult<BindingSummary> {
+    let missing = || AppError::NotFound("Ready Google binding not found".into());
+    managed_listing(engine, company, actor).await?;
+    let binding = engine
+        .request_persistence()
+        .ordinary_binding_summary(company, WorkflowBindingId::new(binding))
+        .await?
+        .ok_or_else(missing)?;
+    if !visible_to(engine, company, actor, binding.association).await? {
+        return Err(missing());
+    }
+    Ok(binding)
+}
+
 pub async fn read(
     State(engine): State<Engine>,
     user: AuthenticatedUser,
@@ -246,6 +267,18 @@ pub async fn configure(
     };
     let state = configure_binding(&engine, company_id, actor(&user)?, binding, request).await?;
     Ok(ok(state_json(&state)))
+}
+
+pub(super) async fn claim_meta_financial_enrollment(
+    State(engine): State<Engine>,
+    user: AuthenticatedUser,
+    Path(company_id): Path<Uuid>,
+    Json(invite): Json<crate::application::workflow::meta_financial::EnrollmentInvite>,
+) -> WorkflowResult<axum::http::StatusCode> {
+    engine
+        .claim_meta_financial_enrollment(company(company_id), actor(&user)?, invite)
+        .await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
 /// One binding configuration as the JSON route and the bindings tab send it.
@@ -425,6 +458,60 @@ pub async fn start_run(
     ))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MetaReviewRerunBody {
+    assembly_execution_id: Uuid,
+    command_key: String,
+}
+
+pub(super) async fn retry_meta_review(
+    State(engine): State<Engine>,
+    user: AuthenticatedUser,
+    Path((company_id, run_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<MetaReviewRerunBody>,
+) -> WorkflowResult<(StatusCode, Json<Value>)> {
+    use crate::adapters::persistence::workflow::admission_binding::RunRerunSurface;
+    let scope = RunReadScope {
+        company: company(company_id),
+        viewer: actor(&user)?,
+        run: RunId::new(run_id),
+    };
+    let assembly = crate::domain::workflow::ExecutionId::new(body.assembly_execution_id);
+    let protected = super::protect_rerun(
+        &engine,
+        scope,
+        &body.command_key,
+        RunRerunSurface::SavedReview(assembly),
+    )
+    .await?;
+    let result = protected
+        .engine
+        .service()
+        .retry_meta_review(crate::application::workflow::meta_review::ReviewRerun {
+            company: scope.company,
+            actor: scope.viewer,
+            original: scope.run,
+            assembly,
+            key: body.command_key,
+        })
+        .await;
+    let closed = protected.finish().await;
+    let (result, digest) = result?;
+    closed?;
+    let status = if result.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    Ok((
+        status,
+        ok(
+            json!({"run_id":result.run.as_uuid(),"assembly_digest":digest,"replayed":result.replayed}),
+        ),
+    ))
+}
+
 pub(super) struct StartDetails {
     pub selection: Option<crate::application::workflow::google_selection::GoogleSelection>,
     pub expected_binding_revision: Option<u64>,
@@ -483,9 +570,18 @@ async fn start_request(
             .into());
         }
         None => {
-            visible_binding(engine, company, actor, binding)
-                .await?
-                .association
+            managed_listing(engine, company, actor).await?;
+            let association =
+                crate::adapters::persistence::workflow::admission_binding::binding_association(
+                    engine.request_persistence(),
+                    company,
+                    WorkflowBindingId::new(binding),
+                )
+                .await?;
+            if !visible_to(engine, company, actor, association).await? {
+                return Err(AppError::NotFound("Workflow binding not found".into()).into());
+            }
+            association
         }
     };
     Ok(StartRun {
@@ -632,24 +728,51 @@ pub async fn run(
     user: AuthenticatedUser,
     Path((company_id, run)): Path<(Uuid, Uuid)>,
 ) -> WorkflowResult<Json<Value>> {
-    let (company, actor) = (company(company_id), actor(&user)?);
+    let scope = RunReadScope {
+        company: company(company_id),
+        run: RunId::new(run),
+        viewer: actor(&user)?,
+    };
+    authorize(
+        &engine,
+        scope.company,
+        scope.viewer,
+        RelatedAssociation::Company,
+    )
+    .await?;
+    let scoped = protect_read(&engine, scope, "json-run", &[], &VISIBILITY).await?;
+    let result = run_result(&scoped.engine, scope).await;
+    let closed = scoped.finish().await;
+    let result = result?;
+    closed?;
+    Ok(result)
+}
+
+async fn run_result(engine: &Engine, scope: RunReadScope) -> WorkflowResult<Json<Value>> {
     let not_found = || AppError::NotFound("Workflow run not found".into());
-    authorize(&engine, company, actor, RelatedAssociation::Company).await?;
-    let mut detail = engine
-        .reads()
-        .run_detail(company, RunId::new(run))
+    engine
+        .request_persistence()
+        .protected_run_visibility(scope, Purpose::VisibilityBefore)
         .await?
         .ok_or_else(not_found)?;
-    if !visible_to(&engine, company, actor, detail.summary.association).await? {
+    let mut detail = engine
+        .reads()
+        .run_detail(scope.company, scope.run)
+        .await?
+        .ok_or_else(not_found)?;
+    if !visible_to(
+        engine,
+        scope.company,
+        scope.viewer,
+        detail.summary.association,
+    )
+    .await?
+    {
         return Err(not_found().into());
     }
     let visibility = engine
-        .run_views()
-        .run_visibility(crate::application::workflow::run_views::RunReadScope {
-            company,
-            run: RunId::new(run),
-            viewer: actor,
-        })
+        .request_persistence()
+        .protected_run_visibility(scope, Purpose::VisibilityAfter)
         .await?
         .ok_or_else(not_found)?;
     detail.project(visibility);
@@ -763,6 +886,18 @@ pub(super) async fn controllable_run(
             AppError::NotFound(_) => not_found(),
             other => other,
         })?;
+    engine
+        .request_persistence()
+        .protected_run_visibility(
+            RunReadScope {
+                company,
+                run: RunId::new(run),
+                viewer: actor,
+            },
+            Purpose::Control,
+        )
+        .await?
+        .ok_or_else(not_found)?;
     let summary = engine
         .reads()
         .run_summary(company, RunId::new(run))
@@ -796,15 +931,32 @@ pub async fn cancel(
     Path((company_id, run)): Path<(Uuid, Uuid)>,
     Json(body): Json<ControlBody>,
 ) -> WorkflowResult<Json<Value>> {
-    let revision = cancel_command(
+    let viewer = actor(&user)?;
+    let scope = RunReadScope {
+        company: company(company_id),
+        viewer,
+        run: RunId::new(run),
+    };
+    let protected = protect_read(
         &engine,
+        scope,
+        "json-run-cancel",
+        body.command_key.as_bytes(),
+        &[Purpose::Control],
+    )
+    .await?;
+    let revision = cancel_command(
+        &protected.engine,
         company_id,
-        actor(&user)?,
+        viewer,
         run,
         body.expected_revision,
         &body.command_key,
     )
-    .await?;
+    .await;
+    let closed = protected.finish().await;
+    let revision = revision?;
+    closed?;
     Ok(ok(json!({"run_id": run, "revision": revision})))
 }
 
@@ -842,15 +994,32 @@ pub async fn retry(
     Path((company_id, run)): Path<(Uuid, Uuid)>,
     Json(body): Json<ControlBody>,
 ) -> WorkflowResult<Json<Value>> {
-    let revision = retry_command(
+    let viewer = actor(&user)?;
+    let scope = RunReadScope {
+        company: company(company_id),
+        viewer,
+        run: RunId::new(run),
+    };
+    let protected = protect_read(
         &engine,
+        scope,
+        "json-run-retry",
+        body.command_key.as_bytes(),
+        &[Purpose::Control],
+    )
+    .await?;
+    let revision = retry_command(
+        &protected.engine,
         company_id,
-        actor(&user)?,
+        viewer,
         run,
         body.expected_revision,
         &body.command_key,
     )
-    .await?;
+    .await;
+    let closed = protected.finish().await;
+    let revision = revision?;
+    closed?;
     Ok(ok(json!({"run_id": run, "revision": revision})))
 }
 

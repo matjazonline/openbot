@@ -371,6 +371,18 @@ async fn source_on(
     scope: ActionScope,
     purpose: Purpose<'_>,
 ) -> AppResult<Source> {
+    let job = match purpose {
+        Purpose::Dispatch { request, .. } | Purpose::Message { request, .. } => {
+            Some(request.fence.scope.job)
+        }
+        _ => None,
+    };
+    if super::super::meta_financial::restricted_action_on(db, scope, job).await? {
+        return match purpose {
+            Purpose::Effect | Purpose::Dispatch { .. } => Ok(Source::NotApplicable),
+            _ => Err(crate::application::workflow::meta_financial::denied()),
+        };
+    }
     match purpose {
         Purpose::Effect => Ok(Source::NotApplicable),
         Purpose::Reply | Purpose::CardReply(_) => Ok(Source::Reply(

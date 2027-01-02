@@ -141,6 +141,9 @@ async fn rerun(tx: &mut Transaction<'_, Postgres>, command: &PreparedAdmission) 
             "A rerun must run the original's workflow".into(),
         ));
     }
+    if let Some(AdmissionClaim::MetaReviewRerun(assembly)) = command.admission_claim() {
+        super::meta_review_rerun::verify_on(tx, command, *assembly).await?;
+    }
     check_google_rerun(
         version_google_rerun_on(
             tx,
@@ -243,8 +246,8 @@ async fn schedule(
         "SELECT id FROM channel_schedules WHERE company_id = $1 AND id = $2 AND channel_id = $3 FOR SHARE",
     ).bind(command.company_id().as_uuid()).bind(schedule).bind(channel.as_uuid())
         .fetch_optional(&mut **tx).await?.ok_or_else(missing)?;
-    sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM schedule_runs WHERE company_id = $1 AND schedule_id = $2 AND id = $3 \
+    let scheduled_for = sqlx::query_scalar::<_, chrono::DateTime<chrono::Utc>>(
+        "SELECT scheduled_for FROM schedule_runs WHERE company_id = $1 AND schedule_id = $2 AND id = $3 \
          AND channel_id = $4 AND binding_id = $5 FOR SHARE",
     )
     .bind(command.company_id().as_uuid())
@@ -255,6 +258,24 @@ async fn schedule(
     .fetch_optional(&mut **tx)
     .await?
     .ok_or_else(missing)?;
+    use crate::application::workflow::triggers::ScheduleTriggerInput;
+    let schema = command
+        .binding()
+        .bundle()
+        .compiled()
+        .graph()
+        .definition()
+        .input_schema
+        .as_ref();
+    let exact = ScheduleTriggerInput { scheduled_for }.exact_value();
+    if ScheduleTriggerInput::requires_exact(schema)
+        && (!matches!(command.admission_claim(), Some(AdmissionClaim::Schedule(_)))
+            || command.input() != &exact)
+    {
+        return Err(AppError::BadRequest(
+            "Workflow schedule input does not match the stored occurrence".into(),
+        ));
+    }
     Ok(())
 }
 

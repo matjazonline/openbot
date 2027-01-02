@@ -159,6 +159,14 @@ impl InteractivePromptDeliveryStore for PostgresPersistence {
         record: NewInteractivePromptDelivery,
     ) -> AppResult<InteractivePromptDelivery> {
         if let Some(binding) = &record.decision_binding {
+            if sqlx::query_scalar("SELECT workflow_financial_decision($1,$2)")
+                .bind(record.company_id)
+                .bind(binding.decision_id)
+                .fetch_one(self.pool())
+                .await?
+            {
+                return Err(crate::application::workflow::meta_financial::denied());
+            }
             binding
                 .validate()
                 .map_err(|e| AppError::BadRequest(e.to_string()))?;
@@ -179,7 +187,7 @@ impl InteractivePromptDeliveryStore for PostgresPersistence {
         };
 
         let query = format!(
-            r#"INSERT INTO interactive_prompt_deliveries (
+            r#"INSERT INTO interactive_prompt_deliveries AS saved (
                    company_id, prompt_id, binding_id, transport, prompt_kind,
                    decision_id, expected_revision, expected_artifact,
                    external_thread_key, external_message_key, status
@@ -188,6 +196,7 @@ impl InteractivePromptDeliveryStore for PostgresPersistence {
                    SET external_thread_key = EXCLUDED.external_thread_key,
                        external_message_key = EXCLUDED.external_message_key,
                        updated_at = CURRENT_TIMESTAMP
+                   WHERE NOT workflow_financial_decision(saved.company_id,saved.decision_id)
                RETURNING {PROMPT_DELIVERY_COLUMNS}"#
         );
 
@@ -215,7 +224,9 @@ impl InteractivePromptDeliveryStore for PostgresPersistence {
     ) -> AppResult<Vec<InteractivePromptDelivery>> {
         let query = format!(
             "SELECT {PROMPT_DELIVERY_COLUMNS} FROM interactive_prompt_deliveries \
-             WHERE company_id = $1 AND prompt_id = $2 ORDER BY created_at ASC, binding_id ASC"
+             WHERE company_id = $1 AND prompt_id = $2
+               AND NOT workflow_financial_decision(company_id,decision_id)
+             ORDER BY created_at ASC, binding_id ASC"
         );
         let rows = sqlx::query_as::<_, PromptDeliveryDb>(&query)
             .bind(company_id)
@@ -297,9 +308,31 @@ impl InteractiveCallbackStore for PostgresPersistence {
         }
 
         // 2. Prompt lookup on `(company_id, prompt_id, binding_id)` with transport match.
+        let protected_prompt: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT FROM interactive_prompt_deliveries
+              WHERE (company_id,prompt_id,binding_id,transport)=($1,$2,$3,$4)
+                AND workflow_financial_decision(company_id,decision_id))",
+        )
+        .bind(callback.company_id)
+        .bind(callback.prompt_id.as_uuid())
+        .bind(callback.binding_id.as_uuid())
+        .bind(callback.actor_identity.transport().as_str())
+        .fetch_one(&mut *tx)
+        .await?;
+        if protected_prompt {
+            if !complete_fenced_event_if_present(&mut tx, fence).await? {
+                tx.rollback().await?;
+                return Ok(InteractiveCallbackExecution::LeaseLost);
+            }
+            tx.commit().await?;
+            return Ok(InteractiveCallbackExecution::Completed(
+                InteractiveCallbackOutcome::PromptNotFound,
+            ));
+        }
         let prompt_query = format!(
             "SELECT {PROMPT_DELIVERY_COLUMNS} FROM interactive_prompt_deliveries \
-             WHERE company_id = $1 AND prompt_id = $2 AND binding_id = $3 AND transport = $4"
+             WHERE company_id = $1 AND prompt_id = $2 AND binding_id = $3 AND transport = $4
+               AND NOT workflow_financial_decision(company_id,decision_id)"
         );
         let prompt_row = sqlx::query_as::<_, PromptDeliveryDb>(&prompt_query)
             .bind(callback.company_id)
@@ -750,6 +783,14 @@ async fn load_settled_summary(
     company_id: Uuid,
     decision_id: Uuid,
 ) -> AppResult<String> {
+    if sqlx::query_scalar("SELECT workflow_financial_decision($1,$2)")
+        .bind(company_id)
+        .bind(decision_id)
+        .fetch_one(&mut **tx)
+        .await?
+    {
+        return Err(crate::application::workflow::meta_financial::denied());
+    }
     let row: Option<SettledDecisionRow> = sqlx::query_as(
         r#"SELECT d.choice,
                   d.submitted_at,
@@ -799,7 +840,8 @@ async fn mark_updated_and_enqueue_refreshes_on(
               SET status = 'updated',
                   settled_summary = $3,
                   updated_at = CURRENT_TIMESTAMP
-            WHERE company_id = $1 AND prompt_id = $2 AND status = 'active'"#,
+            WHERE company_id = $1 AND prompt_id = $2 AND status = 'active'
+              AND NOT workflow_financial_decision(company_id,decision_id)"#,
     )
     .bind(company_id)
     .bind(prompt_id.as_uuid())
@@ -827,6 +869,7 @@ async fn mark_updated_and_enqueue_refreshes_on(
               AND inst.id = cb.installation_id
             WHERE ipd.company_id = $1
               AND ipd.prompt_id = $2
+              AND NOT workflow_financial_decision(ipd.company_id,ipd.decision_id)
               AND cb.status = 'active'
               AND (cb.installation_id IS NULL OR inst.status = 'active')
             ORDER BY ipd.binding_id ASC"#,
@@ -939,6 +982,7 @@ pub(crate) async fn refresh_closed_decision_cards(
              FROM interactive_prompt_deliveries AS prompt
             WHERE prompt.status = 'active'
               AND prompt.decision_id IS NOT NULL
+              AND NOT workflow_financial_decision(prompt.company_id,prompt.decision_id)
               AND NOT EXISTS (
                   SELECT 1 FROM workflow_decisions AS decision
                     JOIN workflow_waits AS wait
@@ -991,11 +1035,13 @@ async fn refresh_closed_prompt(
     let mut tx = persistence.pool().begin().await.map_err(AppError::from)?;
     let still_active: Option<Uuid> = sqlx::query_scalar(
         "SELECT prompt_id FROM interactive_prompt_deliveries \
-          WHERE company_id = $1 AND prompt_id = $2 AND status = 'active' \
+          WHERE company_id=$1 AND prompt_id=$2 AND decision_id=$3 AND status='active' \
+            AND NOT workflow_financial_decision(company_id,decision_id) \
           LIMIT 1 FOR UPDATE SKIP LOCKED",
     )
     .bind(company_id)
     .bind(prompt_id)
+    .bind(decision_id)
     .fetch_optional(&mut *tx)
     .await
     .map_err(AppError::from)?;

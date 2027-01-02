@@ -140,6 +140,7 @@ WITH params AS (
     WHERE $4 = 'my_work' AND viewer.company_id = $1 AND viewer.id = $3
       AND viewer.kind = 'person'
       AND decision.submitted_at IS NULL AND wait.state = 'waiting'
+      AND NOT workflow_meta_financial_budget(run.company_id,run.id)
       AND (run.channel_id = ANY($2)
            OR ($15 AND direct_thread_can_view(run.company_id,run.principal_id,run.thread_id,$3))
            OR (run.channel_id IS NULL AND run.principal_id IS NULL AND $14))
@@ -171,6 +172,7 @@ WITH params AS (
       ON version.company_id = run.company_id AND version.id = run.version_id
     WHERE $4 = 'team_work' AND decision.company_id = $1
       AND decision.submitted_at IS NULL AND wait.state = 'waiting'
+      AND NOT workflow_meta_financial_budget(run.company_id,run.id)
       AND (run.channel_id = ANY($2)
            OR ($15 AND direct_thread_can_view(run.company_id,run.principal_id,run.thread_id,$3))
            OR (run.channel_id IS NULL AND run.principal_id IS NULL AND $14))
@@ -202,6 +204,7 @@ WITH params AS (
     LEFT JOIN workflow_admission_refusals AS refusal
       ON refusal.company_id=escalation.company_id AND refusal.id=escalation.admission_refusal_id
     WHERE progress.company_id=$1 AND progress.state IN ('waiting','manual','owner_waiting')
+      AND NOT workflow_meta_financial_budget(escalation.company_id,escalation.run_id)
       AND assignment.settled_at IS NULL AND $4 IN ('my_work','team_work')
       AND (COALESCE(run.channel_id,refusal.channel_id)=ANY($2)
            OR ($15 AND direct_thread_can_view(progress.company_id,COALESCE(run.principal_id,refusal.principal_id),COALESCE(run.thread_id,refusal.thread_id),$3))
@@ -226,6 +229,7 @@ WITH params AS (
       ON version.company_id = run.company_id AND version.id = run.version_id
     WHERE $4 <> 'my_work' AND run.company_id = $1
       AND run.state = 'waiting' AND run.waiting_reason = 'reconciliation'
+      AND NOT workflow_meta_financial_budget(run.company_id,run.id)
       AND (run.channel_id = ANY($2)
            OR ($15 AND direct_thread_can_view(run.company_id,run.principal_id,run.thread_id,$3))
            OR (run.channel_id IS NULL AND run.principal_id IS NULL AND $14))
@@ -271,6 +275,7 @@ WITH params AS (
         ORDER BY attempt.attempt_number DESC, task.id DESC LIMIT 1
     ) AS refusal ON true
     WHERE run.company_id = $1 AND run.state = 'failed'
+      AND NOT workflow_meta_financial_budget(run.company_id,run.id)
       AND run.created_at >= params.as_of - interval '7 days'
       AND NOT EXISTS (SELECT 1 FROM workflow_runs AS rerun
                       WHERE rerun.company_id = run.company_id AND rerun.rerun_of_run_id = run.id)
@@ -651,6 +656,7 @@ impl AttentionPersistence for PostgresPersistence {
                  JOIN workflow_runs AS run
                    ON run.company_id = decision.company_id AND run.id = decision.run_id
                  WHERE decision.company_id = $1 AND decision.submitted_at IS NULL
+                   AND NOT workflow_meta_financial_budget(run.company_id,run.id)
                    AND wait.state = 'waiting'
                     AND (run.channel_id = ANY($2)
                            OR direct_thread_can_view(run.company_id,run.principal_id,run.thread_id,$3)
@@ -666,6 +672,7 @@ impl AttentionPersistence for PostgresPersistence {
                   LEFT JOIN workflow_admission_refusals AS refusal
                     ON refusal.company_id=escalation.company_id AND refusal.id=escalation.admission_refusal_id
                   WHERE progress.company_id=$1 AND progress.state IN ('waiting','manual','owner_waiting')
+      AND NOT workflow_meta_financial_budget(escalation.company_id,escalation.run_id)
                     AND assignment.settled_at IS NULL
                     AND (COALESCE(run.channel_id,refusal.channel_id)=ANY($2)
                          OR direct_thread_can_view(progress.company_id,COALESCE(run.principal_id,refusal.principal_id),COALESCE(run.thread_id,refusal.thread_id),$3)
@@ -679,12 +686,14 @@ impl AttentionPersistence for PostgresPersistence {
                  (SELECT COUNT(*) FROM workflow_runs AS run
                     WHERE run.company_id = $1 AND run.state = 'waiting'
                       AND run.waiting_reason = 'reconciliation'
+      AND NOT workflow_meta_financial_budget(run.company_id,run.id)
                       AND (run.channel_id = ANY($2)
                            OR direct_thread_can_view(run.company_id,run.principal_id,run.thread_id,$3)
                            OR (run.channel_id IS NULL AND run.principal_id IS NULL)))
                     AS runs_awaiting_reconciliation,
                  (SELECT COUNT(*) FROM workflow_runs AS run
                     WHERE run.company_id = $1 AND run.state = 'failed'
+      AND NOT workflow_meta_financial_budget(run.company_id,run.id)
                       AND run.created_at >= clock.as_of - interval '7 days'
                       AND NOT EXISTS (SELECT 1 FROM workflow_runs AS rerun
                                       WHERE rerun.company_id = run.company_id

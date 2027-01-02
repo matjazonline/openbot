@@ -20,12 +20,53 @@ pub(super) async fn history(
         run: RunId::new(run),
         viewer: ui.actor()?,
     };
+    let fingerprint = query.query.fingerprint(execution)?;
+    let request = query.query.request()?;
+    use crate::adapters::persistence::workflow::meta_financial_http::{HISTORY, STEP, VISIBILITY};
+    const FIRST_PAGE: [crate::adapters::persistence::workflow::meta_financial_http::Purpose; 6] = [
+        HISTORY[0],
+        HISTORY[1],
+        STEP[0],
+        STEP[1],
+        VISIBILITY[0],
+        VISIBILITY[1],
+    ];
+    let purposes: &[_] = if matches!(&request, HistoryRequest::Page(page) if page.after.is_none()) {
+        &FIRST_PAGE
+    } else {
+        &HISTORY
+    };
+    let scoped = super::super::super::protect_read(
+        &ui.engine,
+        scope,
+        "html-agent-history",
+        &fingerprint,
+        purposes,
+    )
+    .await?;
+    let mut ui = ui;
+    ui.engine = scoped.engine.clone();
+    let result = history_in_scope(ui, scope, company, run, execution, request).await;
+    let closed = scoped.finish().await;
+    let result = result?;
+    closed?;
+    Ok(result)
+}
+
+async fn history_in_scope(
+    ui: Ui,
+    scope: RunReadScope,
+    company: Uuid,
+    run: Uuid,
+    execution: Uuid,
+    request: HistoryRequest,
+) -> AppResult<Html<String>> {
     let anchor = pages::HistoryAnchor {
         company,
         run,
         execution,
     };
-    let body = match query.query.request()? {
+    let body = match request {
         HistoryRequest::Page(request) => {
             let supplied_cursor = request.after.clone();
             match ui

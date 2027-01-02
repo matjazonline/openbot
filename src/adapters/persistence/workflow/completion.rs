@@ -73,10 +73,26 @@ async fn execution_on(
 
 #[async_trait]
 impl WorkflowCompletion for PostgresPersistence {
+    async fn advance_protected_result(
+        &self,
+        scope: ActivationRequest,
+        worker: WorkflowWorkerId,
+        policy: LeasePolicy,
+    ) -> AppResult<ProtectedResultProgress> {
+        Box::pin(super::meta_financial_advance::advance(
+            self, scope, worker, policy,
+        ))
+        .await
+    }
+
     async fn complete_io(
         &self,
         result: FencedWorkflowResult,
     ) -> AppResult<Option<CommittedWorkflowStep>> {
+        let authority = Box::pin(
+            super::meta_financial::ActivationAuthority::prepare_completion(self, result.fence),
+        )
+        .await?;
         let bound = WriteBound::start("completion", result.policy);
         let (fence, output, policy) = (result.fence, result.output.clone(), result.policy);
         let attempt = bound
@@ -89,6 +105,7 @@ impl WorkflowCompletion for PostgresPersistence {
                     self.app_domain(),
                     result,
                     self.channel_reply_notices(),
+                    &authority,
                 ))
                 .await;
                 bound.end(tx, saved.map(End::Commit)).await
@@ -118,6 +135,7 @@ impl WorkflowCompletion for PostgresPersistence {
                                         self.app_domain(),
                                         retry,
                                         self.channel_reply_notices(),
+                                        &authority,
                                     ))
                                     .await?,
                                 ),
@@ -139,11 +157,13 @@ pub(super) async fn complete_on(
     app_domain: Option<&str>,
     result: FencedWorkflowResult,
     notices: Option<&crate::application::workflow::decisions::DecisionNotices>,
+    authority: &super::meta_financial::ActivationAuthority,
 ) -> AppResult<Option<CommittedWorkflowStep>> {
     // The caller's transaction already carries the server lock/statement bound.
     let scope = result.fence.scope;
     // Box purpose preparation/restore rather than adding it to the worker's debug frame.
     let accounts = Box::pin(accounts::prelock_on(db, &result)).await?;
+    let review = Box::pin(super::meta_review_authority::decision_on(db, scope)).await?;
     let run = Box::pin(run_on(db, scope, CompletionRead::Lock)).await?;
     let Some(run) = run else {
         return Ok(None);
@@ -157,6 +177,9 @@ pub(super) async fn complete_on(
     }
     super::persistence_bound::locks_held();
     if row.completed_at.is_some() {
+        if !Box::pin(authority.permits_on(db, scope)).await? {
+            return Ok(None);
+        }
         return replay(db, result, row).await;
     }
     if lease::live_window(db, result.fence, tokio::time::Instant::now())
@@ -167,6 +190,9 @@ pub(super) async fn complete_on(
     }
     // Box the retirement boundary to keep the debug future stack bounded.
     if !Box::pin(progression_allowed(db, result.fence)).await? {
+        return Ok(None);
+    }
+    if !Box::pin(authority.permits_on(db, scope)).await? {
         return Ok(None);
     }
     let binding = admission_binding::read_saved_binding(
@@ -213,6 +239,15 @@ pub(super) async fn complete_on(
     let batch_commit::CompletionProgress::Advanced(successor) = successor else {
         return Ok(None);
     };
+    if let Some(review) = review {
+        Box::pin(super::meta_review_authority::record_decision_on(
+            db,
+            scope,
+            &review,
+            &completion.output,
+        ))
+        .await?;
+    }
     Ok(Some(committed(completion, successor)))
 }
 

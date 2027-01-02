@@ -2,7 +2,7 @@
 use super::super::approval_accounts::PrincipalAccount;
 use super::*;
 use crate::application::workflow::actions::{
-    ActionDispatchRequest, ActionRequest, ActionTarget, ApprovalSubject, FrozenAction,
+    ActionDispatchRequest, ActionRequest, ActionScope, ActionTarget, ApprovalSubject, FrozenAction,
 };
 use crate::application::workflow::lease::WorkflowFence;
 
@@ -12,6 +12,19 @@ pub(in crate::adapters::persistence::workflow) async fn approved(
     subject: &ApprovalSubject,
     operation_digest: &str,
 ) -> AppResult<Option<Uuid>> {
+    if super::meta_financial::restricted_action_on(
+        db,
+        ActionScope {
+            company: scope.company,
+            run: scope.run,
+            execution: scope.execution,
+        },
+        Some(scope.job),
+    )
+    .await?
+    {
+        return Ok(None);
+    }
     Ok(sqlx::query_scalar("SELECT decision.id FROM workflow_decisions AS decision JOIN workflow_waits AS wait ON wait.company_id=decision.company_id AND wait.id=decision.wait_id WHERE decision.company_id=$1 AND decision.run_id=$2 AND decision.execution_id=$3 AND decision.subject_kind='action_approval' AND decision.action_invocation_id=$4 AND decision.argument_digest=$5 AND decision.operation_digest=$6 AND decision.choice='approve' AND wait.state='completed'")
         .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(scope.execution.as_uuid()).bind(subject.invocation.as_uuid()).bind(subject.argument_digest.as_str()).bind(operation_digest).fetch_optional(db).await?)
 }
@@ -69,6 +82,9 @@ pub(in crate::adapters::persistence::workflow) async fn approved_request(
     db: &mut PgConnection,
     request: &ActionRequest,
 ) -> AppResult<bool> {
+    if super::meta_financial::restricted_action_on(db, request.scope, None).await? {
+        return Ok(false);
+    }
     let frozen = FrozenAction::restore(serde_json::to_value(request).map_err(|_| invalid())?)?;
     Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM workflow_decisions AS decision JOIN workflow_waits AS wait ON wait.company_id=decision.company_id AND wait.id=decision.wait_id JOIN workflow_action_intents AS intent ON intent.company_id=decision.company_id AND intent.id=decision.action_invocation_id WHERE decision.company_id=$1 AND decision.run_id=$2 AND decision.execution_id=$3 AND decision.subject_kind='action_approval' AND decision.argument_digest=$4 AND decision.operation_digest=$5 AND decision.choice='approve' AND wait.state='completed' AND intent.operation=$6)")
         .bind(request.scope.company.as_uuid()).bind(request.scope.run.as_uuid()).bind(request.scope.execution.as_uuid()).bind(frozen.argument_digest().as_str()).bind(frozen.operation_digest().as_str()).bind(frozen.saved_operation()).fetch_one(db).await?)
@@ -87,6 +103,15 @@ pub(in crate::adapters::persistence::workflow) async fn consumed(
     db: &mut PgConnection,
     request: &ActionDispatchRequest,
 ) -> AppResult<bool> {
+    if super::meta_financial::restricted_action_on(
+        db,
+        request.scope(),
+        Some(request.fence.scope.job),
+    )
+    .await?
+    {
+        return Ok(false);
+    }
     Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM workflow_action_dispatches WHERE company_id=$1 AND run_id=$2 AND execution_id=$3 AND invocation_id=$4 AND current_policy->'approval_required'='true'::jsonb AND attempt_number<$5)")
         .bind(request.scope().company.as_uuid()).bind(request.scope().run.as_uuid())
         .bind(request.scope().execution.as_uuid()).bind(request.subject.invocation.as_uuid())
@@ -97,6 +122,15 @@ pub(in crate::adapters::persistence::workflow) async fn already_recorded_on(
     db: &mut PgConnection,
     request: &ActionDispatchRequest,
 ) -> AppResult<bool> {
+    if super::meta_financial::restricted_action_on(
+        db,
+        request.scope(),
+        Some(request.fence.scope.job),
+    )
+    .await?
+    {
+        return Ok(false);
+    }
     let scope = request.fence.scope;
     Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM workflow_decisions WHERE company_id=$1 AND execution_id=$2 AND action_invocation_id=$3) OR EXISTS(SELECT 1 FROM workflow_action_dispatches WHERE company_id=$1 AND execution_id=$2 AND invocation_id=$3)")
         .bind(scope.company.as_uuid()).bind(scope.execution.as_uuid()).bind(request.subject.invocation.as_uuid()).fetch_one(db).await?)
@@ -108,6 +142,15 @@ pub(in crate::adapters::persistence::workflow) async fn park(
     action: &FrozenAction,
     notices: Option<&DecisionNotices>,
 ) -> AppResult<Option<WaitId>> {
+    if super::meta_financial::restricted_action_on(
+        tx,
+        request.scope(),
+        Some(request.fence.scope.job),
+    )
+    .await?
+    {
+        return Ok(None);
+    }
     let Some(notices) = notices else {
         return Ok(None);
     };
@@ -217,6 +260,9 @@ pub(in crate::adapters::persistence::workflow) async fn approver_on(
     subject: &ApprovalSubject,
     operation_digest: &str,
 ) -> AppResult<Option<PrincipalAccount>> {
+    if super::meta_financial::restricted_action_on(db, scope, None).await? {
+        return Ok(None);
+    }
     Ok(sqlx::query_as("SELECT principal.id AS principal_id,principal.user_id FROM workflow_decisions AS decision JOIN workflow_waits AS wait ON wait.company_id=decision.company_id AND wait.id=decision.wait_id JOIN principals AS principal ON principal.company_id=decision.company_id AND principal.id=decision.submitted_by AND principal.kind='person' JOIN LATERAL membership_of(principal.user_id, principal.company_id) AS member ON true WHERE decision.company_id=$1 AND decision.run_id=$2 AND decision.execution_id=$3 AND decision.subject_kind='action_approval' AND decision.action_invocation_id=$4 AND decision.argument_digest=$5 AND decision.operation_digest=$6 AND decision.choice='approve' AND wait.state='completed'")
         .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(scope.execution.as_uuid()).bind(subject.invocation.as_uuid()).bind(subject.argument_digest.as_str()).bind(operation_digest).fetch_optional(db).await?)
 }
@@ -228,6 +274,9 @@ pub(in crate::adapters::persistence::workflow) async fn rejected_on(
     subject: &ApprovalSubject,
     operation_digest: &str,
 ) -> AppResult<Option<String>> {
+    if super::meta_financial::restricted_action_on(db, scope, None).await? {
+        return Ok(None);
+    }
     Ok(sqlx::query_scalar("SELECT decision.feedback FROM workflow_decisions AS decision JOIN workflow_waits AS wait ON wait.company_id=decision.company_id AND wait.id=decision.wait_id WHERE decision.company_id=$1 AND decision.run_id=$2 AND decision.execution_id=$3 AND decision.subject_kind='action_approval' AND decision.action_invocation_id=$4 AND decision.argument_digest=$5 AND decision.operation_digest=$6 AND decision.choice='reject' AND wait.state='completed'")
         .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(scope.execution.as_uuid()).bind(subject.invocation.as_uuid()).bind(subject.argument_digest.as_str()).bind(operation_digest).fetch_optional(db).await?)
 }
@@ -308,6 +357,15 @@ pub(in crate::adapters::persistence::workflow) async fn parked(
     db: &mut PgConnection,
     request: &ActionDispatchRequest,
 ) -> AppResult<Option<WaitId>> {
+    if super::meta_financial::restricted_action_on(
+        db,
+        request.scope(),
+        Some(request.fence.scope.job),
+    )
+    .await?
+    {
+        return Ok(None);
+    }
     let fence = request.fence;
     let wait: Option<Uuid> = sqlx::query_scalar("SELECT decision.wait_id FROM workflow_decisions AS decision JOIN task_attempts AS attempt ON attempt.task_id=decision.job_id AND attempt.attempt_number=decision.parked_attempt_number WHERE decision.job_id=$4 AND decision.parked_attempt_number=$5 AND decision.company_id=$1 AND decision.run_id=$2 AND decision.execution_id=$3 AND decision.subject_kind='action_approval' AND decision.action_invocation_id=$8 AND decision.argument_digest=$9 AND attempt.worker_id=$6 AND attempt.execution_generation=$7 AND attempt.status='completed' AND attempt.stop_reason='approval_parked'")
         .bind(fence.scope.company.as_uuid()).bind(fence.scope.run.as_uuid()).bind(fence.scope.execution.as_uuid()).bind(fence.scope.job.0).bind(fence.attempt.0).bind(fence.worker.0).bind(fence.generation.0).bind(request.subject.invocation.as_uuid()).bind(request.subject.argument_digest.as_str()).fetch_optional(db).await?;

@@ -171,6 +171,7 @@ impl ReplyText {
             params: &empty,
             step_outputs: &outputs,
             run: RunMetadata {
+                binding: None,
                 run_id: RunId::new(uuid::Uuid::nil()),
                 parent_run_id: None,
                 deadline: None,

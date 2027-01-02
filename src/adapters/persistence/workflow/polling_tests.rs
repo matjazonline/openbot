@@ -475,3 +475,183 @@ mod guard_tests;
 
 #[path = "chain_tests.rs"]
 mod chain_tests;
+
+#[derive(Clone, Copy)]
+enum WitnessRace {
+    DueMatures,
+    PositionMoves,
+}
+
+struct DispatchWitnessControl {
+    port: PostgresPersistence,
+    first: ActivationRequest,
+    race: WitnessRace,
+    expected:
+        std::sync::Mutex<Option<(ActivationRequest, Position, chrono::DateTime<chrono::Utc>)>>,
+    verdict: Arc<Verdict>,
+    started: tokio::time::Instant,
+}
+
+use crate::adapters::persistence::workflow::tests::meta_w4_peer_tests::contenders::scheduler::Position;
+use crate::application::workflow::worker::fixture_observation::{
+    self, DispatchOrigin, Selection, Step, Verdict,
+};
+
+#[async_trait(?Send)]
+impl fixture_observation::Observer for DispatchWitnessControl {
+    fn poll(&self, _: WorkflowWorkerId, _: u64, result: &AppResult<FairPollPage>) {
+        assert!(result.is_ok());
+    }
+
+    fn withdrawal(&self, _: Selection, _: DemandTicket, _: &AppResult<()>) {
+        panic!("the exact due control creates no unsupported demand");
+    }
+
+    fn spent(&self, _: Selection) {
+        panic!("the exact successor is admitted by the original page budget");
+    }
+
+    async fn dispatch(
+        &self,
+        selection: Selection,
+        step: Step<'_>,
+        _: &CancellationToken,
+    ) -> Option<AppResult<Processed>> {
+        let scope = selection.candidate.scope;
+        if scope == self.first {
+            Position::read(&self.port, selection).await.unwrap();
+            let result = step.await;
+            let successor = result.as_ref().unwrap().successor.unwrap();
+            let due = match self.race {
+                WitnessRace::DueMatures => {
+                    let due = publish_due(&self.port, successor).await;
+                    let competing = self.port.poll_fair(worker(), 16).await.unwrap();
+                    assert!(
+                        !competing
+                            .candidates
+                            .iter()
+                            .any(|entry| entry.scope == successor),
+                        "the actual ordinary page excludes future run_at"
+                    );
+                    due
+                }
+                WitnessRace::PositionMoves => chrono::Utc::now(),
+            };
+            let position = Position::snapshot(&self.port, successor).await.unwrap();
+            *self.expected.lock().unwrap() = Some((successor, position, due));
+            return Some(result);
+        }
+        let expected = self.expected.lock().unwrap().take();
+        let Some((expected, saved, due)) = expected else {
+            assert!(matches!(selection.origin, DispatchOrigin::Page { .. }));
+            Position::read(&self.port, selection).await.unwrap();
+            return Some(step.await);
+        };
+        assert_eq!(scope, expected);
+        let missing = ActivationRequest {
+            execution: ExecutionId::new(Uuid::new_v4()),
+            ..scope
+        };
+        assert!(
+            Position::snapshot(&self.port, missing)
+                .await
+                .unwrap_err()
+                .contains("missing")
+        );
+        assert!(
+            matches!(selection.origin, DispatchOrigin::Successor { predecessor } if predecessor.scope == self.first)
+        );
+        let reason = match self.race {
+            WitnessRace::DueMatures => {
+                assert!(selection.selected_utc < due);
+                tokio::time::sleep(
+                    (due - chrono::Utc::now()).to_std().unwrap_or_default()
+                        + Duration::from_millis(10),
+                )
+                .await;
+                Position::snapshot(&self.port, scope)
+                    .await
+                    .unwrap()
+                    .require_same_position(&saved)
+                    .unwrap();
+                let error = Position::read(&self.port, selection).await.unwrap_err();
+                assert!(error.contains("not due"), "{error}");
+                error
+            }
+            WitnessRace::PositionMoves => {
+                // The observer owns both sides of this controlled race. The position
+                // was committed before the choice and the competing update is committed
+                // before the next read, while the actual step remains unpolled.
+                let before = Position::read(&self.port, selection).await.unwrap();
+                before.require_same_position(&saved).unwrap();
+                publish_due(&self.port, scope).await;
+                let after = Position::snapshot(&self.port, scope).await.unwrap();
+                let error = after.require_same_position(&before).unwrap_err();
+                assert!(error.contains("position changed"), "{error}");
+                error
+            }
+        };
+        self.verdict.fail(
+            self.started,
+            format!("selected successor {selection:?}"),
+            reason,
+        );
+        None
+    }
+}
+
+async fn publish_due(
+    p: &PostgresPersistence,
+    scope: ActivationRequest,
+) -> chrono::DateTime<chrono::Utc> {
+    sqlx::query_scalar(
+        "UPDATE background_tasks SET run_at=clock_timestamp()+interval '1 second'
+          WHERE (company_id,workflow_execution_id,id)=($1,$2,$3) AND status='pending'
+          RETURNING run_at",
+    )
+    .bind(scope.company.as_uuid())
+    .bind(scope.execution.as_uuid())
+    .bind(scope.job.0)
+    .fetch_one(p.pool())
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn workflow_a3_dispatch_witness_retains_premature_and_moved_successors_through_later_execution()
+ {
+    for race in [WitnessRace::DueMatures, WitnessRace::PositionMoves] {
+        let mut source = lease_source();
+        source["steps"]["finish"] = source["steps"]["start"].clone();
+        source["steps"]["start"]["routes"]["success"] = json!("finish");
+        let (f, first) = fixture_source(source).await;
+        let p = f.persistence();
+        let handler = scripted();
+        let runner = polling(p, &handler);
+        let wake = Notify::new();
+        let cancel = CancellationToken::new();
+        let verdict = Arc::new(Verdict::default());
+        let proof = Arc::new(DispatchWitnessControl {
+            port: p.clone(),
+            first,
+            race,
+            expected: Default::default(),
+            verdict: verdict.clone(),
+            started: tokio::time::Instant::now(),
+        });
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            runner.run_observed(&wake, &cancel, proof.clone()),
+        )
+        .await
+        .expect("the failed witness must return without running the unproved successor");
+        assert_eq!(handler.calls.load(Ordering::SeqCst), 1);
+        let original = verdict.first().expect("actual selection failure");
+        tokio::join!(runner.run_observed(&wake, &cancel, proof), async {
+            until_state(p, first, "succeeded").await;
+            cancel.cancel();
+        });
+        assert_eq!(handler.calls.load(Ordering::SeqCst), 2);
+        assert_eq!(verdict.first().as_deref(), Some(original.as_str()));
+    }
+}

@@ -13,6 +13,7 @@ mod inheritance;
 pub use inheritance::InheritedScriptedListener;
 
 const WAIT: Duration = Duration::from_secs(10);
+const SCENARIO_LIFETIME: Duration = Duration::from_secs(60);
 const MAX_EXCHANGES: usize = 64;
 
 /// No Debug: headers can contain synthetic authentication values.
@@ -166,6 +167,14 @@ impl Drop for ScriptedLlm {
 }
 
 pub async fn scripted_scenario(exchanges: Vec<ScriptedExchange>) -> ScriptedLlm {
+    scenario_observing_delivery(exchanges, None).await
+}
+
+/// The optional window starts only after all expected model responses have been sent.
+pub(super) async fn scenario_observing_delivery(
+    exchanges: Vec<ScriptedExchange>,
+    delivery_observation: Option<Duration>,
+) -> ScriptedLlm {
     assert!(exchanges.len() <= MAX_EXCHANGES);
     for exchange in &exchanges {
         if let ResponseSource::Fixed(response) = &exchange.response {
@@ -186,6 +195,7 @@ pub async fn scripted_scenario(exchanges: Vec<ScriptedExchange>) -> ScriptedLlm 
         sender,
         stopped,
         inheritance.clone(),
+        delivery_observation,
     ));
     ScriptedLlm {
         base_url,
@@ -202,12 +212,13 @@ async fn serve(
     sender: mpsc::Sender<Value>,
     mut stopped: oneshot::Receiver<()>,
     inheritance: InheritedScriptedListener,
+    delivery_observation: Option<Duration>,
 ) -> Result<usize, String> {
     let expected = exchanges.len();
     let mut exchanges = exchanges.into_iter();
     let mut count = 0;
     let mut inheritance = Some(inheritance);
-    let lifetime = tokio::time::sleep(Duration::from_secs(60));
+    let lifetime = tokio::time::sleep(SCENARIO_LIFETIME);
     tokio::pin!(lifetime);
     loop {
         let accepted = tokio::select! {
@@ -221,6 +232,13 @@ async fn serve(
             result = tokio::time::timeout(WAIT, serve_one(accepted.0, &mut exchanges, &sender, &mut inheritance)) => {
                 if matches!(result.map_err(|_| "scenario exchange timed out")??, Served::Model) {
                     count += 1;
+                    if count == expected && let Some(window) = delivery_observation {
+                        let sent_at = tokio::time::Instant::now();
+                        if sent_at > lifetime.deadline() {
+                            return Err("scenario lifetime exceeded".into());
+                        }
+                        lifetime.as_mut().reset(sent_at + window);
+                    }
                 }
             }
             _ = &mut stopped => return Err("scenario stopped during an exchange".into()),
@@ -400,6 +418,85 @@ mod tests {
             mismatch.finish().await.unwrap_err(),
             "request mismatch: expected tool result"
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn delivery_observation_does_not_extend_unanswered_script() {
+        let mut server = scenario_observing_delivery(
+            vec![ScriptedExchange::new(
+                |_| Ok(()),
+                ScriptedResponse::json(Value::Null),
+            )],
+            Some(Duration::from_secs(120)),
+        )
+        .await;
+        let worker = server.worker.as_mut().unwrap();
+        let expired = tokio::time::timeout(SCENARIO_LIFETIME + Duration::from_secs(1), worker)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(expired, Err("scenario lifetime exceeded".into()));
+    }
+
+    async fn consume_the_fixture_reply(server: &ScriptedLlm) {
+        let address = url::Url::parse(&server.base_url)
+            .unwrap()
+            .socket_addrs(|| None)
+            .unwrap()[0];
+        let mut socket = TcpStream::connect(address).await.unwrap();
+        socket.write_all(
+            b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnull",
+        ).await.unwrap();
+        let mut reply = Vec::new();
+        socket.read_to_end(&mut reply).await.unwrap();
+        assert!(reply.ends_with(b"\r\n\r\nnull"));
+    }
+
+    #[tokio::test]
+    async fn delivery_observation_still_catches_an_unexpected_model_request() {
+        let server = scenario_observing_delivery(
+            vec![ScriptedExchange::new(
+                |_| Ok(()),
+                ScriptedResponse::json(Value::Null),
+            )],
+            Some(Duration::from_secs(120)),
+        )
+        .await;
+        consume_the_fixture_reply(&server).await;
+        tokio::time::pause();
+        tokio::time::advance(SCENARIO_LIFETIME + Duration::from_secs(1)).await;
+        tokio::time::resume();
+        let _ = reqwest::Client::new()
+            .post(&server.base_url)
+            .json(&Value::Null)
+            .send()
+            .await;
+        assert_eq!(
+            server.finish().await.unwrap_err(),
+            "unexpected extra request"
+        );
+    }
+
+    #[tokio::test]
+    async fn delivery_observation_expires_at_its_separate_ceiling() {
+        let window = Duration::from_secs(120);
+        let mut server = scenario_observing_delivery(
+            vec![ScriptedExchange::new(
+                |_| Ok(()),
+                ScriptedResponse::json(Value::Null),
+            )],
+            Some(window),
+        )
+        .await;
+        consume_the_fixture_reply(&server).await;
+        tokio::time::pause();
+        tokio::time::advance(window + Duration::from_secs(1)).await;
+        let worker = server.worker.as_mut().unwrap();
+        let expired = tokio::time::timeout(Duration::from_secs(1), worker)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(expired, Err("scenario lifetime exceeded".into()));
     }
 
     #[tokio::test]

@@ -45,6 +45,7 @@ pub(crate) enum RemoteReservationResult {
     ApprovalRequired,
     ApprovalParked(crate::domain::workflow::WaitId),
     PossibleDispatchExists,
+    PublicationUnavailable,
 }
 pub enum LocalDispatchResult {
     Committed(ActionReceipt),
@@ -114,6 +115,7 @@ pub enum RemoteDispatchObservation {
     ApprovalRequired,
     ApprovalParked(crate::domain::workflow::WaitId),
     PossibleDispatchExists,
+    PublicationUnavailable,
     Committed(ActionReceipt),
     Interrupted,
 }
@@ -170,8 +172,24 @@ pub(crate) async fn supervise_remote(
         RemoteReservationResult::PossibleDispatchExists => {
             return Ok(RemoteDispatchObservation::PossibleDispatchExists);
         }
+        RemoteReservationResult::PublicationUnavailable => {
+            return Ok(RemoteDispatchObservation::PublicationUnavailable);
+        }
     };
-    let entry = writer.enter_remote(*reservation).await?;
+    supervise_reserved_remote(writer, *reservation, provider, cancel).await
+}
+
+pub(crate) async fn supervise_reserved_remote(
+    writer: &impl RemoteDispatch,
+    reservation: RemoteReservation,
+    provider: &dyn RemoteAction,
+    cancel: &CancellationToken,
+) -> AppResult<RemoteDispatchObservation> {
+    if cancel.is_cancelled() {
+        return Ok(RemoteDispatchObservation::Interrupted);
+    }
+    let request = reservation.request.clone();
+    let entry = writer.enter_remote(reservation).await?;
     let deadline = entry.deadline;
     if cancel.is_cancelled() || Instant::now() >= deadline {
         return Ok(RemoteDispatchObservation::Interrupted);
@@ -188,7 +206,7 @@ pub(crate) async fn supervise_remote(
                 let valid = tokio::select! { biased;
                     _ = cancel.cancelled() => break Ok(None),
                     _ = sleep_until(deadline) => break Ok(None),
-                    result = timeout(request.lease.supervision_guard(), writer.owns_remote(request)) => result,
+                    result = timeout(request.lease.supervision_guard(), writer.owns_remote(&request)) => result,
                 };
                 match valid {
                     Ok(Ok(true)) => heartbeat = Instant::now() + request.lease.heartbeat(),

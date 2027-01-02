@@ -140,6 +140,9 @@ async fn approved_settlement(
     scope: ActivationRequest,
     decision: Uuid,
 ) -> AppResult<()> {
+    if token_budget::protected_budget_on(&mut *db, scope).await? {
+        return Err(crate::application::workflow::meta_financial::denied());
+    }
     let approved: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM workflow_decisions AS decision
         JOIN workflow_waits AS wait ON wait.company_id=decision.company_id AND wait.id=decision.wait_id
         WHERE decision.company_id=$1 AND decision.run_id=$2 AND decision.execution_id=$3 AND decision.id=$4

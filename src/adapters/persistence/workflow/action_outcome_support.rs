@@ -94,6 +94,9 @@ impl CompletedOutcome for crate::application::workflow::lease::WorkflowHandlerOu
         use crate::application::workflow::lease::WorkflowHandlerOutcome;
         match self {
             WorkflowHandlerOutcome::Completed(result) => result,
+            WorkflowHandlerOutcome::AuthorityDeferred(delay) => {
+                panic!("unexpected protected authority delay: {delay:?}")
+            }
             WorkflowHandlerOutcome::Suspended(wait) => {
                 panic!("unexpected suspension: {:?}", wait.wait)
             }

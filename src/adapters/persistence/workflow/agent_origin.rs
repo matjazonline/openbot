@@ -141,6 +141,7 @@ pub(super) async fn request_on(
             calendar: None,
             sheets: None,
             gmail: None,
+            meta_review: None,
             integration: None,
             origin: ToolCallOrigin::Agent(origin),
             actor: facts.actor.user_id(),

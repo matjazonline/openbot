@@ -30,9 +30,15 @@ impl WorkflowLeases for PostgresPersistence {
         worker: WorkflowWorkerId,
         policy: LeasePolicy,
     ) -> AppResult<Option<ClaimedWorkflow>> {
-        let bound = WriteBound::start("lease.claim", policy);
-        // Minted before the timer, so a resolution recognises exactly this call's claim.
+        // The authority turn uses the same generation that the claim would install.
         let generation = WorkflowGeneration(Uuid::new_v4());
+        let authority = Box::pin(super::meta_financial::ActivationAuthority::prepare_claim(
+            self,
+            scope,
+            generation.0,
+        ))
+        .await?;
+        let bound = WriteBound::start("lease.claim", policy);
         let claim = ClaimIdentity {
             scope,
             worker,
@@ -42,7 +48,15 @@ impl WorkflowLeases for PostgresPersistence {
             .attempt(Box::pin(async {
                 let mut conn = bound.acquire(&self.pool).await?;
                 let mut tx = bound.begin(&mut conn).await?;
-                let claimed = super::lease_claim::claim_on(&mut tx, claim, &bound, policy).await;
+                let claimed = super::lease_claim::claim_on(
+                    &mut tx,
+                    claim,
+                    &bound,
+                    policy,
+                    &authority,
+                    super::lease_claim::ClaimSource::Handler,
+                )
+                .await;
                 bound.end(tx, claimed.map(End::Commit)).await
             }))
             .await;
@@ -50,13 +64,19 @@ impl WorkflowLeases for PostgresPersistence {
             Attempt::Done(claimed) => Ok(claimed),
             Attempt::Failed(error) => Err(error),
             Attempt::Ambiguous => {
+                let authority = Box::pin(super::meta_financial::ActivationAuthority::prepare(
+                    self, scope,
+                ))
+                .await?;
                 bound
                     .resolve(Box::pin(async {
                         let started = Instant::now();
                         let mut conn = bound.acquire(&self.pool).await?;
                         let mut tx = bound.begin(&mut conn).await?;
-                        let evidence =
-                            super::lease_claim::claimed_on(&mut tx, claim, &bound, started).await;
+                        let evidence = super::lease_claim::claimed_on(
+                            &mut tx, claim, &bound, started, &authority,
+                        )
+                        .await;
                         bound.roll_back(tx, evidence).await
                     }))
                     .await
@@ -68,6 +88,10 @@ impl WorkflowLeases for PostgresPersistence {
         fence: WorkflowFence,
         policy: LeasePolicy,
     ) -> AppResult<Option<LeaseWindow>> {
+        let authority = Box::pin(super::meta_financial::ActivationAuthority::prepare_renewal(
+            self, fence,
+        ))
+        .await?;
         let bound = WriteBound::start("lease.renew", policy);
         let started = bound.started();
         let attempt = bound
@@ -80,6 +104,9 @@ impl WorkflowLeases for PostgresPersistence {
                     }
                     // A renewal must not remain uncommitted across its old expiry while
                     // another claimant counts that old version as free capacity.
+                    if !Box::pin(authority.permits_on(&mut tx, fence.scope)).await? {
+                        return Ok(End::Rollback(None));
+                    }
                     capacity::lock(&mut tx).await?;
                     super::persistence_bound::locks_held();
                     if live_window(&mut tx, fence, started).await?.is_none() {
@@ -98,6 +125,11 @@ impl WorkflowLeases for PostgresPersistence {
             // The server expiry is authoritative whoever wrote it, measured from before
             // this read: a renewal that did not apply returns the older, shorter window.
             Attempt::Ambiguous => {
+                let authority = Box::pin(super::meta_financial::ActivationAuthority::prepare(
+                    self,
+                    fence.scope,
+                ))
+                .await?;
                 bound
                     .resolve(Box::pin(async {
                         let started = Instant::now();
@@ -105,7 +137,9 @@ impl WorkflowLeases for PostgresPersistence {
                         let mut tx = bound.begin(&mut conn).await?;
                         let window = async {
                             Ok(
-                                if lock_fence(&mut tx, fence, bound.server_timeout()).await? {
+                                if lock_fence(&mut tx, fence, bound.server_timeout()).await?
+                                    && Box::pin(authority.permits_on(&mut tx, fence.scope)).await?
+                                {
                                     live_window(&mut tx, fence, started).await?
                                 } else {
                                     None
@@ -228,6 +262,11 @@ async fn release_once(
                 if live_window(&mut tx, fence, Instant::now()).await?.is_none() {
                     return Ok(End::Rollback(false));
                 }
+                if let LeaseReleaseCause::AuthorityDeferred(delay) = cause
+                    && Box::pin(super::meta_financial_park::park_on(&mut tx, fence, delay)).await?
+                {
+                    return Ok(End::Commit(true));
+                }
                 retire(&mut tx, fence, policy, Retirement::Interrupted(cause)).await?;
                 Ok(End::Commit(true))
             }
@@ -255,6 +294,7 @@ async fn release_once(
 struct AttemptState {
     status: String,
     workflow_retirement: Option<String>,
+    stop_reason: Option<String>,
 }
 
 /// Classifies on our own attempt row, never on the job's current owner (a third party
@@ -267,13 +307,15 @@ async fn released_on(
 ) -> AppResult<Evidence<bool>> {
     // Waits on the original's run, execution and job locks until it commits or aborts.
     lock_scope(db, fence.scope, server).await?;
-    let state = sqlx::query_as::<_, AttemptState>("SELECT status,workflow_retirement FROM task_attempts WHERE task_id=$1 AND attempt_number=$2 AND execution_generation=$3 AND worker_id=$4")
+    let state = sqlx::query_as::<_, AttemptState>("SELECT status,workflow_retirement,stop_reason FROM task_attempts WHERE task_id=$1 AND attempt_number=$2 AND execution_generation=$3 AND worker_id=$4")
         .bind(fence.scope.job.0).bind(fence.attempt.0).bind(fence.generation.0).bind(fence.worker.0)
         .fetch_optional(&mut *db).await?;
     Ok(match state {
         Some(state) if state.status == "processing" => Evidence::NotApplied,
         Some(state) => Evidence::Applied(
-            state.status == "failed" && state.workflow_retirement.as_deref() == Some("live"),
+            (state.status == "failed" && state.workflow_retirement.as_deref() == Some("live"))
+                || (state.status == "completed"
+                    && state.stop_reason.as_deref() == Some("protected_authority_parked")),
         ),
         None => Evidence::Applied(false),
     })

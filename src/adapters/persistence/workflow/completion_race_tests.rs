@@ -178,10 +178,16 @@ async fn workflow_completion_deferred_expiry_and_deadline_commit_guard() {
             .execute(&mut *tx)
             .await
             .unwrap();
-        complete_on(&mut tx, None, result(claim.fence), None)
-            .await
-            .unwrap()
-            .unwrap();
+        complete_on(
+            &mut tx,
+            None,
+            result(claim.fence),
+            None,
+            &crate::adapters::persistence::workflow::meta_financial::ActivationAuthority::UNCHECKED,
+        )
+        .await
+        .unwrap()
+        .unwrap();
         tokio::time::sleep(Duration::from_millis(450)).await;
         assert!(tx.commit().await.is_err(), "{boundary}");
         assert_eq!(state(&f).await, before, "{boundary}");

@@ -16,6 +16,7 @@ struct AuthorityFacts {
     channel_id: Option<Uuid>,
     principal_id: Option<Uuid>,
     thread_id: Option<Uuid>,
+    financial: bool,
 }
 
 /// Reload the immutable definition named by the checkpoint; mutable draft edits grant nothing.
@@ -27,7 +28,7 @@ pub(in crate::adapters::persistence::workflow) async fn current_on(
     let identity: crate::application::workflow::agent_contract::AgentSelectionIdentity =
         serde_json::from_value(prepared["selection"].clone()).map_err(|_| invalid())?;
     let facts = sqlx::query_as::<_,AuthorityFacts>(
-        "SELECT run.actor_id,stored.bundle,run.channel_id,run.principal_id,run.thread_id FROM workflow_runs AS run JOIN workflow_bundles AS stored ON stored.company_id=run.company_id AND stored.digest=run.bundle_digest WHERE run.company_id=$1 AND run.id=$2 AND octet_length(stored.bundle)<=$3"
+        "SELECT run.actor_id,stored.bundle,run.channel_id,run.principal_id,run.thread_id,(run.meta_financial_scope IS NOT NULL) AS financial FROM workflow_runs AS run JOIN workflow_bundles AS stored ON stored.company_id=run.company_id AND stored.digest=run.bundle_digest WHERE run.company_id=$1 AND run.id=$2 AND octet_length(stored.bundle)<=$3"
     ).bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).bind(MAX_BUNDLE_BYTES as i32)
         .fetch_optional(&mut *db).await?.ok_or_else(missing)?;
     let actor = WorkflowActor::authenticated(facts.actor_id).map_err(|_| invalid())?;
@@ -59,7 +60,15 @@ pub(in crate::adapters::persistence::workflow) async fn current_on(
     )
     .await?;
     super::knowledge::require_consumed_units_on(db, scope, identity.agent).await?;
-    agent_history::check_prepared_on(db, scope, selection.mode(), &bundle, prepared).await
+    agent_history::check_prepared_on(
+        db,
+        scope,
+        selection.mode(),
+        &bundle,
+        prepared,
+        facts.financial,
+    )
+    .await
 }
 
 /// Human sessions keep their View requirement. An owned automatic reply may instead
@@ -197,6 +206,48 @@ pub(super) fn targets(
 
 #[async_trait]
 impl AgentPreparation for PostgresPersistence {
+    async fn prepare_pending_model(
+        &self,
+        scope: crate::application::workflow::activation::ActivationRequest,
+        _: LeasePolicy,
+    ) -> AppResult<crate::application::workflow::agent::PendingModelPreparation> {
+        use crate::application::workflow::agent::PendingModelPreparation;
+        match Box::pin(super::meta_financial_model::prepare(self, scope)).await {
+            Err(AppError::McpPreparationDeferred(_) | AppError::Forbidden(_)) => {
+                Ok(PendingModelPreparation::Deferred)
+            }
+            other => other,
+        }
+    }
+
+    async fn abandon_pending_model(
+        &self,
+        input: &crate::application::workflow::agent::PendingModelInput,
+    ) -> AppResult<()> {
+        super::meta_financial_model::abandon(self, input).await
+    }
+
+    async fn commit_pending_model(
+        &self,
+        input: crate::application::workflow::agent::PendingModelInput,
+        request: crate::application::workflow::checkpoints::WorkflowModelRequest,
+        worker: crate::application::workflow::lease::WorkflowWorkerId,
+        policy: LeasePolicy,
+        notices: Option<&crate::application::workflow::decisions::DecisionNotices>,
+    ) -> AppResult<crate::application::workflow::agent::PendingModelCommit> {
+        use crate::application::workflow::agent::PendingModelCommit;
+        match Box::pin(super::meta_financial_model::commit(
+            self, input, request, worker, policy, notices,
+        ))
+        .await
+        {
+            Err(AppError::McpPreparationDeferred(_) | AppError::Forbidden(_)) => {
+                Ok(PendingModelCommit::Deferred)
+            }
+            other => other,
+        }
+    }
+
     async fn prepare_agent(
         &self,
         claim: &ClaimedWorkflow,
@@ -213,6 +264,19 @@ impl AgentPreparation for PostgresPersistence {
         memory: crate::application::workflow::memory_recall::MemoryPreparation,
     ) -> AppResult<AgentPreparationResult> {
         let scope = claim.fence.scope;
+        use crate::application::workflow::lease::ProtectedAuthorityBoundary;
+        let restricted = super::meta_financial::guard_io(
+            self,
+            claim.fence,
+            ProtectedAuthorityBoundary::ModelPreparation,
+        )
+        .await?
+        .is_some();
+        let memory = if restricted {
+            Default::default()
+        } else {
+            memory
+        };
         let action = crate::application::workflow::actions::ActionScope {
             company: scope.company,
             run: scope.run,
@@ -236,6 +300,24 @@ impl AgentPreparation for PostgresPersistence {
                 .provider
                 .as_str(),
         );
+        if restricted {
+            let selected = prepared.selection();
+            if !selected.tools().is_empty()
+                || !super::meta_financial::model_allowed(
+                    selected.agent().agent_id.as_uuid(),
+                    provider.as_str(),
+                )
+            {
+                return Err(crate::application::workflow::meta_financial::denied());
+            }
+            prepared.check_financial_projection()?;
+            super::meta_financial::guard_io(
+                self,
+                claim.fence,
+                ProtectedAuthorityBoundary::ModelReady,
+            )
+            .await?;
+        }
         let secret = crate::application::use_cases::company::CompanyPersistence::model_api_key(
             self,
             scope.company.as_uuid(),

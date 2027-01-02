@@ -89,6 +89,13 @@ pub(super) async fn settle<A: SqlReconciliationResources>(
     let (outcome, scheduled_job) = match command.target {
         ReconciliationTarget::Remote => {
             let outcome = facts::truth_on(&mut tx, command, &evidence, id).await?;
+            if matches!(
+                outcome,
+                ReconciliationOutcome::AppliedRecorded { receipt: true }
+            ) {
+                super::variant_plan::accept_publication_on(&mut tx, command, snapshot, &evidence)
+                    .await?;
+            }
             continue_on(&mut tx, command, &head, outcome).await?
         }
         // Every message outcome returns before the continuation (04.11-D4 §R): the effect
@@ -221,6 +228,23 @@ async fn continue_on(
         .await?
     {
         return Ok((outcome, None));
+    }
+    if matches!(
+        outcome,
+        ReconciliationOutcome::AppliedRecorded { receipt: true }
+    ) && super::variant_plan::registered_native_receipt(command)
+    {
+        let is_child: bool = sqlx::query_scalar(
+            "SELECT (substring(source_key FROM 4)::jsonb->>0)='child'
+             FROM workflow_admissions WHERE (company_id,run_id)=($1,$2)",
+        )
+        .bind(command.scope.company.as_uuid())
+        .bind(command.scope.run.as_uuid())
+        .fetch_one(&mut **tx)
+        .await?;
+        if is_child {
+            return Ok((outcome, None));
+        }
     }
     let job: Option<Uuid> = sqlx::query_scalar("SELECT id FROM background_tasks WHERE company_id=$1 AND workflow_execution_id=$2  AND status='failed'")
         .bind(command.scope.company.as_uuid()).bind(command.scope.execution.as_uuid()).fetch_optional(&mut **tx).await?;

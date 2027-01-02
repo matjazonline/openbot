@@ -1,0 +1,63 @@
+{
+  "title": "meta-w4-receipt-lookup",
+  "source": {
+    "format_version": 1,
+    "workflow_id": "859ad7df-afb8-483b-9ba7-7b6bfd9c5e40",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "client_key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "client_key"
+      ],
+      "additionalProperties": false
+    },
+    "parameter_schema": {
+      "type": "object",
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "resources": [
+      {
+        "slot": "marketing",
+        "kind": "mcp"
+      }
+    ],
+    "entry": "lookup_receipt",
+    "steps": {
+      "lookup_receipt": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "get_proposal"
+          },
+          "arguments": {
+            "object": {
+              "client_key": {
+                "ref": "/input/client_key"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      }
+    },
+    "limits": {
+      "max_steps": 4,
+      "max_context_bytes": 65536
+    }
+  }
+}

@@ -166,6 +166,7 @@ fn provisioning_action(
             calendar: None,
             sheets: None,
             gmail: None,
+            meta_review: None,
             integration: None,
             origin: crate::application::agent::ToolCallOrigin::Workflow,
             actor: owner(f).user_id(),

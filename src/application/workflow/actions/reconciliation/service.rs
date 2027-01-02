@@ -37,6 +37,15 @@ pub trait ActionReconciliation: Send + Sync {
         &self,
         command: &ReconcileActionCommand,
     ) -> AppResult<ReconciliationPreparation>;
+    /// Only a trusted adapter can resolve the command's reference to a verifier.
+    fn registered_verifier(
+        &self,
+        _command: &ReconcileActionCommand,
+        _snapshot: &ReconciliationSnapshot,
+        _registration: &crate::domain::workflow::EvidenceVerifierId,
+    ) -> AppResult<Option<Arc<dyn ActionEvidenceVerifier>>> {
+        Ok(None)
+    }
     /// Second bounded transaction repeats current actor and resource authorization,
     /// immutable operation/marker/ALL entries/revision/registration and DB-clock bounds.
     /// Changed snapshot refuses with no grant. Evidence/receipt/conflict/reopen/audit
@@ -192,7 +201,13 @@ impl<P: ActionReconciliation, A: WorkflowAuthorization, R: ResourceDirectory>
                 registration,
                 reference,
             } => {
-                let verifier = self.verifier.as_deref().ok_or_else(invalid)?;
+                let verifier = match &self.verifier {
+                    Some(installed) => installed.clone(),
+                    None => self
+                        .persistence
+                        .registered_verifier(command, snapshot, registration)?
+                        .ok_or_else(invalid)?,
+                };
                 if verifier.registration().id() != registration
                     || !verifier.registration().matches(snapshot)?
                 {

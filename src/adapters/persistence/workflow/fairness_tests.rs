@@ -371,3 +371,91 @@ async fn workflow_fairness_invalid_offer_is_cleaned_before_older_invalid_history
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn workflow_a3_sticky_due_witness_checks_the_actual_owned_hint() {
+    use crate::adapters::persistence::workflow::tests::meta_w4_peer_tests::contenders::scheduler::Position;
+    use crate::application::workflow::worker::fixture_observation::{DispatchOrigin, Selection};
+    use chrono::{DateTime, Utc};
+    let (f, incumbent) = fixture().await;
+    let p = f.persistence();
+    p.configure_capacity(WorkflowCapacityPolicy::new(2, 1).unwrap())
+        .await
+        .unwrap();
+    let held = p
+        .settled()
+        .claim_io(incumbent, worker(), lease())
+        .await
+        .unwrap()
+        .unwrap();
+    let filler = tenant(&f).await;
+    let filler_claim = p
+        .settled()
+        .claim_io(
+            admit(&filler, "a3-sticky-capacity-filler").await,
+            worker(),
+            lease(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    let quiet = tenant(&f).await;
+    let scope = admit(&quiet, "a3-sticky-witness").await;
+    let requester = worker();
+    denied(p, scope, requester).await;
+    let owned = DemandTicket(ticket(p, scope.company).await.0);
+    let due: DateTime<Utc> = sqlx::query_scalar(
+        "UPDATE background_tasks SET meta_financial_retry_at=clock_timestamp()+interval '1 second'
+          WHERE (company_id,workflow_execution_id,id)=($1,$2,$3) RETURNING meta_financial_retry_at",
+    )
+    .bind(scope.company.as_uuid())
+    .bind(scope.execution.as_uuid())
+    .bind(scope.job.0)
+    .fetch_one(p.pool())
+    .await
+    .unwrap();
+    let select = |page, candidate| Selection {
+        worker: requester,
+        page,
+        candidate,
+        origin: DispatchOrigin::Page {
+            demand: Some(owned),
+        },
+        chain_left: 16,
+        chain_time: Duration::from_millis(50),
+        selected: Instant::now(),
+        selected_utc: Utc::now(),
+    };
+    let page = p.poll_fair(requester, 16).await.unwrap();
+    assert_eq!(page.demand, Some(owned));
+    assert_eq!(page.candidates.len(), 1);
+    let selected = select(1, page.candidates[0]);
+    assert_eq!(selected.candidate.scope, scope);
+    assert!(selected.selected_utc < due);
+    assert!(
+        Position::read(p, selected)
+            .await
+            .unwrap_err()
+            .contains("not due")
+    );
+    eprintln!(
+        "R47 actual supported demand {owned:?} returned the otherwise pending position before its committed retry due"
+    );
+    finish(p, &held).await;
+    tokio::time::sleep((due - Utc::now()).to_std().unwrap_or_default() + Duration::from_millis(10))
+        .await;
+    let later = p.poll_fair(requester, 16).await.unwrap();
+    assert_eq!(later.demand, Some(owned));
+    assert_eq!(later.candidates.as_slice(), page.candidates.as_slice());
+    Position::read(p, select(2, later.candidates[0]))
+        .await
+        .unwrap();
+    let claim = p
+        .settled()
+        .claim_io(scope, requester, lease())
+        .await
+        .unwrap()
+        .unwrap();
+    finish(p, &claim).await;
+    finish(p, &filler_claim).await;
+}

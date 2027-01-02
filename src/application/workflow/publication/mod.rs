@@ -62,7 +62,7 @@ impl PublishedBundle {
         .unwrap_or(&self.snapshots.google_tools)
     }
 
-    fn find_in_tree<'a, T>(&'a self, find: impl Fn(&'a Self) -> Option<T>) -> Option<T> {
+    pub(crate) fn find_in_tree<'a, T>(&'a self, find: impl Fn(&'a Self) -> Option<T>) -> Option<T> {
         let mut pending = vec![self];
         let mut visited = std::collections::BTreeSet::new();
         while let Some(bundle) = pending.pop() {
@@ -220,7 +220,7 @@ pub fn freeze(
         &child_facts.children,
     )?;
     let hash = hash(&manifest);
-    Ok(PublishedBundle {
+    let bundle = PublishedBundle {
         company_id,
         compiled,
         snapshots,
@@ -228,7 +228,9 @@ pub fn freeze(
         manifest,
         hash,
         depth: child_facts.depth,
-    })
+    };
+    crate::application::workflow::meta_review::validate_publication(&bundle)?;
+    Ok(bundle)
 }
 
 fn manifest(

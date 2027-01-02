@@ -438,6 +438,22 @@ impl Drop for WriteBound {
             );
         }
         #[cfg(test)]
+        if matches!(
+            self.op,
+            "action.protected_pending_mcp" | "action.protected_pending_mcp.recheck"
+        ) {
+            use crate::application::workflow::mcp::fixture_settlement::{self, Event};
+            fixture_settlement::record(Event::Bound {
+                op: self.op,
+                outcome: outcome.as_str(),
+                started: self.started,
+                attempt_until: self.attempt_until,
+                deadline: self.deadline,
+                commit_sent: marks.committing,
+                dropped: now,
+            });
+        }
+        #[cfg(test)]
         recorder::observe(recorder::Observed {
             op: self.op,
             outcome: outcome.as_str(),

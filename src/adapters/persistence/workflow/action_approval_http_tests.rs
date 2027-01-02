@@ -179,6 +179,9 @@ async fn parked(setup: &Setup) -> crate::domain::workflow::WaitId {
     let outcome = Box::pin(actions(setup).run(&setup.kind, &setup.claim)).await;
     match outcome {
         WorkflowHandlerOutcome::Suspended(wait) => wait.wait,
+        WorkflowHandlerOutcome::AuthorityDeferred(delay) => {
+            panic!("ordinary action approval does not use a protected authority delay: {delay:?}")
+        }
         WorkflowHandlerOutcome::Completed(result) => {
             panic!("expected approval suspension: {result:?}")
         }

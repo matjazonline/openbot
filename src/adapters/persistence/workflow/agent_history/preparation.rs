@@ -262,15 +262,39 @@ pub(super) async fn locked_on(
     fence: WorkflowFence,
     bound: &WriteBound,
 ) -> AppResult<LockedAgent> {
+    let selected = locked_selection_on(tx, fence.scope).await?;
+    // Global account/company/association/agent authority precedes the native local fence.
+    if !checkpoints::lock_owner(tx, fence, bound).await? {
+        return Err(ownership_lost());
+    }
+    Ok(selected)
+}
+
+async fn locked_selection_on(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: crate::application::workflow::activation::ActivationRequest,
+) -> AppResult<LockedAgent> {
     let action = ActionScope {
-        company: fence.scope.company,
-        run: fence.scope.run,
-        execution: fence.scope.execution,
+        company: scope.company,
+        run: scope.run,
+        execution: scope.execution,
     };
     let actor = action_authority::prelock_on(tx, action)
         .await?
         .ok_or_else(missing)?;
     let facts = scope::facts_on(tx, action, actor).await?;
+    let review = if crate::application::workflow::meta_review::writes(&facts.bundle) {
+        Some(
+            Box::pin(super::super::meta_review_authority::require_run_on(
+                tx,
+                action.company,
+                action.run,
+            ))
+            .await?,
+        )
+    } else {
+        None
+    };
     let association = association::association_from_columns(association::AssociationColumns {
         channel_id: facts.channel_id,
         principal_id: facts.principal_id,
@@ -278,6 +302,9 @@ pub(super) async fn locked_on(
     })?;
     let selection =
         agent_manifest::execution_selection_on(tx, action, actor, &facts.bundle).await?;
+    if let Some(review) = review {
+        review.check_selection(&selection)?;
+    }
     agent_authority::check_execution_on(tx, action, selection.agent(), selection.mode()).await?;
     super::super::agent_preparation::authorize_model_source_on(
         tx,
@@ -287,10 +314,6 @@ pub(super) async fn locked_on(
         selection.agent().agent_id,
     )
     .await?;
-    // Global account/company/association/agent authority precedes the native local fence.
-    if !checkpoints::lock_owner(tx, fence, bound).await? {
-        return Err(ownership_lost());
-    }
     Ok(LockedAgent {
         actor,
         facts,
@@ -313,6 +336,29 @@ pub(super) async fn candidate_on(
         return Err(missing());
     }
     let prepared = build(selection, &facts)?;
+    if facts.financial_scope {
+        prepared.check_financial_projection()?;
+        let restored = restore_model_only_on(tx, claim.fence.scope, prepared.clone()).await?;
+        let restored_model_only = restored.is_some();
+        let prepared = restored.unwrap_or(prepared);
+        prepared.check_financial_projection()?;
+        return Ok(Candidate {
+            prepared,
+            context: None,
+            restored_model_only,
+        });
+    }
+    if crate::application::workflow::meta_review::applies(&facts.bundle) {
+        let prepared = prepared.for_meta_review()?;
+        let restored = restore_model_only_on(tx, claim.fence.scope, prepared.clone()).await?;
+        let restored_model_only = restored.is_some();
+        let prepared = restored.unwrap_or(prepared).for_meta_review()?;
+        return Ok(Candidate {
+            prepared,
+            context: None,
+            restored_model_only,
+        });
+    }
     let action = ActionScope {
         company: claim.fence.scope.company,
         run: claim.fence.scope.run,
@@ -322,7 +368,7 @@ pub(super) async fn candidate_on(
         .await?
     {
         let prepared = prepared.for_google_mail()?;
-        let restored = restore_model_only_on(tx, claim.fence, prepared.clone()).await?;
+        let restored = restore_model_only_on(tx, claim.fence.scope, prepared.clone()).await?;
         let restored_model_only = restored.is_some();
         return Ok(Candidate {
             prepared: restored.unwrap_or(prepared),
@@ -396,7 +442,8 @@ pub(super) async fn candidate_on(
         None
     };
     if context.is_none()
-        && let Some(prepared) = restore_model_only_on(tx, claim.fence, prepared.clone()).await?
+        && let Some(prepared) =
+            restore_model_only_on(tx, claim.fence.scope, prepared.clone()).await?
     {
         return Ok(Candidate {
             prepared,
@@ -515,9 +562,28 @@ fn build(selection: ResolvedAgent, facts: &scope::Facts) -> AppResult<PreparedAg
     PreparedAgent::new(selection, &facts.inputs, step)
 }
 
+pub(in crate::adapters::persistence::workflow) async fn pending_financial_model_on(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: crate::application::workflow::activation::ActivationRequest,
+) -> AppResult<PreparedAgent> {
+    let LockedAgent {
+        facts, selection, ..
+    } = locked_selection_on(tx, scope).await?;
+    if !facts.financial_scope {
+        return Err(crate::application::workflow::meta_financial::denied());
+    }
+    let prepared = build(selection, &facts)?;
+    prepared.check_financial_projection()?;
+    let prepared = restore_model_only_on(tx, scope, prepared.clone())
+        .await?
+        .unwrap_or(prepared);
+    prepared.check_financial_projection()?;
+    Ok(prepared)
+}
+
 async fn restore_model_only_on(
     db: &mut PgConnection,
-    fence: WorkflowFence,
+    scope: crate::application::workflow::activation::ActivationRequest,
     prepared: PreparedAgent,
 ) -> AppResult<Option<PreparedAgent>> {
     let saved: Option<serde_json::Value> = sqlx::query_scalar(
@@ -525,10 +591,10 @@ async fn restore_model_only_on(
           WHERE company_id = $1 AND workflow_run_id = $2 \
             AND workflow_execution_id = $3 AND task_id = $4 AND meeting_erased_at IS NULL",
     )
-    .bind(fence.scope.company.as_uuid())
-    .bind(fence.scope.run.as_uuid())
-    .bind(fence.scope.execution.as_uuid())
-    .bind(fence.scope.job.0)
+    .bind(scope.company.as_uuid())
+    .bind(scope.run.as_uuid())
+    .bind(scope.execution.as_uuid())
+    .bind(scope.job.0)
     .fetch_optional(&mut *db)
     .await?;
     let Some(saved) = saved else {

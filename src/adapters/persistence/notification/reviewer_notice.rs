@@ -24,6 +24,19 @@ pub(super) async fn source_on(
         generation,
         current,
     } = source_shape(event)?;
+    let ordinary: bool = sqlx::query_scalar(&format!(
+        "SELECT EXISTS(SELECT FROM {table} AS notice JOIN workflow_decisions AS decision
+           ON (decision.company_id,decision.id)=(notice.company_id,notice.decision_id)
+         WHERE (notice.company_id,notice.id)=($1,$2)
+           AND NOT workflow_meta_financial_budget(decision.company_id,decision.run_id))"
+    ))
+    .bind(event.company_id)
+    .bind(event.source_id)
+    .fetch_one(&mut *db)
+    .await?;
+    if !ordinary {
+        return Ok(None);
+    }
     let source:Option<ReviewerSource>=sqlx::query_as(&format!(
         "SELECT notice.decision_id,run.channel_id,run.principal_id AS target_principal_id,run.thread_id,run.id AS run_id,run.correlation_id,notice.principal_id, \
          workflow_follow_is_open(notice.company_id,notice.decision_id) AS open, \
@@ -74,7 +87,8 @@ pub(super) async fn lock_source_on(
     let run:Option<Uuid>=sqlx::query_scalar(&format!(
         "SELECT decision.run_id FROM {table} AS notice \
          JOIN workflow_decisions AS decision ON decision.company_id=notice.company_id AND decision.id=notice.decision_id \
-         WHERE notice.company_id=$1 AND notice.id=$2"))
+         WHERE notice.company_id=$1 AND notice.id=$2
+           AND NOT workflow_meta_financial_budget(decision.company_id,decision.run_id)"))
         .bind(event.company_id).bind(event.source_id).fetch_optional(&mut *db).await?;
     if let Some(run) = run {
         sqlx::query("SELECT id FROM workflow_runs WHERE company_id=$1 AND id=$2 FOR UPDATE")

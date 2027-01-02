@@ -35,6 +35,11 @@ impl<A, L> IntegrationActionDispatch<A, L> {
         }
     }
 }
+impl<A, L> IntegrationActionDispatch<A, L> {
+    pub(crate) fn native_writer(&self) -> &PostgresActionDispatch<A, L> {
+        &self.native
+    }
+}
 type NativeObservation = Arc<Mutex<Option<AppResult<RemoteDispatchObservation>>>>;
 
 #[async_trait]
@@ -143,6 +148,9 @@ fn preflight_observation(result: RemoteReservationResult) -> AppResult<RemoteDis
         }
         RemoteReservationResult::PossibleDispatchExists => {
             Ok(RemoteDispatchObservation::PossibleDispatchExists)
+        }
+        RemoteReservationResult::PublicationUnavailable => {
+            Ok(RemoteDispatchObservation::PublicationUnavailable)
         }
         RemoteReservationResult::Prepared(_) | RemoteReservationResult::Reserved(_) => {
             Err(failed())

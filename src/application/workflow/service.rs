@@ -93,19 +93,35 @@ where
                 },
             )
             .await?;
-        let Some(AdmissionBinding { binding, saved }) = self
-            .bindings
-            .admission_binding(
-                request.company_id,
-                request.binding_id,
-                &request.idempotency_key,
-                &request.trigger,
-                mode,
-            )
-            .await?
-        else {
+        let Some(selected) = self.bindings.admission_binding(&request, mode).await? else {
             return Ok(None);
         };
+        let protection = selected.protection.clone();
+        let result = Box::pin(self.admit_selected(request, mode, selected)).await;
+        let closed = match &protection {
+            Some(protection) => protection.finish().await,
+            None => Ok(()),
+        };
+        let result = result?;
+        closed?;
+        if protection.is_some() && result == Some(AdmissionResult::Stale) {
+            return Err(AppError::Conflict(
+                "The workflow binding changed. Retry with the same command key.".into(),
+            ));
+        }
+        Ok(result)
+    }
+
+    async fn admit_selected(
+        &self,
+        mut request: AdmitWorkflowRequest,
+        mode: AdmissionMode,
+        AdmissionBinding {
+            binding,
+            saved,
+            protection,
+        }: AdmissionBinding,
+    ) -> AppResult<Option<AdmissionResult>> {
         if !saved && mode == AdmissionMode::ReplayOnly {
             return Ok(None);
         }
@@ -119,6 +135,42 @@ where
             return Ok(Some(AdmissionResult::Stale));
         }
         verify_binding(&binding, &request)?;
+        if super::meta_review::applies(binding.bundle()) {
+            match (&request.admission_claim, request.trigger.source()) {
+                (Some(super::AdmissionClaim::Schedule(_)), TriggerSource::Schedule { .. })
+                    if request.input.get("review_replay").is_none() => {}
+                (Some(super::AdmissionClaim::MetaReviewRerun(_)), TriggerSource::Manual)
+                    if request.rerun_of.is_some()
+                        && request.input.get("review_replay").is_some() => {}
+                _ => {
+                    return Err(AppError::BadRequest(
+                        "Scheduled Meta review requires a schedule or an exact stored review rerun"
+                            .into(),
+                    ));
+                }
+            }
+        } else if matches!(
+            request.admission_claim,
+            Some(super::AdmissionClaim::MetaReviewRerun(_))
+        ) {
+            return Err(AppError::Conflict(
+                "The saved Meta review binding changed".into(),
+            ));
+        }
+        let schema = binding
+            .bundle()
+            .compiled()
+            .graph()
+            .definition()
+            .input_schema
+            .as_ref();
+        if matches!(
+            request.admission_claim,
+            Some(super::AdmissionClaim::Schedule(_))
+        ) && !super::triggers::ScheduleTriggerInput::requires_exact(schema)
+        {
+            super::triggers::ScheduleTriggerInput::render_ordinary(&mut request.input);
+        }
         let proposed_run = RunId::new(Uuid::new_v4());
         let snapshots = bounded_snapshots(&request, &binding, proposed_run)?;
         let command = PreparedAdmission::new(
@@ -128,8 +180,61 @@ where
             ExecutionId::new(Uuid::new_v4()),
             snapshots,
             mode,
-        )?;
+        )?
+        .with_protection(protection);
         self.admission.admit(&command).await.map(Some)
+    }
+
+    pub(crate) async fn retry_meta_review(
+        &self,
+        command: super::meta_review::ReviewRerun,
+    ) -> AppResult<(super::manual::StartedRun, String)>
+    where
+        A: super::meta_review::ReviewRerunStorage,
+    {
+        use super::{AdmissionClaim, DeliveryPolicy, IdempotencyKey};
+        use crate::domain::{entities::correlation::CorrelationId, workflow::TriggerRef};
+        let saved = self.admission.review_rerun(&command).await?;
+        // The separate namespace and source prevent generic manual input from shadowing a recovery.
+        super::manual::manual_key(&command.key)?;
+        let key = IdempotencyKey::parse(format!("r:{}", command.key))?;
+        let request = AdmitWorkflowRequest {
+            selection: None,
+            history_session: None,
+            company_id: command.company,
+            actor: command.actor,
+            association: saved.association,
+            trigger: TriggerRef::new(
+                command.company,
+                super::manual::manual_trigger(command.company, &key),
+                TriggerSource::Manual,
+            )
+            .map_err(|error| AppError::Internal(error.to_string()))?,
+            correlation_id: CorrelationId::new(),
+            binding_id: saved.binding,
+            idempotency_key: key,
+            input: saved.input,
+            rerun_of: Some(command.original),
+            delivery_policy: DeliveryPolicy::Deliver,
+            expected_binding_revision: Some(saved.revision),
+            admission_claim: Some(AdmissionClaim::MetaReviewRerun(command.assembly)),
+        };
+        let started = match self.admit(request).await? {
+            AdmissionResult::Created(run) => super::manual::StartedRun {
+                run,
+                replayed: false,
+            },
+            AdmissionResult::Replayed(run) => super::manual::StartedRun {
+                run,
+                replayed: true,
+            },
+            AdmissionResult::Conflict | AdmissionResult::Stale => {
+                return Err(AppError::Conflict(
+                    "The saved Meta review cannot be rerun under this binding".into(),
+                ));
+            }
+        };
+        Ok((started, saved.digest))
     }
 
     pub async fn cancel(&self, request: CancelWorkflowRequest) -> AppResult<CancelResult> {
@@ -259,6 +364,7 @@ fn bounded_snapshots(
         params: binding.params(),
         step_outputs: &outputs,
         run: RunMetadata {
+            binding: Some((binding.id().as_uuid(), binding.revision().get())),
             run_id,
             parent_run_id: None,
             deadline: None,

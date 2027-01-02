@@ -40,6 +40,8 @@ pub(crate) use http_tests::reconciliation_fixture;
 mod local_agent_tests;
 #[path = "mcp_tests.rs"]
 mod mcp_tests;
+#[path = "meta_w4_peer_tests.rs"]
+mod meta_w4_peer_tests;
 pub(crate) mod native_mcp_remote_fixture {
     pub(crate) use super::mcp_tests::support::{Call, McpServer, guarded_client, mcp_server};
 }

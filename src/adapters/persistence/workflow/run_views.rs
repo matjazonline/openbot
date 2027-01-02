@@ -348,18 +348,13 @@ impl PostgresPersistence {
         &self,
         scope: RunReadScope,
         children: &mut [ChildRun],
+        purpose: super::meta_financial_http::Purpose,
     ) -> AppResult<Option<crate::application::knowledge::PayloadVisibility>> {
         let run = scope.run.as_uuid();
         let ids: Vec<_> = std::iter::once(run)
             .chain(children.iter().map(|child| child.run.as_uuid()))
             .collect();
-        let mut levels = crate::adapters::persistence::view_visibility::run_levels_on(
-            self.pool(),
-            scope.company,
-            scope.viewer,
-            &ids,
-        )
-        .await?;
+        let mut levels = self.protected_run_levels(scope, purpose, &ids).await?;
         for child in children {
             child.payload_visible = levels
                 .get(&child.run.as_uuid())
@@ -480,22 +475,62 @@ impl PostgresPersistence {
     }
 }
 
+impl PostgresPersistence {
+    pub(crate) async fn protected_run_visibility(
+        &self,
+        scope: RunReadScope,
+        purpose: super::meta_financial_http::Purpose,
+    ) -> AppResult<Option<crate::application::knowledge::PayloadVisibility>> {
+        let levels = self
+            .protected_run_levels(scope, purpose, &[scope.run.as_uuid()])
+            .await?;
+        Ok(levels.get(&scope.run.as_uuid()).copied())
+    }
+
+    async fn protected_run_levels(
+        &self,
+        scope: RunReadScope,
+        purpose: super::meta_financial_http::Purpose,
+        runs: &[Uuid],
+    ) -> AppResult<std::collections::HashMap<Uuid, crate::application::knowledge::PayloadVisibility>>
+    {
+        let financial = super::meta_financial::guard_request(
+            self,
+            scope.company,
+            scope.run,
+            scope.viewer.user_id(),
+            purpose,
+        )
+        .await?;
+        crate::adapters::persistence::view_visibility::run_levels_with_scope_on(
+            self.pool(),
+            scope.company,
+            scope.viewer,
+            runs,
+            financial,
+        )
+        .await
+    }
+}
+
 #[async_trait]
 impl RunViews for PostgresPersistence {
     async fn run_visibility(
         &self,
         scope: RunReadScope,
     ) -> AppResult<Option<crate::application::knowledge::PayloadVisibility>> {
-        let levels = crate::adapters::persistence::view_visibility::run_levels_on(
-            self.pool(),
-            scope.company,
-            scope.viewer,
-            &[scope.run.as_uuid()],
-        )
-        .await?;
-        Ok(levels.get(&scope.run.as_uuid()).copied())
+        self.protected_run_visibility(scope, super::meta_financial_http::Purpose::VisibilityBefore)
+            .await
     }
+
     async fn run_view(&self, scope: RunReadScope) -> AppResult<Option<RunView>> {
+        if self
+            .protected_run_visibility(scope, super::meta_financial_http::Purpose::VisibilityBefore)
+            .await?
+            .is_none()
+        {
+            return Ok(None);
+        }
         let RunReadScope {
             company,
             run,
@@ -560,7 +595,11 @@ impl RunViews for PostgresPersistence {
             called_by: self.channel_call_origin(company, viewer, run).await?,
         };
         let Some(visibility) = self
-            .run_and_child_visibility(scope, &mut view.children)
+            .run_and_child_visibility(
+                scope,
+                &mut view.children,
+                super::meta_financial_http::Purpose::VisibilityAfter,
+            )
             .await?
         else {
             return Ok(None);
@@ -570,6 +609,12 @@ impl RunViews for PostgresPersistence {
     }
 
     async fn step_view(&self, scope: RunReadScope, execution: Uuid) -> AppResult<Option<StepView>> {
+        let Some(initial_visibility) = self
+            .protected_run_visibility(scope, super::meta_financial_http::Purpose::StepBefore)
+            .await?
+        else {
+            return Ok(None);
+        };
         let RunReadScope {
             company,
             run,
@@ -591,16 +636,6 @@ impl RunViews for PostgresPersistence {
         .fetch_optional(self.pool())
         .await?;
         let Some(row) = row else {
-            return Ok(None);
-        };
-        let initial_levels = crate::adapters::persistence::view_visibility::run_levels_on(
-            self.pool(),
-            company,
-            viewer,
-            &[run.as_uuid()],
-        )
-        .await?;
-        let Some(initial_visibility) = initial_levels.get(&run.as_uuid()).copied() else {
             return Ok(None);
         };
         let (model_calls, calls_cut) = step_listed::<ModelCallRow, _>(
@@ -710,7 +745,11 @@ impl RunViews for PostgresPersistence {
             truncated: calls_cut || receipts_cut || attempts_cut || children_cut || tool_calls_cut,
         };
         let Some(visibility) = self
-            .run_and_child_visibility(scope, &mut view.children)
+            .run_and_child_visibility(
+                scope,
+                &mut view.children,
+                super::meta_financial_http::Purpose::StepAfter,
+            )
             .await?
         else {
             return Ok(None);

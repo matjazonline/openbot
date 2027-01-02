@@ -242,12 +242,13 @@ impl MemoryStore {
 impl WorkflowBindings for MemoryStore {
     async fn admission_binding(
         &self,
-        company_id: CompanyId,
-        binding_id: WorkflowBindingId,
-        key: &IdempotencyKey,
-        trigger: &TriggerRef,
+        request: &AdmitWorkflowRequest,
         mode: AdmissionMode,
     ) -> AppResult<Option<AdmissionBinding>> {
+        let company_id = request.company_id;
+        let binding_id = request.binding_id;
+        let key = &request.idempotency_key;
+        let trigger = &request.trigger;
         let result = {
             let state = self.state.lock().unwrap();
             if state.fail_lookup {
@@ -269,6 +270,7 @@ impl WorkflowBindings for MemoryStore {
                 Some(binding) => Some(AdmissionBinding {
                     binding,
                     saved: true,
+                    protection: None,
                 }),
                 None if mode == AdmissionMode::ReplayOnly => None,
                 None => state
@@ -283,6 +285,7 @@ impl WorkflowBindings for MemoryStore {
                     .map(|binding| AdmissionBinding {
                         binding,
                         saved: false,
+                        protection: None,
                     }),
             }
         };

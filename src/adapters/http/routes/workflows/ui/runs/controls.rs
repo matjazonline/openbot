@@ -7,8 +7,10 @@
 use super::super::super::bindings::{
     StartDetails, cancel_command, recover_rerun, retry_command, start_command,
 };
-use super::super::super::reconciliations::{ReconcileBody, reconcile_command};
+use super::super::super::reconciliations::{self, ReconcileBody};
 use super::*;
+use crate::adapters::persistence::workflow::meta_financial_http::{Purpose, VISIBILITY};
+use crate::application::workflow::actions::ReconcileActionCommand;
 use crate::application::workflow::{
     actions::ReconciliationOutcome,
     reads::{GOOGLE_RERUN_TARGET_UNAVAILABLE, RunRerun, RunRerunTarget},
@@ -71,21 +73,21 @@ pub(super) async fn cancel(
 ) -> WorkflowResult<Html<String>> {
     let company = ui.unit_company(query.company_id).await?.id;
     let form = FormFields::parse(&body);
-    let outcome = cancel_command(
-        &ui.engine,
-        company,
-        ui.actor()?,
-        run,
-        form.number("expected_revision")?,
-        &form.text("command_key"),
-    )
-    .await;
-    answered(&ui, company, run, outcome, |revision| {
+    let revision = form.number("expected_revision")?;
+    let key = form.text("command_key");
+    let protected = protect_control(&ui, company, run, "cancel-pane", revision, &key).await?;
+    let mut ui = ui;
+    ui.engine = protected.engine.clone();
+    let outcome = cancel_command(&ui.engine, company, ui.actor()?, run, revision, &key).await;
+    let result = answered(&ui, company, run, outcome, |revision| {
         format!(
             "Cancelled (revision {revision}). Steps not yet started will not run; effects already accepted stay."
         )
-    })
-    .await
+    }).await;
+    let closed = protected.finish().await;
+    let result = result?;
+    closed?;
+    Ok(result)
 }
 
 /// POST /ui/workflow-runs/{run}/retry — resume a failed run at its failed step, when safe.
@@ -97,21 +99,42 @@ pub(super) async fn retry(
 ) -> WorkflowResult<Html<String>> {
     let company = ui.unit_company(query.company_id).await?.id;
     let form = FormFields::parse(&body);
-    let outcome = retry_command(
-        &ui.engine,
-        company,
-        ui.actor()?,
-        run,
-        form.number("expected_revision")?,
-        &form.text("command_key"),
-    )
-    .await;
-    answered(&ui, company, run, outcome, |revision| {
+    let revision = form.number("expected_revision")?;
+    let key = form.text("command_key");
+    let protected = protect_control(&ui, company, run, "retry-pane", revision, &key).await?;
+    let mut ui = ui;
+    ui.engine = protected.engine.clone();
+    let outcome = retry_command(&ui.engine, company, ui.actor()?, run, revision, &key).await;
+    let result = answered(&ui, company, run, outcome, |revision| {
         format!(
             "Retrying the failed step (revision {revision}). It is the same run, not a new one."
         )
     })
-    .await
+    .await;
+    let closed = protected.finish().await;
+    let result = result?;
+    closed?;
+    Ok(result)
+}
+
+async fn protect_control(
+    ui: &Ui,
+    company: Uuid,
+    run: Uuid,
+    route: &'static str,
+    revision: u64,
+    key: &str,
+) -> WorkflowResult<crate::infra::workflow::ProtectedWorkflowRequest> {
+    let identity = serde_json::to_vec(&(revision, key))
+        .map_err(|_| AppError::BadRequest("Invalid workflow control".into()))?;
+    Ok(super::super::super::protect_read(
+        &ui.engine,
+        ui.run_read_scope(company, run)?,
+        route,
+        &identity,
+        &[Purpose::Control, VISIBILITY[0], VISIBILITY[1]],
+    )
+    .await?)
 }
 
 /// POST /ui/workflow-runs/{run}/rerun — a new run of the same binding with this run's input,
@@ -123,12 +146,40 @@ pub(super) async fn rerun(
     body: Bytes,
 ) -> WorkflowResult<Response> {
     let company = ui.unit_company(query.company_id).await?.id;
+    use crate::adapters::persistence::workflow::admission_binding::RunRerunSurface;
     let form = FormFields::parse(&body);
+    let protected = super::super::super::protect_rerun(
+        &ui.engine,
+        crate::application::workflow::run_views::RunReadScope {
+            company: super::super::company(company),
+            viewer: ui.actor()?,
+            run: RunId::new(run),
+        },
+        &form.text("command_key"),
+        RunRerunSurface::Html,
+    )
+    .await?;
+    let mut ui = ui;
+    ui.engine = protected.engine.clone();
+    let result = rerun_in_scope(&ui, &protected, company, run, &form).await;
+    let closed = protected.finish().await;
+    let result = result?;
+    closed?;
+    Ok(result)
+}
+
+async fn rerun_in_scope(
+    ui: &Ui,
+    protected: &crate::infra::workflow::ProtectedWorkflowRequest,
+    company: Uuid,
+    run: Uuid,
+    form: &FormFields,
+) -> WorkflowResult<Response> {
     let view = ui.visible_run(company, run).await?;
     let summary = &view.detail.summary;
     if summary.parent.is_some() {
         return Ok(answered(
-            &ui,
+            ui,
             company,
             run,
             Err::<(), _>(WorkflowError::App(AppError::Conflict(
@@ -158,15 +209,18 @@ pub(super) async fn rerun(
         }
         // Opening a fresh confirmation can precede submission of any command key.
         if details.key.is_empty() {
-            return fresh_google_rerun(&ui, company, &view).await;
+            return fresh_google_rerun(ui, company, &view).await;
         }
         match recover_rerun(&ui.engine, company, actor, binding, details).await {
             Ok(Some(saved)) => Ok((saved, true)),
-            Ok(None) => return fresh_google_rerun(&ui, company, &view).await,
+            Ok(None) => return fresh_google_rerun(ui, company, &view).await,
             Err(error) => Err(error),
         }
     };
-    rerun_answer(&ui, company, &view, started).await
+    if let Ok((run, _)) = &started {
+        protected.bind_rerun_result(*run).await?;
+    }
+    rerun_answer(ui, company, &view, started).await
 }
 
 async fn fresh_google_rerun(ui: &Ui, company: Uuid, view: &RunView) -> WorkflowResult<Response> {
@@ -271,7 +325,6 @@ pub(super) async fn reconcile(
     body: Bytes,
 ) -> WorkflowResult<Html<String>> {
     let company = ui.unit_company(query.company_id).await?.id;
-    let view = ui.visible_run(company, run).await?;
     let form = FormFields::parse(&body);
     let target = match form.get("target") {
         Some("message_delivery") => serde_json::json!({
@@ -292,7 +345,26 @@ pub(super) async fn reconcile(
         "evidence": {"kind": "unknown_note", "note": form.text("note"), "claimed": "unknown"},
     }))
     .map_err(|_| AppError::BadRequest("The reconciliation form is incomplete".into()))?;
-    let outcome = reconcile_command(&ui.engine, company, ui.actor()?, run, body).await;
+    let command = reconciliations::reconcile_request(company, ui.actor()?, run, body)?;
+    let protected = reconciliations::protect(&ui.engine, &command, true, None).await?;
+    let mut ui = ui;
+    ui.engine = protected.engine.clone();
+    let result = reconcile_in_scope(&ui, company, run, &command).await;
+    let closed = protected.finish().await;
+    let result = result?;
+    closed?;
+    Ok(result)
+}
+
+async fn reconcile_in_scope(
+    ui: &Ui,
+    company: Uuid,
+    run: Uuid,
+    command: &ReconcileActionCommand,
+) -> WorkflowResult<Html<String>> {
+    let view = ui.visible_run(company, run).await?;
+    let outcome =
+        reconciliations::execute(&ui.engine, command, std::time::Duration::from_secs(5)).await;
     let (banner, done) = match outcome {
         Ok(result) => match result.outcome {
             ReconciliationOutcome::UnknownRecorded => (

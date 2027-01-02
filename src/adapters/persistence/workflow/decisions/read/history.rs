@@ -99,7 +99,8 @@ pub(super) async fn related_run_ids_on(
            FROM unnest($2::uuid[]) AS related(run_id) \
            JOIN workflow_runs AS run ON run.company_id=$1 AND run.id=related.run_id \
            JOIN workflow_decisions AS decision ON decision.company_id=$1 AND decision.run_id=run.id \
-          WHERE run.channel_id IS NOT DISTINCT FROM $3::uuid \
+          WHERE NOT workflow_meta_financial_budget(run.company_id,run.id) \
+            AND run.channel_id IS NOT DISTINCT FROM $3::uuid \
             AND run.thread_id IS NOT DISTINCT FROM $4::uuid",
     )
     .bind(scope.company.as_uuid())
@@ -136,7 +137,8 @@ const HISTORY_SQL: &str = r#"
 WITH eligible AS MATERIALIZED (
     SELECT run.id AS run_id FROM unnest($2::uuid[]) AS related(run_id)
     JOIN workflow_runs AS run ON run.company_id=$1 AND run.id=related.run_id
-    WHERE run.channel_id IS NOT DISTINCT FROM $3::uuid AND run.thread_id IS NOT DISTINCT FROM $4::uuid
+    WHERE NOT workflow_meta_financial_budget(run.company_id,run.id)
+      AND run.channel_id IS NOT DISTINCT FROM $3::uuid AND run.thread_id IS NOT DISTINCT FROM $4::uuid
 ), heads AS MATERIALIZED (
     SELECT head.id,head.run_id,head.execution_id,head.wait_id,head.created_at FROM eligible
     CROSS JOIN LATERAL (

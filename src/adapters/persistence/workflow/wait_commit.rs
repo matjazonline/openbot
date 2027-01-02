@@ -12,6 +12,7 @@ pub(super) async fn resume_on(
     app_domain: Option<&str>,
     scope: ActivationRequest,
     notices: Option<&crate::application::workflow::decisions::DecisionNotices>,
+    authority: &super::meta_financial::ActivationAuthority,
 ) -> AppResult<WaitProgress> {
     waits::bounds_on(db).await?;
     local_agents::prelock_wait_on(db, scope).await?;
@@ -29,6 +30,16 @@ pub(super) async fn resume_on(
     let Some(wait) = waits::row(db, scope, waits::WaitSelection::Execution).await? else {
         return Ok(WaitProgress::Refused);
     };
+    if matches!(wait.state.as_str(), "waiting" | "completed")
+        && !Box::pin(authority.permits_on(db, scope)).await?
+    {
+        if wait.state == "waiting"
+            && (run.state != "waiting" || wait.deadline <= waits::now(db).await?)
+        {
+            return expire(db, scope, &run.state).await;
+        }
+        return Ok(WaitProgress::Pending);
+    }
     match wait.state.as_str() {
         "completed" => {
             // A failed child, like a failed receipt, completes its wait through the final-error

@@ -168,6 +168,9 @@ async fn asked_via(s: &Intents, ask: Ask, then: Then, park: bool) -> Asked {
         .execute(&WorkflowStepKind(kind.into()), &claim)
         .await;
     let answer = match outcome {
+        WorkflowHandlerOutcome::AuthorityDeferred(delay) => {
+            panic!("ordinary messaging does not use a protected authority delay: {delay:?}")
+        }
         // A post is published in-app: its receipt is local, and the step completes at once.
         WorkflowHandlerOutcome::Completed(result) => p
             .complete_io(FencedWorkflowResult {

@@ -27,6 +27,7 @@ enum Renewal {
     Timeout,
     /// An in-transaction refusal, which is not a timeout.
     Conflict,
+    AuthorityDeferred(ProtectedAuthorityDelay),
 }
 struct Port {
     renewal: Renewal,
@@ -42,6 +43,7 @@ struct Port {
     /// What `confirm_suspension` proves; `None` is a persistence error.
     suspension: Option<bool>,
     released: AtomicUsize,
+    release_cause: Mutex<Option<LeaseReleaseCause>>,
 }
 #[async_trait]
 impl WorkflowLeases for Port {
@@ -78,6 +80,7 @@ impl WorkflowLeases for Port {
             Renewal::Hang => std::future::pending().await,
             Renewal::Timeout => Err(AppError::DatabaseTimeout("injected".into())),
             Renewal::Conflict => Err(AppError::Conflict("injected".into())),
+            Renewal::AuthorityDeferred(delay) => Err(AppError::ProtectedAuthorityDeferred(delay)),
         }
     }
     async fn validate_io(&self, _: WorkflowFence, _: LeasePolicy) -> AppResult<bool> {
@@ -87,12 +90,13 @@ impl WorkflowLeases for Port {
         &self,
         _: WorkflowFence,
         _: LeasePolicy,
-        _: LeaseReleaseCause,
+        cause: LeaseReleaseCause,
     ) -> AppResult<bool> {
         assert!(
             self.dropped.load(Ordering::SeqCst),
             "actual future must be gone BEFORE cleanup"
         );
+        *self.release_cause.lock().unwrap() = Some(cause);
         self.released.fetch_add(1, Ordering::SeqCst);
         Ok(true)
     }
@@ -163,6 +167,7 @@ fn fixture(renewal: Renewal, duration: u64) -> (Port, ClaimedWorkflow, Handler) 
             valid: true,
             suspension: Some(true),
             released: AtomicUsize::new(0),
+            release_cause: Mutex::default(),
         },
         claim,
         Handler {
@@ -514,4 +519,33 @@ async fn workflow_io_supervision_refusal_after_an_unconfirmed_renewal_loses_the_
     );
     assert_eq!(renewals, [4000, 6000]);
     assert_eq!(released, 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn renewal_preserves_protected_delay_before_retirement() {
+    let delay = ProtectedAuthorityDelay {
+        scope: Uuid::new_v4(),
+        boundary: ProtectedAuthorityBoundary::Renewal,
+        until: chrono::Utc::now() + chrono::TimeDelta::seconds(40),
+    };
+    let (port, claim, handler) = fixture(Renewal::AuthorityDeferred(delay), 10);
+    let result = supervise_io(
+        &port,
+        claim,
+        policy(),
+        Instant::now() + Duration::from_secs(20),
+        handler,
+        std::future::pending(),
+    )
+    .await;
+    assert!(matches!(
+        result,
+        SupervisedResult::Stopped(StopReason::AuthorityDeferred)
+    ));
+    assert!(port.dropped.load(Ordering::SeqCst));
+    assert_eq!(
+        *port.release_cause.lock().unwrap(),
+        Some(LeaseReleaseCause::AuthorityDeferred(delay))
+    );
+    assert_eq!(port.released.load(Ordering::SeqCst), 1);
 }

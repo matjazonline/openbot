@@ -9,13 +9,12 @@ pub(in crate::adapters::persistence::workflow) enum RefusalReplay {
 }
 
 #[derive(sqlx::FromRow)]
-struct SavedRefusal {
-    id: Uuid,
+pub(in crate::adapters::persistence::workflow) struct SavedRefusal {
+    pub id: Uuid,
     binding_id: Uuid,
     binding_revision: i64,
     source_key: String,
-    request_fingerprint: String,
-    role_refusal: serde_json::Value,
+    pub actor_id: Uuid,
 }
 
 #[derive(sqlx::FromRow)]
@@ -55,7 +54,7 @@ async fn select_on(db: &mut PgConnection, key: &RefusalKey<'_>) -> AppResult<Sel
         return Ok(Selection::None); // The successful replay owner validates these commands.
     }
     let refused = sqlx::query_as::<_, SavedRefusal>(
-        "SELECT id,binding_id,binding_revision,source_key,request_fingerprint,role_refusal \
+        "SELECT id,binding_id,binding_revision,source_key,actor_id \
          FROM workflow_admission_refusals WHERE company_id=$1 \
          AND (($4::uuid IS NOT NULL AND id=$4) \
            OR ($4::uuid IS NULL AND binding_id=$2 AND source_key=$3))",
@@ -83,29 +82,21 @@ async fn select_on(db: &mut PgConnection, key: &RefusalKey<'_>) -> AppResult<Sel
     })
 }
 
-fn saved_revision(saved: &SavedRefusal) -> AppResult<BindingRevision> {
+pub(in crate::adapters::persistence::workflow) fn saved_revision(
+    saved: &SavedRefusal,
+) -> AppResult<BindingRevision> {
     BindingRevision::new(u64::try_from(saved.binding_revision).map_err(|_| invalid())?)
         .ok_or_else(invalid)
 }
 
-pub(in crate::adapters::persistence::workflow) async fn saved_binding_on(
+pub(in crate::adapters::persistence::workflow) async fn saved_outcome_metadata(
     db: &mut PgConnection,
     key: RefusalKey<'_>,
-) -> AppResult<Option<Arc<binding::ConfiguredBinding>>> {
+) -> AppResult<Option<Box<SavedRefusal>>> {
     match select_on(db, &key).await? {
         Selection::None => Ok(None),
         Selection::Conflict => Err(conflict()),
-        Selection::Refused { saved, .. } => {
-            let state = binding_rows::read_binding_at(
-                db,
-                key.company,
-                key.binding,
-                Some(saved_revision(&saved)?),
-            )
-            .await?
-            .ok_or_else(invalid)?;
-            Ok(Some(state.configuration))
-        }
+        Selection::Refused { saved, .. } => Ok(Some(saved)),
     }
 }
 
@@ -135,14 +126,30 @@ pub(in crate::adapters::persistence::workflow) async fn resolve_on(
             _ => None,
         });
     };
-    if saved.request_fingerprint != fingerprint(command)? {
+    let revision = saved_revision(&saved)?;
+    let selection = super::super::admission_binding::refusal_selection(
+        db,
+        command.company_id(),
+        command.binding().id(),
+        &saved,
+    )
+    .await?;
+    super::super::admission_binding::require_selection(db, command, &selection).await?;
+    let (request_fingerprint, role_refusal): (String, serde_json::Value) = sqlx::query_as(
+        "SELECT request_fingerprint,role_refusal FROM workflow_admission_refusals
+         WHERE (company_id,id) = ($1,$2) FOR SHARE",
+    )
+    .bind(command.company_id().as_uuid())
+    .bind(saved.id)
+    .fetch_one(&mut *db)
+    .await?;
+    if request_fingerprint != fingerprint(command)? {
         return Ok(Some(RefusalReplay::Conflict));
     }
     if !command_exists {
         insert_command_on(db, command, AdmissionRefusalId::new(saved.id)).await?;
     }
-    let revision = saved_revision(&saved)?;
-    let refusal = serde_json::from_value(saved.role_refusal).map_err(|_| invalid())?;
+    let refusal = serde_json::from_value(role_refusal).map_err(|_| invalid())?;
     Ok(Some(RefusalReplay::Refused { refusal, revision }))
 }
 

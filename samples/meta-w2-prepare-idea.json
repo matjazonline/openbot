@@ -1,0 +1,983 @@
+{
+  "title": "meta-w2-prepare-idea",
+  "source": {
+    "format_version": 1,
+    "workflow_id": "8917f8e6-8361-4dd3-b7da-2de1609519cd",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "idea_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "revision": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "idea_id",
+        "revision"
+      ]
+    },
+    "parameter_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ad_set_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "store": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "test_budget_minor": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "activate": {
+          "type": "boolean"
+        },
+        "business_origin": {
+          "type": "string",
+          "format": "uri"
+        },
+        "shop": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "shop_slug": {
+          "type": "string"
+        },
+        "site_slug": {
+          "type": "string"
+        },
+        "min_margin_minor": {
+          "type": "integer"
+        },
+        "protected": {
+          "type": "boolean"
+        },
+        "meta_financial_scope": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "ad_set_id",
+        "store",
+        "test_budget_minor",
+        "activate",
+        "business_origin",
+        "shop",
+        "shop_slug",
+        "site_slug",
+        "min_margin_minor",
+        "protected"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "slots": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "proposals": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "object"
+          }
+        },
+        "next": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "state",
+        "reason",
+        "slots",
+        "proposals"
+      ]
+    },
+    "resources": [
+      {
+        "slot": "shop",
+        "kind": "mcp"
+      },
+      {
+        "slot": "marketing",
+        "kind": "mcp"
+      }
+    ],
+    "entry": "inspect",
+    "steps": {
+      "inspect": {
+        "type": "flow.repeat",
+        "child_workflow_id": "a684b81e-2923-4f20-8db7-9e3163851d44",
+        "child_version_id": "b66f51e0-c488-4b2e-a714-1ba4befb1532",
+        "max_iterations": 6,
+        "with": {
+          "input": {
+            "object": {
+              "idea_id": {
+                "ref": "/input/idea_id"
+              },
+              "revision": {
+                "ref": "/input/revision"
+              },
+              "variant_cursor": {
+                "literal": null
+              },
+              "ad_cursor": {
+                "literal": null
+              },
+              "pending_variant_cursor": {
+                "literal": null
+              },
+              "blocked": {
+                "literal": false
+              }
+            }
+          }
+        },
+        "repeat": {
+          "exit_when": {
+            "or": [
+              {
+                "ref": "/steps/inspect/output/result/invalid"
+              },
+              {
+                "ref": "/steps/inspect/output/result/done"
+              }
+            ]
+          },
+          "next_input": {
+            "object": {
+              "idea_id": {
+                "ref": "/steps/inspect/output/result/idea_id"
+              },
+              "revision": {
+                "ref": "/steps/inspect/output/result/revision"
+              },
+              "variant_cursor": {
+                "ref": "/steps/inspect/output/result/variant_cursor"
+              },
+              "ad_cursor": {
+                "ref": "/steps/inspect/output/result/ad_cursor"
+              },
+              "pending_variant_cursor": {
+                "ref": "/steps/inspect/output/result/pending_variant_cursor"
+              },
+              "blocked": {
+                "ref": "/steps/inspect/output/result/blocked"
+              }
+            }
+          }
+        },
+        "routes": {
+          "choices": {
+            "done": "complete",
+            "exhausted": "incomplete"
+          }
+        }
+      },
+      "complete": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "object": {}
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object"
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "and": [
+                  {
+                    "ref": "/steps/inspect/output/result/done"
+                  },
+                  {
+                    "not": {
+                      "ref": "/steps/inspect/output/result/invalid"
+                    }
+                  },
+                  {
+                    "not": {
+                      "ref": "/steps/inspect/output/result/blocked"
+                    }
+                  }
+                ]
+              },
+              "choice": "eligible"
+            }
+          ],
+          "default": "stop"
+        },
+        "routes": {
+          "choices": {
+            "eligible": "protected",
+            "stop": "ineligible"
+          }
+        }
+      },
+      "protected": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "object": {}
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object"
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "ref": "/params/protected"
+              },
+              "choice": "restricted"
+            }
+          ],
+          "default": "ordinary"
+        },
+        "routes": {
+          "choices": {
+            "restricted": "restricted_product",
+            "ordinary": "product"
+          }
+        }
+      },
+      "product": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "shop"
+          },
+          "tool": {
+            "literal": "get_product"
+          },
+          "arguments": {
+            "object": {
+              "shop": {
+                "ref": "/params/shop_slug"
+              },
+              "site": {
+                "ref": "/params/site_slug"
+              },
+              "listing_id": {
+                "ref": "/steps/inspect/output/result/listing_id"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "ordinary_product_current"
+        }
+      },
+      "ordinary_product_current": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "object": {}
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object"
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "and": [
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/product/output/structuredContent/data/listing_id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/steps/inspect/output/result/listing_id"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/product/output/structuredContent/data/availability",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": "in_stock"
+                      }
+                    ]
+                  },
+                  {
+                    "exists": "/steps/product/output/structuredContent/data/image_urls/0"
+                  }
+                ]
+              },
+              "choice": "yes"
+            }
+          ],
+          "default": "no"
+        },
+        "routes": {
+          "choices": {
+            "yes": "ordinary_projection",
+            "no": "ineligible"
+          }
+        }
+      },
+      "restricted_product": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "shop"
+          },
+          "tool": {
+            "literal": "confirm_ranked_product"
+          },
+          "arguments": {
+            "object": {
+              "shop": {
+                "ref": "/params/shop_slug"
+              },
+              "site": {
+                "ref": "/params/site_slug"
+              },
+              "listing_id": {
+                "ref": "/steps/inspect/output/result/listing_id"
+              },
+              "min_margin_minor": {
+                "ref": "/params/min_margin_minor"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "restricted_product_current"
+        }
+      },
+      "restricted_product_current": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "object": {}
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object"
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "and": [
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/restricted_product/output/structuredContent/data/selected",
+                          "value": {
+                            "literal": {}
+                          }
+                        }
+                      },
+                      {
+                        "literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/restricted_product/output/structuredContent/data/selected/listing_id",
+                          "value": {
+                            "literal": "00000000-0000-0000-0000-000000000000"
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/steps/inspect/output/result/listing_id"
+                      }
+                    ]
+                  },
+                  {
+                    "exists": "/steps/restricted_product/output/structuredContent/data/selected/image_urls/0"
+                  }
+                ]
+              },
+              "choice": "yes"
+            }
+          ],
+          "default": "no"
+        },
+        "routes": {
+          "choices": {
+            "yes": "restricted_projection",
+            "no": "ineligible"
+          }
+        }
+      },
+      "ordinary_projection": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "listing_id": {
+                "default": {
+                  "ref": "/steps/product/output/structuredContent/data/listing_id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              },
+              "product_url": {
+                "default": {
+                  "ref": "/steps/product/output/structuredContent/data/product_url",
+                  "value": {
+                    "literal": ""
+                  }
+                }
+              },
+              "title": {
+                "default": {
+                  "ref": "/steps/product/output/structuredContent/data/title",
+                  "value": {
+                    "literal": ""
+                  }
+                }
+              },
+              "description": {
+                "default": {
+                  "ref": "/steps/product/output/structuredContent/data/description",
+                  "value": {
+                    "literal": ""
+                  }
+                }
+              },
+              "images": {
+                "array": [
+                  {
+                    "default": {
+                      "ref": "/steps/product/output/structuredContent/data/image_urls/0",
+                      "value": {
+                        "literal": ""
+                      }
+                    }
+                  },
+                  {
+                    "default": {
+                      "ref": "/steps/product/output/structuredContent/data/image_urls/1",
+                      "value": {
+                        "literal": ""
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "listing_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "product_url": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "images": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 2,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "listing_id",
+                "product_url",
+                "title",
+                "description",
+                "images"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "call_ordinary"
+        }
+      },
+      "restricted_projection": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "listing_id": {
+                "default": {
+                  "ref": "/steps/restricted_product/output/structuredContent/data/selected/listing_id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              },
+              "product_url": {
+                "default": {
+                  "ref": "/steps/restricted_product/output/structuredContent/data/selected/product_url",
+                  "value": {
+                    "literal": ""
+                  }
+                }
+              },
+              "title": {
+                "default": {
+                  "ref": "/steps/restricted_product/output/structuredContent/data/selected/title",
+                  "value": {
+                    "literal": ""
+                  }
+                }
+              },
+              "description": {
+                "default": {
+                  "ref": "/steps/restricted_product/output/structuredContent/data/selected/description",
+                  "value": {
+                    "literal": ""
+                  }
+                }
+              },
+              "images": {
+                "array": [
+                  {
+                    "default": {
+                      "ref": "/steps/restricted_product/output/structuredContent/data/selected/image_urls/0",
+                      "value": {
+                        "literal": ""
+                      }
+                    }
+                  },
+                  {
+                    "default": {
+                      "ref": "/steps/restricted_product/output/structuredContent/data/selected/image_urls/1",
+                      "value": {
+                        "literal": ""
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "listing_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "product_url": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "images": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 2,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "listing_id",
+                "product_url",
+                "title",
+                "description",
+                "images"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "call_restricted"
+        }
+      },
+      "call_ordinary": {
+        "type": "workflow.call",
+        "child_workflow_id": "ff04d8a5-caa6-4f01-8b84-e037ac68c072",
+        "child_version_id": "defba33d-20ab-4c93-ae20-28b29f78b59e",
+        "with": {
+          "input": {
+            "object": {
+              "idea_id": {
+                "ref": "/input/idea_id"
+              },
+              "revision": {
+                "ref": "/input/revision"
+              },
+              "listing": {
+                "ref": "/steps/ordinary_projection/output"
+              }
+            }
+          },
+          "params": {
+            "object": {
+              "ad_set_id": {
+                "ref": "/params/ad_set_id"
+              },
+              "store": {
+                "ref": "/params/store"
+              },
+              "test_budget_minor": {
+                "ref": "/params/test_budget_minor"
+              },
+              "activate": {
+                "ref": "/params/activate"
+              },
+              "business_origin": {
+                "ref": "/params/business_origin"
+              },
+              "shop": {
+                "ref": "/params/shop"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "done_ordinary"
+        }
+      },
+      "done_ordinary": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "ref": "/steps/call_ordinary/output"
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "slots": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "proposals": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "next": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "state",
+                "reason",
+                "slots",
+                "proposals"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "call_restricted": {
+        "type": "workflow.call",
+        "child_workflow_id": "ff04d8a5-caa6-4f01-8b84-e037ac68c072",
+        "child_version_id": "defba33d-20ab-4c93-ae20-28b29f78b59e",
+        "with": {
+          "input": {
+            "object": {
+              "idea_id": {
+                "ref": "/input/idea_id"
+              },
+              "revision": {
+                "ref": "/input/revision"
+              },
+              "listing": {
+                "ref": "/steps/restricted_projection/output"
+              }
+            }
+          },
+          "params": {
+            "object": {
+              "ad_set_id": {
+                "ref": "/params/ad_set_id"
+              },
+              "store": {
+                "ref": "/params/store"
+              },
+              "test_budget_minor": {
+                "ref": "/params/test_budget_minor"
+              },
+              "activate": {
+                "ref": "/params/activate"
+              },
+              "business_origin": {
+                "ref": "/params/business_origin"
+              },
+              "shop": {
+                "ref": "/params/shop"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "done_restricted"
+        }
+      },
+      "done_restricted": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "ref": "/steps/call_restricted/output"
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "slots": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "proposals": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "next": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "state",
+                "reason",
+                "slots",
+                "proposals"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "incomplete": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "literal": {
+              "state": "stopped",
+              "reason": "idea_pagination_incomplete",
+              "slots": [],
+              "proposals": []
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "slots": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "proposals": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "next": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "state",
+                "reason",
+                "slots",
+                "proposals"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "ineligible": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "literal": {
+              "state": "stopped",
+              "reason": "idea_or_listing_not_eligible",
+              "slots": [],
+              "proposals": []
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "slots": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "proposals": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "next": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "state",
+                "reason",
+                "slots",
+                "proposals"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      }
+    },
+    "limits": {
+      "max_steps": 36,
+      "max_context_bytes": 65536,
+      "root_budget": {
+        "activations": 100,
+        "model_calls": 1,
+        "repetitions": 6
+      }
+    }
+  }
+}

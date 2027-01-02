@@ -150,6 +150,7 @@ pub(in crate::adapters::persistence) async fn admit_on(
             rerun_of: None,
             delivery_policy: DeliveryPolicy::InAppOnly,
             native_mcp_call: Some(call),
+            meta_review_activation: None,
         },
     )
     .await?;

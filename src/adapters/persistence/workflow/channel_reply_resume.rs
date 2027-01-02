@@ -11,6 +11,24 @@ impl WorkflowFinalizations for PostgresPersistence {
         &self,
         scope: ActivationRequest,
     ) -> AppResult<FinalizationProgress> {
+        let authority =
+            if super::meta_financial::is_restricted(self.pool(), scope.company, scope.run).await? {
+                let mut connection = self.pool().acquire().await?;
+                let exists = channel_reply_proposals::existing_on(&mut connection, scope)
+                    .await?
+                    .is_some();
+                drop(connection);
+                if exists {
+                    Box::pin(super::meta_financial::ActivationAuthority::prepare(
+                        self, scope,
+                    ))
+                    .await?
+                } else {
+                    super::meta_financial::ActivationAuthority::UNCHECKED
+                }
+            } else {
+                super::meta_financial::ActivationAuthority::UNCHECKED
+            };
         tokio::time::timeout(std::time::Duration::from_secs(2), async {
             let mut tx = self.pool().begin().await?;
             channel_reply_publication::bounds(&mut tx).await?;
@@ -19,6 +37,7 @@ impl WorkflowFinalizations for PostgresPersistence {
                 self.app_domain(),
                 scope,
                 self.channel_reply_notices(),
+                &authority,
             ))
             .await
             {
@@ -155,6 +174,7 @@ pub(super) async fn resume_on(
     app_domain: Option<&str>,
     scope: ActivationRequest,
     notices: Option<&DecisionNotices>,
+    authority: &super::meta_financial::ActivationAuthority,
 ) -> AppResult<FinalizationProgress> {
     let Some(saved) = channel_reply_proposals::existing_on(db, scope).await? else {
         return Ok(FinalizationProgress::Unstaged);
@@ -165,6 +185,9 @@ pub(super) async fn resume_on(
     let Some(run) = run else {
         return Ok(FinalizationProgress::Refused);
     };
+    if !Box::pin(authority.permits_on(db, scope)).await? {
+        return Ok(FinalizationProgress::Refused);
+    }
     match purpose(Some(&run)) {
         ResumePurpose::Replay => replay_on(db, scope).await,
         ResumePurpose::Pending => Ok(FinalizationProgress::Pending),

@@ -40,6 +40,7 @@ fn context<'a>(
         params,
         step_outputs: outputs,
         run: RunMetadata {
+            binding: None,
             run_id: RunId::new(Uuid::from_u128(91)),
             parent_run_id: None,
             deadline: Some("2030-01-01T00:00:00Z".parse().unwrap()),

@@ -279,7 +279,8 @@ pub(super) async fn predecessor_on(
          WHERE run.company_id=$1 AND run.id=$2 AND execution.id=$3 AND run.actor_id=$4
            AND run.channel_id IS NOT DISTINCT FROM $5 AND run.principal_id IS NOT DISTINCT FROM $6
            AND run.thread_id IS NOT DISTINCT FROM $7 AND run.state='succeeded' AND execution.committed_route='success'
-           AND run.google_selection IS NOT NULL
+           AND run.google_selection IS NOT NULL AND NOT run.requires_meta_financial_scope
+           AND run.meta_financial_scope IS NULL
          FOR SHARE OF run,execution",
     ).bind(command.company_id().as_uuid()).bind(run.as_uuid()).bind(execution.as_uuid())
         .bind(command.actor().user_id()).bind(association.channel_id).bind(association.principal_id)
@@ -737,7 +738,21 @@ impl PostgresPersistence {
         binding: WorkflowBindingId,
     ) -> AppResult<Option<BindingEvidence>> {
         let mut tx = self.pool.begin().await?;
-        let state = binding_rows::read_binding(&mut tx, company, binding)
+        let revision: Option<i64> = sqlx::query_scalar(
+            "SELECT c.revision FROM workflow_bindings b JOIN workflow_binding_revisions c
+               ON (c.company_id,c.binding_id,c.revision)=(b.company_id,b.id,b.configuration_revision)
+             WHERE (b.company_id,b.id)=($1,$2) AND NOT c.requires_meta_financial_scope
+               AND NOT EXISTS(SELECT FROM workflow_meta_financial_scopes s WHERE (s.company_id,s.binding_id,s.binding_revision)=(c.company_id,c.binding_id,c.revision))",
+        )
+        .bind(company.as_uuid()).bind(binding.as_uuid()).fetch_optional(&mut *tx).await?;
+        let Some(revision) = revision else {
+            return Ok(None);
+        };
+        let revision = u64::try_from(revision)
+            .ok()
+            .and_then(BindingRevision::new)
+            .ok_or_else(missing)?;
+        let state = binding_rows::read_binding_at(&mut tx, company, binding, Some(revision))
             .await?
             .ok_or_else(missing)?;
         association::authorize_association(&mut tx, company, actor, state.association).await?;

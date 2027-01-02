@@ -1,0 +1,5783 @@
+{
+  "title": "Meta performance review",
+  "source": {
+    "format_version": 1,
+    "workflow_id": "a604a852-4d01-4d1f-8353-47918bbe69ea",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "scheduled_for": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$"
+        },
+        "review_replay": {
+          "type": "object",
+          "properties": {
+            "client_key": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "review_precondition": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "authority",
+                "scheduled_for",
+                "mirror_publication",
+                "physical",
+                "purchase",
+                "purchase_revision",
+                "publications"
+              ],
+              "properties": {
+                "authority": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "company",
+                    "unit",
+                    "store",
+                    "shop",
+                    "grant",
+                    "account",
+                    "grant_generation",
+                    "account_revision",
+                    "account_generation",
+                    "policy_version",
+                    "mode"
+                  ],
+                  "properties": {
+                    "company": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "unit": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "store": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "shop": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "grant": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "account": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "grant_generation": {
+                      "type": "integer"
+                    },
+                    "account_revision": {
+                      "type": "integer"
+                    },
+                    "account_generation": {
+                      "type": "integer"
+                    },
+                    "policy_version": {
+                      "type": "integer"
+                    },
+                    "mode": {
+                      "enum": [
+                        "shadow",
+                        "approve_all",
+                        "autonomous"
+                      ]
+                    }
+                  }
+                },
+                "scheduled_for": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "mirror_publication": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "physical": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "purchase": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "purchase_revision": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "publications": {
+                  "type": "array",
+                  "maxItems": 14,
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            },
+            "items": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 2,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "client_key": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "intent": {
+                    "type": "object"
+                  },
+                  "rationale": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "evidence": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "client_key",
+                  "intent",
+                  "rationale",
+                  "evidence"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "client_key",
+            "review_precondition",
+            "items"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "scheduled_for"
+      ],
+      "additionalProperties": false
+    },
+    "parameter_schema": {
+      "type": "object",
+      "properties": {
+        "company": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "unit": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "shop": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "store": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "account": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "grant": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "slug": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "site": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "site_slug": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 80
+        },
+        "account_revision": {
+          "type": "integer"
+        },
+        "account_generation": {
+          "type": "integer"
+        },
+        "policy_version": {
+          "type": "integer"
+        },
+        "mode": {
+          "enum": [
+            "shadow",
+            "approve_all",
+            "autonomous"
+          ]
+        },
+        "grant_generation": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "marketing_connection_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "marketing_credential_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "shop_connection_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "shop_credential_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "set_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "ad_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "destination_campaign_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "physical_scope": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "company",
+            "unit",
+            "store",
+            "shop",
+            "site",
+            "site_binding",
+            "domain",
+            "marketing_installation",
+            "commerce_installation"
+          ],
+          "properties": {
+            "company": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "unit": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "store": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "shop": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "domain": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "marketing_installation": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "commerce_installation": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "site": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            },
+            "site_binding": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        },
+        "purchase_scope": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "company",
+            "unit",
+            "store",
+            "shop",
+            "site",
+            "site_binding",
+            "domain",
+            "marketing_installation",
+            "commerce_installation"
+          ],
+          "properties": {
+            "company": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "unit": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "store": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "shop": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "domain": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "marketing_installation": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "commerce_installation": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "site": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            },
+            "site_binding": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        },
+        "purchase_revision": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "company",
+        "unit",
+        "shop",
+        "store",
+        "account",
+        "grant",
+        "slug",
+        "site",
+        "site_slug",
+        "account_revision",
+        "account_generation",
+        "policy_version",
+        "mode",
+        "grant_generation",
+        "marketing_connection_revision",
+        "marketing_credential_revision",
+        "shop_connection_revision",
+        "shop_credential_revision",
+        "set_id",
+        "ad_id",
+        "destination_campaign_id",
+        "physical_scope",
+        "purchase_scope",
+        "purchase_revision"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "filed",
+            "stopped",
+            "reconciliation_required"
+          ]
+        },
+        "scheduled_for": {
+          "type": "string"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "type": "object"
+          }
+        },
+        "skips": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "idea_verdict": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "const": "skipped"
+            },
+            "reason": {
+              "const": "native_idea_transition_deferred"
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "state",
+        "scheduled_for",
+        "reason",
+        "items",
+        "skips",
+        "idea_verdict"
+      ],
+      "additionalProperties": false
+    },
+    "resources": [
+      {
+        "slot": "marketing",
+        "kind": "mcp"
+      },
+      {
+        "slot": "shop",
+        "kind": "mcp"
+      }
+    ],
+    "entry": "status",
+    "steps": {
+      "status": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "get_account_status"
+          },
+          "arguments": {
+            "object": {
+              "scheduled_for": {
+                "ref": "/input/scheduled_for"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "shop"
+        }
+      },
+      "shop": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "shop"
+          },
+          "tool": {
+            "literal": "get_shop"
+          },
+          "arguments": {
+            "object": {
+              "shop": {
+                "ref": "/params/slug"
+              },
+              "site": {
+                "ref": "/params/site_slug"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "match_scope"
+        }
+      },
+      "match_scope": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "ready": {
+                "and": [
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/company",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/company"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/unit",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/unit"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/shop",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/shop"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/store",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/store"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/account",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/account"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/grant",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/grant"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/shop/output/structuredContent/data/company_id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/company"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/shop/output/structuredContent/data/business_unit_id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/unit"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/shop/output/structuredContent/data/shop_id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/shop"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/shop/output/structuredContent/data/site_id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/site"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/account_revision",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/account_revision"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/account_generation",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/account_generation"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/policy_version",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/policy_version"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/mode",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/mode"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/grant_generation",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/grant_generation"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/scheduled_for",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/input/scheduled_for"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/ready",
+                          "value": {
+                            "literal": false
+                          }
+                        }
+                      },
+                      {
+                        "literal": true
+                      }
+                    ]
+                  },
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/precondition",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "or": [
+                      {
+                        "ne": [
+                          {
+                            "default": {
+                              "ref": "/steps/status/output/structuredContent/data/review/physical_scope",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "literal": null
+                          }
+                        ]
+                      },
+                      {
+                        "ne": [
+                          {
+                            "default": {
+                              "ref": "/steps/status/output/structuredContent/data/review/purchase_scope",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "literal": null
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "or": [
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/status/output/structuredContent/data/review/physical_scope",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "literal": null
+                          }
+                        ]
+                      },
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/status/output/structuredContent/data/review/physical_scope",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "ref": "/params/physical_scope"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "or": [
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/status/output/structuredContent/data/review/purchase_scope",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "literal": null
+                          }
+                        ]
+                      },
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/status/output/structuredContent/data/review/purchase_scope",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "ref": "/params/purchase_scope"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "or": [
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/status/output/structuredContent/data/review/purchase_revision",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "literal": null
+                          }
+                        ]
+                      },
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/status/output/structuredContent/data/review/purchase_revision",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "ref": "/params/purchase_revision"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "scope_ok": {
+                "and": [
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/company",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/company"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/unit",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/unit"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/shop",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/shop"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/store",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/store"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/account",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/account"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/grant",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/grant"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/shop/output/structuredContent/data/company_id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/company"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/shop/output/structuredContent/data/business_unit_id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/unit"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/shop/output/structuredContent/data/shop_id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/shop"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/shop/output/structuredContent/data/site_id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/site"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/account_revision",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/account_revision"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/account_generation",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/account_generation"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/policy_version",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/policy_version"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/mode",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/mode"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/grant_generation",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/grant_generation"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/scheduled_for",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/input/scheduled_for"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "ready": {
+                  "type": "boolean"
+                },
+                "scope_ok": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "ready",
+                "scope_ok"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "review"
+        }
+      },
+      "review": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "ref": "/steps/match_scope/output"
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "ready": {
+                  "type": "boolean"
+                },
+                "scope_ok": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "ready",
+                "scope_ok"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "ref": "/steps/match_scope/output/ready"
+              },
+              "choice": "ready"
+            },
+            {
+              "when": {
+                "and": [
+                  {
+                    "ref": "/steps/match_scope/output/scope_ok"
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/ready",
+                          "value": {
+                            "literal": true
+                          }
+                        }
+                      },
+                      {
+                        "literal": false
+                      }
+                    ]
+                  },
+                  {
+                    "in": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/reason",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": [
+                          "account_disabled",
+                          "throttled",
+                          "policy_unavailable",
+                          "review_precondition_changed",
+                          "slot_rolled_over",
+                          "slot_in_future",
+                          "paused",
+                          "capacity_unavailable",
+                          "insights_unavailable",
+                          "capture_unavailable"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "choice": "native_stop"
+            }
+          ],
+          "default": "stop"
+        },
+        "routes": {
+          "choices": {
+            "ready": "choose_saved",
+            "native_stop": "native_stop",
+            "stop": "stop"
+          }
+        }
+      },
+      "stop": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "state": {
+                "literal": "stopped"
+              },
+              "scheduled_for": {
+                "ref": "/input/scheduled_for"
+              },
+              "reason": {
+                "literal": "scope_or_review_unavailable"
+              },
+              "items": {
+                "array": []
+              },
+              "skips": {
+                "array": []
+              },
+              "idea_verdict": {
+                "literal": {
+                  "state": "skipped",
+                  "reason": "native_idea_transition_deferred"
+                }
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "filed",
+                    "stopped",
+                    "reconciliation_required"
+                  ]
+                },
+                "scheduled_for": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "items": {
+                  "type": "array",
+                  "maxItems": 2,
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "skips": {
+                  "type": "array",
+                  "maxItems": 2,
+                  "items": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                },
+                "idea_verdict": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "const": "skipped"
+                    },
+                    "reason": {
+                      "const": "native_idea_transition_deferred"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "reason"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "state",
+                "scheduled_for",
+                "reason",
+                "items",
+                "skips",
+                "idea_verdict"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "choose_saved": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "has_replay": {
+                "exists": "/input/review_replay"
+              },
+              "same_precondition": {
+                "eq": [
+                  {
+                    "default": {
+                      "ref": "/input/review_replay/review_precondition",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  {
+                    "default": {
+                      "ref": "/steps/status/output/structuredContent/data/review/precondition",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "has_replay": {
+                  "type": "boolean"
+                },
+                "same_precondition": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "has_replay",
+                "same_precondition"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "check_saved"
+        }
+      },
+      "check_saved": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "ref": "/steps/choose_saved/output"
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "has_replay": {
+                  "type": "boolean"
+                },
+                "same_precondition": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "has_replay",
+                "same_precondition"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "and": [
+                  {
+                    "ref": "/steps/choose_saved/output/has_replay"
+                  },
+                  {
+                    "ref": "/steps/choose_saved/output/same_precondition"
+                  }
+                ]
+              },
+              "choice": "saved"
+            },
+            {
+              "when": {
+                "not": {
+                  "ref": "/steps/choose_saved/output/has_replay"
+                }
+              },
+              "choice": "fresh"
+            }
+          ],
+          "default": "refused"
+        },
+        "routes": {
+          "choices": {
+            "fresh": "review_witness",
+            "saved": "freeze_assembly",
+            "refused": "stop"
+          }
+        }
+      },
+      "set_evidence": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "get_review_evidence"
+          },
+          "arguments": {
+            "object": {
+              "target": {
+                "object": {
+                  "object": {
+                    "literal": "ad_set"
+                  },
+                  "id": {
+                    "ref": "/params/set_id"
+                  }
+                }
+              },
+              "review_precondition": {
+                "ref": "/steps/review_witness/output"
+              },
+              "destination_campaign_id": {
+                "ref": "/params/destination_campaign_id"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "ad_evidence"
+        }
+      },
+      "ad_evidence": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "get_review_evidence"
+          },
+          "arguments": {
+            "object": {
+              "target": {
+                "object": {
+                  "object": {
+                    "literal": "ad"
+                  },
+                  "id": {
+                    "ref": "/params/ad_id"
+                  }
+                }
+              },
+              "review_precondition": {
+                "ref": "/steps/review_witness/output"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "qualify_set"
+        }
+      },
+      "analyze_set": {
+        "type": "decision.agent",
+        "with": {
+          "agent": {
+            "literal": "meta-review-analyst"
+          },
+          "context": {
+            "object": {
+              "scheduled_for": {
+                "ref": "/input/scheduled_for"
+              },
+              "target": {
+                "object": {
+                  "id": {
+                    "default": {
+                      "ref": "/steps/set_evidence/output/structuredContent/data/target/id",
+                      "value": {
+                        "ref": "/params/set_id"
+                      }
+                    }
+                  },
+                  "object": {
+                    "default": {
+                      "ref": "/steps/set_evidence/output/structuredContent/data/target/object",
+                      "value": {
+                        "literal": "ad_set"
+                      }
+                    }
+                  },
+                  "currency": {
+                    "default": {
+                      "ref": "/steps/set_evidence/output/structuredContent/data/currency",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  "timezone": {
+                    "default": {
+                      "ref": "/steps/set_evidence/output/structuredContent/data/timezone",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  "configured_status": {
+                    "default": {
+                      "ref": "/steps/set_evidence/output/structuredContent/data/configured_status",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  "effective_status": {
+                    "default": {
+                      "ref": "/steps/set_evidence/output/structuredContent/data/effective_status",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  "expected_daily_budget_minor": {
+                    "default": {
+                      "ref": "/steps/set_evidence/output/structuredContent/data/expected_daily_budget_minor",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  "campaign_funded": {
+                    "default": {
+                      "ref": "/steps/set_evidence/output/structuredContent/data/campaign_funded",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  "destination_campaign_id": {
+                    "default": {
+                      "ref": "/steps/set_evidence/output/structuredContent/data/destination_campaign_id",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  }
+                }
+              },
+              "cohorts": {
+                "default": {
+                  "ref": "/steps/set_evidence/output/structuredContent/data/cohorts",
+                  "value": {
+                    "literal": []
+                  }
+                }
+              },
+              "limits": {
+                "default": {
+                  "ref": "/steps/set_evidence/output/structuredContent/data/policy",
+                  "value": {
+                    "literal": {}
+                  }
+                }
+              }
+            }
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "rationale": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "citation": {
+                  "type": "string",
+                  "enum": [
+                    "click-7d",
+                    "paid-7d",
+                    "no-evidence"
+                  ]
+                },
+                "amount_minor": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9000000000000
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 120
+                }
+              },
+              "required": [
+                "rationale",
+                "citation",
+                "amount_minor",
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "choices": {
+            "increase": "map_set",
+            "reduce": "map_set",
+            "duplicate": "map_set",
+            "hold": "map_set"
+          }
+        }
+      },
+      "analyze_ad": {
+        "type": "decision.agent",
+        "with": {
+          "agent": {
+            "literal": "meta-review-analyst"
+          },
+          "context": {
+            "object": {
+              "scheduled_for": {
+                "ref": "/input/scheduled_for"
+              },
+              "target": {
+                "object": {
+                  "id": {
+                    "default": {
+                      "ref": "/steps/ad_evidence/output/structuredContent/data/target/id",
+                      "value": {
+                        "ref": "/params/ad_id"
+                      }
+                    }
+                  },
+                  "object": {
+                    "default": {
+                      "ref": "/steps/ad_evidence/output/structuredContent/data/target/object",
+                      "value": {
+                        "literal": "ad"
+                      }
+                    }
+                  },
+                  "currency": {
+                    "default": {
+                      "ref": "/steps/ad_evidence/output/structuredContent/data/currency",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  "timezone": {
+                    "default": {
+                      "ref": "/steps/ad_evidence/output/structuredContent/data/timezone",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  "configured_status": {
+                    "default": {
+                      "ref": "/steps/ad_evidence/output/structuredContent/data/configured_status",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  "effective_status": {
+                    "default": {
+                      "ref": "/steps/ad_evidence/output/structuredContent/data/effective_status",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  "expected_daily_budget_minor": {
+                    "default": {
+                      "ref": "/steps/ad_evidence/output/structuredContent/data/expected_daily_budget_minor",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  "campaign_funded": {
+                    "default": {
+                      "ref": "/steps/ad_evidence/output/structuredContent/data/campaign_funded",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  "destination_campaign_id": {
+                    "default": {
+                      "ref": "/steps/ad_evidence/output/structuredContent/data/destination_campaign_id",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  }
+                }
+              },
+              "cohorts": {
+                "default": {
+                  "ref": "/steps/ad_evidence/output/structuredContent/data/cohorts",
+                  "value": {
+                    "literal": []
+                  }
+                }
+              },
+              "limits": {
+                "default": {
+                  "ref": "/steps/ad_evidence/output/structuredContent/data/policy",
+                  "value": {
+                    "literal": {}
+                  }
+                }
+              }
+            }
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "rationale": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "citation": {
+                  "type": "string",
+                  "enum": [
+                    "click-7d",
+                    "paid-7d",
+                    "no-evidence"
+                  ]
+                }
+              },
+              "required": [
+                "rationale",
+                "citation"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "choices": {
+            "activate": "map_ad",
+            "pause": "map_ad",
+            "hold": "map_ad"
+          }
+        }
+      },
+      "map_set": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "target_ok": {
+                "and": [
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/target/id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/set_id"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/review_precondition",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/precondition",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "supported_budget": {
+                "and": [
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/campaign_funded",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": false
+                      }
+                    ]
+                  },
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/expected_budget",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": null
+                      }
+                    ]
+                  }
+                ]
+              },
+              "increase_ok": {
+                "eq": [
+                  {
+                    "default": {
+                      "ref": "/steps/set_evidence/output/structuredContent/data/increase_eligible",
+                      "value": {
+                        "literal": false
+                      }
+                    }
+                  },
+                  {
+                    "literal": true
+                  }
+                ]
+              },
+              "larger": {
+                "gt": [
+                  {
+                    "ref": "/steps/analyze_set/output/data/amount_minor"
+                  },
+                  {
+                    "default": {
+                      "ref": "/steps/set_evidence/output/structuredContent/data/expected_daily_budget_minor",
+                      "value": {
+                        "literal": 0
+                      }
+                    }
+                  }
+                ]
+              },
+              "smaller": {
+                "and": [
+                  {
+                    "lt": [
+                      {
+                        "ref": "/steps/analyze_set/output/data/amount_minor"
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/expected_daily_budget_minor",
+                          "value": {
+                            "literal": 0
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "gt": [
+                      {
+                        "ref": "/steps/analyze_set/output/data/amount_minor"
+                      },
+                      {
+                        "literal": 0
+                      }
+                    ]
+                  }
+                ]
+              },
+              "can_duplicate": {
+                "and": [
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/duplicate_settings",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/destination_campaign_id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/destination_campaign_id"
+                      }
+                    ]
+                  },
+                  {
+                    "gt": [
+                      {
+                        "ref": "/steps/analyze_set/output/data/amount_minor"
+                      },
+                      {
+                        "literal": 0
+                      }
+                    ]
+                  },
+                  {
+                    "ne": [
+                      {
+                        "ref": "/steps/analyze_set/output/data/name"
+                      },
+                      {
+                        "literal": ""
+                      }
+                    ]
+                  }
+                ]
+              },
+              "choice": {
+                "ref": "/steps/analyze_set/output/choice"
+              },
+              "citation": {
+                "ref": "/steps/analyze_set/output/data/citation"
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "target_ok": {
+                  "type": "boolean"
+                },
+                "supported_budget": {
+                  "type": "boolean"
+                },
+                "increase_ok": {
+                  "type": "boolean"
+                },
+                "larger": {
+                  "type": "boolean"
+                },
+                "smaller": {
+                  "type": "boolean"
+                },
+                "can_duplicate": {
+                  "type": "boolean"
+                },
+                "choice": {
+                  "type": "string"
+                },
+                "citation": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "target_ok",
+                "supported_budget",
+                "increase_ok",
+                "larger",
+                "smaller",
+                "can_duplicate",
+                "choice",
+                "citation"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "gate_set"
+        }
+      },
+      "gate_set": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "ref": "/steps/map_set/output"
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "target_ok": {
+                  "type": "boolean"
+                },
+                "supported_budget": {
+                  "type": "boolean"
+                },
+                "increase_ok": {
+                  "type": "boolean"
+                },
+                "larger": {
+                  "type": "boolean"
+                },
+                "smaller": {
+                  "type": "boolean"
+                },
+                "can_duplicate": {
+                  "type": "boolean"
+                },
+                "choice": {
+                  "type": "string"
+                },
+                "citation": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "target_ok",
+                "supported_budget",
+                "increase_ok",
+                "larger",
+                "smaller",
+                "can_duplicate",
+                "choice",
+                "citation"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "and": [
+                  {
+                    "ref": "/steps/map_set/output/target_ok"
+                  },
+                  {
+                    "ref": "/steps/map_set/output/supported_budget"
+                  },
+                  {
+                    "eq": [
+                      {
+                        "ref": "/steps/map_set/output/citation"
+                      },
+                      {
+                        "literal": "click-7d"
+                      }
+                    ]
+                  },
+                  {
+                    "or": [
+                      {
+                        "and": [
+                          {
+                            "eq": [
+                              {
+                                "ref": "/steps/map_set/output/choice"
+                              },
+                              {
+                                "literal": "increase"
+                              }
+                            ]
+                          },
+                          {
+                            "ref": "/steps/map_set/output/increase_ok"
+                          },
+                          {
+                            "ref": "/steps/map_set/output/larger"
+                          }
+                        ]
+                      },
+                      {
+                        "and": [
+                          {
+                            "eq": [
+                              {
+                                "ref": "/steps/map_set/output/choice"
+                              },
+                              {
+                                "literal": "reduce"
+                              }
+                            ]
+                          },
+                          {
+                            "ref": "/steps/map_set/output/smaller"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "choice": "budget"
+            },
+            {
+              "when": {
+                "and": [
+                  {
+                    "ref": "/steps/map_set/output/target_ok"
+                  },
+                  {
+                    "ref": "/steps/map_set/output/can_duplicate"
+                  },
+                  {
+                    "eq": [
+                      {
+                        "ref": "/steps/map_set/output/choice"
+                      },
+                      {
+                        "literal": "duplicate"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "ref": "/steps/map_set/output/citation"
+                      },
+                      {
+                        "literal": "click-7d"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "choice": "duplicate"
+            },
+            {
+              "when": {
+                "and": [
+                  {
+                    "eq": [
+                      {
+                        "ref": "/steps/map_set/output/choice"
+                      },
+                      {
+                        "literal": "duplicate"
+                      }
+                    ]
+                  },
+                  {
+                    "not": {
+                      "ref": "/steps/map_set/output/can_duplicate"
+                    }
+                  }
+                ]
+              },
+              "choice": "duplicate_settings_or_destination_unavailable"
+            },
+            {
+              "when": {
+                "and": [
+                  {
+                    "eq": [
+                      {
+                        "ref": "/steps/map_set/output/choice"
+                      },
+                      {
+                        "literal": "increase"
+                      }
+                    ]
+                  },
+                  {
+                    "not": {
+                      "ref": "/steps/map_set/output/increase_ok"
+                    }
+                  }
+                ]
+              },
+              "choice": "first_party_increase_evidence_unavailable"
+            }
+          ],
+          "default": "set_action_not_qualified"
+        },
+        "routes": {
+          "choices": {
+            "budget": "set_budget",
+            "duplicate": "set_duplicate",
+            "duplicate_settings_or_destination_unavailable": "skip_set",
+            "first_party_increase_evidence_unavailable": "skip_set",
+            "set_action_not_qualified": "skip_set"
+          }
+        }
+      },
+      "set_budget": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "client_key": {
+                "concat": [
+                  {
+                    "literal": "act:v1:"
+                  },
+                  {
+                    "ref": "/params/set_id"
+                  },
+                  {
+                    "literal": ":set_ad_set_budget:"
+                  },
+                  {
+                    "ref": "/input/scheduled_for"
+                  }
+                ]
+              },
+              "intent": {
+                "object": {
+                  "kind": {
+                    "literal": "set_ad_set_budget"
+                  },
+                  "ad_set_id": {
+                    "ref": "/params/set_id"
+                  },
+                  "daily_budget_minor": {
+                    "ref": "/steps/analyze_set/output/data/amount_minor"
+                  },
+                  "expected": {
+                    "default": {
+                      "ref": "/steps/set_evidence/output/structuredContent/data/expected_budget",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  }
+                }
+              },
+              "rationale": {
+                "ref": "/steps/analyze_set/output/data/rationale"
+              },
+              "evidence": {
+                "object": {
+                  "target_id": {
+                    "ref": "/params/set_id"
+                  },
+                  "citation": {
+                    "ref": "/steps/analyze_set/output/data/citation"
+                  },
+                  "slot": {
+                    "ref": "/input/scheduled_for"
+                  },
+                  "reference": {
+                    "object": {
+                      "citation": {
+                        "literal": "click-7d"
+                      },
+                      "window": {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/cohorts/2/window",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      "publications": {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/cohorts/2/publications",
+                          "value": {
+                            "literal": []
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "client_key": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "intent": {
+                  "type": "object"
+                },
+                "rationale": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "evidence": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "client_key",
+                "intent",
+                "rationale",
+                "evidence"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "qualify_ad"
+        }
+      },
+      "set_duplicate": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "client_key": {
+                "concat": [
+                  {
+                    "literal": "act:v1:"
+                  },
+                  {
+                    "ref": "/params/set_id"
+                  },
+                  {
+                    "literal": ":duplicate_ad_set:"
+                  },
+                  {
+                    "ref": "/input/scheduled_for"
+                  }
+                ]
+              },
+              "intent": {
+                "object": {
+                  "kind": {
+                    "literal": "duplicate_ad_set"
+                  },
+                  "source_ad_set_id": {
+                    "ref": "/params/set_id"
+                  },
+                  "destination_campaign_id": {
+                    "ref": "/params/destination_campaign_id"
+                  },
+                  "name": {
+                    "ref": "/steps/analyze_set/output/data/name"
+                  },
+                  "daily_budget_minor": {
+                    "ref": "/steps/analyze_set/output/data/amount_minor"
+                  },
+                  "expected": {
+                    "default": {
+                      "ref": "/steps/set_evidence/output/structuredContent/data/duplicate_settings",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  }
+                }
+              },
+              "rationale": {
+                "ref": "/steps/analyze_set/output/data/rationale"
+              },
+              "evidence": {
+                "object": {
+                  "target_id": {
+                    "ref": "/params/set_id"
+                  },
+                  "citation": {
+                    "ref": "/steps/analyze_set/output/data/citation"
+                  },
+                  "slot": {
+                    "ref": "/input/scheduled_for"
+                  },
+                  "reference": {
+                    "object": {
+                      "citation": {
+                        "literal": "click-7d"
+                      },
+                      "window": {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/cohorts/2/window",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      "publications": {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/cohorts/2/publications",
+                          "value": {
+                            "literal": []
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "client_key": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "intent": {
+                  "type": "object"
+                },
+                "rationale": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "evidence": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "client_key",
+                "intent",
+                "rationale",
+                "evidence"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "qualify_ad"
+        }
+      },
+      "skip_set": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "target_id": {
+                "ref": "/params/set_id"
+              },
+              "scheduled_for": {
+                "ref": "/input/scheduled_for"
+              },
+              "reason": {
+                "default": {
+                  "ref": "/steps/gate_set/output/choice",
+                  "value": {
+                    "literal": "set_action_not_qualified"
+                  }
+                }
+              },
+              "evidence_reasons": {
+                "default": {
+                  "ref": "/steps/set_evidence/output/structuredContent/data/increase_reasons",
+                  "value": {
+                    "literal": []
+                  }
+                }
+              },
+              "evidence_reference": {
+                "object": {
+                  "citation": {
+                    "literal": "click-7d"
+                  },
+                  "window": {
+                    "default": {
+                      "ref": "/steps/set_evidence/output/structuredContent/data/cohorts/2/window",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  "publications": {
+                    "default": {
+                      "ref": "/steps/set_evidence/output/structuredContent/data/cohorts/2/publications",
+                      "value": {
+                        "literal": []
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "target_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "scheduled_for": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "evidence_reasons": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "evidence_reference": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "target_id",
+                "scheduled_for",
+                "reason",
+                "evidence_reasons",
+                "evidence_reference"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "qualify_ad"
+        }
+      },
+      "map_ad": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "target_ok": {
+                "and": [
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/target/id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/ad_id"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/review_precondition",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/precondition",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "before": {
+                "default": {
+                  "ref": "/steps/ad_evidence/output/structuredContent/data/configured_status",
+                  "value": {
+                    "literal": "unknown"
+                  }
+                }
+              },
+              "after": {
+                "ref": "/steps/analyze_ad/output/choice"
+              },
+              "citation": {
+                "ref": "/steps/analyze_ad/output/data/citation"
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "target_ok": {
+                  "type": "boolean"
+                },
+                "before": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "after": {
+                  "type": "string"
+                },
+                "citation": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "target_ok",
+                "before",
+                "after",
+                "citation"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "gate_ad"
+        }
+      },
+      "gate_ad": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "ref": "/steps/map_ad/output"
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "target_ok": {
+                  "type": "boolean"
+                },
+                "before": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "after": {
+                  "type": "string"
+                },
+                "citation": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "target_ok",
+                "before",
+                "after",
+                "citation"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "and": [
+                  {
+                    "ref": "/steps/map_ad/output/target_ok"
+                  },
+                  {
+                    "eq": [
+                      {
+                        "ref": "/steps/map_ad/output/after"
+                      },
+                      {
+                        "literal": "pause"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "ref": "/steps/map_ad/output/before"
+                      },
+                      {
+                        "literal": "active"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "ref": "/steps/map_ad/output/citation"
+                      },
+                      {
+                        "literal": "click-7d"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "choice": "pause"
+            },
+            {
+              "when": {
+                "and": [
+                  {
+                    "ref": "/steps/map_ad/output/target_ok"
+                  },
+                  {
+                    "eq": [
+                      {
+                        "ref": "/steps/map_ad/output/after"
+                      },
+                      {
+                        "literal": "activate"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "ref": "/steps/map_ad/output/before"
+                      },
+                      {
+                        "literal": "paused"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "ref": "/steps/map_ad/output/citation"
+                      },
+                      {
+                        "literal": "click-7d"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "choice": "activate"
+            }
+          ],
+          "default": "skip"
+        },
+        "routes": {
+          "choices": {
+            "pause": "ad_pause",
+            "activate": "ad_activate",
+            "skip": "skip_ad"
+          }
+        }
+      },
+      "ad_pause": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "client_key": {
+                "concat": [
+                  {
+                    "literal": "act:v1:"
+                  },
+                  {
+                    "ref": "/params/ad_id"
+                  },
+                  {
+                    "literal": ":set_status:"
+                  },
+                  {
+                    "ref": "/input/scheduled_for"
+                  }
+                ]
+              },
+              "intent": {
+                "object": {
+                  "kind": {
+                    "literal": "set_status"
+                  },
+                  "target": {
+                    "object": {
+                      "object": {
+                        "literal": "ad"
+                      },
+                      "id": {
+                        "ref": "/params/ad_id"
+                      }
+                    }
+                  },
+                  "status": {
+                    "literal": "paused"
+                  },
+                  "expected": {
+                    "default": {
+                      "ref": "/steps/ad_evidence/output/structuredContent/data/configured_status",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  }
+                }
+              },
+              "rationale": {
+                "ref": "/steps/analyze_ad/output/data/rationale"
+              },
+              "evidence": {
+                "object": {
+                  "target_id": {
+                    "ref": "/params/ad_id"
+                  },
+                  "citation": {
+                    "ref": "/steps/analyze_ad/output/data/citation"
+                  },
+                  "slot": {
+                    "ref": "/input/scheduled_for"
+                  },
+                  "reference": {
+                    "object": {
+                      "citation": {
+                        "literal": "click-7d"
+                      },
+                      "window": {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/cohorts/2/window",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      "publications": {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/cohorts/2/publications",
+                          "value": {
+                            "literal": []
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "client_key": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "intent": {
+                  "type": "object"
+                },
+                "rationale": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "evidence": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "client_key",
+                "intent",
+                "rationale",
+                "evidence"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "choose_batch"
+        }
+      },
+      "ad_activate": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "client_key": {
+                "concat": [
+                  {
+                    "literal": "act:v1:"
+                  },
+                  {
+                    "ref": "/params/ad_id"
+                  },
+                  {
+                    "literal": ":set_status:"
+                  },
+                  {
+                    "ref": "/input/scheduled_for"
+                  }
+                ]
+              },
+              "intent": {
+                "object": {
+                  "kind": {
+                    "literal": "set_status"
+                  },
+                  "target": {
+                    "object": {
+                      "object": {
+                        "literal": "ad"
+                      },
+                      "id": {
+                        "ref": "/params/ad_id"
+                      }
+                    }
+                  },
+                  "status": {
+                    "literal": "active"
+                  },
+                  "expected": {
+                    "default": {
+                      "ref": "/steps/ad_evidence/output/structuredContent/data/configured_status",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  }
+                }
+              },
+              "rationale": {
+                "ref": "/steps/analyze_ad/output/data/rationale"
+              },
+              "evidence": {
+                "object": {
+                  "target_id": {
+                    "ref": "/params/ad_id"
+                  },
+                  "citation": {
+                    "ref": "/steps/analyze_ad/output/data/citation"
+                  },
+                  "slot": {
+                    "ref": "/input/scheduled_for"
+                  },
+                  "reference": {
+                    "object": {
+                      "citation": {
+                        "literal": "click-7d"
+                      },
+                      "window": {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/cohorts/2/window",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      "publications": {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/cohorts/2/publications",
+                          "value": {
+                            "literal": []
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "client_key": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "intent": {
+                  "type": "object"
+                },
+                "rationale": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "evidence": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "client_key",
+                "intent",
+                "rationale",
+                "evidence"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "choose_batch"
+        }
+      },
+      "skip_ad": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "target_id": {
+                "ref": "/params/ad_id"
+              },
+              "scheduled_for": {
+                "ref": "/input/scheduled_for"
+              },
+              "reason": {
+                "literal": "ad_action_not_qualified"
+              },
+              "evidence_reasons": {
+                "array": []
+              },
+              "evidence_reference": {
+                "object": {
+                  "citation": {
+                    "literal": "click-7d"
+                  },
+                  "window": {
+                    "default": {
+                      "ref": "/steps/ad_evidence/output/structuredContent/data/cohorts/2/window",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  "publications": {
+                    "default": {
+                      "ref": "/steps/ad_evidence/output/structuredContent/data/cohorts/2/publications",
+                      "value": {
+                        "literal": []
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "target_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "scheduled_for": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "evidence_reasons": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "evidence_reference": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "target_id",
+                "scheduled_for",
+                "reason",
+                "evidence_reasons",
+                "evidence_reference"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "choose_batch"
+        }
+      },
+      "choose_batch": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "set": {
+                "or": [
+                  {
+                    "exists": "/steps/set_budget/output"
+                  },
+                  {
+                    "exists": "/steps/set_duplicate/output"
+                  }
+                ]
+              },
+              "ad": {
+                "or": [
+                  {
+                    "exists": "/steps/ad_pause/output"
+                  },
+                  {
+                    "exists": "/steps/ad_activate/output"
+                  }
+                ]
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "set": {
+                  "type": "boolean"
+                },
+                "ad": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "set",
+                "ad"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "gate_batch"
+        }
+      },
+      "gate_batch": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "ref": "/steps/choose_batch/output"
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "set": {
+                  "type": "boolean"
+                },
+                "ad": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "set",
+                "ad"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "and": [
+                  {
+                    "ref": "/steps/choose_batch/output/set"
+                  },
+                  {
+                    "ref": "/steps/choose_batch/output/ad"
+                  }
+                ]
+              },
+              "choice": "both"
+            },
+            {
+              "when": {
+                "ref": "/steps/choose_batch/output/set"
+              },
+              "choice": "set"
+            },
+            {
+              "when": {
+                "ref": "/steps/choose_batch/output/ad"
+              },
+              "choice": "ad"
+            }
+          ],
+          "default": "none"
+        },
+        "routes": {
+          "choices": {
+            "both": "batch_both",
+            "set": "batch_set",
+            "ad": "batch_ad",
+            "none": "no_action"
+          }
+        }
+      },
+      "batch_both": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "client_key": {
+                "concat": [
+                  {
+                    "literal": "review:v1:"
+                  },
+                  {
+                    "ref": "/params/store"
+                  },
+                  {
+                    "literal": ":"
+                  },
+                  {
+                    "ref": "/input/scheduled_for"
+                  }
+                ]
+              },
+              "review_precondition": {
+                "ref": "/steps/review_witness/output"
+              },
+              "items": {
+                "array": [
+                  {
+                    "default": {
+                      "ref": "/steps/set_budget/output",
+                      "value": {
+                        "default": {
+                          "ref": "/steps/set_duplicate/output",
+                          "value": {
+                            "literal": {
+                              "client_key": "",
+                              "rationale": "No reviewed candidate",
+                              "intent": {},
+                              "evidence": {}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "default": {
+                      "ref": "/steps/ad_pause/output",
+                      "value": {
+                        "default": {
+                          "ref": "/steps/ad_activate/output",
+                          "value": {
+                            "literal": {
+                              "client_key": "",
+                              "rationale": "No reviewed candidate",
+                              "intent": {},
+                              "evidence": {}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "client_key": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "review_precondition": {
+                  "type": "object"
+                },
+                "items": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 2,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "client_key": {
+                        "type": "string",
+                        "maxLength": 128
+                      },
+                      "intent": {
+                        "type": "object"
+                      },
+                      "rationale": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000
+                      },
+                      "evidence": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "client_key",
+                      "intent",
+                      "rationale",
+                      "evidence"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "client_key",
+                "review_precondition",
+                "items"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "freeze_assembly"
+        }
+      },
+      "batch_set": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "client_key": {
+                "concat": [
+                  {
+                    "literal": "review:v1:"
+                  },
+                  {
+                    "ref": "/params/store"
+                  },
+                  {
+                    "literal": ":"
+                  },
+                  {
+                    "ref": "/input/scheduled_for"
+                  }
+                ]
+              },
+              "review_precondition": {
+                "ref": "/steps/review_witness/output"
+              },
+              "items": {
+                "array": [
+                  {
+                    "default": {
+                      "ref": "/steps/set_budget/output",
+                      "value": {
+                        "default": {
+                          "ref": "/steps/set_duplicate/output",
+                          "value": {
+                            "literal": {
+                              "client_key": "",
+                              "rationale": "No reviewed candidate",
+                              "intent": {},
+                              "evidence": {}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "client_key": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "review_precondition": {
+                  "type": "object"
+                },
+                "items": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 2,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "client_key": {
+                        "type": "string",
+                        "maxLength": 128
+                      },
+                      "intent": {
+                        "type": "object"
+                      },
+                      "rationale": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000
+                      },
+                      "evidence": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "client_key",
+                      "intent",
+                      "rationale",
+                      "evidence"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "client_key",
+                "review_precondition",
+                "items"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "freeze_assembly"
+        }
+      },
+      "batch_ad": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "client_key": {
+                "concat": [
+                  {
+                    "literal": "review:v1:"
+                  },
+                  {
+                    "ref": "/params/store"
+                  },
+                  {
+                    "literal": ":"
+                  },
+                  {
+                    "ref": "/input/scheduled_for"
+                  }
+                ]
+              },
+              "review_precondition": {
+                "ref": "/steps/review_witness/output"
+              },
+              "items": {
+                "array": [
+                  {
+                    "default": {
+                      "ref": "/steps/ad_pause/output",
+                      "value": {
+                        "default": {
+                          "ref": "/steps/ad_activate/output",
+                          "value": {
+                            "literal": {
+                              "client_key": "",
+                              "rationale": "No reviewed candidate",
+                              "intent": {},
+                              "evidence": {}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "client_key": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "review_precondition": {
+                  "type": "object"
+                },
+                "items": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 2,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "client_key": {
+                        "type": "string",
+                        "maxLength": 128
+                      },
+                      "intent": {
+                        "type": "object"
+                      },
+                      "rationale": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000
+                      },
+                      "evidence": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "client_key",
+                      "intent",
+                      "rationale",
+                      "evidence"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "client_key",
+                "review_precondition",
+                "items"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "freeze_assembly"
+        }
+      },
+      "freeze_assembly": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "default": {
+              "ref": "/input/review_replay",
+              "value": {
+                "default": {
+                  "ref": "/steps/batch_both/output",
+                  "value": {
+                    "default": {
+                      "ref": "/steps/batch_set/output",
+                      "value": {
+                        "default": {
+                          "ref": "/steps/batch_ad/output",
+                          "value": {
+                            "literal": {
+                              "client_key": "",
+                              "review_precondition": {
+                                "authority": {
+                                  "company": "00000000-0000-0000-0000-000000000000",
+                                  "unit": "00000000-0000-0000-0000-000000000000",
+                                  "store": "00000000-0000-0000-0000-000000000000",
+                                  "shop": "00000000-0000-0000-0000-000000000000",
+                                  "grant": "00000000-0000-0000-0000-000000000000",
+                                  "account": "00000000-0000-0000-0000-000000000000",
+                                  "grant_generation": 0,
+                                  "account_revision": 0,
+                                  "account_generation": 0,
+                                  "policy_version": 0,
+                                  "mode": "shadow"
+                                },
+                                "scheduled_for": "2000-01-01T00:00:00.000000Z",
+                                "mirror_publication": "00000000-0000-0000-0000-000000000000",
+                                "physical": null,
+                                "purchase": null,
+                                "purchase_revision": null,
+                                "publications": []
+                              },
+                              "items": [
+                                {
+                                  "client_key": "",
+                                  "rationale": "No reviewed candidate",
+                                  "intent": {},
+                                  "evidence": {}
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "client_key": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "review_precondition": {
+                  "type": "object"
+                },
+                "items": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 2,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "client_key": {
+                        "type": "string",
+                        "maxLength": 128
+                      },
+                      "intent": {
+                        "type": "object"
+                      },
+                      "rationale": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4000
+                      },
+                      "evidence": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "client_key",
+                      "intent",
+                      "rationale",
+                      "evidence"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "client_key",
+                "review_precondition",
+                "items"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "propose"
+        }
+      },
+      "propose": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "propose_batch"
+          },
+          "arguments": {
+            "ref": "/steps/freeze_assembly/output"
+          },
+          "idempotency_key": {
+            "ref": "/steps/freeze_assembly/output/client_key"
+          }
+        },
+        "routes": {
+          "success": "receipt_state"
+        }
+      },
+      "done": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "state": {
+                "literal": "filed"
+              },
+              "scheduled_for": {
+                "ref": "/input/scheduled_for"
+              },
+              "reason": {
+                "literal": null
+              },
+              "items": {
+                "default": {
+                  "ref": "/steps/propose/output/structuredContent/data/items",
+                  "value": {
+                    "literal": []
+                  }
+                }
+              },
+              "skips": {
+                "array": [
+                  {
+                    "default": {
+                      "ref": "/steps/skip_set/output",
+                      "value": {
+                        "default": {
+                          "ref": "/steps/unqualified_set/output",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "default": {
+                      "ref": "/steps/skip_ad/output",
+                      "value": {
+                        "default": {
+                          "ref": "/steps/unqualified_ad/output",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "idea_verdict": {
+                "literal": {
+                  "state": "skipped",
+                  "reason": "native_idea_transition_deferred"
+                }
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "filed",
+                    "stopped",
+                    "reconciliation_required"
+                  ]
+                },
+                "scheduled_for": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "items": {
+                  "type": "array",
+                  "maxItems": 2,
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "skips": {
+                  "type": "array",
+                  "maxItems": 2,
+                  "items": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                },
+                "idea_verdict": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "const": "skipped"
+                    },
+                    "reason": {
+                      "const": "native_idea_transition_deferred"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "reason"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "state",
+                "scheduled_for",
+                "reason",
+                "items",
+                "skips",
+                "idea_verdict"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "no_action": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "state": {
+                "literal": "stopped"
+              },
+              "scheduled_for": {
+                "ref": "/input/scheduled_for"
+              },
+              "reason": {
+                "literal": "no_qualified_action"
+              },
+              "items": {
+                "array": []
+              },
+              "skips": {
+                "array": [
+                  {
+                    "default": {
+                      "ref": "/steps/skip_set/output",
+                      "value": {
+                        "default": {
+                          "ref": "/steps/unqualified_set/output",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "default": {
+                      "ref": "/steps/skip_ad/output",
+                      "value": {
+                        "default": {
+                          "ref": "/steps/unqualified_ad/output",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "idea_verdict": {
+                "literal": {
+                  "state": "skipped",
+                  "reason": "native_idea_transition_deferred"
+                }
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "filed",
+                    "stopped",
+                    "reconciliation_required"
+                  ]
+                },
+                "scheduled_for": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "items": {
+                  "type": "array",
+                  "maxItems": 2,
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "skips": {
+                  "type": "array",
+                  "maxItems": 2,
+                  "items": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                },
+                "idea_verdict": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "const": "skipped"
+                    },
+                    "reason": {
+                      "const": "native_idea_transition_deferred"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "reason"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "state",
+                "scheduled_for",
+                "reason",
+                "items",
+                "skips",
+                "idea_verdict"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "review_witness": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "default": {
+              "ref": "/steps/status/output/structuredContent/data/review/precondition",
+              "value": {
+                "literal": {
+                  "authority": {
+                    "company": "00000000-0000-0000-0000-000000000000",
+                    "unit": "00000000-0000-0000-0000-000000000000",
+                    "store": "00000000-0000-0000-0000-000000000000",
+                    "shop": "00000000-0000-0000-0000-000000000000",
+                    "grant": "00000000-0000-0000-0000-000000000000",
+                    "account": "00000000-0000-0000-0000-000000000000",
+                    "grant_generation": 0,
+                    "account_revision": 0,
+                    "account_generation": 0,
+                    "policy_version": 0,
+                    "mode": "shadow"
+                  },
+                  "scheduled_for": "2000-01-01T00:00:00.000000Z",
+                  "mirror_publication": "00000000-0000-0000-0000-000000000000",
+                  "physical": null,
+                  "purchase": null,
+                  "purchase_revision": null,
+                  "publications": []
+                }
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "authority",
+                "scheduled_for",
+                "mirror_publication",
+                "physical",
+                "purchase",
+                "purchase_revision",
+                "publications"
+              ],
+              "properties": {
+                "authority": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "company",
+                    "unit",
+                    "store",
+                    "shop",
+                    "grant",
+                    "account",
+                    "grant_generation",
+                    "account_revision",
+                    "account_generation",
+                    "policy_version",
+                    "mode"
+                  ],
+                  "properties": {
+                    "company": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "unit": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "store": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "shop": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "grant": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "account": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "grant_generation": {
+                      "type": "integer"
+                    },
+                    "account_revision": {
+                      "type": "integer"
+                    },
+                    "account_generation": {
+                      "type": "integer"
+                    },
+                    "policy_version": {
+                      "type": "integer"
+                    },
+                    "mode": {
+                      "enum": [
+                        "shadow",
+                        "approve_all",
+                        "autonomous"
+                      ]
+                    }
+                  }
+                },
+                "scheduled_for": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "mirror_publication": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "physical": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "purchase": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "purchase_revision": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "publications": {
+                  "type": "array",
+                  "maxItems": 14,
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "set_evidence"
+        }
+      },
+      "native_stop": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "state": {
+                "literal": "stopped"
+              },
+              "scheduled_for": {
+                "ref": "/input/scheduled_for"
+              },
+              "reason": {
+                "default": {
+                  "ref": "/steps/status/output/structuredContent/data/review/reason",
+                  "value": {
+                    "literal": "scope_or_review_unavailable"
+                  }
+                }
+              },
+              "items": {
+                "array": []
+              },
+              "skips": {
+                "array": []
+              },
+              "idea_verdict": {
+                "literal": {
+                  "state": "skipped",
+                  "reason": "native_idea_transition_deferred"
+                }
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "filed",
+                    "stopped",
+                    "reconciliation_required"
+                  ]
+                },
+                "scheduled_for": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "items": {
+                  "type": "array",
+                  "maxItems": 2,
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "skips": {
+                  "type": "array",
+                  "maxItems": 2,
+                  "items": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                },
+                "idea_verdict": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "const": "skipped"
+                    },
+                    "reason": {
+                      "const": "native_idea_transition_deferred"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "reason"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "state",
+                "scheduled_for",
+                "reason",
+                "items",
+                "skips",
+                "idea_verdict"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "qualify_set": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "matches": {
+                "and": [
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/target/object",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": "ad_set"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/target/id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/set_id"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/review_precondition",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/precondition",
+                          "value": {
+                            "literal": {}
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/currency",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/account/currency",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/timezone",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/account/zone",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/currency",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/timezone",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/policy",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/policy",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/policy",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/cohorts/0/basis",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": "click_time"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/cohorts/0/window",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/windows/1",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/cohorts/1/basis",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": "paid_time"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/cohorts/1/window",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/windows/1",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/cohorts/2/basis",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": "click_time"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/cohorts/2/window",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/windows/2",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/cohorts/3/basis",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": "paid_time"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/cohorts/3/window",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/windows/2",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/cohorts/4/basis",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": "click_time"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/cohorts/4/window",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/windows/3",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/cohorts/5/basis",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": "paid_time"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/cohorts/5/window",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/windows/3",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "complete": {
+                "and": [
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/cohorts/2/complete",
+                          "value": {
+                            "literal": false
+                          }
+                        }
+                      },
+                      {
+                        "literal": true
+                      }
+                    ]
+                  },
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/cohorts/2/spend_minor",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/cohorts/2/paid_orders",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/cohorts/2/net_revenue_minor",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "exists": "/steps/status/output/structuredContent/data/review/click_week_publications/6"
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/set_evidence/output/structuredContent/data/cohorts/2/publications",
+                          "value": {
+                            "literal": []
+                          }
+                        }
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/click_week_publications",
+                          "value": {
+                            "literal": []
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "matches": {
+                  "type": "boolean"
+                },
+                "complete": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "matches",
+                "complete"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "gate_set_evidence"
+        }
+      },
+      "gate_set_evidence": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "ref": "/steps/qualify_set/output"
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "matches": {
+                  "type": "boolean"
+                },
+                "complete": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "matches",
+                "complete"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "and": [
+                  {
+                    "ref": "/steps/qualify_set/output/matches"
+                  },
+                  {
+                    "ref": "/steps/qualify_set/output/complete"
+                  }
+                ]
+              },
+              "choice": "ready"
+            },
+            {
+              "when": {
+                "not": {
+                  "ref": "/steps/qualify_set/output/matches"
+                }
+              },
+              "choice": "target_evidence_mismatch"
+            }
+          ],
+          "default": "target_evidence_unavailable"
+        },
+        "routes": {
+          "choices": {
+            "ready": "analyze_set",
+            "target_evidence_mismatch": "unqualified_set",
+            "target_evidence_unavailable": "unqualified_set"
+          }
+        }
+      },
+      "unqualified_set": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "target_id": {
+                "ref": "/params/set_id"
+              },
+              "scheduled_for": {
+                "ref": "/input/scheduled_for"
+              },
+              "reason": {
+                "ref": "/steps/gate_set_evidence/output/choice"
+              },
+              "evidence_reasons": {
+                "array": []
+              },
+              "evidence_reference": {
+                "object": {
+                  "citation": {
+                    "literal": "click-7d"
+                  },
+                  "window": {
+                    "default": {
+                      "ref": "/steps/status/output/structuredContent/data/review/windows/2",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  "publications": {
+                    "array": []
+                  }
+                }
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "target_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "scheduled_for": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "evidence_reasons": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "evidence_reference": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "target_id",
+                "scheduled_for",
+                "reason",
+                "evidence_reasons",
+                "evidence_reference"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "qualify_ad"
+        }
+      },
+      "qualify_ad": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "matches": {
+                "and": [
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/target/object",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": "ad"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/target/id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/ad_id"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/review_precondition",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/precondition",
+                          "value": {
+                            "literal": {}
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/currency",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/account/currency",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/timezone",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/account/zone",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/currency",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/timezone",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/policy",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/policy",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/policy",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/cohorts/0/basis",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": "click_time"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/cohorts/0/window",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/windows/1",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/cohorts/1/basis",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": "paid_time"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/cohorts/1/window",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/windows/1",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/cohorts/2/basis",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": "click_time"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/cohorts/2/window",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/windows/2",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/cohorts/3/basis",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": "paid_time"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/cohorts/3/window",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/windows/2",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/cohorts/4/basis",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": "click_time"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/cohorts/4/window",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/windows/3",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/cohorts/5/basis",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": "paid_time"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/cohorts/5/window",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/windows/3",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "complete": {
+                "and": [
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/cohorts/2/complete",
+                          "value": {
+                            "literal": false
+                          }
+                        }
+                      },
+                      {
+                        "literal": true
+                      }
+                    ]
+                  },
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/cohorts/2/spend_minor",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/cohorts/2/paid_orders",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/cohorts/2/net_revenue_minor",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "exists": "/steps/status/output/structuredContent/data/review/click_week_publications/6"
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/ad_evidence/output/structuredContent/data/cohorts/2/publications",
+                          "value": {
+                            "literal": []
+                          }
+                        }
+                      },
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/click_week_publications",
+                          "value": {
+                            "literal": []
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "matches": {
+                  "type": "boolean"
+                },
+                "complete": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "matches",
+                "complete"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "gate_ad_evidence"
+        }
+      },
+      "gate_ad_evidence": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "ref": "/steps/qualify_ad/output"
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "matches": {
+                  "type": "boolean"
+                },
+                "complete": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "matches",
+                "complete"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "and": [
+                  {
+                    "ref": "/steps/qualify_ad/output/matches"
+                  },
+                  {
+                    "ref": "/steps/qualify_ad/output/complete"
+                  }
+                ]
+              },
+              "choice": "ready"
+            },
+            {
+              "when": {
+                "not": {
+                  "ref": "/steps/qualify_ad/output/matches"
+                }
+              },
+              "choice": "target_evidence_mismatch"
+            }
+          ],
+          "default": "target_evidence_unavailable"
+        },
+        "routes": {
+          "choices": {
+            "ready": "analyze_ad",
+            "target_evidence_mismatch": "unqualified_ad",
+            "target_evidence_unavailable": "unqualified_ad"
+          }
+        }
+      },
+      "unqualified_ad": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "target_id": {
+                "ref": "/params/ad_id"
+              },
+              "scheduled_for": {
+                "ref": "/input/scheduled_for"
+              },
+              "reason": {
+                "ref": "/steps/gate_ad_evidence/output/choice"
+              },
+              "evidence_reasons": {
+                "array": []
+              },
+              "evidence_reference": {
+                "object": {
+                  "citation": {
+                    "literal": "click-7d"
+                  },
+                  "window": {
+                    "default": {
+                      "ref": "/steps/status/output/structuredContent/data/review/windows/2",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  "publications": {
+                    "array": []
+                  }
+                }
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "target_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "scheduled_for": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "evidence_reasons": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "evidence_reference": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "target_id",
+                "scheduled_for",
+                "reason",
+                "evidence_reasons",
+                "evidence_reference"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "choose_batch"
+        }
+      },
+      "reconcile_receipt": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "state": {
+                "literal": "reconciliation_required"
+              },
+              "scheduled_for": {
+                "ref": "/input/scheduled_for"
+              },
+              "reason": {
+                "literal": "proposal_receipt_unverified"
+              },
+              "items": {
+                "array": []
+              },
+              "skips": {
+                "array": [
+                  {
+                    "default": {
+                      "ref": "/steps/skip_set/output",
+                      "value": {
+                        "default": {
+                          "ref": "/steps/unqualified_set/output",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "default": {
+                      "ref": "/steps/skip_ad/output",
+                      "value": {
+                        "default": {
+                          "ref": "/steps/unqualified_ad/output",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "idea_verdict": {
+                "literal": {
+                  "state": "skipped",
+                  "reason": "native_idea_transition_deferred"
+                }
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "filed",
+                    "stopped",
+                    "reconciliation_required"
+                  ]
+                },
+                "scheduled_for": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "items": {
+                  "type": "array",
+                  "maxItems": 2,
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "skips": {
+                  "type": "array",
+                  "maxItems": 2,
+                  "items": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                },
+                "idea_verdict": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "const": "skipped"
+                    },
+                    "reason": {
+                      "const": "native_idea_transition_deferred"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "reason"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "state",
+                "scheduled_for",
+                "reason",
+                "items",
+                "skips",
+                "idea_verdict"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "receipt_state": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "complete": {
+                "eq": [
+                  {
+                    "default": {
+                      "ref": "/steps/propose/output/_meta/openbot~1metaReviewReceiptVerified",
+                      "value": {
+                        "literal": false
+                      }
+                    }
+                  },
+                  {
+                    "literal": true
+                  }
+                ]
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "complete": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "complete"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "check_receipt"
+        }
+      },
+      "check_receipt": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "ref": "/steps/receipt_state/output"
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "complete": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "complete"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "ref": "/steps/receipt_state/output/complete"
+              },
+              "choice": "complete"
+            }
+          ],
+          "default": "reconcile"
+        },
+        "routes": {
+          "choices": {
+            "complete": "done",
+            "reconcile": "reconcile_receipt"
+          }
+        }
+      }
+    },
+    "limits": {
+      "max_steps": 38,
+      "max_context_bytes": 57344,
+      "root_budget": {
+        "activations": 38,
+        "model_calls": 2,
+        "repetitions": 4
+      }
+    }
+  }
+}

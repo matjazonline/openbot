@@ -178,27 +178,35 @@ pub use scenario::{
 
 /// Simple Chat Completions shorthand over the same supervised scenario server.
 pub async fn scripted_llm(turns: Vec<LlmTurn>) -> ScriptedLlm {
-    scripted_scenario(
-        turns
-            .into_iter()
-            .enumerate()
-            .map(|(index, turn)| {
-                ScriptedExchange::new(
-                    |request| {
-                        if request.method != "POST" || request.path != "/chat/completions" {
-                            return Err("Chat Completions method/path");
-                        }
-                        if request.body["model"] != SCRIPTED_MODEL {
-                            return Err("scripted model");
-                        }
-                        Ok(())
-                    },
-                    ScriptedResponse::json_body(turn.into_body(index)),
-                )
-            })
-            .collect(),
-    )
-    .await
+    scripted_scenario(chat_completions_exchanges(turns)).await
+}
+
+pub(crate) async fn scripted_llm_observing_delivery(
+    turns: Vec<LlmTurn>,
+    window: std::time::Duration,
+) -> ScriptedLlm {
+    scenario::scenario_observing_delivery(chat_completions_exchanges(turns), Some(window)).await
+}
+
+fn chat_completions_exchanges(turns: Vec<LlmTurn>) -> Vec<ScriptedExchange> {
+    turns
+        .into_iter()
+        .enumerate()
+        .map(|(index, turn)| {
+            ScriptedExchange::new(
+                |request| {
+                    if request.method != "POST" || request.path != "/chat/completions" {
+                        return Err("Chat Completions method/path");
+                    }
+                    if request.body["model"] != SCRIPTED_MODEL {
+                        return Err("scripted model");
+                    }
+                    Ok(())
+                },
+                ScriptedResponse::json_body(turn.into_body(index)),
+            )
+        })
+        .collect()
 }
 
 // -------------------------------------------------------------------------------------------

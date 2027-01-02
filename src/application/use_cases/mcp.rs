@@ -1,11 +1,20 @@
 //! Persistence contract for company MCP catalog operations. HTTP transport/discovery is separate.
 use crate::{
     app_error::{AppError, AppResult},
+    application::{
+        services::mcp_client::{
+            McpPreparation, McpPreparationFailure, McpPreparationResult, McpRequestAuthority,
+            McpSessionBudget,
+        },
+        workflow::mcp::{ReviewSessionAdmission, ReviewSessionIdentity},
+    },
     entities::mcp::*,
 };
 use async_trait::async_trait;
 use secrecy::SecretString;
 use serde::Deserialize;
+use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 /// Display identity for the schema an operator is currently reviewing.
@@ -108,6 +117,23 @@ pub trait McpCredentialPersistence: Send + Sync {
 
 #[async_trait]
 pub trait McpPersistence: Send + Sync {
+    async fn reserve_review_discovery(
+        &self,
+        identity: &ReviewSessionIdentity,
+        pin: ReviewDiscoveryPin,
+    ) -> AppResult<ReviewSessionAdmission>;
+    async fn review_discovery_live(
+        &self,
+        identity: &ReviewSessionIdentity,
+        pin: ReviewDiscoveryPin,
+        lease: Uuid,
+    ) -> AppResult<bool>;
+    async fn close_review_discovery(
+        &self,
+        identity: &ReviewSessionIdentity,
+        lease: Uuid,
+        retry_after: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> AppResult<()>;
     async fn set_mcp_level(
         &self,
         command: crate::application::workflow::connection_level::ConnectionLevelCommand,
@@ -156,6 +182,45 @@ pub trait McpPersistence: Send + Sync {
         connection_id: Uuid,
         target: Uuid,
     ) -> AppResult<crate::application::ports::unit_resources::MovedResource>;
+}
+
+/// Identity checked for each authenticated configuration discovery request.
+#[derive(Clone, Copy)]
+pub struct ReviewDiscoveryPin {
+    pub company: Uuid,
+    pub connection: Uuid,
+    pub revision: i64,
+    pub credential_revision: i64,
+}
+
+struct ReviewDiscoveryAuthority {
+    service: McpUseCases,
+    user: Uuid,
+    current: CompanyMcpConnection,
+    identity: ReviewSessionIdentity,
+    pin: ReviewDiscoveryPin,
+    lease: Uuid,
+}
+
+#[async_trait]
+impl McpRequestAuthority for ReviewDiscoveryAuthority {
+    async fn check(&self) -> McpPreparationResult<()> {
+        self.service
+            .managed_unit(self.user, &self.current)
+            .await
+            .map_err(|_| McpPreparationFailure::Denied)?;
+        if self
+            .service
+            .catalog
+            .review_discovery_live(&self.identity, self.pin, self.lease)
+            .await
+            .map_err(|_| McpPreparationFailure::Denied)?
+        {
+            Ok(())
+        } else {
+            Err(McpPreparationFailure::Denied)
+        }
+    }
 }
 
 /// Authorization belongs to the application boundary; storage adapters never infer an actor.
@@ -459,11 +524,19 @@ impl McpUseCases {
         if current.auth == McpAuth::Bearer && token.is_none() {
             return Err(invalid("Set a bearer token before testing this connection"));
         }
-        let session = self.client.connect(&current.endpoint, token).await?;
-        let discovery = session.discover().await;
-        let closed = session.close().await;
-        let tools = discovery?;
-        closed?;
+        let tools = if let Some(token) = token
+            .as_ref()
+            .filter(|_| current.auth == McpAuth::Bearer && review_endpoint(&current.endpoint))
+        {
+            Box::pin(self.discover_review(user, current, token)).await?
+        } else {
+            let session = self.client.connect(&current.endpoint, token).await?;
+            let discovery = session.discover().await;
+            let closed = session.close().await;
+            let tools = discovery?;
+            closed?;
+            tools
+        };
         // Retain only grants whose reviewed schema is unchanged. Refresh never expands authority.
         let grants = current
             .tool_grants
@@ -490,4 +563,71 @@ impl McpUseCases {
         )
         .await
     }
+
+    async fn discover_review(
+        &self,
+        user: Uuid,
+        current: &CompanyMcpConnection,
+        token: &SecretString,
+    ) -> AppResult<Vec<McpDiscoveredTool>> {
+        let identity = ReviewSessionIdentity::for_bearer(current.endpoint.clone(), token);
+        let pin = ReviewDiscoveryPin {
+            company: current.company_id,
+            connection: current.id,
+            revision: current.revision,
+            credential_revision: current.credential_revision,
+        };
+        let (lease, expires) = match self
+            .catalog
+            .reserve_review_discovery(&identity, pin)
+            .await?
+        {
+            ReviewSessionAdmission::Granted { id, expires } => (id, expires),
+            ReviewSessionAdmission::Deferred(at) => return Err(discovery_deferred(at)),
+        };
+        let budget = McpSessionBudget::new(expires);
+        let authority = Arc::new(ReviewDiscoveryAuthority {
+            service: self.clone(),
+            user,
+            current: current.clone(),
+            identity: identity.clone(),
+            pin,
+            lease,
+        });
+        let preparation = McpPreparation::new(expires, CancellationToken::new(), authority)
+            .with_session_budget(budget.clone());
+        let result = match self
+            .client
+            .connect_prepared(&current.endpoint, token.clone(), preparation)
+            .await
+        {
+            Ok(session) => {
+                let discovered = session.discover().await;
+                let closed = session.close().await;
+                discovered.and_then(|tools| closed.map(|()| tools))
+            }
+            Err(_) => Err(AppError::ServiceUnavailable(
+                "Reviewed MCP discovery is unavailable".into(),
+            )),
+        };
+        let retry = budget.retry_after();
+        self.catalog
+            .close_review_discovery(&identity, lease, retry)
+            .await?;
+        if let Some(at) = retry {
+            return Err(discovery_deferred(at));
+        }
+        result
+    }
+}
+
+fn review_endpoint(endpoint: &McpEndpoint) -> bool {
+    url::Url::parse(endpoint.as_str())
+        .is_ok_and(|url| matches!(url.path(), "/mcp/marketing" | "/mcp/shop"))
+}
+
+fn discovery_deferred(at: chrono::DateTime<chrono::Utc>) -> AppError {
+    AppError::ServiceUnavailable(format!(
+        "Reviewed MCP discovery capacity is unavailable until {at}"
+    ))
 }

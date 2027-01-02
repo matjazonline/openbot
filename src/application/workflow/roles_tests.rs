@@ -176,6 +176,7 @@ fn workflow_role_admission_input_preparation_uses_the_frozen_requirement_and_sam
             params: &params,
             step_outputs: &outputs,
             run: RunMetadata {
+                binding: None,
                 run_id: RunId::new(Uuid::new_v4()),
                 parent_run_id: None,
                 deadline: None,

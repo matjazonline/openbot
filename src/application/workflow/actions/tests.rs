@@ -36,6 +36,7 @@ pub(crate) fn request(scope: ActionScope) -> ActionRequest {
             calendar: None,
             sheets: None,
             gmail: None,
+            meta_review: None,
             integration: None,
             origin: crate::application::agent::ToolCallOrigin::Workflow,
             actor: Uuid::new_v4(),
@@ -52,6 +53,37 @@ fn scope() -> ActionScope {
         run: RunId::new(Uuid::new_v4()),
         execution: ExecutionId::new(Uuid::new_v4()),
     }
+}
+
+#[test]
+fn mcp_review_action_result_checks_canonical_and_text_block_limits() {
+    let mut request = request(scope());
+    request.target = ActionTarget::Connection {
+        resource: Uuid::new_v4(),
+        resource_kind: TypeName::parse("mcp").unwrap(),
+    };
+    let action = freeze::freeze(request).unwrap();
+    let result = |text: String| {
+        json!({
+            "content":[{"type":"text","text":text}],
+            "isError":false,
+            "structuredContent":{"untrusted_data":true,"data":{"summary":""}}
+        })
+    };
+    let mut exact_text = "x".repeat(16_383);
+    exact_text.push('🌿');
+    assert!(dispatch::validate_action_result(&action, result(exact_text.clone())).is_ok());
+    exact_text.push('x');
+    assert!(dispatch::validate_action_result(&action, result(exact_text)).is_err());
+
+    let mut receipt = result("Scoped review".into());
+    let available = 65_536 - serde_json::to_vec(&receipt).unwrap().len();
+    receipt["structuredContent"]["data"]["summary"] = json!("x".repeat(available));
+    assert_eq!(serde_json::to_vec(&receipt).unwrap().len(), 65_536);
+    assert!(dispatch::validate_action_result(&action, receipt.clone()).is_ok());
+    receipt["structuredContent"]["data"]["summary"] = json!("x".repeat(available + 1));
+    assert_eq!(serde_json::to_vec(&receipt).unwrap().len(), 65_537);
+    assert!(dispatch::validate_action_result(&action, receipt).is_err());
 }
 
 #[test]

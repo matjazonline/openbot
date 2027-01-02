@@ -71,6 +71,7 @@ impl Frame {
             params,
             outputs: BTreeMap::new(),
             metadata: RunMetadata {
+                binding: None,
                 run_id: RunId::new(Uuid::new_v4()),
                 parent_run_id: Some(self.metadata.run_id),
                 deadline: self.metadata.deadline,
@@ -141,6 +142,7 @@ pub fn execute(sample: PreparedSample) -> AppResult<SampleReport> {
         params: request.params,
         outputs: BTreeMap::new(),
         metadata: RunMetadata {
+            binding: None,
             run_id: RunId::new(Uuid::new_v4()),
             parent_run_id: None,
             deadline: Some(chrono::Utc::now() + chrono::Duration::hours(24)),

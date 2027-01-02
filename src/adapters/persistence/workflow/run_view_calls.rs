@@ -35,6 +35,7 @@ const CALLS_SQL: &str = concat!(
             (SELECT decision.id FROM workflow_waits AS review \
                JOIN workflow_decisions AS decision ON decision.company_id=review.company_id AND decision.wait_id=review.id \
               WHERE review.company_id=child.company_id AND review.run_id=child.id AND review.state='waiting' \
+                AND NOT workflow_meta_financial_budget(decision.company_id,decision.run_id)
                 AND decision.reply_proposal_id IS NOT NULL ORDER BY decision.id LIMIT 1) AS final_review, \
             EXISTS(SELECT 1 FROM workflow_executions AS step WHERE step.company_id=child.company_id \
                      AND step.run_id=child.id AND step.completed_at IS NULL AND ",

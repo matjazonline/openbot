@@ -112,6 +112,7 @@ pub struct AdmitWorkflowRequest {
 pub enum AdmissionClaim {
     Message(super::message_admission::IntentClaim),
     Schedule(super::schedule_admission::OccurrenceClaim),
+    MetaReviewRerun(ExecutionId),
     /// A room turn's claim (gate 09R-P03-D1 D1.6): its admission also takes the thread's agent
     /// slot and the response ownership, in the same transaction.
     RoomTurn(super::room_turns::TurnClaim),
@@ -153,6 +154,7 @@ pub struct PreparedAdmission {
     delivery_policy: DeliveryPolicy,
     expected_binding_revision: Option<BindingRevision>,
     admission_claim: Option<AdmissionClaim>,
+    protection: Option<Arc<dyn AdmissionProtection>>,
 }
 
 impl PreparedAdmission {
@@ -164,6 +166,8 @@ impl PreparedAdmission {
         snapshots: AdmissionSnapshots,
         mode: AdmissionMode,
     ) -> AppResult<Self> {
+        let delivery_policy =
+            super::meta_financial::admission_delivery(binding.params(), &request)?;
         let causality = RunCausality::new(run_id, request.trigger, request.correlation_id)
             .map_err(|error| AppError::BadRequest(error.to_string()))?;
         let first_step = StepCausality::new(
@@ -195,11 +199,25 @@ impl PreparedAdmission {
             input: snapshots.input,
             rerun_of: request.rerun_of,
             history_session: request.history_session,
-            delivery_policy: request.delivery_policy,
+            delivery_policy,
             expected_binding_revision: request.expected_binding_revision,
             admission_claim: request.admission_claim,
+            protection: None,
         })
     }
+
+    pub(super) fn with_protection(
+        mut self,
+        protection: Option<Arc<dyn AdmissionProtection>>,
+    ) -> Self {
+        self.protection = protection;
+        self
+    }
+
+    pub fn protection(&self) -> Option<&dyn AdmissionProtection> {
+        self.protection.as_deref()
+    }
+
     pub fn mode(&self) -> AdmissionMode {
         self.mode
     }
@@ -289,6 +307,35 @@ impl PreparedAdmission {
 pub struct AdmissionBinding {
     pub binding: Arc<ConfiguredBinding>,
     pub saved: bool,
+    pub protection: Option<Arc<dyn AdmissionProtection>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AdmissionTarget {
+    Current,
+    Run(RunId),
+    Refusal(Uuid),
+}
+
+/// The scalar identity authorized before reading a protected binding or saved admission.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct AdmissionSelection {
+    pub company: CompanyId,
+    pub binding: WorkflowBindingId,
+    pub revision: BindingRevision,
+    pub version: VersionId,
+    pub actor: WorkflowActor,
+    pub financial_scope: Option<Uuid>,
+    pub target: AdmissionTarget,
+}
+
+/// The prepared protected admission has its own live writer purpose.
+#[async_trait::async_trait]
+pub trait AdmissionProtection: Send + Sync {
+    fn selection(&self) -> AdmissionSelection;
+    fn expires_at(&self) -> Option<chrono::DateTime<chrono::Utc>>;
+    async fn confirm_writer(&self) -> AppResult<()>;
+    async fn finish(&self) -> AppResult<()>;
 }
 
 /// `Replayed` returns the originally committed run; `Conflict` means the same

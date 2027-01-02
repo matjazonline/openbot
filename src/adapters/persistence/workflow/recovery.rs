@@ -66,7 +66,16 @@ pub(super) async fn retire_on(
         .bind(scope.execution.as_uuid())
         .fetch_one(&mut *db)
         .await?;
-    if let Some(safe) = action_safe {
+    if matches!(
+        reason,
+        Retirement::Interrupted(LeaseReleaseCause::AuthorityDeferred(_))
+    ) && crate::application::workflow::registry::ModelStep::of(definition.step_type.as_str())
+        .is_some()
+    {
+        // This path is reached only when the protected park could not prove an
+        // unentered model or an exact final checkpoint. It cannot grant retry.
+        report.safety = RetrySafety::EffectOutcomeUnknown;
+    } else if let Some(safe) = action_safe {
         report.safety = if safe {
             RetrySafety::SafeToRetry
         } else {
@@ -244,7 +253,10 @@ async fn close_attempt(
          WHERE task_id=$1 AND attempt_number=$2 AND execution_generation=$3 AND worker_id=$4 AND status='processing'")
         .bind(fence.scope.job.0).bind(fence.attempt.0).bind(fence.generation.0).bind(fence.worker.0)
         .bind(match report.failure.class() { FailureClass::Retryable => "retryable", FailureClass::Terminal => "terminal" })
-        .bind(report.failure.code().as_str()).bind(match report.safety { RetrySafety::SafeToRetry => "safe", RetrySafety::EffectOutcomeUnknown => "unknown" })
+        .bind(report.failure.code().as_str()).bind(match report.safety {
+            RetrySafety::SafeToRetry | RetrySafety::SafeToRetryAfter(_) => "safe",
+            RetrySafety::EffectOutcomeUnknown => "unknown"
+        })
         .bind(if matches!(reason,Retirement::Expired) { "expired" } else { "live" })
         .bind(match reason { Retirement::Expired | Retirement::Interrupted(LeaseReleaseCause::LeaseLost) => Some("lease_lost"), Retirement::Interrupted(LeaseReleaseCause::Deadline) => Some("timed_out"), _ => None })
         .bind(refusal.map(|levels| levels.content.as_i16()))
@@ -309,6 +321,22 @@ async fn route_failure(
         EngineDisposition::Terminal { target, .. } => target.cloned(),
         _ => return Err(invalid()),
     };
+    if target
+        .as_ref()
+        .is_some_and(|target| *target != TransitionTarget::End)
+    {
+        let protected: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT FROM workflow_runs
+             WHERE (company_id,id)=($1,$2) AND meta_financial_scope IS NOT NULL)",
+        )
+        .bind(scope.company.as_uuid())
+        .bind(scope.run.as_uuid())
+        .fetch_one(&mut *db)
+        .await?;
+        if protected {
+            return Ok(false);
+        }
+    }
     Ok(if let Some(target) = target {
         let activation = activation::activate_on(db, scope)
             .await?

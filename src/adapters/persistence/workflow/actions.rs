@@ -86,6 +86,17 @@ pub(super) async fn insert_on(
     restore(action, row, false)
 }
 
+pub(super) async fn prepare_pending_mcp_on(
+    db: &mut PgConnection,
+    app_domain: Option<&str>,
+    action: &FrozenAction,
+) -> AppResult<ActionIntent> {
+    match read(db, action).await? {
+        Some(row) => restore(action, row, true),
+        None => insert_on(db, app_domain, action, None).await,
+    }
+}
+
 async fn read(db: &mut PgConnection, action: &FrozenAction) -> AppResult<Option<IntentRow>> {
     let scope = action.scope();
     Ok(sqlx::query_as::<_, IntentRow>(

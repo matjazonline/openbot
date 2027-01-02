@@ -59,9 +59,13 @@ impl WorkflowWaits for PostgresPersistence {
         }))
     }
     async fn park_wait(&self, scope: ActivationRequest) -> AppResult<Option<ParkedWorkflow>> {
+        let authority = Box::pin(super::meta_financial::ActivationAuthority::prepare(
+            self, scope,
+        ))
+        .await?;
         tokio::time::timeout(Duration::from_secs(2), async {
             let mut tx = self.pool.begin().await?;
-            let result = park_on(&mut tx, scope).await?;
+            let result = park_on(&mut tx, scope, &authority).await?;
             tx.commit().await?;
             Ok(result)
         })
@@ -116,20 +120,28 @@ impl WorkflowWaits for PostgresPersistence {
         super::reply_waits::deliver(self, delivery).await
     }
     async fn resume_wait(&self, scope: ActivationRequest) -> AppResult<WaitProgress> {
-        tokio::time::timeout(Duration::from_secs(2), async {
+        let authority = Box::pin(super::meta_financial::ActivationAuthority::prepare_wait(
+            self, scope,
+        ))
+        .await?;
+        let result = tokio::time::timeout(Duration::from_secs(2), async {
             let mut tx = self.pool.begin().await?;
             let result = wait_commit::resume_on(
                 &mut tx,
                 self.app_domain(),
                 scope,
                 self.channel_reply_notices(),
+                &authority,
             )
             .await?;
             tx.commit().await?;
             Ok(result)
         })
         .await
-        .map_err(|_| lease::timed_out())?
+        .map_err(|_| lease::timed_out())
+        .and_then(|result| result);
+        authority.finish_local(self).await;
+        result
     }
     async fn sweep_waits(&self, limit: u16) -> AppResult<u16> {
         if !(1..=128).contains(&limit) {
@@ -300,10 +312,14 @@ pub(super) async fn audit(
 async fn park_on(
     db: &mut PgConnection,
     scope: ActivationRequest,
+    authority: &super::meta_financial::ActivationAuthority,
 ) -> AppResult<Option<ParkedWorkflow>> {
     let Some(run) = lock(db, scope, LockPurpose::Transition).await? else {
         return Ok(None);
     };
+    if !Box::pin(authority.permits_on(db, scope)).await? {
+        return Ok(None);
+    }
     if let Some(wait) = row(db, scope, WaitSelection::Execution).await? {
         return Ok(Some(ParkedWorkflow {
             wait: WaitId::new(wait.id),
@@ -564,7 +580,7 @@ pub(super) const EVENT_CAN_WAKE: &str = "(wait.google_card_proposal IS NULL OR E
 async fn select_due(pool: &sqlx::PgPool, limit: u16) -> AppResult<Vec<SweepCandidate>> {
     let mut tx = pool.begin().await?;
     sqlx::query("SELECT set_config('lock_timeout','1000ms',true),set_config('statement_timeout','1000ms',true)").execute(&mut *tx).await?;
-    let rows=sqlx::query_as(&format!("SELECT wait.company_id,wait.run_id,wait.execution_id,job.id AS job_id FROM workflow_waits AS wait JOIN workflow_runs AS run ON run.company_id=wait.company_id AND run.id=wait.run_id JOIN background_tasks AS job ON job.company_id=wait.company_id AND job.workflow_execution_id=wait.execution_id WHERE wait.state='waiting' AND (wait.deadline<=clock_timestamp() OR run.deadline<=clock_timestamp() OR run.state IN ('cancelled','failed','succeeded') OR EXISTS(SELECT 1 FROM workflow_local_agent_calls AS call WHERE call.company_id=wait.company_id AND call.wait_id=wait.id AND call.ready_at IS NOT NULL) OR (wait.reason='agent_turn' AND agent_history_turn_ready(wait.company_id,wait.agent_exchange_id)) OR (wait.event_name IS NOT NULL AND EXISTS(SELECT 1 FROM workflow_wait_events AS event WHERE event.company_id=wait.company_id AND event.run_id=wait.run_id AND event.event_name=wait.event_name AND event.correlation=wait.correlation AND event.consumed_execution_id IS NULL AND {EVENT_CAN_WAKE}))) ORDER BY wait.deadline,wait.id LIMIT $1"))
+    let rows=sqlx::query_as(&format!("SELECT wait.company_id,wait.run_id,wait.execution_id,job.id AS job_id FROM workflow_waits AS wait JOIN workflow_runs AS run ON run.company_id=wait.company_id AND run.id=wait.run_id JOIN background_tasks AS job ON job.company_id=wait.company_id AND job.workflow_execution_id=wait.execution_id WHERE wait.state='waiting' AND (run.meta_financial_scope IS NULL OR job.meta_financial_retry_at IS NULL OR job.meta_financial_retry_at<=clock_timestamp() OR wait.deadline<=clock_timestamp() OR run.deadline<=clock_timestamp() OR run.state IN ('cancelled','failed','succeeded')) AND (wait.deadline<=clock_timestamp() OR run.deadline<=clock_timestamp() OR run.state IN ('cancelled','failed','succeeded') OR EXISTS(SELECT 1 FROM workflow_local_agent_calls AS call WHERE call.company_id=wait.company_id AND call.wait_id=wait.id AND call.ready_at IS NOT NULL) OR (wait.reason='agent_turn' AND agent_history_turn_ready(wait.company_id,wait.agent_exchange_id)) OR (wait.event_name IS NOT NULL AND EXISTS(SELECT 1 FROM workflow_wait_events AS event WHERE event.company_id=wait.company_id AND event.run_id=wait.run_id AND event.event_name=wait.event_name AND event.correlation=wait.correlation AND event.consumed_execution_id IS NULL AND {EVENT_CAN_WAKE}))) ORDER BY wait.deadline,wait.id LIMIT $1"))
             .bind(i64::from(limit)).fetch_all(&mut *tx).await?;
     tx.commit().await?;
     Ok(rows)

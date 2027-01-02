@@ -1,5 +1,10 @@
 //! HTTP and application command services; this view owns no handler or worker loop.
 use super::*;
+use crate::{
+    app_error::AppResult,
+    application::workflow::{CompanyId, WorkflowActor},
+};
+#[derive(Clone)]
 pub struct WorkflowServices {
     pub(super) persistence: PostgresPersistence,
     pub(super) notices: DecisionNotices,
@@ -18,9 +23,58 @@ pub struct WorkflowServices {
     /// The configured memory provisioner credential id; `None` while memory is unconfigured.
     pub(super) memory_provisioner: Option<Uuid>,
     pub(super) dry_run_limiter:
-        crate::application::workflow::watcher_dry_run_limit::WatcherDryRunLimiter,
+        Arc<crate::application::workflow::watcher_dry_run_limit::WatcherDryRunLimiter>,
 }
+pub(crate) struct ProtectedWorkflowRequest {
+    pub(crate) engine: Arc<WorkflowServices>,
+    active: Option<Arc<crate::adapters::persistence::workflow::meta_financial_http::ActiveRequest>>,
+}
+
+impl ProtectedWorkflowRequest {
+    pub(crate) async fn bind_rerun_result(
+        &self,
+        run: crate::domain::workflow::RunId,
+    ) -> AppResult<()> {
+        if let Some(active) = &self.active {
+            active
+                .bind_rerun_result(&self.engine.persistence, run)
+                .await?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn finish(&self) -> AppResult<()> {
+        if let Some(active) = &self.active {
+            active.finish(&self.engine.persistence).await?;
+        }
+        Ok(())
+    }
+}
+
 impl WorkflowServices {
+    pub(crate) fn request_persistence(&self) -> &PostgresPersistence {
+        &self.persistence
+    }
+
+    pub(crate) async fn protect_http_request(
+        self: &Arc<Self>,
+        plan: crate::adapters::persistence::workflow::meta_financial_http::RequestPlan,
+        cutoff: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> AppResult<ProtectedWorkflowRequest> {
+        let active = plan.admit(&self.persistence, cutoff).await?;
+        let engine = match &active {
+            None => self.clone(),
+            Some(active) => {
+                let mut scoped = self.as_ref().clone();
+                scoped.persistence = scoped
+                    .persistence
+                    .with_meta_financial_request(active.clone());
+                Arc::new(scoped)
+            }
+        };
+        Ok(ProtectedWorkflowRequest { engine, active })
+    }
+
     pub fn agent_authoring_reads(&self) -> &dyn crate::application::agent::AgentAuthoringReads {
         &self.persistence
     }
@@ -458,9 +512,8 @@ impl WorkflowServices {
         )
     }
 
-    /// Action reconciliation as an operator annotation (P08-D3): the command actor's current
-    /// access to the action's resource, and no evidence verifier, so only an unknown note
-    /// settles and nothing reopens (§D3.2).
+    /// Reconciliation checks the actor's current resource access. Only the exact native
+    /// variant-plan reservation can use an independently verified receipt.
     pub fn reconciliation(&self) -> ProductionReconciliation {
         crate::application::workflow::actions::ActionReconciliationService::new(
             crate::adapters::persistence::workflow::action_reconciliation::PostgresActionReconciliation::new(
@@ -534,6 +587,21 @@ impl WorkflowServices {
     pub fn bindings(&self) -> ProductionBindings {
         let p = self.persistence.clone();
         BindingService::new(self.authorizer(), p.clone(), p.clone(), p)
+    }
+
+    pub(crate) async fn claim_meta_financial_enrollment(
+        &self,
+        company: CompanyId,
+        actor: WorkflowActor,
+        invite: crate::application::workflow::meta_financial::EnrollmentInvite,
+    ) -> AppResult<()> {
+        crate::adapters::persistence::workflow::meta_financial::accept_invite(
+            &self.persistence,
+            company,
+            actor,
+            invite,
+        )
+        .await
     }
 
     /// The definition service for one publication, capturing exactly the HTTP and MCP

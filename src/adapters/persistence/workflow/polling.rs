@@ -96,7 +96,8 @@ macro_rules! message_receipt_candidates {
 ///
 /// Message receipt work (04.11-D3 §E) is discovered on live, terminal and cancelled runs and
 /// whether or not the execution completed: an action with unconsumed delivery events.
-pub(super) const CANDIDATES_SQL: &str = concat!(
+macro_rules! workflow_candidates_before_financial_wait {
+    () => { concat!(
     r#"
                 SELECT job.company_id, execution.run_id, execution.id AS execution_id,
                        job.id AS job_id,
@@ -158,6 +159,32 @@ pub(super) const CANDIDATES_SQL: &str = concat!(
                             OR workflow_action_has_evidence_conflict(wait.company_id, wait.execution_id)))))
                   )) OR "#,
     message_receipt_candidates!(),
-    r#")
+    ")"
+    ) };
+}
+
+#[cfg(test)]
+pub(super) const CANDIDATES_BEFORE_FINANCIAL_WAIT_SQL: &str =
+    workflow_candidates_before_financial_wait!();
+
+pub(super) const CANDIDATES_SQL: &str = concat!(
+    workflow_candidates_before_financial_wait!(),
+    r#" AND (
+        run.meta_financial_scope IS NULL OR job.meta_financial_retry_at IS NULL
+        OR job.meta_financial_retry_at <= clock_timestamp()
+        OR run.deadline <= clock_timestamp() OR wait.deadline <= clock_timestamp()
+        OR run.state IN ('cancelled','failed','succeeded')
+        OR job.retry_count >= job.max_retries
+        OR (job.status='processing' AND job.lock_expires_at<=clock_timestamp())
+    ) AND (
+        run.meta_financial_scope IS NULL OR job.status<>'pending' OR wait.id IS NOT NULL
+        OR run.deadline<=clock_timestamp() OR job.retry_count>=job.max_retries
+        OR run.state IN ('cancelled','failed','succeeded')
+        OR "#,
+    message_receipt_candidates!(),
+    r#" OR workflow_mcp_publication_restart_phase(
+          run.company_id,run.id,execution.id,job.id,run.meta_financial_scope,
+          job.attempt_ordinal,job.meta_financial_park_attempt,clock_timestamp()) IS DISTINCT FROM 'held'
+    )
 "#
 );

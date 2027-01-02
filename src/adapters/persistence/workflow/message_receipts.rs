@@ -49,8 +49,14 @@ pub(in crate::adapters::persistence::workflow) async fn consume_page(
     .map_err(|_| super::super::lease::timed_out())??;
     let mut consumed = 0;
     for action in ready {
-        match Box::pin(consume_one(persistence, scope.company, &action, policy)).await {
-            Ok(()) => consumed += 1,
+        let authority = Box::pin(super::super::meta_financial::ActivationAuthority::prepare(
+            persistence,
+            scope,
+        ))
+        .await?;
+        match Box::pin(consume_one(persistence, scope, &action, policy, &authority)).await {
+            Ok(true) => consumed += 1,
+            Ok(false) => break,
             Err(error) => {
                 tracing::warn!(company_id = %scope.company.as_uuid(), invocation_id = %action.invocation_id,
                     error = %error, "Workflow message receipt consumption failed");
@@ -65,21 +71,40 @@ pub(in crate::adapters::persistence::workflow) async fn consume_page(
 /// action `FOR NO KEY UPDATE`, then every parent `FOR SHARE` in id order (D3 §D, §E).
 async fn consume_one(
     persistence: &PostgresPersistence,
-    company: CompanyId,
+    scope: ActivationRequest,
     action: &OpenAction,
     policy: LeasePolicy,
-) -> AppResult<()> {
+    authority: &super::super::meta_financial::ActivationAuthority,
+) -> AppResult<bool> {
+    let company = scope.company;
     let bound = WriteBound::start("message.consume", policy);
     let attempt = bound
         .attempt(Box::pin(async {
             let mut conn = bound.acquire(persistence.pool()).await?;
             let mut tx = bound.begin(&mut conn).await?;
-            let consumed = consume_on(&mut tx, company, action).await;
+            let run_active: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT FROM workflow_runs
+                    WHERE (company_id,id)=($1,$2) AND meta_financial_scope IS NOT NULL
+                      AND state IN ('queued','running','waiting') AND deadline>clock_timestamp())",
+            )
+            .bind(company.as_uuid())
+            .bind(scope.run.as_uuid())
+            .fetch_one(&mut *tx)
+            .await?;
+            if run_active && !Box::pin(authority.permits_on(&mut tx, scope)).await? {
+                return bound.end(tx, Ok(End::Rollback(false))).await;
+            }
+            let consumed = consume_on(&mut tx, company, action)
+                .await
+                .map(|done| match done {
+                    End::Commit(()) => End::Commit(true),
+                    End::Rollback(()) => End::Rollback(true),
+                });
             bound.end(tx, consumed).await
         }))
         .await;
     match attempt {
-        Attempt::Done(()) => Ok(()),
+        Attempt::Done(consumed) => Ok(consumed),
         Attempt::Failed(error) => Err(error),
         // Idempotent: the cursor is monotone and the aggregate is recomputed from authority,
         // so a resolution only reports whether the cursor already reached the newest event;
@@ -93,7 +118,7 @@ async fn consume_one(
                     &bound,
                 )))
                 .await;
-            Ok(())
+            Ok(true)
         }
     }
 }

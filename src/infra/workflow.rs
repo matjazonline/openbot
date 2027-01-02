@@ -53,6 +53,7 @@ use crate::application::workflow::{LifecycleAuthorizer, WorkflowAuthorization, W
 use crate::domain::monitoring::MonitoringService;
 
 mod services;
+pub(crate) use services::ProtectedWorkflowRequest;
 pub use services::WorkflowServices;
 
 /// Registered step kinds a deployment without the memory service has no handler for.
@@ -185,6 +186,22 @@ impl ProductionHandler {
 impl WorkflowHandler for ProductionHandler {
     fn supports(&self, kind: &WorkflowStepKind) -> bool {
         self.route(kind).is_some()
+    }
+
+    async fn prepare_io_start<'a>(
+        &'a self,
+        scope: crate::application::workflow::activation::ActivationRequest,
+        kind: &WorkflowStepKind,
+        worker: crate::application::workflow::lease::WorkflowWorkerId,
+        shutdown: &tokio_util::sync::CancellationToken,
+    ) -> crate::app_error::AppResult<crate::application::workflow::worker::PreparedIoStart<'a>>
+    {
+        match self.route(kind) {
+            Some(handler) => {
+                Box::pin(handler.prepare_io_start(scope, kind, worker, shutdown)).await
+            }
+            None => Ok(crate::application::workflow::worker::PreparedIoStart::Ordinary),
+        }
     }
 
     async fn execute(

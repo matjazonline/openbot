@@ -17,7 +17,7 @@ mod action_uncertainty;
 mod actions;
 mod activation;
 mod admission;
-mod admission_binding;
+pub(crate) mod admission_binding;
 mod admission_history;
 mod admission_refusal;
 mod admission_replay;
@@ -78,6 +78,23 @@ pub(in crate::adapters::persistence) mod definitions;
 mod gmail_runtime;
 pub(crate) mod google_selection;
 mod meeting_trigger;
+#[cfg(test)]
+mod meta_a3_pressure_gate;
+pub(crate) mod meta_financial;
+mod meta_financial_advance;
+pub(crate) mod meta_financial_http;
+mod meta_financial_model;
+mod meta_financial_park;
+pub(crate) mod meta_financial_start;
+mod meta_publication_entry;
+#[cfg(test)]
+mod meta_r49_observation;
+#[cfg(test)]
+mod meta_r51_observation;
+#[cfg(test)]
+mod meta_r51_route;
+#[cfg(test)]
+mod meta_r56_pure;
 mod sheets_runtime;
 pub(crate) mod triggers_admin;
 pub(in crate::adapters::persistence) use definitions::selectable_version_on;
@@ -110,6 +127,8 @@ pub(in crate::adapters::persistence) mod management;
 pub mod mcp;
 mod member_dependents;
 mod memory_steps;
+mod meta_review_authority;
+mod meta_review_rerun;
 mod run_scopes;
 mod webhook_deliveries;
 pub(crate) use member_dependents::{
@@ -205,6 +224,7 @@ pub(in crate::adapters::persistence::workflow) enum CaptureLockMode {
 }
 
 mod polling;
+pub(crate) mod publication_restart;
 
 mod recovery;
 

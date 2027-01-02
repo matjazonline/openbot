@@ -211,6 +211,7 @@ fn make_context<'a>(
         params,
         step_outputs: steps,
         run: RunMetadata {
+            binding: None,
             run_id: RunId::new(Uuid::from_u128(1)),
             parent_run_id: None,
             deadline: None,

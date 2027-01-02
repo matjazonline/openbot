@@ -107,6 +107,7 @@ pub(crate) async fn goal_rollup_on(
              FROM counted \
              JOIN workflow_decisions AS decision \
                ON decision.company_id = $1 AND decision.run_id = counted.id \
+                AND NOT workflow_meta_financial_budget(decision.company_id,decision.run_id) \
              JOIN workflow_waits AS wait \
                ON wait.company_id = decision.company_id AND wait.id = decision.wait_id \
             WHERE EXISTS (SELECT 1 FROM workflow_decision_reviewers AS reviewer \
@@ -125,7 +126,8 @@ pub(crate) async fn goal_rollup_on(
                      ON escalation.company_id = $1 AND escalation.run_id = counted.id \
                    JOIN workflow_escalation_progress AS progress \
                      ON progress.company_id = escalation.company_id AND progress.case_id = escalation.id \
-                  WHERE progress.state IN ('waiting', 'manual', 'owner_waiting')) AS escalations_open"
+                  WHERE progress.state IN ('waiting', 'manual', 'owner_waiting')
+                    AND NOT workflow_meta_financial_budget(escalation.company_id,escalation.run_id)) AS escalations_open"
     ))
     .bind(company.as_uuid())
     .bind(goal.as_uuid())
@@ -213,6 +215,7 @@ pub(crate) async fn goal_rollup_on(
                FROM counted \
                JOIN workflow_decisions AS decision \
                  ON decision.company_id = $1 AND decision.run_id = counted.id \
+                AND NOT workflow_meta_financial_budget(decision.company_id,decision.run_id) \
                JOIN workflow_waits AS wait \
                  ON wait.company_id = decision.company_id AND wait.id = decision.wait_id \
                JOIN workflow_decision_reviewers AS reviewer \

@@ -32,6 +32,9 @@ pub(in crate::adapters::persistence::workflow) async fn park(
     notices: &DecisionNotices,
 ) -> AppResult<TokenParked> {
     let scope = pause.fence.scope;
+    if token_budget::protected_budget_on(tx, scope).await? {
+        return Err(crate::application::workflow::meta_financial::denied());
+    }
     let head: Head = sqlx::query_as("SELECT execution.step_id,run.deadline,(job.continuation_count<workflow_job_continuation_limit()) AS remaining,
         ARRAY(SELECT (reviewer->>'id')::uuid FROM jsonb_array_elements(budget.token_policy->'reviewers') AS reviewer) AS reviewers
         FROM workflow_executions AS execution JOIN workflow_runs AS run ON run.company_id=execution.company_id AND run.id=execution.run_id
@@ -100,6 +103,9 @@ pub(in crate::adapters::persistence::workflow) async fn approved_request(
     decision: Uuid,
     request: &WorkflowModelRequest,
 ) -> AppResult<()> {
+    if token_budget::protected_budget_on(&mut *db, scope).await? {
+        return Err(crate::application::workflow::meta_financial::denied());
+    }
     let saved: Value=sqlx::query_scalar("SELECT token_proposal FROM workflow_decisions AS decision
         JOIN workflow_waits AS wait ON wait.company_id=decision.company_id AND wait.id=decision.wait_id
         WHERE decision.company_id=$1 AND decision.run_id=$2 AND decision.execution_id=$3 AND decision.id=$4
@@ -119,7 +125,7 @@ pub(super) async fn submit(
     fingerprint: &str,
 ) -> AppResult<DecisionSubmission> {
     let root = token_budget::lock_scope(db, scope).await?;
-    if root.refusal.is_some() {
+    if root.protected_refusal || root.refusal.is_some() {
         return Err(closed());
     }
     let listed: bool = sqlx::query_scalar(

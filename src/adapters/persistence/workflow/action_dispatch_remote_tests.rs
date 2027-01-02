@@ -281,6 +281,7 @@ async fn persisted_windows(pool: &PgPool, entry: &RemoteEntry) -> Windows {
 /// A debuggable name for a dispatch outcome (the production type has no `Debug`).
 fn describe(result: &AppResult<RemoteDispatchObservation>) -> String {
     match result {
+        Ok(RemoteDispatchObservation::PublicationUnavailable) => "PublicationUnavailable".into(),
         Ok(RemoteDispatchObservation::Interrupted) => "Interrupted".into(),
         Ok(RemoteDispatchObservation::PreparationFailed(reason)) => {
             format!("PreparationFailed({reason:?})")

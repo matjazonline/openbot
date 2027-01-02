@@ -31,40 +31,112 @@ impl WorkflowBatch for PostgresPersistence {
         request: ActivationRequest,
         budget: BatchBudget,
     ) -> AppResult<BatchResult> {
+        let authority = Box::pin(super::meta_financial::ActivationAuthority::prepare_local(
+            self, request,
+        ))
+        .await?;
         // Cancel the transaction future itself, so an expired budget cannot
         // continue progressing in detached work. SQLx rolls back dropped txs.
-        tokio::time::timeout(budget.transaction_timeout(), async {
+        let sql = async {
+            #[cfg(test)]
+            let _elapsed = super::meta_r56_pure::interval("sql_enter", "sql_exit");
             let mut tx = self.pool.begin().await?;
-            match advance_on(
+            #[cfg(test)]
+            super::meta_r56_pure::event("body_enter");
+            match advance_guarded_on(
                 &mut tx,
                 self.app_domain(),
                 request,
                 budget,
                 self.channel_reply_notices(),
+                &authority,
             )
             .await
             {
                 Ok(result) => {
-                    tx.commit().await?;
+                    #[cfg(test)]
+                    let _outcome = super::meta_r56_pure::interval("commit_enter", "commit_exit");
+                    let commit = tx.commit().await;
+                    #[cfg(test)]
+                    match &commit {
+                        Ok(()) => {
+                            super::meta_r56_pure::outcome(request, "committed", None, Some(&result))
+                        }
+                        Err(error) => {
+                            let _ = error;
+                            super::meta_r56_pure::outcome(
+                                request,
+                                "commit_unknown",
+                                Some("sqlx"),
+                                None,
+                            );
+                        }
+                    }
+                    commit?;
                     Ok(result)
                 }
                 Err(error) => {
-                    tx.rollback().await?;
+                    #[cfg(test)]
+                    let _outcome =
+                        super::meta_r56_pure::interval("rollback_enter", "rollback_exit");
+                    let rollback = tx.rollback().await;
+                    #[cfg(test)]
+                    super::meta_r56_pure::outcome(
+                        request,
+                        if rollback.is_ok() {
+                            "rolled_back"
+                        } else {
+                            "rollback_unknown"
+                        },
+                        Some(super::meta_r56_pure::error_kind(&error)),
+                        None,
+                    );
+                    rollback?;
                     Err(error)
                 }
             }
-        })
-        .await
-        .map_err(|_| AppError::Conflict("Workflow batch transaction timed out".into()))?
+        };
+        #[cfg(test)]
+        let sql = super::meta_r56_pure::transaction(sql);
+        let result = tokio::time::timeout(budget.transaction_timeout(), sql).await;
+        #[cfg(test)]
+        if result.is_err() {
+            super::meta_r56_pure::outcome(request, "timeout_unknown", None, None);
+        }
+        let result = result
+            .map_err(|_| AppError::Conflict("Workflow batch transaction timed out".into()))
+            .and_then(|result| result);
+        authority.finish_local(self).await;
+        result
     }
 }
 
+#[cfg(test)]
 pub(super) async fn advance_on(
     db: &mut PgConnection,
     app_domain: Option<&str>,
     request: ActivationRequest,
     budget: BatchBudget,
     notices: Option<&crate::application::workflow::decisions::DecisionNotices>,
+) -> AppResult<BatchResult> {
+    advance_guarded_on(
+        db,
+        app_domain,
+        request,
+        budget,
+        notices,
+        &super::meta_financial::ActivationAuthority::UNCHECKED,
+    )
+    .await
+}
+
+async fn advance_guarded_on(
+    db: &mut PgConnection,
+    app_domain: Option<&str>,
+    request: ActivationRequest,
+    budget: BatchBudget,
+    notices: Option<&crate::application::workflow::decisions::DecisionNotices>,
+    authority: &super::meta_financial::ActivationAuthority,
 ) -> AppResult<BatchResult> {
     let started = Instant::now();
     let timeout = format!("{}ms", budget.transaction_timeout().as_millis());
@@ -75,7 +147,7 @@ pub(super) async fn advance_on(
     .execute(&mut *db)
     .await?;
     let progress = Box::pin(channel_reply_resume::resume_on(
-        db, app_domain, request, notices,
+        db, app_domain, request, notices, authority,
     ))
     .await?;
     if let Some(saved) = finalization_result(request, progress) {
@@ -86,6 +158,8 @@ pub(super) async fn advance_on(
     sqlx::query("SAVEPOINT workflow_batch_accounts")
         .execute(&mut *db)
         .await?;
+    #[cfg(test)]
+    super::meta_r56_pure::reset_attempt();
     let prepared = Box::pin(run_attempt(
         db,
         app_domain,
@@ -94,6 +168,7 @@ pub(super) async fn advance_on(
         started,
         BatchAccounts::Company,
         notices,
+        authority,
     ))
     .await?;
     let result = match prepared {
@@ -102,6 +177,8 @@ pub(super) async fn advance_on(
             sqlx::query("ROLLBACK TO SAVEPOINT workflow_batch_accounts")
                 .execute(&mut *db)
                 .await?;
+            #[cfg(test)]
+            super::meta_r56_pure::reset_attempt();
             // The account prefix and the second actual attempt stay boxed on stock stacks.
             let unavailable = Box::pin(reply_accounts_on(db, request)).await?;
             let accounts = if unavailable.is_some() {
@@ -110,7 +187,7 @@ pub(super) async fn advance_on(
                 BatchAccounts::Reply
             };
             match Box::pin(run_attempt(
-                db, app_domain, request, budget, started, accounts, notices,
+                db, app_domain, request, budget, started, accounts, notices, authority,
             ))
             .await?
             {
@@ -165,6 +242,7 @@ async fn reply_accounts_on(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_attempt(
     db: &mut PgConnection,
     app_domain: Option<&str>,
@@ -173,8 +251,21 @@ async fn run_attempt(
     started: Instant,
     accounts: BatchAccounts,
     notices: Option<&crate::application::workflow::decisions::DecisionNotices>,
+    authority: &super::meta_financial::ActivationAuthority,
 ) -> AppResult<BatchProgress> {
     lease::lock_lease_company_on(db, request.company).await?;
+    // Own the review prefix before a pure chain can reach assembly. A stale
+    // approval must not block replay or receipt-only progression past it.
+    match Box::pin(super::meta_review_authority::run_on(
+        db,
+        request.company,
+        request.run,
+    ))
+    .await
+    {
+        Ok(_) | Err(AppError::BadRequest(_)) => {}
+        Err(error) => return Err(error),
+    }
     let run = sqlx::query_as::<_, BatchRun>(
         "SELECT binding_id, state, max_steps, deadline <= clock_timestamp() AS expired \
          FROM workflow_runs WHERE company_id = $1 AND id = $2 FOR UPDATE",
@@ -185,6 +276,15 @@ async fn run_attempt(
     .await?
     .ok_or_else(missing)?;
     let first = lock_execution(db, request).await?;
+    if !Box::pin(authority.permits_on(db, request)).await? {
+        return Ok(BatchProgress::finished(BatchResult {
+            disposition: BatchDisposition::Boundary,
+            response_disposition: None,
+            completed: 0,
+            last: request,
+            continuation: None,
+        }));
+    }
     if first.completed_at.is_some() {
         return replay(db, request, &first)
             .await
@@ -284,7 +384,9 @@ async fn run_steps(
             }));
         }
         // Box the actual preparation/commit phase; the account guard runs before final effects.
-        let (response, next) = match Box::pin(advance_step(db, current, bundle, &context)).await? {
+        let (response, next) = match Box::pin(advance_step(db, current, &step, bundle, &context))
+            .await?
+        {
             StepProgress::Advanced { response, next } => (response, next),
             StepProgress::Failed => return Ok(BatchProgress::finished(failed(current, completed))),
             StepProgress::Deferred => {
@@ -292,6 +394,23 @@ async fn run_steps(
             }
             StepProgress::ReplyRequired => return Ok(BatchProgress::ReplyRequired),
         };
+        #[cfg(test)]
+        {
+            super::meta_r56_pure::advanced(current, step.as_str(), next);
+            if step.as_str() == "winner_evidence"
+                && super::meta_r56_pure::inject_owned_rollback(current)
+            {
+                sqlx::query("SELECT 1 / 0").execute(&mut *db).await?;
+            }
+            if super::meta_r56_pure::observing(current)
+                && step.as_str() == "ranked_winner"
+                && std::env::var("A3_R56_SHAPE").as_deref() == Ok("split")
+            {
+                sqlx::query("SELECT pg_sleep(0.125)")
+                    .execute(&mut *db)
+                    .await?;
+            }
+        }
         completed += 1;
         if let Some(result) = progression_result(&context, current, completed, response, next) {
             batch_commit::check_deadline(db, context.request).await?;
@@ -315,15 +434,48 @@ enum StepProgress {
 async fn advance_step(
     db: &mut PgConnection,
     current: ActivationRequest,
+    step: &StepId,
     bundle: &PublishedBundle,
     context: &BatchContext<'_>,
 ) -> AppResult<StepProgress> {
+    use crate::application::workflow::meta_review;
+    let review = if step.as_str() == meta_review::ASSEMBLY_STEP && meta_review::writes(bundle) {
+        match Box::pin(super::meta_review_rerun::assembly_decisions_on(
+            db,
+            current.company,
+            current.run,
+        ))
+        .await
+        {
+            Ok(proof) => Some(proof),
+            Err(AppError::BadRequest(_) | AppError::NotFound(_)) => {
+                pending_recovery::settle(
+                    db,
+                    current,
+                    pending_recovery::PendingFailure::InvalidInput,
+                )
+                .await?;
+                return Ok(StepProgress::Failed);
+            }
+            Err(error) => return Err(error),
+        }
+    } else {
+        None
+    };
     let (activated, completion) =
         match pending_recovery::prepare_pure(db, current, bundle, context.max_steps).await? {
             pending_recovery::Pending::Ready(prepared) => prepared,
             pending_recovery::Pending::Settled => return Ok(StepProgress::Failed),
             pending_recovery::Pending::Deferred => return Ok(StepProgress::Deferred),
         };
+    if review
+        .as_ref()
+        .is_some_and(|proof| proof.check_actions(&completion.output).is_err())
+    {
+        pending_recovery::settle(db, current, pending_recovery::PendingFailure::InvalidInput)
+            .await?;
+        return Ok(StepProgress::Failed);
+    }
     if context.accounts == BatchAccounts::Company
         && channel_reply_completion::final_response_disposition(&completion)
             == Some(crate::domain::workflow::ResponseDisposition::Automatic)
@@ -345,6 +497,11 @@ async fn advance_step(
         context.notices,
     )
     .await?;
+    if matches!(progress, batch_commit::CompletionProgress::Advanced(_))
+        && let Some(review) = review
+    {
+        super::meta_review_rerun::record_on(db, current, &completion.output, &review).await?;
+    }
     Ok(match progress {
         batch_commit::CompletionProgress::Refused => StepProgress::Failed,
         batch_commit::CompletionProgress::Parked => StepProgress::Deferred,

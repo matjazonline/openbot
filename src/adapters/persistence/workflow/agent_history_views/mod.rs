@@ -109,7 +109,29 @@ pub(super) async fn page(
     execution: Uuid,
     request: HistoryPageRequest,
 ) -> AppResult<Option<HistoryPage>> {
-    optional(page_inner(p, scope, execution, request).await)
+    let restricted =
+        financial_authority(p, scope, super::meta_financial_http::Purpose::HistoryBefore).await?;
+    let page = optional(page_inner(p, scope, execution, request).await)?;
+    if restricted {
+        financial_authority(p, scope, super::meta_financial_http::Purpose::HistoryAfter).await?;
+    }
+    Ok(page)
+}
+
+async fn financial_authority(
+    p: &PostgresPersistence,
+    scope: RunReadScope,
+    purpose: super::meta_financial_http::Purpose,
+) -> AppResult<bool> {
+    Ok(super::meta_financial::guard_request(
+        p,
+        scope.company,
+        scope.run,
+        scope.viewer.user_id(),
+        purpose,
+    )
+    .await?
+    .is_some())
 }
 fn optional<T>(result: AppResult<Option<T>>) -> AppResult<Option<T>> {
     match result {
@@ -183,7 +205,13 @@ pub(super) async fn detail(
     execution: Uuid,
     exchange: AgentExchangeId,
 ) -> AppResult<Option<HistoryDetail>> {
-    optional(detail_inner(p, scope, execution, exchange).await)
+    let restricted =
+        financial_authority(p, scope, super::meta_financial_http::Purpose::HistoryBefore).await?;
+    let detail = optional(detail_inner(p, scope, execution, exchange).await)?;
+    if restricted {
+        financial_authority(p, scope, super::meta_financial_http::Purpose::HistoryAfter).await?;
+    }
+    Ok(detail)
 }
 
 async fn detail_inner(

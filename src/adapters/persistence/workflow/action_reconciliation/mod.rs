@@ -6,11 +6,12 @@ pub(in crate::adapters::persistence) use erased::seal_meeting_effect_on;
 mod facts;
 mod resources;
 mod settlement;
+mod variant_plan;
 
 pub use resources::CompanyReconciliationResources;
 
 use super::invalid;
-use super::*;
+use super::{meta_financial_http::Purpose, *};
 use crate::application::workflow::actions::*;
 use crate::application::workflow::actions::{
     ActionRunAuthority, FrozenAction, validate_resource, validate_run_authority,
@@ -50,7 +51,22 @@ impl<A: SqlReconciliationResources> PostgresActionReconciliation<A> {
 
 #[async_trait]
 impl<A: SqlReconciliationResources> ActionReconciliation for PostgresActionReconciliation<A> {
+    fn registered_verifier(
+        &self,
+        command: &ReconcileActionCommand,
+        snapshot: &ReconciliationSnapshot,
+        registration: &crate::domain::workflow::EvidenceVerifierId,
+    ) -> AppResult<Option<std::sync::Arc<dyn ActionEvidenceVerifier>>> {
+        variant_plan::registered(&self.persistence, command, snapshot, registration)
+    }
+
     async fn association(&self, command: &ReconcileActionCommand) -> AppResult<RelatedAssociation> {
+        financial_access(
+            &self.persistence,
+            command,
+            Purpose::ReconciliationBeforeAssociation,
+        )
+        .await?;
         let mut tx = self.persistence.pool().begin().await?;
         sqlx::query(
             "SELECT set_config('lock_timeout','5s',true),set_config('statement_timeout','5s',true)",
@@ -89,6 +105,12 @@ impl<A: SqlReconciliationResources> ActionReconciliation for PostgresActionRecon
         )
         .await?;
         tx.commit().await?;
+        financial_access(
+            &self.persistence,
+            command,
+            Purpose::ReconciliationAfterAssociation,
+        )
+        .await?;
         Ok(head.association)
     }
 
@@ -98,6 +120,12 @@ impl<A: SqlReconciliationResources> ActionReconciliation for PostgresActionRecon
         &self,
         command: &ReconcileActionCommand,
     ) -> AppResult<ReconciliationPreparation> {
+        financial_access(
+            &self.persistence,
+            command,
+            Purpose::ReconciliationBeforeSnapshot,
+        )
+        .await?;
         let request_digest = command.request_digest()?;
         let mut tx = self.persistence.pool().begin().await?;
         sqlx::query(
@@ -151,6 +179,12 @@ impl<A: SqlReconciliationResources> ActionReconciliation for PostgresActionRecon
         let marker_created_at = marker_on(&mut tx, command).await?;
         if let Some(result) = replay_on(&mut tx, command, &request_digest, head.revision).await? {
             tx.commit().await?;
+            financial_access(
+                &self.persistence,
+                command,
+                Purpose::ReconciliationAfterSnapshot,
+            )
+            .await?;
             return Ok(recorded(action, result));
         }
         let refusal = if head.revision != command.expected_revision {
@@ -165,6 +199,12 @@ impl<A: SqlReconciliationResources> ActionReconciliation for PostgresActionRecon
         if let Some(outcome) = refusal {
             record_refusal_on(&mut tx, command, &request_digest, head.revision, &outcome).await?;
             tx.commit().await?;
+            financial_access(
+                &self.persistence,
+                command,
+                Purpose::ReconciliationAfterSnapshot,
+            )
+            .await?;
             return Ok(recorded(action, refusal_result(outcome, head.revision)));
         }
         let (entries, delivery) = match command.target {
@@ -211,6 +251,12 @@ impl<A: SqlReconciliationResources> ActionReconciliation for PostgresActionRecon
         };
         snapshot.validate(command)?;
         tx.commit().await?;
+        financial_access(
+            &self.persistence,
+            command,
+            Purpose::ReconciliationAfterSnapshot,
+        )
+        .await?;
         Ok(ReconciliationPreparation::Snapshot(Box::new(snapshot)))
     }
     async fn settle(
@@ -219,8 +265,21 @@ impl<A: SqlReconciliationResources> ActionReconciliation for PostgresActionRecon
         snapshot: &ReconciliationSnapshot,
         evidence: VerifiedEvidence,
     ) -> AppResult<ReconciliationResult> {
+        financial_access(
+            &self.persistence,
+            command,
+            Purpose::ReconciliationBeforeSettlement,
+        )
+        .await?;
         // Box the SQL settlement seam to keep the service/provider chain bounded.
-        Box::pin(settlement::settle(self, command, snapshot, evidence)).await
+        let result = Box::pin(settlement::settle(self, command, snapshot, evidence)).await?;
+        financial_access(
+            &self.persistence,
+            command,
+            Purpose::ReconciliationAfterSettlement,
+        )
+        .await?;
+        Ok(result)
     }
     async fn settle_erased(
         &self,
@@ -236,6 +295,22 @@ impl<A: SqlReconciliationResources> ActionReconciliation for PostgresActionRecon
         ))
         .await
     }
+}
+
+async fn financial_access(
+    p: &PostgresPersistence,
+    command: &ReconcileActionCommand,
+    purpose: Purpose,
+) -> AppResult<()> {
+    super::meta_financial::guard_request(
+        p,
+        command.scope.company,
+        command.scope.run,
+        command.actor.user_id(),
+        purpose,
+    )
+    .await?;
+    Ok(())
 }
 
 async fn head_on(
@@ -260,6 +335,43 @@ async fn head_on(
     )
     .await?;
     Ok(head)
+}
+
+async fn receipt_run_facts(
+    persistence: &PostgresPersistence,
+    command: &ReconcileActionCommand,
+    snapshot: &ReconciliationSnapshot,
+) -> AppResult<super::http::runtime::RunFacts> {
+    let mut tx = persistence.pool().begin().await?;
+    sqlx::query(
+        "SELECT set_config('lock_timeout','5s',true),set_config('statement_timeout','5s',true)",
+    )
+    .execute(&mut *tx)
+    .await?;
+    authority::authorize_person_with_locks(
+        &mut tx,
+        command.scope.company,
+        command.actor,
+        row_locks::RowLocks::Wait,
+    )
+    .await?;
+    let head = head_on(&mut tx, command).await?;
+    if head.revision != snapshot.revision {
+        return Err(missing());
+    }
+    let frozen = restore_on(&mut tx, command).await?;
+    if frozen.action.saved_operation() != snapshot.action.saved_operation()
+        || marker_on(&mut tx, command).await? != snapshot.marker_created_at
+    {
+        return Err(missing());
+    }
+    tx.commit().await?;
+    Ok(super::http::runtime::RunFacts {
+        actor: frozen.actor,
+        bundle: frozen.bundle,
+        params: Value::Null,
+        resources: frozen.resources,
+    })
 }
 
 #[derive(sqlx::FromRow)]

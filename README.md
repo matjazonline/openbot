@@ -65,6 +65,7 @@ transport deliveries. The first complete adapter supports SMTP and SendGrid emai
 - **Message Parser & Normalizer:** Dissects MIME parts, sanitizes HTML to markdown/text, strips historical email quotes, and maps RFC headers.
 - **State & Thread Manager:** Reconstructs canonical conversations from binding-qualified provider keys and manages principal access control lists per thread.
 - **Workflow Engine:** Admits runs from message intents, schedules, manual starts and child calls, and executes them step by step in leased worker slots; model steps run on Rig.
+- **Local Meta Ads review:** The [W4 setup guide](integrations/meta-ads/README.md) provides the workflow sources, analyst instructions and scripted examples for the disposable two-runtime fixture.
 - **Delivery Worker:** Claims generic deliveries; the email adapter renders MIME, applies spoof-safe "From" formatting, manages thread headers, and dispatches through SMTP.
 
 ## 2. Email Standards & Protocol Handling

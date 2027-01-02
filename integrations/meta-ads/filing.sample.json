@@ -1,0 +1,58 @@
+{
+  "input": {
+    "variant_id": "10000000-0000-4000-8000-000000000022"
+  },
+  "params": {
+    "ad_set_id": "10000000-0000-4000-8000-000000000007",
+    "store": "10000000-0000-4000-8000-000000000004",
+    "test_budget_minor": 1000,
+    "activate": false,
+    "business_origin": "http://business.localhost:3002"
+  },
+  "agents": [],
+  "scripts": [
+    {
+      "workflow_id": "eb94f5a6-fbcb-4a2c-9a7f-d28d1c856a06",
+      "step": "publication_scope",
+      "responses": [
+        {
+          "output": {
+            "content": [],
+            "structuredContent": {
+              "untrusted_data": true,
+              "data": {
+                "store_id": "10000000-0000-4000-8000-000000000004",
+                "business_origin": "http://business.localhost:3002"
+              }
+            },
+            "isError": false
+          }
+        }
+      ]
+    },
+    {
+      "workflow_id": "eb94f5a6-fbcb-4a2c-9a7f-d28d1c856a06",
+      "step": "lookup",
+      "responses": [
+        {
+          "output": {
+            "content": [],
+            "structuredContent": {
+              "untrusted_data": true,
+              "data": {
+                "found": true,
+                "proposal": {
+                  "id": "10000000-0000-4000-8000-000000000029",
+                  "state": "pending_approval",
+                  "reason": null
+                },
+                "store_id": "10000000-0000-4000-8000-000000000004"
+              }
+            },
+            "isError": false
+          }
+        }
+      ]
+    }
+  ]
+}

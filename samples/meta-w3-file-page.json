@@ -1,0 +1,1143 @@
+{
+  "title": "meta-w3-file-page",
+  "source": {
+    "format_version": 1,
+    "workflow_id": "0a589f89-770c-4c43-9839-5792ef84295f",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "idea_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "revision": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "idea_id",
+              "revision"
+            ]
+          }
+        },
+        "next_cursor": {
+          "type": [
+            "null",
+            "string"
+          ],
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "items",
+        "next_cursor"
+      ]
+    },
+    "parameter_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ad_set_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "store": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "test_budget_minor": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "activate": {
+          "type": "boolean"
+        },
+        "business_origin": {
+          "type": "string",
+          "format": "uri"
+        },
+        "meta_financial_scope": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "ad_set_id",
+        "store",
+        "test_budget_minor",
+        "activate",
+        "business_origin"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string"
+        },
+        "outcomes": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "variant_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "state": {
+                "type": "string"
+              },
+              "proposal_id": {
+                "type": [
+                  "null",
+                  "string"
+                ],
+                "format": "uuid"
+              },
+              "approval": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reasons": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 64
+              }
+            },
+            "required": [
+              "variant_id",
+              "state",
+              "proposal_id",
+              "approval",
+              "reason"
+            ]
+          }
+        },
+        "next": {
+          "type": [
+            "null",
+            "string"
+          ],
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "state",
+        "outcomes",
+        "next"
+      ]
+    },
+    "resources": [
+      {
+        "slot": "marketing",
+        "kind": "mcp"
+      }
+    ],
+    "entry": "has_0",
+    "steps": {
+      "has_0": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "object": {}
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object"
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "exists": "/input/items/0/id"
+              },
+              "choice": "yes"
+            }
+          ],
+          "default": "no"
+        },
+        "routes": {
+          "choices": {
+            "yes": "run_0",
+            "no": "done_0"
+          }
+        }
+      },
+      "run_0": {
+        "type": "workflow.call",
+        "child_workflow_id": "eb94f5a6-fbcb-4a2c-9a7f-d28d1c856a06",
+        "child_version_id": "a2df168a-2e6e-4e8d-a4b7-ac492b57866f",
+        "with": {
+          "input": {
+            "object": {
+              "variant_id": {
+                "default": {
+                  "ref": "/input/items/0/id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              }
+            }
+          },
+          "params": {
+            "object": {
+              "ad_set_id": {
+                "ref": "/params/ad_set_id"
+              },
+              "store": {
+                "ref": "/params/store"
+              },
+              "test_budget_minor": {
+                "ref": "/params/test_budget_minor"
+              },
+              "activate": {
+                "ref": "/params/activate"
+              },
+              "business_origin": {
+                "ref": "/params/business_origin"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "has_1"
+        }
+      },
+      "has_1": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "object": {}
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object"
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "exists": "/input/items/1/id"
+              },
+              "choice": "yes"
+            }
+          ],
+          "default": "no"
+        },
+        "routes": {
+          "choices": {
+            "yes": "run_1",
+            "no": "done_1"
+          }
+        }
+      },
+      "run_1": {
+        "type": "workflow.call",
+        "child_workflow_id": "eb94f5a6-fbcb-4a2c-9a7f-d28d1c856a06",
+        "child_version_id": "a2df168a-2e6e-4e8d-a4b7-ac492b57866f",
+        "with": {
+          "input": {
+            "object": {
+              "variant_id": {
+                "default": {
+                  "ref": "/input/items/1/id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              }
+            }
+          },
+          "params": {
+            "object": {
+              "ad_set_id": {
+                "ref": "/params/ad_set_id"
+              },
+              "store": {
+                "ref": "/params/store"
+              },
+              "test_budget_minor": {
+                "ref": "/params/test_budget_minor"
+              },
+              "activate": {
+                "ref": "/params/activate"
+              },
+              "business_origin": {
+                "ref": "/params/business_origin"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "has_2"
+        }
+      },
+      "has_2": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "object": {}
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object"
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "exists": "/input/items/2/id"
+              },
+              "choice": "yes"
+            }
+          ],
+          "default": "no"
+        },
+        "routes": {
+          "choices": {
+            "yes": "run_2",
+            "no": "done_2"
+          }
+        }
+      },
+      "run_2": {
+        "type": "workflow.call",
+        "child_workflow_id": "eb94f5a6-fbcb-4a2c-9a7f-d28d1c856a06",
+        "child_version_id": "a2df168a-2e6e-4e8d-a4b7-ac492b57866f",
+        "with": {
+          "input": {
+            "object": {
+              "variant_id": {
+                "default": {
+                  "ref": "/input/items/2/id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              }
+            }
+          },
+          "params": {
+            "object": {
+              "ad_set_id": {
+                "ref": "/params/ad_set_id"
+              },
+              "store": {
+                "ref": "/params/store"
+              },
+              "test_budget_minor": {
+                "ref": "/params/test_budget_minor"
+              },
+              "activate": {
+                "ref": "/params/activate"
+              },
+              "business_origin": {
+                "ref": "/params/business_origin"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "has_3"
+        }
+      },
+      "has_3": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "object": {}
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object"
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "exists": "/input/items/3/id"
+              },
+              "choice": "yes"
+            }
+          ],
+          "default": "no"
+        },
+        "routes": {
+          "choices": {
+            "yes": "run_3",
+            "no": "done_3"
+          }
+        }
+      },
+      "run_3": {
+        "type": "workflow.call",
+        "child_workflow_id": "eb94f5a6-fbcb-4a2c-9a7f-d28d1c856a06",
+        "child_version_id": "a2df168a-2e6e-4e8d-a4b7-ac492b57866f",
+        "with": {
+          "input": {
+            "object": {
+              "variant_id": {
+                "default": {
+                  "ref": "/input/items/3/id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              }
+            }
+          },
+          "params": {
+            "object": {
+              "ad_set_id": {
+                "ref": "/params/ad_set_id"
+              },
+              "store": {
+                "ref": "/params/store"
+              },
+              "test_budget_minor": {
+                "ref": "/params/test_budget_minor"
+              },
+              "activate": {
+                "ref": "/params/activate"
+              },
+              "business_origin": {
+                "ref": "/params/business_origin"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "has_4"
+        }
+      },
+      "has_4": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "object": {}
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object"
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "exists": "/input/items/4/id"
+              },
+              "choice": "yes"
+            }
+          ],
+          "default": "no"
+        },
+        "routes": {
+          "choices": {
+            "yes": "run_4",
+            "no": "done_4"
+          }
+        }
+      },
+      "run_4": {
+        "type": "workflow.call",
+        "child_workflow_id": "eb94f5a6-fbcb-4a2c-9a7f-d28d1c856a06",
+        "child_version_id": "a2df168a-2e6e-4e8d-a4b7-ac492b57866f",
+        "with": {
+          "input": {
+            "object": {
+              "variant_id": {
+                "default": {
+                  "ref": "/input/items/4/id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              }
+            }
+          },
+          "params": {
+            "object": {
+              "ad_set_id": {
+                "ref": "/params/ad_set_id"
+              },
+              "store": {
+                "ref": "/params/store"
+              },
+              "test_budget_minor": {
+                "ref": "/params/test_budget_minor"
+              },
+              "activate": {
+                "ref": "/params/activate"
+              },
+              "business_origin": {
+                "ref": "/params/business_origin"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "done_5"
+        }
+      },
+      "done_0": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "state": {
+                "literal": "stopped"
+              },
+              "outcomes": {
+                "array": []
+              },
+              "next": {
+                "ref": "/input/next_cursor"
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "type": "string"
+                },
+                "outcomes": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "variant_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "state": {
+                        "type": "string"
+                      },
+                      "proposal_id": {
+                        "type": [
+                          "null",
+                          "string"
+                        ],
+                        "format": "uuid"
+                      },
+                      "approval": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "reason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "reasons": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 64
+                      }
+                    },
+                    "required": [
+                      "variant_id",
+                      "state",
+                      "proposal_id",
+                      "approval",
+                      "reason"
+                    ]
+                  }
+                },
+                "next": {
+                  "type": [
+                    "null",
+                    "string"
+                  ],
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "state",
+                "outcomes",
+                "next"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "done_1": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "state": {
+                "literal": "reviewed"
+              },
+              "outcomes": {
+                "array": [
+                  {
+                    "ref": "/steps/run_0/output"
+                  }
+                ]
+              },
+              "next": {
+                "ref": "/input/next_cursor"
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "type": "string"
+                },
+                "outcomes": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "variant_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "state": {
+                        "type": "string"
+                      },
+                      "proposal_id": {
+                        "type": [
+                          "null",
+                          "string"
+                        ],
+                        "format": "uuid"
+                      },
+                      "approval": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "reason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "reasons": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 64
+                      }
+                    },
+                    "required": [
+                      "variant_id",
+                      "state",
+                      "proposal_id",
+                      "approval",
+                      "reason"
+                    ]
+                  }
+                },
+                "next": {
+                  "type": [
+                    "null",
+                    "string"
+                  ],
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "state",
+                "outcomes",
+                "next"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "done_2": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "state": {
+                "literal": "reviewed"
+              },
+              "outcomes": {
+                "array": [
+                  {
+                    "ref": "/steps/run_0/output"
+                  },
+                  {
+                    "ref": "/steps/run_1/output"
+                  }
+                ]
+              },
+              "next": {
+                "ref": "/input/next_cursor"
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "type": "string"
+                },
+                "outcomes": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "variant_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "state": {
+                        "type": "string"
+                      },
+                      "proposal_id": {
+                        "type": [
+                          "null",
+                          "string"
+                        ],
+                        "format": "uuid"
+                      },
+                      "approval": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "reason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "reasons": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 64
+                      }
+                    },
+                    "required": [
+                      "variant_id",
+                      "state",
+                      "proposal_id",
+                      "approval",
+                      "reason"
+                    ]
+                  }
+                },
+                "next": {
+                  "type": [
+                    "null",
+                    "string"
+                  ],
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "state",
+                "outcomes",
+                "next"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "done_3": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "state": {
+                "literal": "reviewed"
+              },
+              "outcomes": {
+                "array": [
+                  {
+                    "ref": "/steps/run_0/output"
+                  },
+                  {
+                    "ref": "/steps/run_1/output"
+                  },
+                  {
+                    "ref": "/steps/run_2/output"
+                  }
+                ]
+              },
+              "next": {
+                "ref": "/input/next_cursor"
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "type": "string"
+                },
+                "outcomes": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "variant_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "state": {
+                        "type": "string"
+                      },
+                      "proposal_id": {
+                        "type": [
+                          "null",
+                          "string"
+                        ],
+                        "format": "uuid"
+                      },
+                      "approval": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "reason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "reasons": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 64
+                      }
+                    },
+                    "required": [
+                      "variant_id",
+                      "state",
+                      "proposal_id",
+                      "approval",
+                      "reason"
+                    ]
+                  }
+                },
+                "next": {
+                  "type": [
+                    "null",
+                    "string"
+                  ],
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "state",
+                "outcomes",
+                "next"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "done_4": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "state": {
+                "literal": "reviewed"
+              },
+              "outcomes": {
+                "array": [
+                  {
+                    "ref": "/steps/run_0/output"
+                  },
+                  {
+                    "ref": "/steps/run_1/output"
+                  },
+                  {
+                    "ref": "/steps/run_2/output"
+                  },
+                  {
+                    "ref": "/steps/run_3/output"
+                  }
+                ]
+              },
+              "next": {
+                "ref": "/input/next_cursor"
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "type": "string"
+                },
+                "outcomes": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "variant_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "state": {
+                        "type": "string"
+                      },
+                      "proposal_id": {
+                        "type": [
+                          "null",
+                          "string"
+                        ],
+                        "format": "uuid"
+                      },
+                      "approval": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "reason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "reasons": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 64
+                      }
+                    },
+                    "required": [
+                      "variant_id",
+                      "state",
+                      "proposal_id",
+                      "approval",
+                      "reason"
+                    ]
+                  }
+                },
+                "next": {
+                  "type": [
+                    "null",
+                    "string"
+                  ],
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "state",
+                "outcomes",
+                "next"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "done_5": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "state": {
+                "literal": "reviewed"
+              },
+              "outcomes": {
+                "array": [
+                  {
+                    "ref": "/steps/run_0/output"
+                  },
+                  {
+                    "ref": "/steps/run_1/output"
+                  },
+                  {
+                    "ref": "/steps/run_2/output"
+                  },
+                  {
+                    "ref": "/steps/run_3/output"
+                  },
+                  {
+                    "ref": "/steps/run_4/output"
+                  }
+                ]
+              },
+              "next": {
+                "ref": "/input/next_cursor"
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "type": "string"
+                },
+                "outcomes": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "variant_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "state": {
+                        "type": "string"
+                      },
+                      "proposal_id": {
+                        "type": [
+                          "null",
+                          "string"
+                        ],
+                        "format": "uuid"
+                      },
+                      "approval": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "reason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "reasons": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 64
+                      }
+                    },
+                    "required": [
+                      "variant_id",
+                      "state",
+                      "proposal_id",
+                      "approval",
+                      "reason"
+                    ]
+                  }
+                },
+                "next": {
+                  "type": [
+                    "null",
+                    "string"
+                  ],
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "state",
+                "outcomes",
+                "next"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      }
+    },
+    "limits": {
+      "max_steps": 12,
+      "max_context_bytes": 57344,
+      "root_budget": {
+        "activations": 86,
+        "model_calls": 1,
+        "repetitions": 1
+      }
+    }
+  }
+}

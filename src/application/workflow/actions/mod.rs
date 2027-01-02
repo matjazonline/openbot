@@ -19,10 +19,11 @@ pub use dispatch::{
 };
 pub(crate) use dispatch::{
     RemoteDispatch, RemoteEntry, RemoteReservation, RemoteReservationResult, supervise_remote,
-    validate_action_result,
+    supervise_reserved_remote, validate_action_result,
 };
 pub use effect::*;
 pub use failure::*;
+pub(crate) use freeze::freeze as freeze_action;
 pub use provider_key::ProviderIdempotencyKey;
 pub(crate) use provider_key::{
     ProviderChildKind, ProviderChildPosition, ProviderKeyScope, provider_key,

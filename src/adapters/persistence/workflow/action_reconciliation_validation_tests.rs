@@ -186,6 +186,7 @@ fn pending_source_result(
                 RemoteDispatchObservation::ApprovalParked(_) => "ApprovalParked",
                 RemoteDispatchObservation::ApprovalRequired => "ApprovalRequired",
                 RemoteDispatchObservation::PossibleDispatchExists => "PossibleDispatchExists",
+                RemoteDispatchObservation::PublicationUnavailable => "PublicationUnavailable",
                 RemoteDispatchObservation::Interrupted => "Interrupted",
             };
             panic!(

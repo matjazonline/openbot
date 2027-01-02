@@ -58,7 +58,10 @@ pub(super) async fn activate(
 ) -> AppResult<Pending<ActivatedExecution>> {
     match token_budget::pending_gate(db, scope).await? {
         token_budget::Progression::Open => {}
-        token_budget::Progression::AwaitingAllowance => return Ok(Pending::Deferred),
+        token_budget::Progression::AwaitingAllowance
+        | token_budget::Progression::ProtectedRefusal => {
+            return Ok(Pending::Deferred);
+        }
         token_budget::Progression::Refused(reason) => {
             settle(db, scope, PendingFailure::TokenRefused(reason)).await?;
             return Ok(Pending::Settled);

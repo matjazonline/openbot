@@ -1123,7 +1123,7 @@ async fn ac1_slack_dm_decision_card_sync_and_follow_settle_and_confidentiality()
         "choice": "approve"
     }))
     .unwrap();
-    let click_payload = serde_json::to_string(&json!({
+    let click_payload = json!({
         "type": "block_actions",
         "team": { "id": "T_AC1_DM" },
         "user": { "id": "U_AC1_REV" },
@@ -1135,9 +1135,69 @@ async fn ac1_slack_dm_decision_card_sync_and_follow_settle_and_confidentiality()
             "block_id": format!("openbot_prompt:{prompt_id}"),
             "value": click_val
         }]
-    }))
-    .unwrap();
-    let click_body = serde_urlencoded::to_string([("payload", click_payload)])
+    });
+    assert_eq!(
+        p.list_prompt_deliveries(company_id, InteractivePromptId::new(prompt_id))
+            .await
+            .unwrap()
+            .len(),
+        1,
+    );
+    // The test fixture allows a hostile saved snapshot. Protected workflows never
+    // publish this ordinary prompt through admission or the real decision writer.
+    let mark = sqlx::query("UPDATE workflow_runs SET params=params||'{\"meta_financial_scope\":null}'::jsonb WHERE (company_id,id)=($1,$2) AND NOT requires_meta_financial_scope")
+        .bind(company_id).bind(sync_run_id).execute(p.pool()).await.unwrap();
+    assert_eq!(mark.rows_affected(), 1);
+    assert!(
+        p.list_prompt_deliveries(company_id, InteractivePromptId::new(prompt_id))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let mut hostile_click = click_payload.clone();
+    hostile_click["trigger_id"] = json!("trig_ac1_protected");
+    let body = serde_urlencoded::to_string([("payload", hostile_click.to_string())])
+        .unwrap()
+        .into_bytes();
+    assert_eq!(
+        guard
+            .admit_at(
+                &slack_inter_verifier,
+                &slack_signed_headers(
+                    slack_secret,
+                    now.timestamp(),
+                    &body,
+                    "application/x-www-form-urlencoded"
+                ),
+                Body::from(body),
+                now,
+            )
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        inbound_worker
+            .drain_once(shutdown_tx.subscribe())
+            .await
+            .unwrap(),
+        1
+    );
+    let unchanged: (bool, String, i64) = sqlx::query_as(
+        "SELECT choice IS NULL AND submitted_at IS NULL,
+                (SELECT status FROM interactive_prompt_deliveries
+                 WHERE (company_id,prompt_id,binding_id)=($1,$3,$4)),
+                (SELECT count(*) FROM interactive_callback_audits WHERE (company_id,prompt_id)=($1,$3))
+           FROM workflow_decisions WHERE (company_id,id)=($1,$2)",
+    ).bind(company_id).bind(sync_decision_id).bind(prompt_id).bind(dm_binding.id.as_uuid())
+      .fetch_one(p.pool()).await.unwrap();
+    assert_eq!(unchanged, (true, "active".into(), 0));
+    delivery_worker.drain_once(&mut shutdown_rx).await.unwrap();
+    assert!(mock.slack_updates.lock().await.is_empty());
+    let restore = sqlx::query("UPDATE workflow_runs SET params=params-'meta_financial_scope' WHERE (company_id,id)=($1,$2) AND requires_meta_financial_scope")
+        .bind(company_id).bind(sync_run_id).execute(p.pool()).await.unwrap();
+    assert_eq!(restore.rows_affected(), 1);
+    let click_body = serde_urlencoded::to_string([("payload", click_payload.to_string())])
         .unwrap()
         .into_bytes();
     assert_eq!(

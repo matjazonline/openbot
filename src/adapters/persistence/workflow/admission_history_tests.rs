@@ -112,15 +112,13 @@ async fn workflow_admit_sql_message_alias_equivalence_and_independent_runs() {
     impl WorkflowBindings for Selected {
         async fn admission_binding(
             &self,
-            _: CompanyId,
-            _: WorkflowBindingId,
-            _: &IdempotencyKey,
-            _: &TriggerRef,
+            _: &crate::application::workflow::AdmitWorkflowRequest,
             _: AdmissionMode,
         ) -> AppResult<Option<AdmissionBinding>> {
             Ok(Some(AdmissionBinding {
                 binding: self.0.clone(),
                 saved: false,
+                protection: None,
             }))
         }
     }

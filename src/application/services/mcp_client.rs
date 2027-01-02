@@ -31,6 +31,27 @@ pub trait McpClient: Send + Sync {
         token: SecretString,
         work: McpPreparation,
     ) -> McpPreparationResult<Box<dyn McpSession>>;
+    #[doc(hidden)]
+    async fn check_meta_financial_audience(
+        &self,
+        _endpoint: &McpEndpoint,
+        _token: &SecretString,
+        _expected: &crate::application::workflow::meta_financial::NativeAuthority,
+        _request: &crate::application::workflow::meta_financial::CheckAudience,
+        _authority: &dyn McpRequestAuthority,
+    ) -> AppResult<()> {
+        Err(crate::application::workflow::meta_financial::denied())
+    }
+    #[doc(hidden)]
+    async fn claim_meta_financial_enrollment(
+        &self,
+        _endpoint: &McpEndpoint,
+        _token: &SecretString,
+        _request: &crate::application::workflow::meta_financial::ClaimEnrollment<'_>,
+        _authority: &dyn McpRequestAuthority,
+    ) -> AppResult<()> {
+        Err(crate::application::workflow::meta_financial::denied())
+    }
 }
 
 /// The `tools/call` `params._meta` field that carries a write's provider idempotency key.
@@ -52,6 +73,27 @@ pub trait McpSession: Send + Sync {
         arguments: Value,
         idempotency_key: Option<&str>,
     ) -> AppResult<McpCallResult>;
+    #[doc(hidden)]
+    async fn call_with_financial_audience(
+        &self,
+        _name: &McpToolName,
+        _arguments: Value,
+        _idempotency_key: Option<&str>,
+        _audience: &crate::application::workflow::meta_financial::OutboundAudience,
+    ) -> AppResult<McpCallResult> {
+        Err(crate::application::workflow::meta_financial::denied())
+    }
+    #[doc(hidden)]
+    async fn call_managed_publication(
+        &self,
+        _name: &McpToolName,
+        _arguments: Value,
+        _idempotency_key: &str,
+        _audience: Option<&crate::application::workflow::meta_financial::OutboundAudience>,
+        _attempt: &crate::application::workflow::meta_publication::ManagedAttempt,
+    ) -> AppResult<McpCallResult> {
+        Err(crate::application::workflow::meta_financial::denied())
+    }
     /// Always await shutdown, including after discovery or invocation errors.
     async fn close(self: Box<Self>) -> AppResult<()>;
 }

@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 pub(in crate::adapters::persistence::workflow) struct RunFacts {
     pub(in crate::adapters::persistence::workflow) actor: WorkflowActor,
     pub(in crate::adapters::persistence::workflow) bundle: std::sync::Arc<PublishedBundle>,
+    pub(in crate::adapters::persistence::workflow) params: Value,
     pub(in crate::adapters::persistence::workflow) resources:
         BTreeMap<crate::domain::workflow::ResourceName, RuntimeResourceId>,
 }
@@ -15,7 +16,7 @@ pub(in crate::adapters::persistence::workflow) async fn facts(
 ) -> AppResult<RunFacts> {
     let prefix = action_authority::prelock_live_on(tx, scope, None).await?;
     let actor = prefix.actor.ok_or_else(missing)?;
-    let (actor_id, bundle, resources): (Uuid, Vec<u8>, Value) = sqlx::query_as(&prefix.locks.sql("SELECT actor_id,stored.bundle AS bundle,resources FROM workflow_runs AS run LEFT JOIN workflow_bundles AS stored ON stored.company_id=run.company_id AND stored.digest=run.bundle_digest WHERE run.company_id=$1 AND id=$2 AND state IN ('queued','running') AND deadline>clock_timestamp() FOR UPDATE OF run"))
+    let (actor_id, bundle, resources, params): (Uuid, Vec<u8>, Value, Value) = sqlx::query_as(&prefix.locks.sql("SELECT actor_id,stored.bundle AS bundle,resources,params FROM workflow_runs AS run LEFT JOIN workflow_bundles AS stored ON stored.company_id=run.company_id AND stored.digest=run.bundle_digest WHERE run.company_id=$1 AND id=$2 AND state IN ('queued','running') AND deadline>clock_timestamp() FOR UPDATE OF run"))
         .bind(scope.company.as_uuid()).bind(scope.run.as_uuid()).fetch_optional(&mut **tx).await
         .map_err(|error| prefix.error(error.into()))?.ok_or_else(missing)?;
     if actor_id != actor.user_id() {
@@ -27,6 +28,7 @@ pub(in crate::adapters::persistence::workflow) async fn facts(
             &bundle,
             &crate::adapters::workflow_source::WorkflowSourceDecoder,
         )?,
+        params,
         resources: serde_json::from_value(resources).map_err(|_| invalid())?,
     })
 }
@@ -86,6 +88,7 @@ pub(in crate::adapters::persistence::workflow) fn context(facts: &RunFacts) -> A
         calendar: None,
         sheets: None,
         gmail: None,
+        meta_review: None,
         integration: None,
         origin: crate::application::agent::ToolCallOrigin::Workflow,
         actor: facts.actor.user_id(),

@@ -643,6 +643,7 @@ mod tests {
             params: &input,
             step_outputs: &outputs,
             run: RunMetadata {
+                binding: None,
                 run_id: RunId::new(Uuid::nil()),
                 parent_run_id: None,
                 deadline: None,

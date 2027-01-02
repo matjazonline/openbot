@@ -80,6 +80,10 @@ pub fn router() -> Router<AppState> {
         )
         .route(&format!("{company}/workflow-bindings"), get(bindings::list))
         .route(
+            &format!("{company}/meta-financial-enrollments"),
+            post(bindings::claim_meta_financial_enrollment),
+        )
+        .route(
             &format!("{company}/channels/{{channel_id}}/response"),
             get(channel_replies::read).put(channel_replies::configure),
         )
@@ -178,6 +182,10 @@ where
         .route(
             &format!("{company}/workflow-bindings/{{binding_id}}/runs"),
             post(bindings::start_run),
+        )
+        .route(
+            &format!("{company}/workflow-runs/{{run_id}}/meta-review-rerun"),
+            post(bindings::retry_meta_review),
         )
         .route(
             &format!("{company}/workflow-decisions/{{decision_id}}"),
@@ -400,9 +408,125 @@ fn revision<T>(value: u64, parse: impl FnOnce(u64) -> Option<T>) -> AppResult<T>
 /// The engine a workflow route runs over, from the app state.
 pub type Engine = Arc<WorkflowServices>;
 
+pub(super) async fn protect_read(
+    engine: &Engine,
+    scope: crate::application::workflow::run_views::RunReadScope,
+    route: &'static str,
+    selection: &[u8],
+    purposes: &[crate::adapters::persistence::workflow::meta_financial_http::Purpose],
+) -> AppResult<crate::infra::workflow::ProtectedWorkflowRequest> {
+    use crate::adapters::persistence::workflow::{
+        meta_financial, meta_financial_http::RequestPlan,
+    };
+    let persistence = engine.request_persistence();
+    let mut plan = RequestPlan::new(
+        scope.company,
+        scope.viewer,
+        route,
+        scope.run.as_uuid(),
+        selection,
+    );
+    if meta_financial::is_restricted(persistence.pool(), scope.company, scope.run).await? {
+        let authorization = engine.authorization();
+        authorization
+            .authorize(
+                scope.company,
+                scope.viewer,
+                RelatedAssociation::Company,
+                WorkflowOperation::ListManaged,
+            )
+            .await?;
+        let association =
+            crate::adapters::persistence::workflow::meta_financial_http::run_association(
+                persistence,
+                scope.company,
+                scope.run,
+            )
+            .await?;
+        authorization
+            .authorize(
+                scope.company,
+                scope.viewer,
+                association,
+                WorkflowOperation::Inspect,
+            )
+            .await?;
+        plan.add_run(persistence, scope.run, purposes).await?;
+    }
+    engine.protect_http_request(plan, None).await
+}
+
+pub(super) async fn protect_rerun(
+    engine: &Engine,
+    scope: crate::application::workflow::run_views::RunReadScope,
+    key: &str,
+    surface: crate::adapters::persistence::workflow::admission_binding::RunRerunSurface,
+) -> AppResult<crate::infra::workflow::ProtectedWorkflowRequest> {
+    use crate::adapters::persistence::workflow::{admission_binding, meta_financial_http};
+    let persistence = engine.request_persistence();
+    let authorization = engine.authorization();
+    authorization
+        .authorize(
+            scope.company,
+            scope.viewer,
+            RelatedAssociation::Company,
+            WorkflowOperation::ListManaged,
+        )
+        .await?;
+    let association =
+        meta_financial_http::run_association(persistence, scope.company, scope.run).await?;
+    authorization
+        .authorize(
+            scope.company,
+            scope.viewer,
+            association,
+            WorkflowOperation::Inspect,
+        )
+        .await?;
+    let plan = admission_binding::rerun_plan(
+        persistence,
+        scope.company,
+        scope.viewer,
+        scope.run,
+        key,
+        surface,
+    )
+    .await?;
+    engine.protect_http_request(plan, None).await
+}
+
+#[cfg(test)]
+pub(crate) fn reconciliation_test_router(engine: Engine) -> Router {
+    run_routes::<Engine>()
+        .merge(selection_routes())
+        .with_state(engine)
+}
+
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+
+/// Exercise the real two-position Step service read without composing the HTML run pane.
+#[cfg(test)]
+pub(crate) async fn step_view_test_request(
+    engine: Engine,
+    scope: crate::application::workflow::run_views::RunReadScope,
+    execution: Uuid,
+) -> AppResult<Option<crate::application::workflow::run_views::StepView>> {
+    let scoped = protect_read(
+        &engine,
+        scope,
+        "r53-isolated-step",
+        execution.as_bytes(),
+        &crate::adapters::persistence::workflow::meta_financial_http::STEP,
+    )
+    .await?;
+    let result = scoped.engine.run_views().step_view(scope, execution).await;
+    let closed = scoped.finish().await;
+    let result = result?;
+    closed?;
+    Ok(result)
+}
 
 /// Test the actual query extractor, API handler, native reader and response encoding together.
 #[cfg(test)]

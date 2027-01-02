@@ -79,6 +79,17 @@ async fn discover(
     // Strict horizon excludes timestamp ties/new arrivals until the next epoch.
     sqlx::query("UPDATE workflow_poll_companies SET after_job=$3,horizon=CASE WHEN $3::uuid IS NULL THEN clock_timestamp() ELSE horizon END WHERE worker_id=$1 AND company_id=$2")
         .bind(worker.0).bind(company).bind(next).execute(db).await?;
+    #[cfg(test)]
+    crate::application::workflow::worker::fixture_observation::cursor(
+        crate::application::workflow::worker::fixture_observation::CursorAdvance {
+            worker,
+            after_company: after,
+            company,
+            after_job: cursor.after_job,
+            horizon: cursor.horizon,
+            next,
+        },
+    );
     Ok(rows)
 }
 

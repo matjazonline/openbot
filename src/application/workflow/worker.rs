@@ -8,17 +8,45 @@ use crate::application::app_error::{AppError, AppResult};
 use crate::application::services::runtime_metrics::ActiveWorkflowJobs;
 use crate::domain::monitoring::MonitoringService;
 use async_trait::async_trait;
-use std::time::Duration;
+use std::{future::Future, pin::Pin, time::Duration};
 use tokio::{
     sync::Notify,
     time::{Instant, sleep_until},
 };
 use tokio_util::sync::CancellationToken;
 
+#[cfg(test)]
+#[path = "worker_fixture_observation.rs"]
+pub(crate) mod fixture_observation;
+#[cfg(test)]
+use fixture_observation::{DispatchOrigin, Selection};
+
+/// A complete entry prepared under a pending owner, or a request to use the
+/// ordinary claim path. The continuation is owned by this exact worker.
+pub enum PreparedIoStart<'a> {
+    Ordinary,
+    Deferred,
+    Finished,
+    Ready {
+        claim: Box<ClaimedWorkflow>,
+        run: Pin<Box<dyn Future<Output = WorkflowHandlerOutcome> + Send + 'a>>,
+    },
+}
+
 #[async_trait]
 pub trait WorkflowHandler: Send + Sync {
     /// Pure, nonblocking capability decision. Missing support spends no attempt.
     fn supports(&self, kind: &WorkflowStepKind) -> bool;
+    async fn prepare_io_start<'a>(
+        &'a self,
+        _: ActivationRequest,
+        _: &WorkflowStepKind,
+        _: WorkflowWorkerId,
+        _: &CancellationToken,
+    ) -> AppResult<PreparedIoStart<'a>> {
+        Ok(PreparedIoStart::Ordinary)
+    }
+
     /// Effect permission, receipts and replay safety remain the handler's contract.
     /// A handler for an action-owned kind (`actions::marker_owned_effect_kind`) must
     /// perform effects only after a committed record of them: ActionService's marker-first
@@ -68,42 +96,70 @@ impl ProcessFailure {
     }
 }
 
-impl<P, H> WorkflowWorker<'_, P, H>
-where
-    P: WorkflowPolling
-        + WorkflowFairPolling
-        + WorkflowBatch
-        + WorkflowWaits
-        + WorkflowChildren
-        + WorkflowDecisions
-        + WorkflowLeases
-        + WorkflowLeaseRecovery
-        + WorkflowCompletion
-        + super::channel_reply::WorkflowFinalizations
-        + WorkflowGuardFailure,
-    H: WorkflowHandler,
-{
-    /// Own one actual operation at a time. Dropping the loop drops its in-flight
-    /// future; an interrupted committed claim expires through the existing ledger.
-    pub async fn run(&self, wakeup: &Notify, shutdown: &CancellationToken) {
+// Keep the deployed loop free of test hooks. The observed entry expands the
+// same loop and can await a local fixture observation without requiring Send.
+macro_rules! scheduler_dispatch {
+    ($worker:ident, $shutdown:ident, $candidate:ident) => {
+        tokio::select! { biased;
+            _ = $shutdown.cancelled() => return,
+            result = Box::pin($worker.process_step($candidate, $shutdown)) => result,
+        }
+    };
+    ($worker:ident, $shutdown:ident, $candidate:ident, $observer:ident, $selection:expr) => {{
+        let observed = tokio::select! { biased;
+            _ = $shutdown.cancelled() => return,
+            result = $observer.dispatch($selection, Box::pin($worker.process_step($candidate, $shutdown)), $shutdown) => result,
+        };
+        let Some(processed) = observed else { return };
+        processed
+    }};
+}
+
+macro_rules! scheduler_withdraw {
+    ($worker:ident, $ticket:ident) => {
+        $worker.port.withdraw_demand($worker.worker, $ticket).await
+    };
+    ($worker:ident, $ticket:ident, $observer:ident, $selection:ident) => {{
+        let result = $worker.port.withdraw_demand($worker.worker, $ticket).await;
+        $observer.withdrawal($selection, $ticket, &result);
+        result
+    }};
+}
+
+macro_rules! run_scheduler {
+    ($worker:ident, $wakeup:ident, $shutdown:ident $(, $observer:ident)?) => {{
+        $(let (mut page_number, _) = (0_u64, &$observer);)?
         loop {
             let page = tokio::select! { biased;
-                _ = shutdown.cancelled() => return,
-                result = self.port.poll_fair(self.worker, self.poll.page_size()) => result,
+                _ = $shutdown.cancelled() => return,
+                result = $worker.port.poll_fair($worker.worker, $worker.poll.page_size()) => result,
             };
+            $(
+                page_number += 1;
+                $observer.poll($worker.worker, page_number, &page);
+            )?
             match page {
                 Ok(page) => {
-                    let mut budget = ChainBudget::new(self.poll);
+                    let mut budget = ChainBudget::new($worker.poll);
                     for candidate in page.candidates {
-                        let processed = tokio::select! { biased;
-                            _ = shutdown.cancelled() => return,
-                            result = Box::pin(self.process_step(candidate, shutdown)) => result,
-                        };
+                        $(
+                            let (_, selection) = (&$observer, Selection {
+                                worker: $worker.worker,
+                                page: page_number,
+                                candidate,
+                                origin: DispatchOrigin::Page { demand: page.demand },
+                                chain_left: budget.left,
+                                chain_time: budget.time,
+                                selected: Instant::now(),
+                                selected_utc: chrono::Utc::now(),
+                            });
+                        )?
+                        let processed = scheduler_dispatch!($worker, $shutdown, candidate $(, $observer, selection)?);
                         let mut successor = processed.as_ref().ok().and_then(|done| done.successor);
                         let result = processed.map(|done| done.disposition);
                         if matches!(result, Ok(WorkDisposition::Unsupported))
                             && let Some(ticket) = page.demand
-                            && let Err(error) = self.port.withdraw_demand(self.worker, ticket).await
+                            && let Err(error) = scheduler_withdraw!($worker, ticket $(, $observer, selection)?)
                         {
                             tracing::warn!(error = %error, "Workflow demand withdrawal failed");
                         }
@@ -118,9 +174,22 @@ where
                         // The run's next step, taken now rather than at the next poll. Its result
                         // decides only the chain; the page reactions above stay the polled
                         // candidate's (B10-D1).
+                        $(let (mut predecessor, _) = (candidate, &$observer);)?
                         while let Some(scope) = successor.take() {
                             if !budget.admits() {
                                 // The successor waits for the next poll; tuning evidence (B10-F2).
+                                $(
+                                    $observer.spent(Selection {
+                                        worker: $worker.worker,
+                                        page: page_number,
+                                        candidate: PollCandidate { scope, work: PollWork::Job },
+                                        origin: DispatchOrigin::Successor { predecessor },
+                                        chain_left: budget.left,
+                                        chain_time: budget.time,
+                                        selected: Instant::now(),
+                                        selected_utc: chrono::Utc::now(),
+                                    });
+                                )?
                                 tracing::debug!(company_id = %scope.company.as_uuid(),
                                     run_id = %scope.run.as_uuid(),
                                     "Workflow successor chain reached its page budget");
@@ -131,11 +200,18 @@ where
                                 scope,
                                 work: PollWork::Job,
                             };
-                            let processed = tokio::select! { biased;
-                                _ = shutdown.cancelled() => return,
-                                result = Box::pin(self.process_step(next, shutdown)) => result,
-                            };
+                            let processed = scheduler_dispatch!($worker, $shutdown, next $(, $observer, Selection {
+                                worker: $worker.worker,
+                                page: page_number,
+                                candidate: next,
+                                origin: DispatchOrigin::Successor { predecessor },
+                                chain_left: budget.left,
+                                chain_time: budget.time,
+                                selected: started,
+                                selected_utc: chrono::Utc::now(),
+                            })?);
                             budget.spend(started.elapsed());
+                            $({ let _ = &$observer; predecessor = next; })?
                             match processed {
                                 Ok(done) if done.disposition == WorkDisposition::Done => {
                                     successor = done.successor;
@@ -156,19 +232,54 @@ where
             }
             // Even a full unchanged page pays a positive delay. Hints coalesce,
             // and a storm cannot exceed one scan per 50ms. No detached listener.
-            let next = Instant::now() + self.poll.interval();
+            let next = Instant::now() + $worker.poll.interval();
             let earliest = Instant::now() + Duration::from_millis(50);
             tokio::select! { biased;
-                _ = shutdown.cancelled() => return,
+                _ = $shutdown.cancelled() => return,
                 _ = sleep_until(next) => {},
-                _ = wakeup.notified() => {
+                _ = $wakeup.notified() => {
                     tokio::select! { biased;
-                        _ = shutdown.cancelled() => return,
+                        _ = $shutdown.cancelled() => return,
                         _ = sleep_until(earliest) => {},
                     }
                 }
             }
         }
+    }};
+}
+
+impl<P, H> WorkflowWorker<'_, P, H>
+where
+    P: WorkflowPolling
+        + WorkflowFairPolling
+        + WorkflowBatch
+        + WorkflowWaits
+        + WorkflowChildren
+        + WorkflowDecisions
+        + WorkflowLeases
+        + WorkflowLeaseRecovery
+        + WorkflowCompletion
+        + super::channel_reply::WorkflowFinalizations
+        + WorkflowGuardFailure,
+    H: WorkflowHandler,
+{
+    /// Own one actual operation at a time. Dropping the loop drops its in-flight
+    /// future; an interrupted committed claim expires through the existing ledger.
+    pub async fn run(&self, wakeup: &Notify, shutdown: &CancellationToken) {
+        run_scheduler!(self, wakeup, shutdown);
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn run_observed(
+        &self,
+        wakeup: &Notify,
+        shutdown: &CancellationToken,
+        observer: std::sync::Arc<dyn fixture_observation::Observer>,
+    ) {
+        fixture_observation::observe(observer.clone(), async {
+            run_scheduler!(self, wakeup, shutdown, observer);
+        })
+        .await;
     }
 
     /// A guard violation from the worker's own write is acted on only if an immediate re-run
@@ -183,6 +294,15 @@ where
         Box::pin(self.process_step(candidate, shutdown))
             .await
             .map(|done| done.disposition)
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn process_for_fixture(
+        &self,
+        candidate: PollCandidate,
+        shutdown: &CancellationToken,
+    ) -> AppResult<Processed> {
+        Box::pin(self.process_step(candidate, shutdown)).await
     }
 
     async fn process_step(
@@ -310,15 +430,38 @@ where
         kind: &WorkflowStepKind,
         shutdown: &CancellationToken,
     ) -> Result<Processed, ProcessFailure> {
-        let Some(claim) = self.port.claim_io(scope, self.worker, self.lease).await? else {
-            return Ok(WorkDisposition::Deferred.into());
+        match Box::pin(
+            self.port
+                .advance_protected_result(scope, self.worker, self.lease),
+        )
+        .await?
+        {
+            ProtectedResultProgress::NoResult => {}
+            ProtectedResultProgress::Deferred => return Ok(WorkDisposition::Deferred.into()),
+            ProtectedResultProgress::Finished(successor) => return Ok(Processed::then(successor)),
+        }
+        let started = Box::pin(
+            self.handler
+                .prepare_io_start(scope, kind, self.worker, shutdown),
+        )
+        .await?;
+        let (claim, handler) = match started {
+            PreparedIoStart::Deferred => return Ok(WorkDisposition::Deferred.into()),
+            PreparedIoStart::Finished => return Ok(Processed::DONE),
+            PreparedIoStart::Ready { claim, run } => (*claim, run),
+            PreparedIoStart::Ordinary => {
+                let Some(claim) = self.port.claim_io(scope, self.worker, self.lease).await? else {
+                    return Ok(WorkDisposition::Deferred.into());
+                };
+                let for_handler = claim.clone();
+                let handler: Pin<Box<dyn Future<Output = WorkflowHandlerOutcome> + Send>> =
+                    Box::pin(async move { self.handler.execute(kind, &for_handler).await });
+                (claim, handler)
+            }
         };
-        // Box the external boundary: stock-stack tests must remain safe as real
-        // action/agent implementations replace the scripted handler.
-        let handler = Box::pin(self.handler.execute(kind, &claim));
         let result = supervise_io(
             self.port,
-            claim.clone(),
+            claim,
             self.lease,
             Instant::now() + Duration::from_secs(60),
             handler,
@@ -339,7 +482,14 @@ where
     async fn complete_confirmed(&self, result: FencedWorkflowResult) -> AppResult<Processed> {
         let fence = result.fence;
         let retry = result.clone();
+        let policy = result.policy;
         let first = self.port.complete_io(result).await;
+        if let Err(AppError::ProtectedAuthorityDeferred(delay)) = first {
+            self.port
+                .release_io(fence, policy, LeaseReleaseCause::AuthorityDeferred(delay))
+                .await?;
+            return Ok(WorkDisposition::Deferred.into());
+        }
         if !matches!(first, Err(AppError::WorkflowGuard(_))) {
             // Any other outcome, error included, propagates exactly as before.
             return first.map(|step| Processed::then(step.as_ref().and_then(committed_successor)));
@@ -402,9 +552,9 @@ pub enum WorkDisposition {
 /// step whose successor persistence named. The worker takes that successor at once instead of at
 /// the next poll (B10-D1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Processed {
-    disposition: WorkDisposition,
-    successor: Option<ActivationRequest>,
+pub(crate) struct Processed {
+    pub(crate) disposition: WorkDisposition,
+    pub(crate) successor: Option<ActivationRequest>,
 }
 
 impl Processed {

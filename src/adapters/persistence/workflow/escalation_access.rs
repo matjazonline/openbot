@@ -44,7 +44,8 @@ pub(crate) async fn case_scope_on(
         FROM workflow_escalation_cases AS escalation \
         LEFT JOIN workflow_runs AS run ON run.company_id=escalation.company_id AND run.id=escalation.run_id \
         LEFT JOIN workflow_admission_refusals AS refusal ON refusal.company_id=escalation.company_id AND refusal.id=escalation.admission_refusal_id \
-        WHERE escalation.company_id=$1 AND escalation.id=$2")
+        WHERE escalation.company_id=$1 AND escalation.id=$2
+          AND NOT workflow_meta_financial_budget(escalation.company_id,escalation.run_id)")
         .bind(company.as_uuid()).bind(case.as_uuid()).fetch_optional(db).await?;
     let Some(row) = row else { return Ok(None) };
     let payload = match row.source_kind.as_str() {

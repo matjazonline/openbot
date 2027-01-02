@@ -32,6 +32,9 @@ async fn workflow_tool_resumes_the_pending_call_after_a_child_human_decision() {
     let runtime = setup.runtime();
     let suspended = match Box::pin(runtime.execute(&kind(), &claim)).await {
         WorkflowHandlerOutcome::Suspended(suspended) => suspended,
+        WorkflowHandlerOutcome::AuthorityDeferred(delay) => {
+            panic!("unexpected protected authority delay: {delay:?}")
+        }
         WorkflowHandlerOutcome::Completed(result) => panic!(
             "expected a park: {:?}",
             result.err().map(|f| format!("{:?}", f.failure))

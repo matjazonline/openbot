@@ -11,6 +11,8 @@ async fn autonomous_agent_admission_capacity_refuses_before_lookup_or_retaining_
         company: CompanyId::new(Uuid::new_v4()),
         actor: WorkflowActor::authenticated(Uuid::new_v4()).unwrap(),
         resources: BTreeMap::new(),
+        root_version: VersionId::new(Uuid::new_v4()),
+        params: serde_json::Value::Null,
         agents: BTreeMap::from([(agent, AgentRevisionId::new(Uuid::new_v4()))]),
         workflows: (1..MAX_AGENT_DEPENDENCIES)
             .map(|_| (VersionId::new(Uuid::new_v4()), workflow))

@@ -26,7 +26,7 @@ pub(super) use checkpoint::{
 };
 mod scope;
 mod storage;
-pub(super) use preparation::{Preparation, prepare};
+pub(super) use preparation::{Preparation, pending_financial_model_on, prepare};
 
 #[async_trait]
 impl AgentHistoryIdentity for PostgresPersistence {

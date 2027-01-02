@@ -12,6 +12,7 @@ pub enum StopReason {
     Persistence,
     OversizedResult,
     HandlerFailed,
+    AuthorityDeferred,
 }
 #[derive(Debug)]
 pub enum SupervisedResult {
@@ -44,7 +45,7 @@ where
     let deadline = operation_deadline.min(claim.window.run_deadline);
     let mut expires = claim.window.expires;
     let mut heartbeat = next_heartbeat(Instant::now(), claim.window, policy);
-    let mut failure = None;
+    let mut release_cause = None;
     let outcome = loop {
         tokio::select! { biased;
             _ = &mut cancel => break SupervisedResult::Stopped(StopReason::Cancelled),
@@ -64,6 +65,10 @@ where
                         continue;
                     }
                     Ok(Ok(None)) => break SupervisedResult::Stopped(StopReason::LeaseLost),
+                    Ok(Err(AppError::ProtectedAuthorityDeferred(delay))) => {
+                        release_cause = Some(LeaseReleaseCause::AuthorityDeferred(delay));
+                        break SupervisedResult::Stopped(StopReason::AuthorityDeferred);
+                    }
                     Ok(Err(AppError::DatabaseTimeout(error))) => error,
                     Err(_) => "supervision guard elapsed".to_owned(),
                     Ok(Err(_)) => break SupervisedResult::Stopped(StopReason::Persistence),
@@ -86,6 +91,10 @@ where
             output = &mut handler => {
                 let output = match output.into() {
                     WorkflowHandlerOutcome::Completed(output) => output,
+                    WorkflowHandlerOutcome::AuthorityDeferred(delay) => {
+                        release_cause = Some(LeaseReleaseCause::AuthorityDeferred(delay));
+                        break SupervisedResult::Stopped(StopReason::AuthorityDeferred);
+                    }
                     WorkflowHandlerOutcome::Suspended(suspended) => {
                         let confirmed = tokio::select! { biased;
                             _ = &mut cancel => break SupervisedResult::Stopped(StopReason::Cancelled),
@@ -99,7 +108,7 @@ where
                         };
                     }
                 };
-                let output = match output { Ok(output) => output, Err(error) => { failure = Some(error); break SupervisedResult::Stopped(StopReason::HandlerFailed); } };
+                let output = match output { Ok(output) => output, Err(error) => { release_cause = Some(LeaseReleaseCause::Classified(error)); break SupervisedResult::Stopped(StopReason::HandlerFailed); } };
                 if serde_json::to_vec(&output).map_or(true, |bytes| bytes.len()>claim.max_result_bytes) {
                     break SupervisedResult::Stopped(StopReason::OversizedResult);
                 }
@@ -126,9 +135,7 @@ where
             port.release_io(
                 fence,
                 policy,
-                failure
-                    .map(LeaseReleaseCause::Classified)
-                    .unwrap_or_else(|| reason.release_cause()),
+                release_cause.unwrap_or_else(|| reason.release_cause()),
             ),
         )
         .await;
@@ -164,7 +171,7 @@ impl StopReason {
             Self::LeaseLost => LeaseReleaseCause::LeaseLost,
             Self::Persistence => LeaseReleaseCause::StorageFailure,
             Self::OversizedResult => LeaseReleaseCause::InvalidResult,
-            Self::HandlerFailed => LeaseReleaseCause::HandlerFailure,
+            Self::HandlerFailed | Self::AuthorityDeferred => LeaseReleaseCause::HandlerFailure,
         }
     }
 }

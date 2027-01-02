@@ -5,9 +5,19 @@ use crate::adapters::persistence::workflow::http::runtime::{
 use crate::application::workflow::{lease::ClaimedWorkflow, polling::WorkflowStepKind};
 use crate::domain::workflow::ResourceName;
 
+fn pinned_review(
+    facts: &RunFacts,
+) -> AppResult<Option<[crate::application::workflow::meta_review::ConnectionPin; 2]>> {
+    use crate::application::workflow::meta_review;
+    if !meta_review::applies(&facts.bundle) {
+        return Ok(None);
+    }
+    meta_review::connection_pins(&facts.resources, &facts.params).map(Some)
+}
+
 /// One request shape for steps and direct tools: the bundle's frozen snapshot for exactly
 /// (tool, slot), the slot resolved only through the run's saved binding.
-fn request(
+pub(super) fn request(
     scope: ActionScope,
     facts: &RunFacts,
     slot: &ResourceName,
@@ -43,6 +53,34 @@ fn request(
     })
 }
 
+pub(in crate::adapters::persistence::workflow) fn step_request(
+    scope: ActionScope,
+    facts: &RunFacts,
+    inputs: &Value,
+) -> AppResult<ActionRequest> {
+    let field = |name: &str| {
+        inputs
+            .get(name)
+            .ok_or_else(crate::application::workflow::mcp::invalid)
+    };
+    let slot = ResourceName::parse(field("connection")?.as_str().unwrap_or_default())
+        .map_err(|_| crate::application::workflow::mcp::invalid())?;
+    let tool = field("tool")?
+        .as_str()
+        .ok_or_else(crate::application::workflow::mcp::invalid)?;
+    let mut result = request(scope, facts, &slot, tool, field("arguments")?.clone())?;
+    result.context.meta_review = pinned_review(facts)?;
+    result.idempotency = inputs
+        .get("idempotency_key")
+        .map(|key| {
+            key.as_str()
+                .ok_or_else(crate::application::workflow::mcp::invalid)
+                .and_then(AuthorIdempotencyKey::parse)
+        })
+        .transpose()?;
+    Ok(result)
+}
+
 #[async_trait]
 impl McpActionPreparation for PostgresPersistence {
     async fn mcp_step_request(
@@ -61,25 +99,12 @@ impl McpActionPreparation for PostgresPersistence {
         let mut tx = begin_http(self).await?;
         let facts = facts(&mut tx, scope).await?;
         let inputs = frozen_inputs(&mut tx, &facts, claim, kind).await?;
-        let field = |name: &str| {
-            inputs
-                .get(name)
-                .ok_or_else(crate::application::workflow::mcp::invalid)
-        };
-        let slot = ResourceName::parse(field("connection")?.as_str().unwrap_or_default())
-            .map_err(|_| crate::application::workflow::mcp::invalid())?;
-        let tool = field("tool")?
-            .as_str()
-            .ok_or_else(crate::application::workflow::mcp::invalid)?;
-        let mut result = request(scope, &facts, &slot, tool, field("arguments")?.clone())?;
-        result.idempotency = inputs
-            .get("idempotency_key")
-            .map(|key| {
-                key.as_str()
-                    .ok_or_else(crate::application::workflow::mcp::invalid)
-                    .and_then(AuthorIdempotencyKey::parse)
-            })
-            .transpose()?;
+        let mut result = step_request(scope, &facts, &inputs)?;
+        if result.context.meta_review.is_some() && result.operation_key.as_str() == "propose_batch"
+        {
+            lease::lock_lease_company_on(&mut tx, scope.company).await?;
+            Box::pin(super::meta_review_rerun::filing_on(&mut tx, &result)).await?;
+        }
         super::native_mcp::live_on(&mut tx, &result).await?;
         let connection = connection_on(&mut tx, scope.company, mcp_target(&result.target)?)
             .await?
@@ -112,6 +137,11 @@ impl McpActionPreparation for PostgresPersistence {
     ) -> AppResult<ActionRequest> {
         let mut tx = begin_http(self).await?;
         let facts = facts(&mut tx, scope).await?;
+        if crate::application::workflow::meta_review::applies(&facts.bundle) {
+            return Err(AppError::Forbidden(
+                "The scheduled Meta review analyst has no MCP tools".into(),
+            ));
+        }
         let result = match &call.target {
             crate::application::workflow::mcp::McpToolTarget::Workflow { slot } => {
                 super::super::agent_origin::require_workflow_origin(&mut tx, scope, &facts.bundle)

@@ -1,0 +1,1 @@
+Review only the scoped observations and return one declared choice with its evidence citation. Use hold when evidence is unavailable.

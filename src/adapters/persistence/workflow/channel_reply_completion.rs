@@ -479,6 +479,7 @@ fn final_action(
             calendar: None,
             sheets: None,
             gmail: None,
+            meta_review: None,
             integration: None,
             actor: root.actor_id,
             capability_ceiling: vec![TypeName::parse("message.reply").map_err(|_| invalid())?],

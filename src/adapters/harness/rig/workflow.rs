@@ -15,8 +15,9 @@ use crate::{
         actions::ModelToolCallId,
         agent::{AgentPreparation, AgentToolDispatch, AgentToolObservation, PreparedAgent},
         checkpoints::{
-            WorkflowCheckpointStore, WorkflowCheckpointUpdate, WorkflowCheckpointWrite,
-            WorkflowModelAdmission, WorkflowModelRequest, WorkflowModelSettlement,
+            NewModelAdmission, WorkflowCheckpointStore, WorkflowCheckpointUpdate,
+            WorkflowCheckpointWrite, WorkflowModelAdmission, WorkflowModelRequest,
+            WorkflowModelSettlement,
         },
         decisions::DecisionNotices,
         lease::{
@@ -45,6 +46,19 @@ pub(super) struct WorkflowBinding<'a> {
     pub(super) notices: Option<&'a DecisionNotices>,
     /// A request parked before I/O; consumed by the next admission attempt.
     pub(super) blocked: Option<ModelReservation>,
+    pub(super) prepaid: Option<(WorkflowModelRequest, NewModelAdmission)>,
+}
+
+fn tool_definitions(prepared: &PreparedAgent) -> Vec<ToolDefinition> {
+    prepared
+        .declarations()
+        .into_iter()
+        .map(|tool| ToolDefinition {
+            name: tool.name.as_str().to_owned(),
+            description: tool.description,
+            parameters: tool.parameters,
+        })
+        .collect()
 }
 
 impl WorkflowBinding<'_> {
@@ -57,20 +71,8 @@ impl WorkflowBinding<'_> {
         }
     }
 
-    pub(super) fn preamble(&self) -> String {
-        self.prepared.preamble().to_owned()
-    }
-
     pub(super) fn definitions(&self) -> Vec<ToolDefinition> {
-        self.prepared
-            .declarations()
-            .into_iter()
-            .map(|tool| ToolDefinition {
-                name: tool.name.as_str().to_owned(),
-                description: tool.description,
-                parameters: tool.parameters,
-            })
-            .collect()
+        tool_definitions(self.prepared)
     }
 
     pub(super) fn supported_ids(&self) -> Vec<ToolId> {
@@ -107,7 +109,7 @@ impl WorkflowBinding<'_> {
     }
 
     pub(super) async fn admit(
-        &self,
+        &mut self,
         checkpoint: &RunCheckpoint,
         reservation: ModelReservation,
         fingerprint: [u8; 32],
@@ -116,6 +118,17 @@ impl WorkflowBinding<'_> {
             reservation,
             fingerprint,
         };
+        if let Some((expected, admission)) = self.prepaid.take() {
+            if request.saved() != expected.saved()
+                || checkpoint.run_id != admission.checkpoint().run_id
+                || checkpoint.identity != admission.checkpoint().identity
+            {
+                return Err(AppError::Conflict(
+                    "Confirmed model request changed before entry".into(),
+                ));
+            }
+            return Ok(Admitted::Enter(Box::new(admission.consume())));
+        }
         match self
             .store
             .reserve_workflow_model(self.write(checkpoint), request, self.notices)
@@ -460,6 +473,7 @@ where
             lease: self.lease,
             notices: self.notices.as_ref(),
             blocked: None,
+            prepaid: None,
         };
         let allowance_ms = deadline
             .checked_duration_since(tokio::time::Instant::now())
@@ -483,6 +497,51 @@ where
             .store
             .blocked_workflow_model(claim.fence, self.lease)
             .await?;
+        self.drive_ready_model(Box::new(binding), checkpoint, &spec, launch, deadline)
+            .await
+    }
+
+    async fn run_pending_model(
+        &self,
+        entry: Box<crate::application::workflow::agent::PendingModelEntry>,
+    ) -> AppResult<WorkflowHandlerOutcome> {
+        let deadline = entry
+            .claim
+            .window
+            .run_deadline
+            .min(tokio::time::Instant::now() + std::time::Duration::from_millis(MAX_CLAIM_MS));
+        let spec = entry.launch.prepared.spec(entry.claim.fence)?;
+        let binding = Box::new(WorkflowBinding {
+            store: &self.store,
+            tools: &self.tools,
+            prepared: &entry.launch.prepared,
+            fence: entry.claim.fence,
+            lease: self.lease,
+            notices: self.notices.as_ref(),
+            blocked: Some(entry.request.reservation.clone()),
+            prepaid: Some((entry.request, entry.admission)),
+        });
+        let result = self
+            .drive_ready_model(binding, entry.before, &spec, &entry.launch, deadline)
+            .await?;
+        Ok(match result {
+            Driven::Completed(output) => WorkflowHandlerOutcome::Completed(
+                structured(&output).map_err(|error| failure(&error)),
+            ),
+            Driven::Suspended(wait) => {
+                WorkflowHandlerOutcome::Suspended(SuspendedWorkflow { wait })
+            }
+        })
+    }
+
+    async fn drive_ready_model(
+        &self,
+        binding: Box<WorkflowBinding<'_>>,
+        checkpoint: RunCheckpoint,
+        spec: &crate::application::workflow::checkpoints::WorkflowCheckpointSpec,
+        launch: &crate::application::workflow::agent::AgentLaunch,
+        deadline: tokio::time::Instant,
+    ) -> AppResult<Driven> {
         let selection = launch.prepared.selection().agent();
         let settings = selection.hosted_model()?;
         let model = self
@@ -497,7 +556,7 @@ where
         let secret = launch.secret.expose_secret();
         let mut execution = Execution {
             inputs: InputCounts::prepared(&spec.initial_prompt, &spec.seed)?,
-            binding: Box::new(binding),
+            binding,
             checkpoint,
             model,
             deadline,
@@ -532,14 +591,116 @@ where
         crate::application::workflow::registry::ModelStep::of(&kind.0).is_some()
     }
 
+    async fn prepare_io_start<'a>(
+        &'a self,
+        scope: crate::application::workflow::activation::ActivationRequest,
+        kind: &WorkflowStepKind,
+        worker: crate::application::workflow::lease::WorkflowWorkerId,
+        shutdown: &tokio_util::sync::CancellationToken,
+    ) -> AppResult<crate::application::workflow::worker::PreparedIoStart<'a>> {
+        use crate::application::workflow::{
+            agent::{PendingModelCommit, PendingModelPreparation},
+            worker::PreparedIoStart,
+        };
+        if !self.supports(kind) {
+            return Ok(PreparedIoStart::Ordinary);
+        }
+        if shutdown.is_cancelled() {
+            return Ok(PreparedIoStart::Deferred);
+        }
+        let input = match Box::pin(self.store.prepare_pending_model(scope, self.lease)).await? {
+            PendingModelPreparation::Ordinary => return Ok(PreparedIoStart::Ordinary),
+            PendingModelPreparation::Deferred => return Ok(PreparedIoStart::Deferred),
+            PendingModelPreparation::Ready(input) => input,
+        };
+        let request = input.prepared.spec_for(scope).and_then(|spec| {
+            JsonResponseValidator.validate_contract(
+                spec.identity
+                    .response_contract
+                    .as_ref()
+                    .ok_or_else(|| invalid("Model step requires an output schema"))?,
+            )?;
+            super::execution::plan_model_turn(
+                &input.checkpoint,
+                &input.prepared,
+                tool_definitions(&input.prepared),
+            )
+        });
+        let (_, mut request) = match request {
+            Ok(request) => request,
+            Err(error) => {
+                self.store.abandon_pending_model(&input).await?;
+                return Err(error);
+            }
+        };
+        if let Some(saved) = &input.blocked {
+            if saved.repair != request.reservation.repair
+                || saved.input_tokens != request.reservation.input_tokens
+                || saved.output_tokens != request.reservation.output_tokens
+            {
+                self.store.abandon_pending_model(&input).await?;
+                return Err(AppError::Conflict("Approved model request changed".into()));
+            }
+            request.reservation = saved.clone();
+        }
+        if shutdown.is_cancelled() {
+            self.store.abandon_pending_model(&input).await?;
+            return Ok(PreparedIoStart::Deferred);
+        }
+        let entry = Box::pin(self.store.commit_pending_model(
+            *input,
+            request,
+            worker,
+            self.lease,
+            self.notices.as_ref(),
+        ))
+        .await?;
+        Ok(match entry {
+            PendingModelCommit::Deferred => PreparedIoStart::Deferred,
+            PendingModelCommit::Ready(entry) => PreparedIoStart::Ready {
+                claim: Box::new(entry.claim.clone()),
+                run: Box::pin(async move {
+                    match self.run_pending_model(entry).await {
+                        Ok(outcome) => outcome,
+                        Err(AppError::ProtectedAuthorityDeferred(delay)) => {
+                            WorkflowHandlerOutcome::AuthorityDeferred(delay)
+                        }
+                        Err(error) => WorkflowHandlerOutcome::Completed(Err(failure(&error))),
+                    }
+                }),
+            },
+            PendingModelCommit::Failed(claim, error) => PreparedIoStart::Ready {
+                claim,
+                run: Box::pin(
+                    async move { WorkflowHandlerOutcome::Completed(Err(failure(&error))) },
+                ),
+            },
+        })
+    }
+
     async fn execute(
         &self,
         _kind: &WorkflowStepKind,
         claim: &ClaimedWorkflow,
     ) -> WorkflowHandlerOutcome {
-        Box::pin(self.run(claim))
-            .await
-            .unwrap_or_else(|error| WorkflowHandlerOutcome::Completed(Err(failure(&error))))
+        Box::pin(self.run(claim)).await.unwrap_or_else(|error| {
+            if let AppError::ProtectedAuthorityDeferred(delay) = error {
+                return WorkflowHandlerOutcome::AuthorityDeferred(delay);
+            }
+            #[cfg(test)]
+            if std::env::var_os("OPENBOT_META_W4_PEER").is_some() {
+                let category = match &error {
+                    AppError::Database(_) => "database",
+                    AppError::Internal(_) => "internal",
+                    AppError::Conflict(_) => "conflict",
+                    AppError::McpPreparationDeferred(_) => "native permission capacity",
+                    AppError::Execution(_) => "execution",
+                    _ => "other",
+                };
+                eprintln!("Owned Meta model fixture failure: {category}");
+            }
+            WorkflowHandlerOutcome::Completed(Err(failure(&error)))
+        })
     }
 }
 
@@ -570,6 +731,9 @@ fn structured(output: &AgentExecutionOutput) -> AppResult<serde_json::Value> {
 /// predicate (not this label) decides whether an earlier effect makes retry unsafe.
 fn failure(error: &AppError) -> WorkflowFailure {
     use FailureClass::{Retryable, Terminal};
+    if let AppError::McpPreparationDeferred(at) = error {
+        return crate::application::workflow::actions::deferred("agent", *at);
+    }
     if let AppError::KnowledgeRelease {
         content,
         destination,

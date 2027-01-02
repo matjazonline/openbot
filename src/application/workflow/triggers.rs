@@ -103,8 +103,51 @@ pub struct ScheduleTriggerInput {
 }
 
 impl ScheduleTriggerInput {
+    const EXACT_PATTERN: &str =
+        r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6}Z$";
+
     pub fn to_value(self) -> Value {
         json!({"scheduled_for": self.scheduled_for.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)})
+    }
+
+    pub(crate) fn exact_value(self) -> Value {
+        json!({"scheduled_for": self.scheduled_for.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)})
+    }
+
+    pub(crate) fn requires_exact(input_schema: Option<&Value>) -> bool {
+        let Some(schema) = input_schema else {
+            return false;
+        };
+        let property = &schema["properties"]["scheduled_for"];
+        property["type"] == "string"
+            && property["format"] == "date-time"
+            && property["pattern"] == Self::EXACT_PATTERN
+    }
+
+    pub(crate) fn representative_for(input_schema: Option<&Value>) -> Value {
+        let sample = Self {
+            scheduled_for: chrono::DateTime::UNIX_EPOCH,
+        };
+        if Self::requires_exact(input_schema) {
+            sample.exact_value()
+        } else {
+            sample.to_value()
+        }
+    }
+
+    pub(crate) fn render_ordinary(input: &mut Value) {
+        let Some(raw) = input["scheduled_for"].as_str() else {
+            return;
+        };
+        let Ok(at) = chrono::DateTime::parse_from_rfc3339(raw) else {
+            return;
+        };
+        let slot = Self {
+            scheduled_for: at.to_utc(),
+        };
+        if slot.exact_value()["scheduled_for"] == raw {
+            input["scheduled_for"] = slot.to_value()["scheduled_for"].clone();
+        }
     }
 
     pub fn representative() -> Value {

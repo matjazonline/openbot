@@ -29,7 +29,14 @@ struct ExecutionRow {
 #[async_trait]
 impl WorkflowActivation for PostgresPersistence {
     async fn activate(&self, request: ActivationRequest) -> AppResult<ActivatedExecution> {
+        let authority = Box::pin(super::meta_financial::ActivationAuthority::prepare(
+            self, request,
+        ))
+        .await?;
         let mut tx = self.pool.begin().await?;
+        if !Box::pin(authority.permits_on(&mut tx, request)).await? {
+            return Err(crate::application::workflow::meta_financial::denied());
+        }
         let result = activate_on(&mut tx, request).await?;
         tx.commit().await?;
         result.ok_or_else(budget_exhausted)
@@ -161,6 +168,7 @@ async fn resolve(
         params: binding.params(),
         step_outputs: &outputs,
         run: RunMetadata {
+            binding: Some((binding.id().as_uuid(), binding.revision().get())),
             run_id: request.run,
             parent_run_id: parent.map(RunId::new),
             deadline: Some(deadline),
@@ -226,6 +234,7 @@ pub(super) struct RoundContext {
     params: Value,
     outputs: BTreeMap<StepId, Value>,
     run: RunId,
+    binding: (Uuid, u64),
     parent: Option<RunId>,
     deadline: chrono::DateTime<chrono::Utc>,
 }
@@ -236,6 +245,7 @@ impl RoundContext {
             params: &self.params,
             step_outputs: &self.outputs,
             run: RunMetadata {
+                binding: Some(self.binding),
                 run_id: self.run,
                 parent_run_id: self.parent,
                 deadline: Some(self.deadline),
@@ -272,6 +282,7 @@ pub(super) async fn round_context(
         params: binding.params().clone(),
         outputs,
         run: request.run,
+        binding: (binding.id().as_uuid(), binding.revision().get()),
         parent: parent.map(RunId::new),
         deadline,
     })

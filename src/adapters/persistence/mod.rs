@@ -1,7 +1,7 @@
 use sqlx::PgPool;
 use std::sync::Arc;
 
-use crate::app_error::AppError;
+use crate::app_error::{AppError, AppResult};
 
 pub(crate) mod account_identity;
 pub(crate) mod administration;
@@ -73,6 +73,9 @@ pub struct PostgresPersistence {
     credential_cipher: Option<Arc<credentials::CredentialCipher>>,
     channel_reply_notices: Option<Arc<crate::application::workflow::decisions::DecisionNotices>>,
     app_domain: Option<Arc<str>>,
+    meta_financial_client:
+        Arc<std::sync::OnceLock<Arc<dyn crate::services::mcp_client::McpClient>>>,
+    meta_financial_request: Option<Arc<workflow::meta_financial_http::ActiveRequest>>,
 }
 
 impl PostgresPersistence {
@@ -82,6 +85,8 @@ impl PostgresPersistence {
             credential_cipher: None,
             channel_reply_notices: None,
             app_domain: None,
+            meta_financial_client: Default::default(),
+            meta_financial_request: None,
         }
     }
 
@@ -94,11 +99,34 @@ impl PostgresPersistence {
             credential_cipher: Some(Arc::new(credential_cipher)),
             channel_reply_notices: None,
             app_domain: None,
+            meta_financial_client: Default::default(),
+            meta_financial_request: None,
         }
     }
 
     pub fn pool(&self) -> &PgPool {
         &self.pool
+    }
+
+    pub(crate) fn with_meta_financial_request(
+        mut self,
+        request: Arc<workflow::meta_financial_http::ActiveRequest>,
+    ) -> Self {
+        self.meta_financial_request = Some(request);
+        self
+    }
+
+    pub(crate) fn has_meta_financial_request(&self) -> bool {
+        self.meta_financial_request.is_some()
+    }
+
+    pub(crate) fn set_meta_financial_client(
+        &self,
+        client: Arc<dyn crate::services::mcp_client::McpClient>,
+    ) -> AppResult<()> {
+        self.meta_financial_client
+            .set(client)
+            .map_err(|_| AppError::Internal("Meta audience client already configured".into()))
     }
 
     /// Configure the completion owner before cloning it into runtime services.

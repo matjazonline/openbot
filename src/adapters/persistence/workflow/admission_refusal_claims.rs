@@ -11,7 +11,7 @@ pub(in crate::adapters::persistence::workflow) async fn settle_on(
     }
     let detail = serde_json::to_value(refusal).map_err(|_| invalid())?;
     match command.admission_claim() {
-        None => {}
+        None | Some(AdmissionClaim::MetaReviewRerun(_)) => {}
         Some(AdmissionClaim::Message(claim)) => {
             sqlx::query(
                 "INSERT INTO workflow_message_intent_bindings \

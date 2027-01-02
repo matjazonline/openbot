@@ -1,0 +1,3 @@
+Review only the scoped observations. For budget, status or duplication review, return one declared choice with its evidence citation. Use hold when evidence is unavailable.
+
+When limits.kind is local_idea_verdict, use only the supplied native click-7d witness in cohorts. Return winner or loser only when that witness supports the choice, with a specific reason of at most 1,000 characters in the declared data. Use skip with a reason when the evidence is insufficient or conflicting. Never infer a verdict from modeled conversions, missing data or a proposal awaiting approval. A verdict records a local idea judgment and does not request any provider action.

@@ -27,12 +27,15 @@ pub(super) struct RootTokens {
     pub original: Option<u64>,
     pub allowance: u64,
     pub refusal: Option<crate::domain::workflow::TokenRefusal>,
+    pub protected_refusal: bool,
     pub usage: TokenUsage,
     pub model_exhausted: bool,
 }
 impl RootTokens {
     pub(super) fn progression(self) -> AppResult<Progression> {
-        Ok(if let Some(reason) = self.refusal {
+        Ok(if self.protected_refusal {
+            Progression::ProtectedRefusal
+        } else if let Some(reason) = self.refusal {
             Progression::Refused(reason)
         } else if self.requires_approval(0)? {
             Progression::AwaitingAllowance
@@ -88,6 +91,7 @@ struct RootRow {
     original: Option<i64>,
     allowance: i64,
     token_refusal: Option<String>,
+    protected_refusal: bool,
     model_exhausted: bool,
 }
 
@@ -117,16 +121,37 @@ enum RootRead {
     Lock,
 }
 
+pub(super) async fn protected_budget_on(
+    db: &mut PgConnection,
+    scope: ActivationRequest,
+) -> AppResult<bool> {
+    Ok(
+        sqlx::query_scalar("SELECT workflow_meta_financial_budget($1,$2)")
+            .bind(scope.company.as_uuid())
+            .bind(scope.run.as_uuid())
+            .fetch_one(db)
+            .await?,
+    )
+}
+
 async fn read_scope(
     db: &mut PgConnection,
     scope: ActivationRequest,
     purpose: RootRead,
 ) -> AppResult<RootTokens> {
-    const ROOT: &str = "SELECT usage.root_run_id,(budget.token_policy->>'max_tokens')::bigint AS original,
-        GREATEST(usage.authorized_tokens,COALESCE((budget.token_policy->>'max_tokens')::bigint,0)) AS allowance,usage.token_refusal,
+    const ROOT: &str = "SELECT usage.root_run_id,
+        CASE WHEN NOT protected.flag THEN (budget.token_policy->>'max_tokens')::bigint END AS original,
+        CASE WHEN protected.flag THEN 0 ELSE
+          GREATEST(usage.authorized_tokens,COALESCE((budget.token_policy->>'max_tokens')::bigint,0)) END AS allowance,
+        CASE WHEN NOT protected.flag THEN usage.token_refusal END AS token_refusal,
+        protected.flag AND (budget.token_policy IS NOT NULL OR usage.authorized_tokens<>0
+          OR usage.token_refusal IS NOT NULL OR EXISTS(SELECT FROM task_harness_runs AS checkpoint
+            WHERE (checkpoint.company_id,checkpoint.workflow_run_id,checkpoint.workflow_execution_id,checkpoint.task_id)
+                  =(link.company_id,link.run_id,$3,$4) AND checkpoint.model_blocked_decision IS NOT NULL)) AS protected_refusal,
         (usage.model_calls>=budget.model_calls) AS model_exhausted
         FROM workflow_run_budgets AS link JOIN workflow_root_budget_usage AS usage USING(company_id,root_run_id)
         JOIN workflow_root_budgets AS budget USING(company_id,root_run_id)
+        CROSS JOIN LATERAL (SELECT workflow_meta_financial_budget(link.company_id,link.run_id) AS flag) AS protected
         WHERE link.company_id=$1 AND link.run_id=$2";
     let query = match purpose {
         RootRead::Observe => ROOT.to_owned(),
@@ -135,6 +160,8 @@ async fn read_scope(
     let root: RootRow = sqlx::query_as(&query)
         .bind(scope.company.as_uuid())
         .bind(scope.run.as_uuid())
+        .bind(scope.execution.as_uuid())
+        .bind(scope.job.0)
         .fetch_one(&mut *db)
         .await?;
     let usage: TokenUsage = sqlx::query_as("SELECT
@@ -151,6 +178,7 @@ async fn read_scope(
             .transpose()?,
         allowance: u64::try_from(root.allowance).map_err(|_| invalid())?,
         refusal: root.token_refusal.map(decode_refusal).transpose()?,
+        protected_refusal: root.protected_refusal,
         usage,
         model_exhausted: root.model_exhausted,
     })
@@ -166,7 +194,8 @@ pub(super) async fn refusal_on(
     scope: ActivationRequest,
 ) -> AppResult<Option<crate::domain::workflow::TokenRefusal>> {
     let refusal: Option<String> = sqlx::query_scalar(
-        "SELECT usage.token_refusal FROM workflow_run_budgets AS link
+        "SELECT CASE WHEN NOT workflow_meta_financial_budget(link.company_id,link.run_id)
+         THEN usage.token_refusal END FROM workflow_run_budgets AS link
         JOIN workflow_root_budget_usage AS usage USING(company_id,root_run_id)
         WHERE link.company_id=$1 AND link.run_id=$2 FOR UPDATE OF usage",
     )
@@ -193,6 +222,7 @@ pub(super) async fn require_progression(
 pub(super) enum Progression {
     Open,
     AwaitingAllowance,
+    ProtectedRefusal,
     Refused(crate::domain::workflow::TokenRefusal),
 }
 
@@ -201,6 +231,7 @@ impl Progression {
         match self {
             Self::Open => None,
             Self::AwaitingAllowance => Some("workflow.tokens_awaiting_approval"),
+            Self::ProtectedRefusal => Some("workflow.protected_token_policy_unavailable"),
             Self::Refused(reason) => Some(reason.failure_code()),
         }
     }
@@ -218,6 +249,10 @@ pub(super) async fn pending_gate(
     scope: ActivationRequest,
 ) -> AppResult<Progression> {
     let gate = progression_on(db, scope).await?;
+    if gate == Progression::ProtectedRefusal {
+        delay_pending(db, scope).await?;
+        return Ok(gate);
+    }
     if gate != Progression::AwaitingAllowance {
         return Ok(gate);
     }
@@ -233,6 +268,11 @@ pub(super) async fn pending_gate(
     if native {
         return Ok(Progression::Open);
     }
+    delay_pending(db, scope).await?;
+    Ok(gate)
+}
+
+async fn delay_pending(db: &mut PgConnection, scope: ActivationRequest) -> AppResult<()> {
     let changed=sqlx::query("UPDATE background_tasks AS job SET run_at=LEAST(clock_timestamp()+interval '5 seconds',run.deadline),updated_at=clock_timestamp()
         FROM workflow_runs AS run WHERE job.company_id=$1 AND job.id=$2 AND job.workflow_execution_id=$3
         AND job.status='pending' AND job.worker_id IS NULL AND job.execution_generation IS NULL
@@ -241,7 +281,7 @@ pub(super) async fn pending_gate(
     if changed != 1 {
         return Err(invalid());
     }
-    Ok(gate)
+    Ok(())
 }
 
 /// Called before local owner/checkpoint/root locks, in the existing authority order.

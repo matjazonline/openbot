@@ -164,6 +164,15 @@ CREATE FUNCTION public.check_workflow_fenced_completion() RETURNS trigger
     AS $$
 BEGIN
     IF OLD.status = 'processing' AND NEW.status = 'completed' THEN
+        IF EXISTS (SELECT FROM task_attempts parked
+                WHERE parked.id=OLD.meta_financial_park_attempt
+                  AND parked.meta_financial_park_kind IN ('action_result','model_result'))
+            AND NOT EXISTS (SELECT FROM workflow_mcp_review_tickets q
+                WHERE (q.company_id,q.authority_job_id,q.execution_id,q.turn_id)=
+                      (OLD.company_id,OLD.id,OLD.workflow_execution_id,OLD.execution_generation)
+                  AND q.authority_used=q.authority_size AND q.turn_expires_at>clock_timestamp())
+        THEN RAISE EXCEPTION 'protected result lost its checked delivery turn'
+            USING ERRCODE='23514',CONSTRAINT='workflow_guard:check_workflow_fenced_completion'; END IF;
         IF NEW.retry_count<>OLD.retry_count OR NEW.continuation_count<>OLD.continuation_count
             OR OLD.lock_expires_at IS NULL OR OLD.lock_expires_at <= clock_timestamp()
             OR NOT EXISTS (
@@ -377,6 +386,9 @@ CREATE FUNCTION public.check_workflow_fenced_retirement() RETURNS trigger
     AS $$
 DECLARE retirement task_attempts%ROWTYPE;
 BEGIN
+    IF OLD.status='processing' AND NEW.status='pending' AND NEW.meta_financial_park_attempt IS NOT NULL
+        AND NEW.meta_financial_park_attempt IS DISTINCT FROM OLD.meta_financial_park_attempt
+        THEN RETURN NULL; END IF;
     IF OLD.status='processing' AND NEW.status IN ('pending','failed') THEN
         SELECT * INTO retirement FROM task_attempts WHERE task_id=OLD.id
             AND attempt_number=OLD.attempt_ordinal AND execution_generation=OLD.execution_generation
@@ -1513,6 +1525,9 @@ BEGIN
        (OLD.parent_run_id,OLD.parent_execution_id,OLD.rerun_of_run_id,OLD.lineage_root_run_id) THEN
         RAISE EXCEPTION 'Admitted workflow parent is immutable' USING ERRCODE='23514', CONSTRAINT='workflow_guard:preserve_workflow_parent';
     END IF;
+    IF NEW.meta_financial_scope IS DISTINCT FROM OLD.meta_financial_scope THEN
+        RAISE EXCEPTION 'Restricted workflow audience is immutable' USING ERRCODE='23514', CONSTRAINT='workflow_guard:meta_financial_scope';
+    END IF;
     RETURN NEW;
 END $$;
 
@@ -1526,13 +1541,14 @@ CREATE FUNCTION public.set_workflow_lineage_root() RETURNS trigger
     AS $$
 DECLARE
     inherited uuid;
+    financial uuid;
 BEGIN
     -- The only writer of lineage_root_run_id; any supplied value is replaced.
     IF NEW.parent_run_id IS NOT NULL THEN
-        SELECT parent.lineage_root_run_id INTO inherited FROM workflow_runs AS parent
+        SELECT parent.lineage_root_run_id,parent.meta_financial_scope INTO inherited,financial FROM workflow_runs AS parent
             WHERE parent.company_id=NEW.company_id AND parent.id=NEW.parent_run_id;
     ELSIF NEW.rerun_of_run_id IS NOT NULL THEN
-        SELECT original.lineage_root_run_id INTO inherited FROM workflow_runs AS original
+        SELECT original.lineage_root_run_id,original.meta_financial_scope INTO inherited,financial FROM workflow_runs AS original
             WHERE original.company_id=NEW.company_id AND original.id=NEW.rerun_of_run_id;
     END IF;
     -- The parent execution FK is deferred, but the lineage is fixed at insert time.
@@ -1541,6 +1557,15 @@ BEGIN
             USING ERRCODE='23503', CONSTRAINT='workflow_lineage_source';
     END IF;
     NEW.lineage_root_run_id := COALESCE(inherited, NEW.id);
+    IF inherited IS NULL THEN
+        SELECT s.id INTO financial FROM workflow_meta_financial_scopes s
+        WHERE (s.company_id,s.binding_id,s.binding_revision)=(NEW.company_id,NEW.binding_id,NEW.binding_revision);
+    END IF;
+    NEW.meta_financial_scope := financial;
+    IF financial IS NOT NULL AND NEW.delivery_policy <> 'in_app_only' THEN
+        RAISE EXCEPTION 'Restricted workflow cannot deliver ordinary output'
+            USING ERRCODE='23514', CONSTRAINT='workflow_guard:meta_financial_delivery';
+    END IF;
     RETURN NEW;
 END $$;
 
@@ -2190,7 +2215,8 @@ BEGIN
                 JOIN workflow_run_budgets AS link ON link.company_id=usage.company_id AND link.root_run_id=usage.root_run_id
                 WHERE link.company_id=OLD.company_id AND link.run_id=OLD.id FOR UPDATE OF usage;
             expected_state:=CASE WHEN workflow_action_retry_safe(episode.company_id,episode.execution_id) IS FALSE THEN 'waiting' ELSE 'failed' END;
-            IF NOT workflow_action_reconciliation_budget_eligible(OLD.company_id,OLD.id)
+            IF NOT workflow_action_reconciliation_job_budget_eligible(
+                episode.company_id,episode.run_id,episode.execution_id,episode.job_id)
                 AND OLD.deadline>clock_timestamp() AND NEW.state=expected_state
                 AND ((expected_state='waiting' AND NEW.waiting_reason='reconciliation' AND NEW.terminal_execution_id IS NULL)
                     OR (expected_state='failed' AND NEW.waiting_reason IS NULL AND NEW.terminal_execution_id=episode.execution_id)) THEN
@@ -2254,7 +2280,8 @@ BEGIN
     PERFORM usage.root_run_id FROM workflow_root_budget_usage AS usage
         JOIN workflow_run_budgets AS link ON link.company_id=usage.company_id AND link.root_run_id=usage.root_run_id
         WHERE link.company_id=NEW.company_id AND link.run_id=NEW.run_id FOR UPDATE OF usage;
-    IF workflow_action_reconciliation_budget_eligible(NEW.company_id,NEW.run_id)
+    IF workflow_action_reconciliation_job_budget_eligible(
+        NEW.company_id,NEW.run_id,NEW.execution_id,NEW.job_id)
         OR NOT EXISTS(SELECT 1 FROM workflow_action_claim_retirement_witnesses AS witness
             JOIN workflow_runs AS owner ON owner.company_id=witness.company_id AND owner.id=witness.run_id
             JOIN background_tasks AS job ON job.company_id=witness.company_id AND job.id=witness.job_id
@@ -2894,14 +2921,65 @@ END $$;
 CREATE FUNCTION public.workflow_action_reconciliation_budget_eligible(company uuid, run uuid) RETURNS boolean
     LANGUAGE sql
     AS $$
+    SELECT workflow_action_reconciliation_budget_usage(company,run,false)
+$$;
+
+CREATE FUNCTION public.workflow_action_reconciliation_budget_usage(company uuid, run uuid, receipt_only boolean) RETURNS boolean
+    LANGUAGE sql
+    AS $$
     SELECT EXISTS(SELECT 1 FROM workflow_run_budgets AS link
         JOIN workflow_root_budgets AS budget ON budget.company_id=link.company_id AND budget.root_run_id=link.root_run_id
         JOIN workflow_root_budget_usage AS usage ON usage.company_id=budget.company_id AND usage.root_run_id=budget.root_run_id
         WHERE link.company_id=company AND link.run_id=run
-            AND usage.activations<=budget.activations AND usage.model_calls<budget.model_calls
+            AND usage.activations<=budget.activations
+            AND (usage.model_calls<budget.model_calls OR (receipt_only AND usage.model_calls=budget.model_calls))
             AND usage.repetitions<=budget.repetitions
             AND NOT EXISTS(SELECT 1 FROM workflow_budget_receipts AS receipt
                 WHERE receipt.company_id=company AND receipt.run_id=run AND receipt.disposition='exhausted'))
+$$;
+
+CREATE FUNCTION public.workflow_native_reconciled_receipt(
+    company uuid, run uuid, execution uuid, job uuid
+) RETURNS TABLE (invocation_id uuid, entry_id uuid)
+    LANGUAGE sql
+    AS $$
+    SELECT receipt.invocation_id,entry.id FROM workflow_action_dispatches AS marker
+    JOIN workflow_action_intents AS intent
+      ON (intent.company_id,intent.id)=(marker.company_id,marker.invocation_id)
+    JOIN workflow_action_receipts AS receipt
+      ON (receipt.company_id,receipt.invocation_id)=(marker.company_id,marker.invocation_id)
+    JOIN workflow_action_evidence AS proof
+      ON (proof.company_id,proof.id)=(receipt.company_id,receipt.reconciliation_evidence_id)
+    JOIN workflow_action_remote_entries AS entry
+      ON (entry.company_id,entry.id)=(proof.company_id,proof.applied_remote_entry_id)
+    WHERE (marker.company_id,marker.run_id,marker.execution_id,marker.job_id)=($1,$2,$3,$4)
+      AND marker.effect_kind='remote' AND receipt.dispatch_id=marker.id
+      AND intent.operation->'target'->>'resource_kind'='mcp'
+      AND proof.provider='bizi44-marketing' AND proof.verifier_version='v1'
+      AND proof.disposition='applied' AND proof.applied_request='remote_entry'
+      AND (entry.run_id,entry.execution_id,entry.invocation_id,entry.dispatch_id,entry.argument_digest)
+        =(marker.run_id,marker.execution_id,marker.invocation_id,marker.id,marker.argument_digest)
+      AND (
+          (proof.registration='bizi44-meta-variant-plan-v1'
+           AND (intent.operation_key='reserve_variant_plan' OR
+                (intent.operation_key='create_variant' AND
+                 jsonb_typeof(intent.operation->'arguments'->'plan')='object')))
+          OR (proof.registration='bizi44-meta-publication-v1'
+              AND intent.operation_key='propose_publish_variant')
+      )
+      AND NOT workflow_action_has_evidence_conflict($1,$3)
+      AND NOT EXISTS(SELECT 1 FROM workflow_action_dispatches AS other
+          WHERE (other.company_id,other.run_id,other.execution_id)=($1,$2,$3)
+            AND other.invocation_id<>marker.invocation_id)
+$$;
+
+CREATE FUNCTION public.workflow_action_reconciliation_job_budget_eligible(
+    company uuid, run uuid, execution uuid, job uuid
+) RETURNS boolean
+    LANGUAGE sql
+    AS $$
+    SELECT workflow_action_reconciliation_budget_usage(company,run,
+        EXISTS(SELECT FROM workflow_native_reconciled_receipt(company,run,execution,job)))
 $$;
 
 
@@ -2950,7 +3028,7 @@ CREATE FUNCTION public.workflow_action_reconciliation_reopen_safe(company uuid, 
             AND attempt.workflow_retirement IN ('live','expired')
             AND attempt.workflow_failure_code NOT IN ('workflow.activation_limit','workflow.invalid_result','workflow.run_deadline','workflow.root_budget_exhausted')
             AND workflow_action_retry_safe(company,execution.id) IS TRUE
-            AND workflow_action_reconciliation_budget_eligible(company,run)
+            AND workflow_action_reconciliation_job_budget_eligible(company,run,execution.id,task.id)
             AND NOT EXISTS(SELECT 1 FROM workflow_action_claim_budget_refusals AS refusal
                 WHERE refusal.company_id=company AND refusal.run_id=run AND refusal.execution_id=execution.id AND refusal.job_id=job)
             AND (substring(admission.source_key FROM 4)::jsonb->>0)<>'child'
@@ -3149,7 +3227,7 @@ CREATE FUNCTION public.workflow_control_retry_safe(company uuid, run uuid, job u
             AND attempt.status='failed' AND attempt.finished_at IS NOT NULL
             AND workflow_action_retry_safe(company,execution.id) IS DISTINCT FROM false
             AND attempt.workflow_retry_safety='safe' AND attempt.workflow_retirement IN ('live','expired')
-            AND attempt.workflow_failure_code NOT IN ('workflow.activation_limit','workflow.invalid_result','workflow.run_deadline')
+            AND attempt.workflow_failure_code NOT IN ('workflow.activation_limit','workflow.invalid_result','workflow.run_deadline','mcp.publication_unavailable')
             -- An agent step resumes its saved checkpoint, which keeps its spent allowance, its
             -- spent repairs and its repeated call, so retrying any of them only fails again.
             AND attempt.workflow_failure_code NOT IN ('agent.budget','agent.invalid_output','agent.repeated_tool_call')
@@ -3749,6 +3827,8 @@ CREATE TABLE public.background_tasks (
     locked_at timestamp with time zone,
     lock_expires_at timestamp with time zone,
     run_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    meta_financial_retry_at timestamp with time zone,
+    meta_financial_park_attempt uuid,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     workflow_execution_id uuid NOT NULL,
@@ -4743,6 +4823,10 @@ CREATE TABLE public.task_attempts (
     workflow_failure_code text,
     workflow_retry_safety text,
     workflow_retirement text,
+    meta_financial_scope_id uuid,
+    meta_financial_park_kind text,
+    meta_financial_source_id uuid,
+    meta_financial_proof bytea,
     knowledge_content_level public.access_level,
     knowledge_destination_level public.access_level,
     CONSTRAINT workflow_attempt_knowledge_refusal CHECK (
@@ -4758,9 +4842,17 @@ CREATE TABLE public.task_attempts (
     CONSTRAINT task_attempts_finished_check CHECK ((status = 'processing') = (finished_at IS NULL)),
     CONSTRAINT task_attempts_stop_reason_check CHECK (CASE status
         WHEN 'processing' THEN stop_reason IS NULL
-        WHEN 'completed' THEN stop_reason IS NOT NULL AND stop_reason IN ('completed','effect_parked','question_parked','approval_parked','child_parked','local_agent_parked','agent_turn_parked','memory_parked')
+        WHEN 'completed' THEN stop_reason IS NOT NULL AND stop_reason IN ('completed','effect_parked','question_parked','approval_parked','child_parked','local_agent_parked','agent_turn_parked','memory_parked','protected_authority_parked')
         WHEN 'failed' THEN stop_reason IS NULL OR stop_reason IN ('timed_out','lease_lost')
         ELSE false END),
+    CONSTRAINT workflow_protected_authority_attempt_shape CHECK (
+        CASE WHEN stop_reason IS NOT DISTINCT FROM 'protected_authority_parked' THEN
+            status='completed' AND meta_financial_scope_id IS NOT NULL
+            AND meta_financial_park_kind IS NOT NULL
+            AND meta_financial_park_kind IN ('action_unentered','action_result','model_unentered','model_result')
+            AND meta_financial_source_id IS NOT NULL AND octet_length(meta_financial_proof) IS NOT DISTINCT FROM 32
+        ELSE num_nonnulls(meta_financial_scope_id,meta_financial_park_kind,
+                         meta_financial_source_id,meta_financial_proof)=0 END),
     CONSTRAINT workflow_attempt_failure_shape CHECK ((((workflow_failure_class IS NULL) AND (workflow_failure_code IS NULL) AND (workflow_retry_safety IS NULL) AND (workflow_retirement IS NULL)) OR ((status = 'failed'::text) AND (finished_at IS NOT NULL) AND (workflow_failure_class IS NOT NULL) AND (workflow_failure_class = ANY (ARRAY['retryable'::text, 'terminal'::text])) AND (workflow_failure_code IS NOT NULL) AND ((octet_length(workflow_failure_code) >= 1) AND (octet_length(workflow_failure_code) <= 128)) AND (workflow_retry_safety IS NOT NULL) AND (workflow_retry_safety = ANY (ARRAY['safe'::text, 'unknown'::text])) AND (workflow_retirement IS NOT NULL) AND (workflow_retirement = ANY (ARRAY['live'::text, 'expired'::text, 'deadline'::text, 'cancel'::text, 'guard'::text])))))
 );
 
@@ -5429,6 +5521,7 @@ CREATE TABLE public.workflow_binding_events (
 --
 
 CREATE TABLE public.workflow_binding_revisions (
+    requires_meta_financial_scope boolean GENERATED ALWAYS AS (params ? 'meta_financial_scope') STORED,
     escalation jsonb,
     company_id uuid NOT NULL,
     binding_id uuid NOT NULL,
@@ -6348,6 +6441,9 @@ CREATE TRIGGER workflow_bundle_immutable BEFORE UPDATE OR DELETE ON public.workf
     FOR EACH ROW EXECUTE FUNCTION public.guard_workflow_bundle();
 
 CREATE TABLE public.workflow_runs (
+    meta_financial_scope uuid,
+    requires_meta_financial_scope boolean GENERATED ALWAYS AS (params ? 'meta_financial_scope') STORED,
+    meta_review_activation_state_revision bigint CHECK (meta_review_activation_state_revision > 0),
     google_selection jsonb CHECK (jsonb_typeof(google_selection) = 'object'
         AND octet_length(google_selection::text) <= 1024),
     escalation jsonb,
@@ -9790,7 +9886,7 @@ CREATE TRIGGER workflow_message_reopen_immutable BEFORE DELETE OR UPDATE ON publ
 -- Name: workflow_runs workflow_parent_immutable; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER workflow_parent_immutable BEFORE UPDATE OF parent_run_id, parent_execution_id, rerun_of_run_id, lineage_root_run_id ON public.workflow_runs FOR EACH ROW EXECUTE FUNCTION public.preserve_workflow_parent();
+CREATE TRIGGER workflow_parent_immutable BEFORE UPDATE OF parent_run_id, parent_execution_id, rerun_of_run_id, lineage_root_run_id, meta_financial_scope ON public.workflow_runs FOR EACH ROW EXECUTE FUNCTION public.preserve_workflow_parent();
 
 
 --
@@ -12099,14 +12195,19 @@ CREATE UNIQUE INDEX workflow_approval_event_identity ON public.workflow_run_even
 CREATE FUNCTION public.workflow_continuation_counter_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF TG_OP='INSERT' THEN
-        IF NEW.continuation_count<>0 THEN
-            RAISE EXCEPTION 'workflow continuation must begin at zero' USING ERRCODE='23514', CONSTRAINT='workflow_guard:workflow_continuation_counter_guard';
+        IF NEW.continuation_count<>0 OR NEW.meta_financial_park_attempt IS NOT NULL THEN
+            RAISE EXCEPTION 'workflow continuation must begin without a park' USING ERRCODE='23514', CONSTRAINT='workflow_guard:workflow_continuation_counter_guard';
         END IF;
     ELSIF NEW.continuation_count<>OLD.continuation_count AND NOT (
         OLD.status='completed' AND NEW.status='pending'
         AND NEW.continuation_count=OLD.continuation_count+1
+        AND NEW.retry_count=OLD.retry_count) AND NOT (
+        OLD.status='processing' AND NEW.status='pending'
+        AND NEW.meta_financial_park_attempt IS NOT NULL
+        AND NEW.meta_financial_park_attempt IS DISTINCT FROM OLD.meta_financial_park_attempt
+        AND NEW.continuation_count=OLD.continuation_count+1
         AND NEW.retry_count=OLD.retry_count) THEN
-        RAISE EXCEPTION 'workflow continuation requires an approval reopen' USING ERRCODE='23514', CONSTRAINT='workflow_guard:workflow_continuation_counter_guard';
+        RAISE EXCEPTION 'workflow continuation requires an approval reopen or verified authority park' USING ERRCODE='23514', CONSTRAINT='workflow_guard:workflow_continuation_counter_guard';
     END IF;
     RETURN NEW;
 END $$;
@@ -12178,10 +12279,32 @@ ALTER TABLE public.task_harness_runs
     ADD FOREIGN KEY(company_id,workflow_run_id,workflow_execution_id,model_blocked_decision)
         REFERENCES public.workflow_decisions(company_id,run_id,execution_id,id) DEFERRABLE INITIALLY DEFERRED;
 
+-- A child owns the same accounting row, including its root's protection class.
+CREATE FUNCTION public.workflow_meta_financial_budget(company uuid, run uuid) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+    SELECT EXISTS (SELECT FROM public.workflow_runs AS owner
+        WHERE (owner.company_id,owner.id)=($1,$2)
+          AND (owner.requires_meta_financial_scope OR owner.meta_financial_scope IS NOT NULL))
+        OR EXISTS (SELECT FROM public.workflow_run_budgets AS link JOIN public.workflow_runs AS root
+            ON (root.company_id,root.id)=(link.company_id,link.root_run_id)
+        WHERE (link.company_id,link.run_id)=($1,$2)
+          AND (root.requires_meta_financial_scope OR root.meta_financial_scope IS NOT NULL));
+$$;
+
+CREATE FUNCTION public.workflow_financial_decision(company uuid, decision_id uuid) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+    SELECT EXISTS (SELECT FROM public.workflow_decisions AS decision
+        WHERE (decision.company_id,decision.id)=($1,$2)
+          AND public.workflow_meta_financial_budget(decision.company_id,decision.run_id));
+$$;
+
 CREATE FUNCTION public.apply_workflow_token_decision() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE root uuid;
 BEGIN
     IF NEW.subject_kind<>'token_allowance' THEN RETURN NEW; END IF;
+    IF public.workflow_meta_financial_budget(NEW.company_id,NEW.run_id) THEN
+        RAISE EXCEPTION 'protected workflow has no local token approval' USING ERRCODE='23514', CONSTRAINT='workflow_guard:apply_workflow_token_decision';
+    END IF;
     SELECT root_run_id INTO STRICT root FROM workflow_run_budgets WHERE company_id=NEW.company_id AND run_id=NEW.run_id;
     IF NEW.choice='approve' THEN
         UPDATE workflow_root_budget_usage SET authorized_tokens=GREATEST(authorized_tokens,(NEW.token_proposal->>'proposed_allowance')::bigint)
@@ -12205,7 +12328,8 @@ BEGIN
         FROM workflow_run_budgets AS link, workflow_decisions AS decision
         WHERE decision.company_id=NEW.company_id AND decision.wait_id=NEW.id AND decision.subject_kind='token_allowance'
             AND link.company_id=decision.company_id AND link.run_id=decision.run_id
-            AND usage.company_id=link.company_id AND usage.root_run_id=link.root_run_id;
+            AND usage.company_id=link.company_id AND usage.root_run_id=link.root_run_id
+            AND NOT public.workflow_meta_financial_budget(link.company_id,link.run_id);
     END IF;
     RETURN NEW;
 END $$;
@@ -12256,6 +12380,9 @@ CREATE FUNCTION public.guard_workflow_token_proposal() RETURNS trigger LANGUAGE 
 DECLARE root uuid; policy jsonb; allowance bigint; refused text; observed jsonb; needed bigint;
 BEGIN
     IF NEW.subject_kind<>'token_allowance' THEN RETURN NEW; END IF;
+    IF public.workflow_meta_financial_budget(NEW.company_id,NEW.run_id) THEN
+        RAISE EXCEPTION 'protected workflow has no local token approval' USING ERRCODE='23514', CONSTRAINT='workflow_guard:guard_workflow_token_proposal';
+    END IF;
     IF NOT public.valid_workflow_token_proposal(NEW.token_proposal,NEW.token_stage,NEW.token_request_id) THEN
         RAISE EXCEPTION 'invalid token proposal' USING ERRCODE='23514', CONSTRAINT='workflow_guard:guard_workflow_token_proposal'; END IF;
     SELECT usage.root_run_id,budget.token_policy,GREATEST(usage.authorized_tokens,(budget.token_policy->>'max_tokens')::bigint),usage.token_refusal
@@ -12304,6 +12431,22 @@ BEGIN
         END IF;
         RETURN NEW;
     END IF;
+    IF public.workflow_meta_financial_budget(NEW.company_id,NEW.workflow_run_id) THEN
+        IF OLD.model_blocked_decision IS DISTINCT FROM NEW.model_blocked_decision THEN
+            RAISE EXCEPTION 'protected checkpoint cannot change a local token approval' USING ERRCODE='23514', CONSTRAINT='workflow_guard:guard_harness_token_pause';
+        END IF;
+        IF NEW.model_blocked_decision IS NOT NULL AND
+            (NEW.checkpoint-'revision'-'executions' IS DISTINCT FROM OLD.checkpoint-'revision'-'executions') AND
+            (OLD.model_request_id IS NOT NULL AND NEW.model_request_id IS NULL
+                AND NEW.checkpoint->'turns'->-1->>'request_id'=OLD.model_request_id::text
+                AND ROW(OLD.model_generation,OLD.model_worker_id,OLD.model_attempt)
+                    = ROW(NEW.workflow_generation,NEW.workflow_worker_id,NEW.workflow_attempt)
+                AND NEW.checkpoint-ARRAY['turns','messages','state','revision'] IS NOT DISTINCT FROM
+                    OLD.checkpoint-ARRAY['turns','messages','state','revision']) IS NOT TRUE THEN
+            RAISE EXCEPTION 'protected checkpoint token block cannot authorize progression' USING ERRCODE='23514', CONSTRAINT='workflow_guard:guard_harness_token_pause';
+        END IF;
+        RETURN NEW;
+    END IF;
     IF OLD.model_blocked_decision IS NOT DISTINCT FROM NEW.model_blocked_decision THEN
         IF OLD.model_blocked_decision IS NOT NULL AND
             (NEW.checkpoint-'revision'-'executions' IS DISTINCT FROM OLD.checkpoint-'revision'-'executions') THEN
@@ -12346,9 +12489,26 @@ END $$;
 CREATE CONSTRAINT TRIGGER guard_harness_token_pause AFTER INSERT OR UPDATE ON public.task_harness_runs
     DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.guard_harness_token_pause();
 
-CREATE FUNCTION public.require_workflow_token_progression(company uuid, run uuid) RETURNS void LANGUAGE plpgsql AS $$
-DECLARE refused text; allowance bigint; observed numeric;
+CREATE FUNCTION public.require_workflow_token_progression(company uuid, run uuid, execution uuid DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE refused text; allowance bigint; observed numeric; blocked boolean;
 BEGIN
+    IF public.workflow_meta_financial_budget(company,run) THEN
+        SELECT budget.token_policy IS NOT NULL OR usage.authorized_tokens<>0 OR usage.token_refusal IS NOT NULL
+            INTO blocked FROM public.workflow_run_budgets AS link
+            JOIN public.workflow_root_budget_usage AS usage USING(company_id,root_run_id)
+            JOIN public.workflow_root_budgets AS budget USING(company_id,root_run_id)
+            WHERE (link.company_id,link.run_id)=(company,run) FOR UPDATE OF usage;
+        IF blocked OR EXISTS(SELECT FROM public.task_harness_runs AS checkpoint
+            JOIN public.background_tasks AS job ON (job.company_id,job.id,job.workflow_execution_id)=
+                (checkpoint.company_id,checkpoint.task_id,checkpoint.workflow_execution_id)
+            WHERE (checkpoint.company_id,checkpoint.workflow_run_id)=(company,run)
+              AND (checkpoint.workflow_execution_id=execution OR
+                   (execution IS NULL AND job.status IN ('pending','processing')))
+              AND checkpoint.model_blocked_decision IS NOT NULL) THEN
+            RAISE EXCEPTION 'protected workflow has no local token approval' USING ERRCODE='23514', CONSTRAINT='workflow_guard:require_workflow_token_progression';
+        END IF;
+        RETURN;
+    END IF;
     SELECT usage.token_refusal,GREATEST(usage.authorized_tokens,(budget.token_policy->>'max_tokens')::bigint)
         INTO refused,allowance FROM workflow_run_budgets AS link
         JOIN workflow_root_budget_usage AS usage USING(company_id,root_run_id)
@@ -12374,7 +12534,11 @@ END $$;
 
 CREATE FUNCTION public.guard_workflow_token_progression() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    PERFORM public.require_workflow_token_progression(NEW.company_id,NEW.run_id);
+    IF TG_TABLE_NAME='workflow_executions' THEN
+        PERFORM public.require_workflow_token_progression(NEW.company_id,NEW.run_id,NEW.id);
+    ELSE
+        PERFORM public.require_workflow_token_progression(NEW.company_id,NEW.run_id,NEW.execution_id);
+    END IF;
     RETURN NEW;
 END $$;
 CREATE TRIGGER guard_workflow_token_dispatch BEFORE INSERT ON public.workflow_action_dispatches
@@ -12387,7 +12551,7 @@ CREATE TRIGGER guard_workflow_token_completion BEFORE UPDATE OF completed_at ON 
 
 CREATE FUNCTION public.guard_harness_token_admission() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    PERFORM public.require_workflow_token_progression(NEW.company_id,NEW.workflow_run_id);
+    PERFORM public.require_workflow_token_progression(NEW.company_id,NEW.workflow_run_id,NEW.workflow_execution_id);
     RETURN NEW;
 END $$;
 CREATE TRIGGER guard_harness_token_admission BEFORE UPDATE OF model_request_id ON public.task_harness_runs
@@ -12413,7 +12577,7 @@ BEGIN
             WHERE execution->>'generation'=NEW.workflow_generation::text) THEN
             RAISE EXCEPTION 'checkpoint progression requires execution reservation' USING ERRCODE='23514', CONSTRAINT='workflow_guard:guard_harness_workflow_progression';
         END IF;
-        PERFORM public.require_workflow_token_progression(NEW.company_id,NEW.workflow_run_id);
+        PERFORM public.require_workflow_token_progression(NEW.company_id,NEW.workflow_run_id,NEW.workflow_execution_id);
     END IF;
     RETURN NEW;
 END $$;
@@ -12464,7 +12628,8 @@ END $$;
 CREATE TRIGGER workflow_run_snapshot_immutable BEFORE UPDATE OF company_id, id, binding_id,
     binding_revision, workflow_id, version_id, channel_id, principal_id, thread_id, actor_id, trigger_id,
     correlation_id, bundle_digest, input, params, resources, max_steps, max_context_bytes, deadline,
-    created_at, parent_run_id, parent_execution_id, rerun_of_run_id, delivery_policy, knowledge_ceiling, escalation, google_selection
+    created_at, parent_run_id, parent_execution_id, rerun_of_run_id, delivery_policy, knowledge_ceiling, escalation, google_selection,
+    meta_review_activation_state_revision
     ON public.workflow_runs
     FOR EACH ROW EXECUTE FUNCTION public.guard_workflow_run_snapshot();
 
@@ -19572,6 +19737,7 @@ CREATE TRIGGER blueprint_application_immutable BEFORE UPDATE OR DELETE ON public
 CREATE TABLE public.workflow_admission_refusals (
     company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
     id uuid NOT NULL,
+    actor_id uuid NOT NULL,
     binding_id uuid NOT NULL,
     binding_revision bigint NOT NULL CHECK (binding_revision>0),
     source_key text NOT NULL CHECK (octet_length(source_key) BETWEEN 1 AND 512),
@@ -26607,3 +26773,576 @@ CREATE TRIGGER notify_meeting_publication AFTER INSERT OR UPDATE OF erased_at
     ON public.meeting_publications FOR EACH ROW EXECUTE FUNCTION public.notify_meeting_changed();
 CREATE TRIGGER notify_meeting_settings AFTER UPDATE OF remote_enabled,in_person_enabled
     ON public.company_meeting_settings FOR EACH ROW EXECUTE FUNCTION public.notify_meeting_changed();
+
+-- W4 rate accounting uses the actual endpoint and bearer identity across connection aliases.
+-- Lock this lightweight bucket while selecting a ticket and writing a full six-attempt debit.
+CREATE TABLE public.workflow_mcp_review_limits (
+    endpoint text NOT NULL CHECK (octet_length(endpoint) BETWEEN 1 AND 2048),
+    credential bytea NOT NULL CHECK (octet_length(credential) = 32),
+    retry_after timestamptz,
+    PRIMARY KEY (endpoint,credential)
+);
+
+CREATE TABLE public.workflow_mcp_review_tickets (
+    endpoint text NOT NULL,
+    credential bytea NOT NULL,
+    company_id uuid NOT NULL,
+    run_id uuid NOT NULL,
+    execution_id uuid NOT NULL,
+    ticket bigint GENERATED ALWAYS AS IDENTITY,
+    deadline timestamptz NOT NULL,
+    joint_order bigint,
+    position_ordinal integer,
+    position_park uuid,
+    local_guard_wait_id uuid,
+    joint_priority boolean NOT NULL DEFAULT false,
+    authority_job_id uuid,
+    authority_scope_id uuid,
+    authority_connection_id uuid,
+    authority_revision bigint,
+    authority_credential_revision bigint,
+    authority_size smallint,
+    authority_used smallint NOT NULL DEFAULT 0,
+    turn_id uuid,
+    turn_expires_at timestamptz,
+    CHECK (num_nonnulls(authority_job_id, authority_scope_id, authority_connection_id,
+                       authority_revision, authority_credential_revision, authority_size) IN (0, 6)),
+    CHECK (authority_size IS NULL OR authority_size BETWEEN 1 AND 4),
+    CHECK ((joint_order IS NULL AND position_ordinal IS NULL AND position_park IS NULL
+                AND local_guard_wait_id IS NULL AND authority_size IS DISTINCT FROM 1)
+        OR (joint_order IS NULL AND position_ordinal IS NOT NULL AND position_ordinal>0
+                AND authority_size IS NOT NULL AND authority_size=1)
+        OR (joint_order IS NOT NULL AND position_ordinal IS NOT NULL AND position_ordinal>0
+                AND local_guard_wait_id IS NULL AND authority_size IS NOT NULL AND authority_size IN (1,2))),
+    CHECK (NOT joint_priority OR (joint_order IS NOT NULL AND turn_id IS NULL)),
+    CHECK (authority_used BETWEEN 0 AND coalesce(authority_size, 0)),
+    CHECK ((turn_id IS NULL AND turn_expires_at IS NULL AND authority_used=0)
+        OR (turn_id IS NOT NULL AND turn_expires_at IS NOT NULL AND authority_size IS NOT NULL
+            AND turn_expires_at<=deadline)),
+    PRIMARY KEY (endpoint,credential,company_id,run_id,execution_id),
+    FOREIGN KEY (endpoint,credential) REFERENCES public.workflow_mcp_review_limits(endpoint,credential),
+    FOREIGN KEY (company_id,run_id,execution_id) REFERENCES public.workflow_executions(company_id,run_id,id) ON DELETE CASCADE
+);
+-- A quota retry can delay polling without invalidating the ready local queue owner.
+-- Child completion keeps the already completed park job and its exact waiting parent.
+CREATE FUNCTION public.workflow_mcp_local_guard_deadline(
+    tenant uuid, run_key uuid, execution_key uuid, job_key uuid, financial_scope uuid,
+    ordinal integer, park uuid, child_wait uuid, observed_at timestamptz
+) RETURNS timestamptz
+    LANGUAGE sql STABLE
+    AS $$
+    SELECT CASE WHEN child_wait IS NULL THEN run.deadline ELSE least(run.deadline, child.deadline) END
+      FROM workflow_runs run
+      JOIN workflow_executions execution
+        ON (execution.company_id,execution.run_id)=(run.company_id,run.id)
+      JOIN background_tasks job
+        ON (job.company_id,job.workflow_execution_id)=(execution.company_id,execution.id)
+      JOIN workflow_meta_financial_scopes financial
+        ON (financial.company_id,financial.id,financial.binding_id)=(run.company_id,run.meta_financial_scope,run.binding_id)
+      JOIN workflow_bindings binding
+        ON (binding.company_id,binding.id,binding.configuration_revision)
+            =(financial.company_id,financial.binding_id,financial.binding_revision)
+      JOIN company_mcp_connections authority
+        ON (authority.company_id,authority.id,authority.revision,authority.credential_revision)
+            =(financial.company_id,financial.authority_connection,financial.authority_revision,financial.credential_revision)
+      JOIN company_mcp_credentials authority_secret
+        ON (authority_secret.company_id,authority_secret.connection_id)=(authority.company_id,authority.id)
+      LEFT JOIN workflow_waits child
+        ON (child.company_id,child.run_id,child.execution_id,child.id)
+            =(execution.company_id,execution.run_id,execution.id,child_wait)
+     WHERE (run.company_id,run.id,execution.id,job.id,run.meta_financial_scope)
+            =(tenant,run_key,execution_key,job_key,financial_scope)
+       AND binding.active AND authority.enabled AND authority.deleted_at IS NULL AND authority.auth_type='bearer'
+       AND financial.local_members = (
+          SELECT jsonb_agg(member.id ORDER BY (reader.entry->>'member')::uuid)
+          FROM jsonb_array_elements(financial.scope#>'{audience,readers}') AS reader(entry)
+          JOIN LATERAL membership_of((reader.entry->>'member')::uuid, financial.company_id) member ON true
+       )
+       AND EXISTS(SELECT FROM jsonb_array_elements(financial.scope#>'{audience,readers}') AS reader(entry)
+                    WHERE (reader.entry->>'member')::uuid=run.actor_id)
+       AND NOT EXISTS (
+          SELECT FROM jsonb_each(financial.scope->'sources') AS source(name, pin)
+          WHERE source.pin<>'null'::jsonb AND NOT EXISTS (
+              SELECT FROM company_mcp_connections conn
+              JOIN company_mcp_credentials secret
+                ON (secret.company_id,secret.connection_id)=(conn.company_id,conn.id)
+              WHERE (conn.company_id,conn.id,conn.revision,conn.credential_revision)
+                    =(financial.company_id,(source.pin->>'connection')::uuid,
+                      (source.pin->>'revision')::bigint,(source.pin->>'credential_revision')::bigint)
+                AND conn.enabled AND conn.deleted_at IS NULL AND conn.auth_type='bearer'
+          )
+       )
+       AND execution.completed_at IS NULL AND run.deadline>observed_at
+       AND job.attempt_ordinal=ordinal AND job.meta_financial_park_attempt IS NOT DISTINCT FROM park
+       AND num_nonnulls(job.worker_id,job.execution_generation,job.lock_expires_at)=0
+       AND (
+           (child_wait IS NULL AND run.state IN ('queued','running')
+             AND job.status='pending' AND job.retry_count<job.max_retries AND job.run_at<=observed_at
+             AND NOT EXISTS(SELECT FROM workflow_waits other
+                 WHERE (other.company_id,other.run_id,other.execution_id)
+                       =(execution.company_id,execution.run_id,execution.id) AND other.state='waiting'))
+           OR (child_wait IS NOT NULL AND run.state='waiting' AND run.waiting_reason='child_run'
+             AND job.status='completed' AND child.state='waiting' AND child.reason='child_run'
+             AND child.deadline>observed_at
+             AND EXISTS(SELECT FROM workflow_runs finished
+                WHERE (finished.company_id,finished.id,finished.parent_run_id,finished.parent_execution_id)
+                      =(child.company_id,child.child_run_id,run.id,execution.id)
+                  AND finished.terminal_wakeup_sequence IS NOT NULL))
+       )
+$$;
+
+CREATE FUNCTION public.workflow_mcp_local_guard_ready(
+    owner workflow_mcp_review_tickets, observed_at timestamptz
+) RETURNS boolean
+    LANGUAGE sql STABLE
+    AS $$
+    SELECT CASE WHEN owner.joint_order IS NULL AND owner.authority_size=1
+          AND owner.position_ordinal IS NOT NULL THEN COALESCE(
+        workflow_mcp_local_guard_deadline(owner.company_id,owner.run_id,owner.execution_id,
+            owner.authority_job_id,owner.authority_scope_id,owner.position_ordinal,
+            owner.position_park,owner.local_guard_wait_id,observed_at)=owner.deadline
+        AND EXISTS(SELECT FROM company_mcp_connections conn
+             WHERE (conn.company_id,conn.id,conn.revision,conn.credential_revision,conn.endpoint_url)
+                =(owner.company_id,owner.authority_connection_id,owner.authority_revision,
+                  owner.authority_credential_revision,owner.endpoint)
+               AND conn.enabled AND conn.deleted_at IS NULL AND conn.auth_type='bearer'),
+        false)
+    ELSE false END
+$$;
+
+CREATE UNIQUE INDEX workflow_mcp_review_tickets_fifo
+    ON public.workflow_mcp_review_tickets(endpoint,credential,(coalesce(joint_order,ticket)));
+CREATE INDEX workflow_mcp_review_tickets_joint
+    ON public.workflow_mcp_review_tickets(joint_order)
+    WHERE joint_order IS NOT NULL;
+CREATE UNIQUE INDEX workflow_mcp_review_tickets_joint_priority
+    ON public.workflow_mcp_review_tickets(endpoint,credential)
+    WHERE joint_priority;
+CREATE INDEX workflow_mcp_review_tickets_execution
+    ON public.workflow_mcp_review_tickets(company_id,run_id,execution_id);
+CREATE INDEX workflow_mcp_review_tickets_authority_owner
+    ON public.workflow_mcp_review_tickets(company_id,authority_job_id,turn_expires_at)
+    WHERE turn_id IS NOT NULL;
+
+
+CREATE TABLE public.workflow_mcp_review_debits (
+    endpoint text NOT NULL,
+    credential bytea NOT NULL,
+    id uuid NOT NULL,
+    job_id uuid,
+    execution_generation uuid,
+    discovery_company_id uuid,
+    discovery_connection_id uuid,
+    discovery_revision bigint,
+    discovery_credential_revision bigint,
+    expires_at timestamptz NOT NULL,
+    retain_until timestamptz NOT NULL,
+    closed_at timestamptz,
+    origin_turn uuid,
+    origin_purpose smallint,
+    PRIMARY KEY (endpoint,credential,id),
+    CHECK ((origin_turn IS NULL AND origin_purpose IS NULL)
+        OR (origin_turn IS NOT NULL AND origin_purpose IS NOT NULL AND origin_purpose BETWEEN 0 AND 3)),
+    FOREIGN KEY (endpoint,credential) REFERENCES public.workflow_mcp_review_limits(endpoint,credential),
+    CHECK ((num_nonnulls(job_id,execution_generation)=2
+            AND num_nonnulls(discovery_company_id,discovery_connection_id,discovery_revision,discovery_credential_revision)=0)
+        OR (num_nonnulls(job_id,execution_generation)=0
+            AND num_nonnulls(discovery_company_id,discovery_connection_id,discovery_revision,discovery_credential_revision)=4)),
+    CHECK ((closed_at IS NULL AND retain_until=expires_at+interval '60 seconds')
+        OR (closed_at IS NOT NULL AND retain_until=least(expires_at,closed_at)+interval '60 seconds'))
+);
+CREATE UNIQUE INDEX workflow_mcp_review_debits_origin
+    ON public.workflow_mcp_review_debits(endpoint,credential,origin_turn,origin_purpose)
+    WHERE origin_turn IS NOT NULL;
+CREATE INDEX workflow_mcp_review_debits_retained
+    ON public.workflow_mcp_review_debits(endpoint,credential,retain_until,id);
+
+CREATE TABLE public.workflow_meta_financial_scopes (
+    company_id uuid NOT NULL,
+    id uuid NOT NULL,
+    binding_id uuid NOT NULL,
+    binding_revision bigint NOT NULL,
+    authority_connection uuid NOT NULL,
+    authority_revision bigint NOT NULL CHECK (authority_revision > 0),
+    credential_revision bigint NOT NULL CHECK (credential_revision > 0),
+    scope jsonb NOT NULL CHECK (jsonb_typeof(scope)='object' AND octet_length(scope::text)<=4096),
+    local_members jsonb NOT NULL CHECK (jsonb_typeof(local_members)='array'
+        AND jsonb_array_length(local_members) BETWEEN 1 AND 8),
+    PRIMARY KEY (company_id,id),
+    UNIQUE (company_id,binding_id,binding_revision),
+    FOREIGN KEY (company_id,binding_id,binding_revision)
+      REFERENCES public.workflow_binding_revisions(company_id,binding_id,revision) ON DELETE CASCADE,
+    FOREIGN KEY (company_id,authority_connection)
+      REFERENCES public.company_mcp_connections(company_id,id) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE INDEX workflow_meta_financial_scopes_connection ON public.workflow_meta_financial_scopes(company_id,authority_connection);
+ALTER TABLE public.workflow_runs ADD CONSTRAINT workflow_run_meta_financial_scope_fk
+    FOREIGN KEY (company_id,meta_financial_scope)
+      REFERENCES public.workflow_meta_financial_scopes(company_id,id) DEFERRABLE INITIALLY DEFERRED;
+CREATE INDEX workflow_run_meta_financial_scope_ref ON public.workflow_runs(company_id,meta_financial_scope)
+    WHERE meta_financial_scope IS NOT NULL;
+
+-- An exact paid protected publication start outlives queue cleanup. This row
+-- owns only restart classification; it is not a debit, ticket, credential or effect.
+CREATE TABLE public.workflow_mcp_publication_recovery (
+    company_id uuid NOT NULL,
+    run_id uuid NOT NULL,
+    execution_id uuid NOT NULL,
+    job_id uuid NOT NULL,
+    financial_scope uuid NOT NULL,
+    actor_id uuid NOT NULL,
+    operation_digest text NOT NULL CHECK (operation_digest ~ '^[0-9a-f]{64}$'),
+    argument_digest text NOT NULL CHECK (argument_digest ~ '^[0-9a-f]{64}$'),
+    ordinal integer NOT NULL CHECK (ordinal > 0),
+    park uuid,
+    worker_id uuid NOT NULL,
+    turn_id uuid NOT NULL,
+    joint_order bigint NOT NULL CHECK (joint_order > 0),
+    turn_expires_at timestamptz NOT NULL,
+    original_due timestamptz,
+    audience_endpoint text NOT NULL,
+    audience_credential bytea NOT NULL CHECK (octet_length(audience_credential)=32),
+    audience_connection uuid NOT NULL,
+    audience_revision bigint NOT NULL,
+    audience_credential_revision bigint NOT NULL,
+    data_endpoint text NOT NULL,
+    data_credential bytea NOT NULL CHECK (octet_length(data_credential)=32),
+    data_connection uuid NOT NULL,
+    data_revision bigint NOT NULL,
+    data_credential_revision bigint NOT NULL,
+    audience_first_debit uuid,
+    audience_second_debit uuid,
+    data_debit uuid,
+    inspection_id uuid,
+    inspect_after timestamptz,
+    cleared_at timestamptz,
+    PRIMARY KEY (company_id,job_id),
+    CHECK (num_nonnulls(audience_first_debit,audience_second_debit,data_debit) IN (0,3)),
+    CHECK (audience_first_debit IS DISTINCT FROM audience_second_debit OR audience_first_debit IS NULL),
+    CHECK ((audience_endpoint,audience_credential)<>(data_endpoint,data_credential)),
+    CHECK ((inspection_id IS NULL)=(inspect_after IS NULL)),
+    FOREIGN KEY (company_id,execution_id,job_id)
+        REFERENCES public.background_tasks(company_id,workflow_execution_id,id) ON DELETE CASCADE,
+    FOREIGN KEY (company_id,run_id,execution_id)
+        REFERENCES public.workflow_executions(company_id,run_id,id) ON DELETE CASCADE,
+    FOREIGN KEY (company_id,financial_scope)
+        REFERENCES public.workflow_meta_financial_scopes(company_id,id) ON DELETE CASCADE,
+    FOREIGN KEY (audience_endpoint,audience_credential)
+        REFERENCES public.workflow_mcp_review_limits(endpoint,credential),
+    FOREIGN KEY (data_endpoint,data_credential)
+        REFERENCES public.workflow_mcp_review_limits(endpoint,credential)
+);
+CREATE INDEX workflow_mcp_publication_recovery_execution
+    ON public.workflow_mcp_publication_recovery(company_id,run_id,execution_id);
+CREATE INDEX workflow_mcp_publication_recovery_scope
+    ON public.workflow_mcp_publication_recovery(company_id,financial_scope);
+CREATE INDEX workflow_mcp_publication_recovery_audience
+    ON public.workflow_mcp_publication_recovery(audience_endpoint,audience_credential);
+CREATE INDEX workflow_mcp_publication_recovery_data
+    ON public.workflow_mcp_publication_recovery(data_endpoint,data_credential);
+
+CREATE FUNCTION public.workflow_mcp_publication_restart_floor(s public.workflow_mcp_publication_recovery)
+RETURNS timestamptz LANGUAGE sql STABLE AS $$
+    SELECT greatest(s.turn_expires_at,s.original_due,j.meta_financial_retry_at,
+       CASE WHEN s.data_debit IS NOT NULL THEN greatest(a.retry_after,b.retry_after,
+           coalesce(first_paid.retain_until,s.cleared_at,s.turn_expires_at+interval '60 seconds'),
+           coalesce(second_paid.retain_until,s.cleared_at,s.turn_expires_at+interval '60 seconds'),
+           coalesce(data_paid.retain_until,s.cleared_at,s.turn_expires_at+interval '60 seconds')) END)
+      FROM background_tasks j
+      JOIN workflow_mcp_review_limits a ON (a.endpoint,a.credential)=(s.audience_endpoint,s.audience_credential)
+      JOIN workflow_mcp_review_limits b ON (b.endpoint,b.credential)=(s.data_endpoint,s.data_credential)
+      LEFT JOIN workflow_mcp_review_debits first_paid
+        ON (first_paid.endpoint,first_paid.credential,first_paid.id,first_paid.origin_turn,first_paid.origin_purpose)
+           =(s.audience_endpoint,s.audience_credential,s.audience_first_debit,s.turn_id,0)
+      LEFT JOIN workflow_mcp_review_debits second_paid
+        ON (second_paid.endpoint,second_paid.credential,second_paid.id,second_paid.origin_turn,second_paid.origin_purpose)
+           =(s.audience_endpoint,s.audience_credential,s.audience_second_debit,s.turn_id,1)
+      LEFT JOIN workflow_mcp_review_debits data_paid
+        ON (data_paid.endpoint,data_paid.credential,data_paid.id,data_paid.origin_turn,data_paid.origin_purpose)
+           =(s.data_endpoint,s.data_credential,s.data_debit,s.turn_id,0)
+     WHERE (j.company_id,j.workflow_execution_id,j.id)=(s.company_id,s.execution_id,s.job_id)
+$$;
+
+CREATE FUNCTION public.workflow_mcp_publication_restart_phase(
+    tenant uuid, run_key uuid, execution_key uuid, job_key uuid, financial uuid,
+    attempt_ordinal integer, parked uuid, observed_at timestamptz
+) RETURNS text LANGUAGE sql STABLE AS $$
+    SELECT CASE
+        WHEN workflow_mcp_publication_restart_floor(s)>observed_at THEN 'held'
+        WHEN s.cleared_at IS NOT NULL THEN 'fresh'
+        WHEN s.inspect_after>observed_at THEN 'held'
+        ELSE 'inspect'
+    END
+      FROM workflow_mcp_publication_recovery s
+     WHERE (s.company_id,s.run_id,s.execution_id,s.job_id,s.financial_scope,s.ordinal)
+         =(tenant,run_key,execution_key,job_key,financial,attempt_ordinal)
+       AND s.park IS NOT DISTINCT FROM parked
+$$;
+
+-- Complete protected requests share the existing endpoint and credential quota.
+-- The queue stores only scope and purpose metadata. A request never carries a response or bearer.
+CREATE TABLE public.workflow_mcp_protected_requests (
+    company_id uuid NOT NULL,
+    id uuid NOT NULL,
+    owner_digest bytea NOT NULL CHECK (octet_length(owner_digest) = 32),
+    viewer_id uuid NOT NULL,
+    queue_order bigint NOT NULL UNIQUE,
+    created_at timestamptz NOT NULL,
+    deadline timestamptz NOT NULL,
+    retry_at timestamptz,
+    generation uuid,
+    turn_expires_at timestamptz,
+    PRIMARY KEY (company_id,id),
+    UNIQUE (company_id,owner_digest),
+    CHECK (deadline > created_at AND deadline <= created_at + interval '140 seconds'),
+    CHECK ((generation IS NULL AND turn_expires_at IS NULL)
+        OR (generation IS NOT NULL AND turn_expires_at IS NOT NULL
+            AND turn_expires_at <= deadline))
+);
+
+CREATE TABLE public.workflow_mcp_protected_request_keys (
+    company_id uuid NOT NULL,
+    request_id uuid NOT NULL,
+    endpoint text NOT NULL,
+    credential bytea NOT NULL,
+    demand smallint NOT NULL CHECK (demand BETWEEN 1 AND 10),
+    priority boolean NOT NULL DEFAULT false,
+    PRIMARY KEY (company_id,request_id,endpoint,credential),
+    FOREIGN KEY (company_id,request_id)
+        REFERENCES public.workflow_mcp_protected_requests(company_id,id) ON DELETE CASCADE,
+    FOREIGN KEY (endpoint,credential)
+        REFERENCES public.workflow_mcp_review_limits(endpoint,credential)
+);
+CREATE INDEX workflow_mcp_protected_request_keys_quota
+    ON public.workflow_mcp_protected_request_keys(endpoint,credential,company_id,request_id);
+CREATE UNIQUE INDEX workflow_mcp_protected_request_keys_priority
+    ON public.workflow_mcp_protected_request_keys(endpoint,credential) WHERE priority;
+
+CREATE TABLE public.workflow_mcp_protected_request_uses (
+    company_id uuid NOT NULL,
+    request_id uuid NOT NULL,
+    position smallint NOT NULL CHECK (position BETWEEN 0 AND 9),
+    endpoint text NOT NULL,
+    credential bytea NOT NULL,
+    scope_id uuid NOT NULL,
+    connection_id uuid NOT NULL,
+    connection_revision bigint NOT NULL CHECK (connection_revision > 0),
+    credential_revision bigint NOT NULL CHECK (credential_revision > 0),
+    charged_debit uuid,
+    PRIMARY KEY (company_id,request_id,position),
+    UNIQUE (endpoint,credential,charged_debit),
+    FOREIGN KEY (company_id,request_id,endpoint,credential)
+        REFERENCES public.workflow_mcp_protected_request_keys(company_id,request_id,endpoint,credential)
+        ON DELETE CASCADE,
+    FOREIGN KEY (company_id,scope_id)
+        REFERENCES public.workflow_meta_financial_scopes(company_id,id) ON DELETE CASCADE
+);
+
+CREATE TABLE public.workflow_meta_review_activations (
+    company_id uuid NOT NULL,
+    binding_id uuid NOT NULL,
+    state_revision bigint NOT NULL CHECK (state_revision > 0),
+    configuration_revision bigint NOT NULL,
+    version_id uuid NOT NULL,
+    analyst_id uuid NOT NULL,
+    analyst_revision_id uuid NOT NULL,
+    instructions_digest bytea NOT NULL CHECK (octet_length(instructions_digest)=32),
+    PRIMARY KEY (company_id,binding_id,state_revision),
+    FOREIGN KEY (company_id,binding_id,state_revision)
+      REFERENCES public.workflow_binding_events(company_id,binding_id,state_revision) ON DELETE CASCADE,
+    FOREIGN KEY (company_id,binding_id,configuration_revision)
+      REFERENCES public.workflow_binding_revisions(company_id,binding_id,revision) ON DELETE CASCADE,
+    FOREIGN KEY (company_id,version_id)
+      REFERENCES public.workflow_versions(company_id,id) ON DELETE CASCADE,
+    FOREIGN KEY (company_id,analyst_id,analyst_revision_id)
+      REFERENCES public.agent_revisions(company_id,agent_id,id) DEFERRABLE INITIALLY DEFERRED
+);
+ALTER TABLE public.workflow_runs ADD CONSTRAINT workflow_run_meta_review_activation_fk
+    FOREIGN KEY (company_id,binding_id,meta_review_activation_state_revision)
+      REFERENCES public.workflow_meta_review_activations(company_id,binding_id,state_revision)
+      DEFERRABLE INITIALLY DEFERRED;
+
+CREATE TABLE public.workflow_meta_review_decisions (
+    company_id uuid NOT NULL,
+    run_id uuid NOT NULL,
+    execution_id uuid NOT NULL,
+    checkpoint_id uuid NOT NULL,
+    preparation_digest bytea NOT NULL CHECK (octet_length(preparation_digest)=32),
+    PRIMARY KEY (company_id,run_id,execution_id),
+    FOREIGN KEY (company_id,run_id,execution_id)
+      REFERENCES public.workflow_executions(company_id,run_id,id) ON DELETE CASCADE,
+    FOREIGN KEY (checkpoint_id) REFERENCES public.task_harness_runs(id) ON DELETE CASCADE
+);
+
+CREATE TABLE public.workflow_meta_review_assemblies (
+    company_id uuid NOT NULL,
+    run_id uuid NOT NULL,
+    execution_id uuid NOT NULL,
+    digest bytea NOT NULL CHECK (octet_length(digest)=32),
+    decision_digest bytea NOT NULL CHECK (octet_length(decision_digest)=32),
+    PRIMARY KEY (company_id,run_id,execution_id),
+    FOREIGN KEY (company_id,run_id,execution_id)
+      REFERENCES public.workflow_executions(company_id,run_id,id) ON DELETE CASCADE
+);
+
+CREATE FUNCTION public.meta_review_proof_immutable() RETURNS trigger
+    LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+BEGIN
+    RAISE EXCEPTION 'A committed Meta review proof is immutable' USING ERRCODE='23514';
+END $$;
+
+CREATE TRIGGER workflow_meta_review_assembly_immutable BEFORE UPDATE ON public.workflow_meta_review_assemblies
+    FOR EACH ROW EXECUTE FUNCTION public.meta_review_proof_immutable();
+CREATE TRIGGER workflow_meta_review_activation_immutable BEFORE UPDATE ON public.workflow_meta_review_activations
+    FOR EACH ROW EXECUTE FUNCTION public.meta_review_proof_immutable();
+CREATE TRIGGER workflow_meta_review_decision_immutable BEFORE UPDATE ON public.workflow_meta_review_decisions
+    FOR EACH ROW EXECUTE FUNCTION public.meta_review_proof_immutable();
+
+-- One possible remote publication across all governed invocations in a company.
+-- Keep the key and exact witness when an original run or marker is retired.
+CREATE TABLE public.workflow_meta_publication_entries (
+    company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
+    store_id uuid NOT NULL,
+    variant_id uuid NOT NULL,
+    run_id uuid NOT NULL,
+    invocation_id uuid NOT NULL,
+    argument_digest text NOT NULL CHECK (argument_digest ~ '^[0-9a-f]{64}$'),
+    marker_id uuid NOT NULL,
+    entry_id uuid NOT NULL,
+    intent_digest text NOT NULL CHECK (intent_digest ~ '^[0-9a-f]{64}$'),
+    connection_id uuid NOT NULL,
+    connection_revision bigint NOT NULL CHECK (connection_revision > 0),
+    credential_revision bigint NOT NULL CHECK (credential_revision > 0),
+    actor_id uuid NOT NULL,
+    state text NOT NULL CHECK (state IN ('possible','deferred','filed')),
+    PRIMARY KEY (company_id,variant_id)
+);
+
+-- Protected authority suspension has the same durable attempt owner as workflow execution.
+-- The witness contains only keys and a digest. There is one pending pointer per job.
+ALTER TABLE public.background_tasks ADD CONSTRAINT background_tasks_protected_authority_park
+    FOREIGN KEY (meta_financial_park_attempt) REFERENCES public.task_attempts(id)
+    DEFERRABLE INITIALLY DEFERRED;
+
+CREATE FUNCTION public.workflow_protected_turn_witness(
+    company uuid, run uuid, execution uuid, job uuid, witness_kind text
+) RETURNS TABLE (source uuid, proof bytea)
+    LANGUAGE sql AS $$
+    WITH exact AS (
+        SELECT r.binding_id,r.bundle_digest,r.meta_financial_scope,e.step_id,e.frozen_inputs,
+            version.value->'compiled'->'definition'->'steps'->e.step_id->>'type' AS step_kind
+        FROM public.workflow_runs r
+        JOIN public.workflow_executions e ON (e.company_id,e.run_id)=(r.company_id,r.id)
+        JOIN public.background_tasks j ON (j.company_id,j.workflow_execution_id)=(e.company_id,e.id)
+        JOIN public.workflow_bundles b ON (b.company_id,b.digest)=(r.company_id,r.bundle_digest)
+        CROSS JOIN LATERAL jsonb_array_elements(convert_from(b.bundle,'UTF8')::jsonb->'versions') version(value)
+        WHERE (r.company_id,r.id,e.id,j.id)=($1,$2,$3,$4) AND version.value->>'version'=r.version_id::text
+          AND r.meta_financial_scope IS NOT NULL AND e.frozen_inputs IS NOT NULL
+          AND e.completed_at IS NULL
+    )
+    SELECT $3,sha256(jsonb_send(jsonb_build_array(binding_id,encode(bundle_digest,'hex'),meta_financial_scope,step_id,frozen_inputs)))
+    FROM exact
+    WHERE $5='action_unentered' AND step_kind='mcp.call'
+      AND NOT EXISTS (SELECT FROM public.workflow_action_remote_entries a
+          WHERE (a.company_id,a.run_id,a.execution_id)=($1,$2,$3))
+      AND public.workflow_action_retry_safe($1,$3) IS DISTINCT FROM false
+    UNION ALL
+    SELECT a.id,sha256(jsonb_send(jsonb_build_array(
+        binding_id,encode(bundle_digest,'hex'),meta_financial_scope,step_id,frozen_inputs,
+        i.operation_digest,i.argument_digest,d.id,a.id,a.execution_generation,c.result)))
+    FROM exact
+    JOIN public.workflow_action_receipts c ON (c.company_id,c.run_id,c.execution_id)=($1,$2,$3)
+    LEFT JOIN public.workflow_native_reconciled_receipt($1,$2,$3,$4) original
+      ON original.invocation_id=c.invocation_id
+    JOIN public.workflow_action_remote_entries a
+      ON (a.company_id,a.run_id,a.execution_id,a.id,a.invocation_id,a.dispatch_id,a.argument_digest)=
+         (c.company_id,c.run_id,c.execution_id,coalesce(c.remote_entry_id,original.entry_id),c.invocation_id,c.dispatch_id,c.argument_digest)
+    JOIN public.workflow_action_dispatches d
+      ON (d.company_id,d.run_id,d.execution_id,d.id,d.invocation_id,d.argument_digest)=
+         (a.company_id,a.run_id,a.execution_id,a.dispatch_id,a.invocation_id,a.argument_digest)
+    JOIN public.workflow_action_intents i
+      ON (i.company_id,i.run_id,i.execution_id,i.id,i.argument_digest)=
+         (a.company_id,a.run_id,a.execution_id,a.invocation_id,a.argument_digest)
+    WHERE $5='action_result' AND step_kind='mcp.call' AND c.effect_kind='remote' AND a.job_id=$4 AND d.job_id=$4
+      AND public.workflow_action_retry_safe($1,$3) IS TRUE
+    UNION ALL
+    SELECT $3,sha256(jsonb_send(jsonb_build_array(binding_id,encode(bundle_digest,'hex'),meta_financial_scope,step_id,frozen_inputs)))
+    FROM exact
+    WHERE $5='model_unentered' AND step_kind IN ('agent.run','ai.classify','decision.agent')
+      AND NOT EXISTS (SELECT FROM public.task_harness_runs h
+          WHERE (h.company_id,h.workflow_run_id,h.workflow_execution_id,h.task_id)=($1,$2,$3,$4)
+            AND (h.model_request_id IS NOT NULL
+                 OR h.checkpoint->'reservations' IS DISTINCT FROM '[]'::jsonb
+                 OR h.checkpoint->'turns' IS DISTINCT FROM '[]'::jsonb))
+      AND NOT EXISTS (SELECT FROM public.workflow_budget_receipts b
+          WHERE (b.company_id,b.run_id,b.execution_id,b.resource)=($1,$2,$3,'model_call')
+            AND b.disposition='granted')
+      AND NOT EXISTS (SELECT FROM public.model_usage_calls u
+          WHERE (u.company_id,u.run_id,u.execution_id,u.task_id)=($1,$2,$3,$4))
+    UNION ALL
+    SELECT h.id,sha256(jsonb_send(jsonb_build_array(
+        binding_id,encode(bundle_digest,'hex'),meta_financial_scope,step_id,frozen_inputs,h.id,h.revision,
+        h.workflow_generation,h.workflow_attempt,h.workflow_worker_id,h.workflow_prepared,h.checkpoint)))
+    FROM exact
+    JOIN public.task_harness_runs h
+      ON (h.company_id,h.workflow_run_id,h.workflow_execution_id,h.task_id)=($1,$2,$3,$4)
+    WHERE $5='model_result' AND step_kind IN ('agent.run','ai.classify','decision.agent') AND h.state='completed' AND h.model_request_id IS NULL
+      AND h.checkpoint->'final_output' IS NOT NULL AND h.checkpoint->'final_output'<>'null'::jsonb
+      AND jsonb_array_length(h.checkpoint->'turns')>0
+      AND NOT EXISTS (SELECT FROM jsonb_array_elements(h.checkpoint->'reservations') reservation
+          WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(h.checkpoint->'turns') turn
+              WHERE turn->>'request_id'=reservation->>'request_id')
+            OR NOT EXISTS (SELECT FROM public.workflow_budget_receipts b
+                WHERE (b.company_id,b.run_id,b.execution_id,b.resource)=($1,$2,$3,'model_call')
+                  AND b.disposition='granted' AND b.reservation_key='model.'||(reservation->>'request_id'))
+            OR NOT EXISTS (SELECT FROM public.model_usage_calls u
+                WHERE (u.company_id,u.run_id,u.execution_id,u.task_id)=($1,$2,$3,$4)
+                  AND u.request_id::text=reservation->>'request_id' AND u.settled_at IS NOT NULL))
+    LIMIT 2
+$$;
+
+CREATE FUNCTION public.check_workflow_protected_authority_park() RETURNS trigger
+    LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.meta_financial_park_attempt IS NULL OR
+       NEW.meta_financial_park_attempt IS NOT DISTINCT FROM OLD.meta_financial_park_attempt
+        THEN RETURN NULL; END IF;
+    IF OLD.status<>'processing' OR NEW.status<>'pending'
+        OR OLD.retry_count<>NEW.retry_count OR NEW.continuation_count<>OLD.continuation_count+1
+        OR OLD.lock_expires_at<=clock_timestamp()
+        OR NOT EXISTS (
+            SELECT FROM public.task_attempts a
+            JOIN public.workflow_executions e ON (e.company_id,e.id)=(OLD.company_id,OLD.workflow_execution_id)
+            JOIN public.workflow_runs r ON (r.company_id,r.id)=(e.company_id,e.run_id)
+            CROSS JOIN LATERAL public.workflow_protected_turn_witness(
+                r.company_id,r.id,e.id,OLD.id,a.meta_financial_park_kind) w
+            WHERE (a.id,a.task_id,a.attempt_number,a.worker_id,a.execution_generation)=
+                (NEW.meta_financial_park_attempt,OLD.id,OLD.attempt_ordinal,OLD.worker_id,OLD.execution_generation)
+              AND a.stop_reason='protected_authority_parked'
+              AND (a.meta_financial_scope_id,a.meta_financial_source_id,a.meta_financial_proof)=
+                (r.meta_financial_scope,w.source,w.proof)
+              AND r.state IN ('queued','running') AND r.deadline>clock_timestamp()
+              AND NEW.meta_financial_retry_at>a.finished_at AND NEW.meta_financial_retry_at<=r.deadline
+        )
+    THEN RAISE EXCEPTION 'protected authority park lost its exact pending owner'
+        USING ERRCODE='23514',CONSTRAINT='workflow_guard:check_workflow_protected_authority_park'; END IF;
+    RETURN NULL;
+END $$;
+
+CREATE CONSTRAINT TRIGGER workflow_protected_authority_park_guard
+    AFTER UPDATE ON public.background_tasks DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION public.check_workflow_protected_authority_park();
+
+CREATE FUNCTION public.preserve_protected_authority_witness() RETURNS trigger
+    LANGUAGE plpgsql AS $$
+BEGIN
+    IF OLD.stop_reason='protected_authority_parked' AND NEW IS DISTINCT FROM OLD
+    THEN RAISE EXCEPTION 'the ended protected authority witness is immutable'
+        USING ERRCODE='23514',CONSTRAINT='workflow_guard:preserve_protected_authority_witness'; END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER task_attempts_preserve_protected_authority_witness
+    BEFORE UPDATE ON public.task_attempts FOR EACH ROW
+    WHEN (OLD.stop_reason='protected_authority_parked')
+    EXECUTE FUNCTION public.preserve_protected_authority_witness();

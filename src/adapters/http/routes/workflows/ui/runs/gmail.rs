@@ -342,12 +342,37 @@ fn stale_selection() -> AppError {
     AppError::Conflict("The workflow cannot use this selection. Open a fresh selection on the intended connection.".into())
 }
 
+async fn protected_run(ui: &Ui, company: Uuid, run: Uuid) -> AppResult<bool> {
+    crate::adapters::persistence::workflow::meta_financial::is_restricted(
+        ui.engine.request_persistence().pool(),
+        super::super::company(company),
+        RunId::new(run),
+    )
+    .await
+}
+
+async fn require_ordinary_target(ui: &Ui, company: Uuid, binding: Uuid) -> AppResult<()> {
+    if crate::adapters::persistence::workflow::admission_binding::is_restricted_binding(
+        ui.engine.request_persistence(),
+        super::super::company(company),
+        WorkflowBindingId::new(binding),
+    )
+    .await?
+    {
+        return Err(AppError::NotFound("Ready Google binding not found".into()));
+    }
+    Ok(())
+}
+
 async fn visible_rerun_origin(
     ui: &Ui,
     company: Uuid,
     original: Uuid,
     binding: Uuid,
 ) -> WorkflowResult<RunView> {
+    if protected_run(ui, company, original).await? {
+        return Err(AppError::NotFound("Google read run not found".into()).into());
+    }
     let view = ui.visible_run(company, original).await?;
     if view.payload_restricted
         || view.detail.summary.parent.is_some()
@@ -493,9 +518,12 @@ async fn predecessor_forms(
         return Err(AppError::BadRequest("Both source run and step are required".into()).into());
     };
     let actor = ui.actor()?;
+    let missing = || AppError::NotFound("Google selection result not found".into());
+    if protected_run(ui, company, run).await? {
+        return Err(missing().into());
+    }
     let visible = ui.visible_run(company, run).await?;
     let source = &visible.detail.summary;
-    let missing = || AppError::NotFound("Google selection result not found".into());
     if visible.payload_restricted {
         return Err(missing().into());
     }
@@ -537,7 +565,13 @@ pub(super) async fn page(ui: Ui, Query(target): Query<Target>) -> WorkflowResult
     let company = ui.unit_company(target.company_id).await?.id;
     let company_id = super::super::company(company);
     let actor = ui.actor()?;
-    let binding = visible_binding(&ui.engine, company_id, actor, target.binding_id).await?;
+    let binding = super::super::super::bindings::visible_google_binding(
+        &ui.engine,
+        company_id,
+        actor,
+        target.binding_id,
+    )
+    .await?;
     if let Some(original) = target.rerun_of {
         let view = visible_rerun_origin(&ui, company, original, target.binding_id).await?;
         let version = require_read_rerun(&view.detail)?;
@@ -756,6 +790,7 @@ pub(super) async fn submit(
     let company = ui.unit_company(target.company_id).await?.id;
     let form = FormFields::parse(&body);
     let command = form_command(&form)?;
+    require_ordinary_target(&ui, company, target.binding_id).await?;
     let actor = ui.actor()?;
     let fresh = if let Some(original) = command.rerun_of {
         let view = visible_rerun_origin(&ui, company, original, target.binding_id).await?;

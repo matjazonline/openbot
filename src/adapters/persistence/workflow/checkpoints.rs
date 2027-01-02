@@ -5,10 +5,12 @@ use super::{
     *,
 };
 use crate::{
-    application::workflow::{actions::ActionScope, checkpoints::*, lease::*},
+    application::workflow::{
+        actions::ActionScope, activation::ActivationRequest, checkpoints::*, lease::*,
+    },
     services::harness::runs::{
-        ExecutionReservation, MAX_CHECKPOINT_BYTES, Mutation, RunCheckpoint, RunState,
-        SavedModelTurn, WriteOutcome,
+        ExecutionReservation, MAX_CHECKPOINT_BYTES, MAX_CLAIM_MS, Mutation, RunCheckpoint,
+        RunState, SavedModelTurn, WriteOutcome,
     },
 };
 use serde_json::Value;
@@ -48,6 +50,13 @@ impl WorkflowCheckpointStore for PostgresPersistence {
                 if let WriteOutcome::Applied(checkpoint)
                 | WriteOutcome::AlreadyApplied(checkpoint) = &result
                 {
+                    if checkpoint.final_output.is_some() {
+                        super::meta_financial::guard_io(
+                            self, write.fence,
+                            crate::application::workflow::lease::ProtectedAuthorityBoundary::ModelResult,
+                        )
+                        .await?;
+                    }
                     tracing::info!(company_id=%write.fence.scope.company.as_uuid(),run_id=%write.fence.scope.run.as_uuid(),
                         execution_id=%write.fence.scope.execution.as_uuid(), state=?checkpoint.state,
                         durability="verified", event="workflow.checkpoint_verified", "Workflow checkpoint durably verified");
@@ -155,6 +164,12 @@ impl WorkflowCheckpointStore for PostgresPersistence {
         request: WorkflowModelRequest,
         notices: Option<&crate::application::workflow::decisions::DecisionNotices>,
     ) -> AppResult<WorkflowModelAdmission> {
+        super::meta_financial::guard_io(
+            self,
+            write.fence,
+            crate::application::workflow::lease::ProtectedAuthorityBoundary::ModelEntry,
+        )
+        .await?;
         let bound = WriteBound::start("checkpoint.model.reserve", write.lease_policy);
         let attempt = bound
             .attempt(Box::pin(async {
@@ -243,24 +258,9 @@ impl WorkflowCheckpointStore for PostgresPersistence {
                             crate::app_error::ExecutionFailure::OwnershipLost,
                         ));
                     }
-                    let saved: Option<Value> = sqlx::query_scalar(
-                        "SELECT decision.token_proposal->'request'->'reservation' FROM task_harness_runs AS checkpoint
-                         JOIN workflow_decisions AS decision ON decision.company_id=checkpoint.company_id
-                          AND decision.id=checkpoint.model_blocked_decision AND decision.token_stage='reservation'
-                         WHERE checkpoint.company_id=$1 AND checkpoint.workflow_run_id=$2
-                           AND checkpoint.workflow_execution_id=$3 AND checkpoint.task_id=$4",
-                    )
-                    .bind(fence.scope.company.as_uuid())
-                    .bind(fence.scope.run.as_uuid())
-                    .bind(fence.scope.execution.as_uuid())
-                    .bind(fence.scope.job.0)
-                    .fetch_optional(&mut *tx)
-                    .await?
-                    .flatten();
+                    let blocked = blocked_reservation_on(&mut tx, fence.scope).await?;
                     live(&mut tx, fence, &bound).await?;
-                    saved
-                        .map(|value| serde_json::from_value(value).map_err(|_| invalid()))
-                        .transpose()
+                    Ok(blocked)
                 }
                 .await;
                 bound.roll_back(tx, result).await
@@ -392,19 +392,19 @@ fn load_on(
     tx: &mut PgConnection,
     fence: WorkflowFence,
 ) -> impl std::future::Future<Output = AppResult<Option<Saved>>> + '_ {
-    saved_on(tx, fence, CheckpointRead::Lock)
+    saved_on(tx, fence.scope, CheckpointRead::Lock)
 }
 
 fn observe_on(
     tx: &mut PgConnection,
     fence: WorkflowFence,
 ) -> impl std::future::Future<Output = AppResult<Option<Saved>>> + '_ {
-    saved_on(tx, fence, CheckpointRead::Observe)
+    saved_on(tx, fence.scope, CheckpointRead::Observe)
 }
 
 async fn saved_on(
     tx: &mut PgConnection,
-    fence: WorkflowFence,
+    scope: ActivationRequest,
     purpose: CheckpointRead,
 ) -> AppResult<Option<Saved>> {
     let sql = match purpose {
@@ -412,10 +412,10 @@ async fn saved_on(
         CheckpointRead::Lock => format!("{SAVED_SELECT} FOR UPDATE"),
     };
     sqlx::query_as(&sql)
-        .bind(fence.scope.company.as_uuid())
-        .bind(fence.scope.run.as_uuid())
-        .bind(fence.scope.execution.as_uuid())
-        .bind(fence.scope.job.0)
+        .bind(scope.company.as_uuid())
+        .bind(scope.run.as_uuid())
+        .bind(scope.execution.as_uuid())
+        .bind(scope.job.0)
         .fetch_optional(tx)
         .await
         .map_err(Into::into)
@@ -558,6 +558,7 @@ async fn execution_on(
 pub(super) enum CheckpointOwnership {
     Execution,
     Model(Option<Uuid>),
+    ProtectedModelSettlement,
     TokenPause(Uuid),
     Progression,
 }
@@ -589,6 +590,11 @@ pub(super) async fn persist_on(
             active: request,
             decision: None,
         },
+        CheckpointOwnership::ProtectedModelSettlement => Fields {
+            mode: "protected_model_settlement",
+            active: None,
+            decision: None,
+        },
         CheckpointOwnership::TokenPause(decision) => Fields {
             mode: "token",
             active: None,
@@ -601,7 +607,7 @@ pub(super) async fn persist_on(
         model_worker_id=CASE WHEN $11='execution' AND model_generation=$8 THEN model_worker_id WHEN $12::uuid IS NOT NULL THEN $9 ELSE NULL END,
         model_attempt=CASE WHEN $11='execution' AND model_generation=$8 THEN model_attempt WHEN $12::uuid IS NOT NULL THEN $10 ELSE NULL END,
         model_generation=CASE WHEN $11='execution' AND model_generation=$8 THEN model_generation WHEN $12::uuid IS NOT NULL THEN $8 ELSE NULL END,
-        model_blocked_decision=CASE WHEN $11='execution' THEN model_blocked_decision ELSE $13 END
+        model_blocked_decision=CASE WHEN $11 IN ('execution','protected_model_settlement') THEN model_blocked_decision ELSE $13 END
         WHERE company_id=$1 AND workflow_run_id=$2 AND workflow_execution_id=$3 AND id=$4")
         .bind(fence.scope.company.as_uuid()).bind(fence.scope.run.as_uuid()).bind(fence.scope.execution.as_uuid())
         .bind(run.run_id.0).bind(revision(run.revision.0)?).bind(state_name(&run.state))
@@ -657,3 +663,125 @@ pub(super) mod memory_tools;
 
 #[path = "learning_tool_checkpoint.rs"]
 mod learning_tools;
+
+pub(super) async fn blocked_reservation_on(
+    db: &mut PgConnection,
+    scope: ActivationRequest,
+) -> AppResult<Option<crate::services::harness::runs::ModelReservation>> {
+    if token_budget::protected_budget_on(&mut *db, scope).await? {
+        if token_budget::observe_scope(db, scope)
+            .await?
+            .protected_refusal
+        {
+            return Err(crate::application::workflow::meta_financial::denied());
+        }
+        return Ok(None);
+    }
+    let saved: Option<Value> = sqlx::query_scalar(
+        "SELECT decision.token_proposal->'request'->'reservation' FROM task_harness_runs AS checkpoint
+         JOIN workflow_decisions AS decision ON decision.company_id=checkpoint.company_id
+          AND decision.id=checkpoint.model_blocked_decision AND decision.token_stage='reservation'
+         WHERE checkpoint.company_id=$1 AND checkpoint.workflow_run_id=$2
+           AND checkpoint.workflow_execution_id=$3 AND checkpoint.task_id=$4",
+    )
+    .bind(scope.company.as_uuid())
+    .bind(scope.run.as_uuid())
+    .bind(scope.execution.as_uuid())
+    .bind(scope.job.0)
+    .fetch_optional(db)
+    .await?
+    .flatten();
+    saved
+        .map(|value| serde_json::from_value(value).map_err(|_| invalid()))
+        .transpose()
+}
+
+pub(super) async fn pending_checkpoint_on(
+    db: &mut PgConnection,
+    scope: ActivationRequest,
+    spec: &WorkflowCheckpointSpec,
+) -> AppResult<Option<RunCheckpoint>> {
+    let saved = saved_on(db, scope, CheckpointRead::Observe).await?;
+    saved.map(|row| matching(row, spec)).transpose()
+}
+
+pub(super) fn proposed_checkpoint(spec: &WorkflowCheckpointSpec) -> AppResult<RunCheckpoint> {
+    RunCheckpoint::new(
+        spec.identity.clone(),
+        spec.initial_prompt.clone(),
+        spec.policy,
+    )?
+    .with_seed(spec.seed.clone())
+}
+
+pub(super) use models::{ModelAuthority, ModelAuthorityPreparation, prepare_pending_on};
+
+pub(super) async fn reserve_pending_model_on(
+    tx: &mut Transaction<'_, Postgres>,
+    claim: &ClaimedWorkflow,
+    pending: (
+        &crate::application::workflow::agent::PendingModelInput,
+        &WorkflowModelRequest,
+    ),
+    notices: Option<&crate::application::workflow::decisions::DecisionNotices>,
+    bound: &WriteBound,
+    authority: ModelAuthority,
+    policy: LeasePolicy,
+) -> AppResult<End<(Option<RunCheckpoint>, WorkflowModelAdmission)>> {
+    use sha2::{Digest, Sha256};
+
+    let (input, request) = pending;
+    let spec = input.prepared.spec(claim.fence)?;
+    validate_spec(claim.fence, &spec)?;
+    let checkpoint = match open_on(tx, claim.fence, &spec, &input.checkpoint, bound).await? {
+        End::Commit(WriteOutcome::Applied(row))
+        | End::Commit(WriteOutcome::AlreadyApplied(row))
+        | End::Rollback(WriteOutcome::AlreadyApplied(row)) => row,
+        _ => return Ok(End::Rollback((None, WorkflowModelAdmission::OwnershipLost))),
+    };
+    if checkpoint != input.checkpoint {
+        return Ok(End::Rollback((
+            None,
+            WorkflowModelAdmission::RevisionConflict,
+        )));
+    }
+    let deadline = claim
+        .window
+        .run_deadline
+        .min(tokio::time::Instant::now() + std::time::Duration::from_millis(MAX_CLAIM_MS));
+    let allowance_ms = deadline
+        .checked_duration_since(tokio::time::Instant::now())
+        .ok_or_else(|| AppError::Timeout("Rig deadline exceeded".into()))?
+        .as_millis()
+        .max(1) as u64;
+    let write = |checkpoint: &RunCheckpoint| WorkflowCheckpointWrite {
+        fence: claim.fence,
+        checkpoint: checkpoint.run_id,
+        expected_revision: checkpoint.revision,
+        lease_policy: policy,
+    };
+    let mutation = Mutation::Execution(ExecutionReservation {
+        generation: claim.fence.generation.0,
+        allowance_ms,
+        started_at: chrono::Utc::now(),
+        replayed_invocations: 0,
+    });
+    let checkpoint = match execution_on(tx, write(&checkpoint), mutation, bound).await? {
+        End::Commit(WriteOutcome::Applied(row))
+        | End::Commit(WriteOutcome::AlreadyApplied(row))
+        | End::Rollback(WriteOutcome::AlreadyApplied(row)) => row,
+        _ => return Ok(End::Rollback((None, WorkflowModelAdmission::OwnershipLost))),
+    };
+    // These protected bindings are verified model-only; their current catalogue is empty.
+    let catalogue = WorkflowCheckpointUpdate::BindTools(format!("{:x}", Sha256::digest(b"[]")));
+    let checkpoint = match updates::update_on(tx, write(&checkpoint), catalogue, bound).await? {
+        End::Commit(WriteOutcome::Applied(row))
+        | End::Commit(WriteOutcome::AlreadyApplied(row))
+        | End::Rollback(WriteOutcome::AlreadyApplied(row)) => row,
+        _ => return Ok(End::Rollback((None, WorkflowModelAdmission::OwnershipLost))),
+    };
+    match models::reserve_on(tx, write(&checkpoint), request, notices, bound, authority).await? {
+        End::Commit(outcome) => Ok(End::Commit((Some(checkpoint), outcome))),
+        End::Rollback(outcome) => Ok(End::Rollback((None, outcome))),
+    }
+}

@@ -2,6 +2,7 @@
 //! provides the transaction boundary an agent framework cannot: capture and commit the *whole*
 //! assistant turn before the first tool is invoked.
 use crate::adapters::response_schema::JsonResponseValidator;
+use crate::application::workflow::checkpoints::WorkflowModelRequest;
 use crate::entities::value_objects::ModelProvider;
 use crate::services::response_contract::{StructuredResponse, invalid_output};
 use crate::{
@@ -168,45 +169,13 @@ impl Execution<'_> {
     /// Some when the owner parked instead of entering the provider, or instead of
     /// progressing past a settled response.
     async fn model_turn(&mut self) -> AppResult<Option<Driven>> {
-        let repair = super::final_response::repair_reservation(&self.checkpoint)?;
-        if repair.is_some() && self.binding.prepared.requires_google_screening() {
-            return Err(invalid_output());
-        }
-        let request = CompletionRequest {
-            model: None,
-            preamble: Some(super::final_response::response_preamble(
-                &self.checkpoint,
-                self.binding.preamble(),
-            )),
-            chat_history: super::protocol::history(&self.checkpoint)?,
-            documents: vec![],
-            tools: if repair.is_some() {
-                vec![]
-            } else {
-                self.binding.definitions()
-            },
-            temperature: None,
-            max_tokens: Some(self.checkpoint.policy.request_output_tokens),
-            tool_choice: None,
-            additional_params: None,
-            output_schema: None,
-            record_telemetry_content: false,
-        };
-        self.binding.prepared.screen_google(&request)?;
-        request
-            .validate_message_content()
-            .map_err(|_| invalid("Invalid Rig model history"))?;
-        // One UTF-8 byte per token is a conservative fallback, covering schemas and metadata too.
-        let input_tokens = serde_json::to_vec(&request)
-            .map_err(|_| invalid("Invalid Rig request"))?
-            .len() as u64;
-        let fingerprint = request_fingerprint(&self.checkpoint.identity, &request)?;
-        let reservation = self.binding.reservation(ModelReservation {
-            repair,
-            request_id: ModelRequestId(uuid::Uuid::new_v4()),
-            input_tokens,
-            output_tokens: self.checkpoint.policy.request_output_tokens,
-        })?;
+        let (request, planned) = plan_model_turn(
+            &self.checkpoint,
+            self.binding.prepared,
+            self.binding.definitions(),
+        )?;
+        let fingerprint = planned.fingerprint;
+        let reservation = self.binding.reservation(planned.reservation)?;
         match self
             .binding
             .admit(&self.checkpoint, reservation.clone(), fingerprint)
@@ -252,6 +221,61 @@ impl Execution<'_> {
             content,
         )
     }
+}
+
+/// The first pending model entry and ordinary model turns construct the
+/// same bounded provider request without looking at credentials.
+pub(super) fn plan_model_turn(
+    checkpoint: &RunCheckpoint,
+    prepared: &crate::application::workflow::agent::PreparedAgent,
+    definitions: Vec<rig_core::completion::ToolDefinition>,
+) -> AppResult<(CompletionRequest, WorkflowModelRequest)> {
+    let repair = super::final_response::repair_reservation(checkpoint)?;
+    if repair.is_some() && prepared.requires_google_screening() {
+        return Err(invalid_output());
+    }
+    let request = CompletionRequest {
+        model: None,
+        preamble: Some(super::final_response::response_preamble(
+            checkpoint,
+            prepared.preamble().to_owned(),
+        )),
+        chat_history: super::protocol::history(checkpoint)?,
+        documents: vec![],
+        tools: if repair.is_some() {
+            vec![]
+        } else {
+            definitions
+        },
+        temperature: None,
+        max_tokens: Some(checkpoint.policy.request_output_tokens),
+        tool_choice: None,
+        additional_params: None,
+        output_schema: None,
+        record_telemetry_content: false,
+    };
+    prepared.screen_google(&request)?;
+    request
+        .validate_message_content()
+        .map_err(|_| invalid("Invalid Rig model history"))?;
+    // One UTF-8 byte per token is a conservative fallback, covering schemas and metadata too.
+    let input_tokens = serde_json::to_vec(&request)
+        .map_err(|_| invalid("Invalid Rig request"))?
+        .len() as u64;
+    let fingerprint = request_fingerprint(&checkpoint.identity, &request)?;
+    let reservation = ModelReservation {
+        repair,
+        request_id: ModelRequestId(uuid::Uuid::new_v4()),
+        input_tokens,
+        output_tokens: checkpoint.policy.request_output_tokens,
+    };
+    Ok((
+        request,
+        WorkflowModelRequest {
+            reservation,
+            fingerprint,
+        },
+    ))
 }
 
 fn normalize_gmail_reply(

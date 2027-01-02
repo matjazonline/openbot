@@ -243,6 +243,7 @@ fn describe(result: &AppResult<RemoteDispatchObservation>) -> String {
         Ok(RemoteDispatchObservation::PossibleDispatchExists) => "PossibleDispatchExists".into(),
         Ok(RemoteDispatchObservation::ApprovalParked(_)) => "ApprovalParked".into(),
         Ok(RemoteDispatchObservation::ApprovalRequired) => "ApprovalRequired".into(),
+        Ok(RemoteDispatchObservation::PublicationUnavailable) => "PublicationUnavailable".into(),
         Ok(RemoteDispatchObservation::Interrupted) => "Interrupted".into(),
         Err(error) => format!("{error:?}"),
     }

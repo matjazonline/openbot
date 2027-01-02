@@ -1,6 +1,8 @@
 //! Own rmcp's running service outside request futures. A dropped HTTP request or tool future closes
 //! its command channel; the tracked worker cancels the actual operation and awaits session cleanup.
 use super::*;
+use crate::application::workflow::meta_financial::OutboundAudience;
+use crate::application::workflow::meta_publication::ManagedAttempt;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
@@ -10,6 +12,8 @@ enum Command {
         name: McpToolName,
         args: Value,
         idempotency_key: Option<String>,
+        audience: Option<Box<OutboundAudience>>,
+        publication: Option<Box<ManagedAttempt>>,
         reply: oneshot::Sender<AppResult<McpCallResult>>,
     },
     Close(oneshot::Sender<AppResult<()>>),
@@ -22,6 +26,29 @@ impl ProxySession {
     pub fn channel() -> (Self, Receiver) {
         let (sender, receiver) = mpsc::channel(1);
         (Self { sender }, Receiver(receiver))
+    }
+    async fn request_call(
+        &self,
+        name: &McpToolName,
+        args: Value,
+        idempotency_key: Option<&str>,
+        audience: Option<&OutboundAudience>,
+        publication: Option<&ManagedAttempt>,
+    ) -> AppResult<McpCallResult> {
+        let (reply, result) = oneshot::channel();
+        self.sender
+            .try_send(Command::Call {
+                name: name.clone(),
+                args,
+                idempotency_key: idempotency_key.map(str::to_owned),
+                audience: audience.cloned().map(Box::new),
+                publication: publication.cloned().map(Box::new),
+                reply,
+            })
+            .map_err(|_| failed("MCP session busy or closed"))?;
+        result
+            .await
+            .map_err(|_| failed("MCP effect indeterminate; do not retry"))?
     }
 }
 #[async_trait]
@@ -41,18 +68,30 @@ impl McpSession for ProxySession {
         args: Value,
         idempotency_key: Option<&str>,
     ) -> AppResult<McpCallResult> {
-        let (reply, result) = oneshot::channel();
-        self.sender
-            .try_send(Command::Call {
-                name: name.clone(),
-                args,
-                idempotency_key: idempotency_key.map(str::to_owned),
-                reply,
-            })
-            .map_err(|_| failed("MCP session busy or closed"))?;
-        result
+        self.request_call(name, args, idempotency_key, None, None)
             .await
-            .map_err(|_| failed("MCP effect indeterminate; do not retry"))?
+    }
+
+    async fn call_with_financial_audience(
+        &self,
+        name: &McpToolName,
+        args: Value,
+        idempotency_key: Option<&str>,
+        audience: &OutboundAudience,
+    ) -> AppResult<McpCallResult> {
+        self.request_call(name, args, idempotency_key, Some(audience), None)
+            .await
+    }
+    async fn call_managed_publication(
+        &self,
+        name: &McpToolName,
+        args: Value,
+        idempotency_key: &str,
+        audience: Option<&OutboundAudience>,
+        attempt: &ManagedAttempt,
+    ) -> AppResult<McpCallResult> {
+        self.request_call(name, args, Some(idempotency_key), audience, Some(attempt))
+            .await
     }
     async fn close(self: Box<Self>) -> AppResult<()> {
         let (reply, result) = oneshot::channel();
@@ -83,13 +122,15 @@ pub(super) async fn run(session: Session, mut receiver: Receiver, shutdown: Canc
                 name,
                 args,
                 idempotency_key,
+                audience,
+                publication,
                 mut reply,
             }) => {
                 tokio::select! {
                     biased;
                     _ = shutdown.cancelled() => break,
                     _ = reply.closed() => break,
-                    result = session.call_keyed(&name,args,idempotency_key.as_deref()) => { let _ = reply.send(result); }
+                    result = session.call_native(&name,args,idempotency_key.as_deref(),audience.as_deref(),publication.as_deref()) => { let _ = reply.send(result); }
                 }
             }
             Some(Command::Close(reply)) => {

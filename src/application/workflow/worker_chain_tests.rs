@@ -54,7 +54,7 @@ fn job(scope: ActivationRequest) -> PollCandidate {
 
 #[derive(Default)]
 struct Script {
-    pages: Mutex<VecDeque<FairPollPage>>,
+    pages: Mutex<VecDeque<AppResult<FairPollPage>>>,
     polls: Mutex<Vec<Instant>>,
     steps: Mutex<HashMap<Uuid, Step>>,
     waits: Mutex<HashMap<Uuid, WaitProgress>>,
@@ -62,14 +62,16 @@ struct Script {
     ran: Mutex<Vec<WorkflowJobId>>,
     withdrawn: Mutex<Vec<i64>>,
     started: Notify,
+    fail_once: Mutex<HashMap<Uuid, AppError>>,
+    withdrawal_error: Mutex<Option<AppError>>,
 }
 
 impl Script {
     fn page(&self, candidates: Vec<PollCandidate>, demand: Option<i64>) {
-        self.pages.lock().unwrap().push_back(FairPollPage {
+        self.pages.lock().unwrap().push_back(Ok(FairPollPage {
             candidates,
             demand: demand.map(DemandTicket),
-        });
+        }));
     }
     fn step(&self, scope: ActivationRequest, step: Step) {
         self.steps.lock().unwrap().insert(scope.job.0, step);
@@ -115,14 +117,20 @@ impl WorkflowFairPolling for Script {
     async fn poll_fair(&self, _: WorkflowWorkerId, _: u16) -> AppResult<FairPollPage> {
         self.polls.lock().unwrap().push(Instant::now());
         let page = self.pages.lock().unwrap().pop_front();
-        Ok(page.unwrap_or(FairPollPage {
-            candidates: vec![],
-            demand: None,
-        }))
+        page.unwrap_or_else(|| {
+            Ok(FairPollPage {
+                candidates: vec![],
+                demand: None,
+            })
+        })
     }
     async fn withdraw_demand(&self, _: WorkflowWorkerId, ticket: DemandTicket) -> AppResult<()> {
         self.withdrawn.lock().unwrap().push(ticket.0);
-        Ok(())
+        self.withdrawal_error
+            .lock()
+            .unwrap()
+            .take()
+            .map_or(Ok(()), Err)
     }
 }
 
@@ -135,6 +143,9 @@ impl WorkflowBatch for Script {
     ) -> AppResult<BatchResult> {
         self.ran.lock().unwrap().push(scope.job);
         self.started.notify_one();
+        if let Some(error) = self.fail_once.lock().unwrap().remove(&scope.job.0) {
+            return Err(error);
+        }
         match self.scripted(scope) {
             Step::Pure {
                 disposition,
@@ -290,6 +301,15 @@ impl WorkflowLeaseRecovery for Script {
 
 #[async_trait]
 impl WorkflowCompletion for Script {
+    async fn advance_protected_result(
+        &self,
+        _: ActivationRequest,
+        _: WorkflowWorkerId,
+        _: LeasePolicy,
+    ) -> AppResult<ProtectedResultProgress> {
+        Ok(ProtectedResultProgress::NoResult)
+    }
+
     async fn complete_io(
         &self,
         _: FencedWorkflowResult,
@@ -536,4 +556,255 @@ async fn worker_chain_replays_and_errors_never_continue() {
     run_until(&script, 16, |s| s.ran(last)).await;
     assert!(!script.ran(after_replay));
     assert_eq!(script.ran_count(), 3);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReturnSeam {
+    Poll,
+    Page,
+    Chain,
+    Withdrawal,
+}
+
+struct ObservedSchedule {
+    started: Instant,
+    verdict: fixture_observation::Verdict,
+    completed: Mutex<Vec<(fixture_observation::Selection, Processed)>>,
+    spent: Mutex<Vec<fixture_observation::Selection>>,
+}
+
+impl ObservedSchedule {
+    fn new() -> Self {
+        Self {
+            started: Instant::now(),
+            verdict: fixture_observation::Verdict::default(),
+            completed: Mutex::default(),
+            spent: Mutex::default(),
+        }
+    }
+
+    fn fail(&self, seam: ReturnSeam, error: &AppError) {
+        self.verdict.fail(
+            self.started,
+            format!("{seam:?}"),
+            fixture_observation::observed_error(error),
+        );
+    }
+}
+
+#[async_trait(?Send)]
+impl fixture_observation::Observer for ObservedSchedule {
+    fn poll(&self, _: WorkflowWorkerId, _: u64, result: &AppResult<FairPollPage>) {
+        if let Err(error) = result {
+            self.fail(ReturnSeam::Poll, error);
+        }
+    }
+
+    fn withdrawal(
+        &self,
+        _: fixture_observation::Selection,
+        _: DemandTicket,
+        result: &AppResult<()>,
+    ) {
+        if let Err(error) = result {
+            self.fail(ReturnSeam::Withdrawal, error);
+        }
+    }
+
+    fn spent(&self, selection: fixture_observation::Selection) {
+        self.spent.lock().unwrap().push(selection);
+    }
+
+    async fn dispatch(
+        &self,
+        selection: fixture_observation::Selection,
+        step: fixture_observation::Step<'_>,
+        _: &CancellationToken,
+    ) -> Option<AppResult<Processed>> {
+        let result = step.await;
+        match &result {
+            Ok(value) => self.completed.lock().unwrap().push((selection, *value)),
+            Err(error) if fixture_observation::a3_retryable_fixture_rollback(error) => {}
+            Err(error) => self.fail(
+                match selection.origin {
+                    DispatchOrigin::Page { .. } => ReturnSeam::Page,
+                    DispatchOrigin::Successor { .. } => ReturnSeam::Chain,
+                },
+                error,
+            ),
+        }
+        Some(result)
+    }
+}
+
+async fn observed_run(
+    script: &Script,
+    observer: &std::sync::Arc<ObservedSchedule>,
+    page_size: u16,
+    end: ActivationRequest,
+) {
+    let (wake, cancel) = (Notify::new(), CancellationToken::new());
+    let worker = worker(script, page_size);
+    let original_deadline = Instant::now() + Duration::from_secs(8);
+    tokio::time::timeout_at(original_deadline, async {
+        tokio::join!(
+            worker.run_observed(&wake, &cancel, observer.clone()),
+            async {
+                loop {
+                    if observer
+                        .completed
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .any(|(selection, result)| {
+                            selection.candidate.scope == end && *result == Processed::DONE
+                        })
+                    {
+                        cancel.cancel();
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }
+        );
+    })
+    .await
+    .expect("the later successful result must actually occur before its deadline");
+}
+
+#[tokio::test(start_paused = true)]
+async fn worker_fixture_keeps_actual_first_failure_through_later_success() {
+    let conflict =
+        || AppError::Conflict("Native publication awaits reconciliation or original lookup".into());
+    let rollback = || AppError::Conflict("Workflow lease transaction timed out".into());
+    for (seam, error, expected) in [
+        (ReturnSeam::Page, conflict(), true),
+        (ReturnSeam::Chain, conflict(), true),
+        (ReturnSeam::Poll, rollback(), true),
+        (ReturnSeam::Withdrawal, rollback(), true),
+        (ReturnSeam::Page, rollback(), false),
+        (
+            ReturnSeam::Page,
+            AppError::Conflict("Workflow batch transaction timed out".into()),
+            false,
+        ),
+        (
+            ReturnSeam::Page,
+            AppError::DatabaseTimeout(
+                "Workflow lease.claim not applied: persistence bound elapsed before commit".into(),
+            ),
+            false,
+        ),
+        (
+            ReturnSeam::Page,
+            AppError::Conflict("Workflow lease.claim commit outcome unknown".into()),
+            true,
+        ),
+    ] {
+        let script = Script::default();
+        let company = Uuid::new_v4();
+        let (first, recovered) = (activation(company), activation(company));
+        script.step(recovered, pure(None));
+        match seam {
+            ReturnSeam::Page => {
+                script.page(vec![job(recovered)], Some(7));
+                script
+                    .fail_once
+                    .lock()
+                    .unwrap()
+                    .insert(recovered.job.0, error);
+            }
+            ReturnSeam::Chain => {
+                script.step(first, pure(Some(recovered)));
+                script.page(vec![job(first)], None);
+                script
+                    .fail_once
+                    .lock()
+                    .unwrap()
+                    .insert(recovered.job.0, error);
+            }
+            ReturnSeam::Poll => script.pages.lock().unwrap().push_back(Err(error)),
+            ReturnSeam::Withdrawal => {
+                script.step(first, Step::Unknown);
+                script.page(vec![job(first)], Some(8));
+                *script.withdrawal_error.lock().unwrap() = Some(error);
+            }
+        }
+        script.page(vec![job(recovered)], None);
+        let observer = std::sync::Arc::new(ObservedSchedule::new());
+        observed_run(&script, &observer, 16, recovered).await;
+        let first = observer.verdict.first();
+        assert_eq!(first.is_some(), expected, "{seam:?}: {first:?}");
+        if let Some(first) = first {
+            assert!(first.contains(&format!(" {seam:?}:")), "{first}");
+            if seam == ReturnSeam::Chain {
+                assert!(
+                    first.contains("Native publication awaits reconciliation or original lookup")
+                );
+            }
+        }
+        if seam == ReturnSeam::Withdrawal {
+            assert_eq!(script.withdrawn.lock().unwrap().as_slice(), [8]);
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn worker_fixture_uses_named_successor_in_both_uuid_orders_and_reports_spent_budget() {
+    for (successor_first, budget_spent) in
+        [(true, false), (false, false), (true, true), (false, true)]
+    {
+        let script = Script::default();
+        let company = Uuid::new_v4();
+        let (first, intermediate, mut successor, mut sibling) = (
+            activation(company),
+            activation(company),
+            activation(company),
+            activation(company),
+        );
+        let mut jobs = [successor.job.0, sibling.job.0];
+        jobs.sort();
+        successor.job.0 = jobs[usize::from(!successor_first)];
+        sibling.job.0 = jobs[usize::from(successor_first)];
+        script.step(first, pure(Some(intermediate)));
+        script.step(intermediate, pure(Some(successor)));
+        script.step(successor, pure(None));
+        script.step(sibling, pure(None));
+        script.page(vec![job(first)], None);
+        script.page(vec![job(sibling)], None);
+        if budget_spent {
+            script.page(vec![job(successor)], None);
+        }
+        let observer = std::sync::Arc::new(ObservedSchedule::new());
+        observed_run(
+            &script,
+            &observer,
+            if budget_spent { 1 } else { 16 },
+            if budget_spent { successor } else { sibling },
+        )
+        .await;
+        let completed = observer.completed.lock().unwrap();
+        let selected = completed
+            .iter()
+            .map(|(selection, _)| selection.candidate.scope)
+            .collect::<Vec<_>>();
+        if budget_spent {
+            assert_eq!(selected, [first, intermediate, sibling, successor]);
+            let spent = observer.spent.lock().unwrap();
+            assert_eq!(spent.len(), 1);
+            assert_eq!(spent[0].candidate.scope, successor);
+            assert_eq!(spent[0].chain_left, 0);
+            assert!(matches!(
+                completed[3].0.origin,
+                DispatchOrigin::Page { demand: None }
+            ));
+        } else {
+            assert_eq!(selected, [first, intermediate, successor, sibling]);
+            assert!(
+                matches!(completed[2].0.origin, DispatchOrigin::Successor { predecessor } if predecessor.scope == intermediate)
+            );
+            assert_eq!(completed[2].0.page, completed[0].0.page);
+        }
+        observer.verdict.assert_clear();
+    }
 }

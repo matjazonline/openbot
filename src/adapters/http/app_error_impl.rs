@@ -30,6 +30,8 @@ impl IntoResponse for AppError {
             AppError::McpAuthentication => "mcp_authentication",
             AppError::McpInteractionRequired => "mcp_interaction_required",
             AppError::McpQuotaExceeded => "mcp_quota_exceeded",
+            AppError::McpPreparationDeferred(_) => "mcp_preparation_deferred",
+            AppError::ProtectedAuthorityDeferred(_) => "protected_authority_deferred",
             AppError::ServiceUnavailable(_) => "service_unavailable",
             AppError::BadRequest(_) => "bad_request",
             AppError::NativeMcpNotAdmitted => "native_mcp_not_admitted",
@@ -139,6 +141,19 @@ impl IntoResponse for AppError {
             AppError::McpQuotaExceeded => (
                 StatusCode::TOO_MANY_REQUESTS,
                 "MCP service quota exceeded",
+            )
+                .into_response(),
+            AppError::McpPreparationDeferred(at) => {
+                let retry = (at - chrono::Utc::now()).num_seconds().saturating_add(1).max(1);
+                (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    [("retry-after", retry.to_string())],
+                    "MCP capacity is temporarily unavailable",
+                ).into_response()
+            }
+            AppError::ProtectedAuthorityDeferred(_) => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Workflow authority is temporarily unavailable",
             )
                 .into_response(),
             AppError::ServiceUnavailable(_) => (

@@ -380,6 +380,9 @@ fn remote(observation: RemoteDispatchObservation) -> AppResult<AgentToolObservat
         RemoteDispatchObservation::ApprovalParked(wait) => Ok(AgentToolObservation::Parked(wait)),
         RemoteDispatchObservation::PossibleDispatchExists => Ok(AgentToolObservation::Uncertain),
         RemoteDispatchObservation::ApprovalRequired => Err(approval_required()),
+        RemoteDispatchObservation::PublicationUnavailable => {
+            Err(AppError::NotFound("Publication unavailable".into()))
+        }
         RemoteDispatchObservation::Interrupted => {
             Err(AppError::Execution(ExecutionFailure::OwnershipLost))
         }

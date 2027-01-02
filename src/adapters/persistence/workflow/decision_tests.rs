@@ -272,6 +272,46 @@ async fn workflow_decision_invalid_stale_unlisted_and_comment_replay() {
 }
 
 #[tokio::test]
+async fn workflow_financial_saved_decision_has_no_ordinary_portal() {
+    use crate::application::workflow::reads::WorkflowReads;
+
+    let f = Box::pin(DecisionFixture::new(1, None)).await;
+    let p = f.persistence();
+    let view = f.park().await;
+    assert_eq!(
+        p.decision_company(view.decision.0).await.unwrap(),
+        Some(f.scope.company)
+    );
+    let before = f.counts().await;
+    // Existing ordinary history marked as financial is hostile input, not a workflow we admit.
+    sqlx::query("UPDATE workflow_runs SET params=params||'{\"meta_financial_scope\":null}'::jsonb WHERE (company_id,id)=($1,$2)")
+        .bind(f.scope.company.as_uuid()).bind(f.scope.run.as_uuid()).execute(p.pool()).await.unwrap();
+    assert_eq!(p.decision_company(view.decision.0).await.unwrap(), None);
+    assert!(matches!(
+        p.read_decision(f.scope.company, f.actor(0), view.decision)
+            .await,
+        Err(AppError::NotFound(_))
+    ));
+    assert!(matches!(
+        p.submit_decision(f.submit(&view, 0, "protected-saved"))
+            .await,
+        Err(AppError::NotFound(_))
+    ));
+    assert!(matches!(
+        p.add_decision_comment(AddDecisionComment {
+            company: f.scope.company,
+            actor: f.actor(0),
+            decision: view.decision,
+            command_key: DecisionCommandKey::parse("protected-comment").unwrap(),
+            body: "Must never be stored".into(),
+        })
+        .await,
+        Err(AppError::NotFound(_))
+    ));
+    assert_eq!(f.counts().await, before);
+}
+
+#[tokio::test]
 async fn workflow_decision_park_composition_error_fails_run_unrouted() {
     let f = Box::pin(DecisionFixture::new(1, None)).await;
     assert!(

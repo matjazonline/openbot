@@ -170,6 +170,9 @@ async fn park_on(
     scope: ActivationRequest,
     notices: &DecisionNotices,
 ) -> AppResult<Option<ParkedWorkflow>> {
+    if super::token_budget::protected_budget_on(tx, scope).await? {
+        return Err(crate::application::workflow::meta_financial::denied());
+    }
     let Some(run) = waits::lock(tx, scope, waits::LockPurpose::BusinessPark).await? else {
         return Ok(None);
     };
@@ -955,7 +958,8 @@ async fn lock_decision_typed(
         .await
         .map_err(classify_submit_sqlx_error)?;
     let head: DecisionHead = sqlx::query_as(
-        "SELECT run_id,execution_id FROM workflow_decisions WHERE company_id=$1 AND id=$2",
+        "SELECT run_id,execution_id FROM workflow_decisions WHERE company_id=$1 AND id=$2
+           AND NOT workflow_meta_financial_budget(company_id,run_id)",
     )
     .bind(company.as_uuid())
     .bind(decision.0)

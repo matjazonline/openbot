@@ -1,0 +1,642 @@
+{
+  "title": "meta-w3-scheduled-pickup",
+  "source": {
+    "format_version": 1,
+    "workflow_id": "39bf506a-9fd0-4bfc-bfae-8836db74d878",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scheduled_for": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "cursor": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "scheduled_for"
+      ]
+    },
+    "parameter_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ad_set_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "store": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "test_budget_minor": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "activate": {
+          "type": "boolean"
+        },
+        "business_origin": {
+          "type": "string",
+          "format": "uri"
+        },
+        "meta_financial_scope": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "ad_set_id",
+        "store",
+        "test_budget_minor",
+        "activate",
+        "business_origin"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string"
+        },
+        "outcomes": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "variant_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "state": {
+                "type": "string"
+              },
+              "proposal_id": {
+                "type": [
+                  "null",
+                  "string"
+                ],
+                "format": "uuid"
+              },
+              "approval": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reasons": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 64
+              }
+            },
+            "required": [
+              "variant_id",
+              "state",
+              "proposal_id",
+              "approval",
+              "reason"
+            ]
+          }
+        },
+        "next": {
+          "type": [
+            "null",
+            "string"
+          ],
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "state",
+        "outcomes",
+        "next"
+      ]
+    },
+    "resources": [
+      {
+        "slot": "marketing",
+        "kind": "mcp"
+      }
+    ],
+    "entry": "publication_scope",
+    "steps": {
+      "cursor": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "object": {}
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object"
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "exists": "/input/cursor"
+              },
+              "choice": "resume"
+            }
+          ],
+          "default": "start"
+        },
+        "routes": {
+          "choices": {
+            "resume": "resume",
+            "start": "start"
+          }
+        }
+      },
+      "start": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "list_ready_variants"
+          },
+          "arguments": {
+            "object": {
+              "limit": {
+                "literal": 5
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "first"
+        }
+      },
+      "resume": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "list_ready_variants"
+          },
+          "arguments": {
+            "object": {
+              "limit": {
+                "literal": 5
+              },
+              "cursor": {
+                "default": {
+                  "ref": "/input/cursor",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "second"
+        }
+      },
+      "first": {
+        "type": "workflow.call",
+        "child_workflow_id": "0a589f89-770c-4c43-9839-5792ef84295f",
+        "child_version_id": "1c16d8f8-638f-45bf-9165-cb4eeca68fe6",
+        "with": {
+          "input": {
+            "default": {
+              "ref": "/steps/start/output/structuredContent/data",
+              "value": {
+                "literal": {
+                  "items": [],
+                  "next_cursor": null
+                }
+              }
+            }
+          },
+          "params": {
+            "object": {
+              "ad_set_id": {
+                "ref": "/params/ad_set_id"
+              },
+              "store": {
+                "ref": "/params/store"
+              },
+              "test_budget_minor": {
+                "ref": "/params/test_budget_minor"
+              },
+              "activate": {
+                "ref": "/params/activate"
+              },
+              "business_origin": {
+                "ref": "/params/business_origin"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "first_result"
+        }
+      },
+      "first_result": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "ref": "/steps/first/output"
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "type": "string"
+                },
+                "outcomes": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "variant_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "state": {
+                        "type": "string"
+                      },
+                      "proposal_id": {
+                        "type": [
+                          "null",
+                          "string"
+                        ],
+                        "format": "uuid"
+                      },
+                      "approval": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "reason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "reasons": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 64
+                      }
+                    },
+                    "required": [
+                      "variant_id",
+                      "state",
+                      "proposal_id",
+                      "approval",
+                      "reason"
+                    ]
+                  }
+                },
+                "next": {
+                  "type": [
+                    "null",
+                    "string"
+                  ],
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "state",
+                "outcomes",
+                "next"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "second": {
+        "type": "workflow.call",
+        "child_workflow_id": "0a589f89-770c-4c43-9839-5792ef84295f",
+        "child_version_id": "1c16d8f8-638f-45bf-9165-cb4eeca68fe6",
+        "with": {
+          "input": {
+            "default": {
+              "ref": "/steps/resume/output/structuredContent/data",
+              "value": {
+                "literal": {
+                  "items": [],
+                  "next_cursor": null
+                }
+              }
+            }
+          },
+          "params": {
+            "object": {
+              "ad_set_id": {
+                "ref": "/params/ad_set_id"
+              },
+              "store": {
+                "ref": "/params/store"
+              },
+              "test_budget_minor": {
+                "ref": "/params/test_budget_minor"
+              },
+              "activate": {
+                "ref": "/params/activate"
+              },
+              "business_origin": {
+                "ref": "/params/business_origin"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "second_result"
+        }
+      },
+      "second_result": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "ref": "/steps/second/output"
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "type": "string"
+                },
+                "outcomes": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "variant_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "state": {
+                        "type": "string"
+                      },
+                      "proposal_id": {
+                        "type": [
+                          "null",
+                          "string"
+                        ],
+                        "format": "uuid"
+                      },
+                      "approval": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "reason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "reasons": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 64
+                      }
+                    },
+                    "required": [
+                      "variant_id",
+                      "state",
+                      "proposal_id",
+                      "approval",
+                      "reason"
+                    ]
+                  }
+                },
+                "next": {
+                  "type": [
+                    "null",
+                    "string"
+                  ],
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "state",
+                "outcomes",
+                "next"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "publication_scope": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "get_publication_scope"
+          },
+          "arguments": {
+            "object": {}
+          }
+        },
+        "routes": {
+          "success": "match_publication_scope"
+        }
+      },
+      "match_publication_scope": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "object": {}
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object"
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "and": [
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/publication_scope/output/structuredContent/data/store_id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/store"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/publication_scope/output/structuredContent/data/business_origin",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/business_origin"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "choice": "current"
+            }
+          ],
+          "default": "stop"
+        },
+        "routes": {
+          "choices": {
+            "current": "cursor",
+            "stop": "wrong_destination"
+          }
+        }
+      },
+      "wrong_destination": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "literal": {
+              "state": "refused",
+              "outcomes": [],
+              "next": null
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "state": {
+                  "type": "string"
+                },
+                "outcomes": {
+                  "type": "array",
+                  "maxItems": 5,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "variant_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "state": {
+                        "type": "string"
+                      },
+                      "proposal_id": {
+                        "type": [
+                          "null",
+                          "string"
+                        ],
+                        "format": "uuid"
+                      },
+                      "approval": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "reason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "reasons": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 64
+                      }
+                    },
+                    "required": [
+                      "variant_id",
+                      "state",
+                      "proposal_id",
+                      "approval",
+                      "reason"
+                    ]
+                  }
+                },
+                "next": {
+                  "type": [
+                    "null",
+                    "string"
+                  ],
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "state",
+                "outcomes",
+                "next"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      }
+    },
+    "limits": {
+      "max_steps": 6,
+      "max_context_bytes": 57344,
+      "root_budget": {
+        "activations": 90,
+        "model_calls": 1,
+        "repetitions": 1
+      }
+    }
+  }
+}

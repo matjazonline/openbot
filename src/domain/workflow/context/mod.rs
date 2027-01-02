@@ -104,6 +104,7 @@ enum ReferenceRoot {
     RunId,
     ParentRunId,
     RunDeadline,
+    RunBinding,
 }
 
 impl ContextReference {
@@ -120,6 +121,7 @@ impl ContextReference {
             Some("run") if path.len() == 2 && path[1] == "id" => ReferenceRoot::RunId,
             Some("run") if path.len() == 2 && path[1] == "parent_id" => ReferenceRoot::ParentRunId,
             Some("run") if path.len() == 2 && path[1] == "deadline" => ReferenceRoot::RunDeadline,
+            Some("run") if path.len() == 2 && path[1] == "binding" => ReferenceRoot::RunBinding,
             _ => return Err(ContextError::InvalidReference(pointer.into())),
         };
         Ok(Self {
@@ -144,7 +146,10 @@ impl ContextReference {
         match self.root {
             ReferenceRoot::Input | ReferenceRoot::Params => &self.path[1..],
             ReferenceRoot::Step(_) => &self.path[3..],
-            ReferenceRoot::RunId | ReferenceRoot::ParentRunId | ReferenceRoot::RunDeadline => &[],
+            ReferenceRoot::RunId
+            | ReferenceRoot::ParentRunId
+            | ReferenceRoot::RunDeadline
+            | ReferenceRoot::RunBinding => &[],
         }
     }
 
@@ -156,6 +161,7 @@ impl ContextReference {
             ReferenceRoot::RunId => "run.id",
             ReferenceRoot::ParentRunId => "run.parent_id",
             ReferenceRoot::RunDeadline => "run.deadline",
+            ReferenceRoot::RunBinding => "run.binding",
         }
     }
 }
@@ -178,6 +184,8 @@ impl Default for ContextLimits {
 /// Metadata exposed to bindings; operational state and authorization data are absent.
 #[derive(Debug, Clone, Copy)]
 pub struct RunMetadata {
+    /// Immutable binding ID and configuration revision, for scope-bound continuation.
+    pub binding: Option<(uuid::Uuid, u64)>,
     pub run_id: RunId,
     pub parent_run_id: Option<RunId>,
     /// The run's own admission deadline (children inherit it); absent only while admitting.
@@ -293,6 +301,13 @@ fn reference<'a>(
                     .parent_run_id
                     .map_or(Value::Null, |id| Value::String(id.to_string())),
             ));
+        }
+        ReferenceRoot::RunBinding => {
+            let (binding, revision) = context
+                .run
+                .binding
+                .ok_or_else(|| ContextError::Missing(pointer.as_str().into()))?;
+            return Ok(Cow::Owned(Value::String(format!("{binding}:{revision}"))));
         }
         ReferenceRoot::RunDeadline => {
             let deadline = context

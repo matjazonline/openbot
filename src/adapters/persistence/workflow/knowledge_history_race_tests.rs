@@ -68,6 +68,7 @@ fn request(
             calendar: None,
             sheets: None,
             gmail: None,
+            meta_review: None,
             integration: None,
             origin: crate::application::agent::ToolCallOrigin::Workflow,
             actor: f.binding.target.actor.user_id(),

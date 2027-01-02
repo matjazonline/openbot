@@ -115,6 +115,7 @@ SELECT turn.message_id, member.display_label AS member_label, turn.state, turn.r
   LEFT JOIN workflow_decisions AS decision \
     ON decision.company_id = turn.company_id AND decision.wait_id = wait.id \
    AND decision.submitted_at IS NULL \
+   AND NOT workflow_meta_financial_budget(decision.company_id,decision.run_id) \
  WHERE turn.company_id = $1 AND turn.channel_id = $2 AND turn.thread_id = $3 \
    AND turn.message_id = ANY($4) \
  ORDER BY turn.message_id, turn.sequence NULLS LAST, turn.created_at, turn.id";
@@ -124,7 +125,9 @@ const REVIEWER_SQL: &str = "\
 SELECT reviewer.decision_id FROM workflow_decision_reviewers AS reviewer \
   JOIN principals AS principal \
     ON principal.company_id = reviewer.company_id AND principal.id = reviewer.principal_id \
- WHERE reviewer.company_id = $1 AND reviewer.decision_id = ANY($2) \
+  JOIN workflow_decisions AS decision ON (decision.company_id,decision.id)=(reviewer.company_id,reviewer.decision_id) \
+ WHERE NOT workflow_meta_financial_budget(decision.company_id,decision.run_id) \
+   AND reviewer.company_id = $1 AND reviewer.decision_id = ANY($2) \
    AND principal.kind = 'person' AND principal.user_id = $3";
 
 impl PostgresPersistence {

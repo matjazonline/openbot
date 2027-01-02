@@ -97,7 +97,8 @@ pub(crate) async fn refresh_on(db: &mut PgConnection, company: CompanyId) -> App
         .execute(&mut *db)
         .await?;
     let decisions:Vec<Uuid>=sqlx::query_scalar(
-        "SELECT decision_id FROM workflow_pending_follow_decisions WHERE company_id=$1 ORDER BY decision_id LIMIT 257")
+        "SELECT decision_id FROM workflow_pending_follow_decisions WHERE company_id=$1
+         AND NOT workflow_financial_decision(company_id,decision_id) ORDER BY decision_id LIMIT 257")
         .bind(company.as_uuid()).fetch_all(&mut *db).await?;
     if decisions.len() > crate::application::workflow::escalation::MAX_PARKED_FOLLOW_DECISIONS {
         return Err(limit());

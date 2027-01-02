@@ -462,7 +462,7 @@ pub(crate) fn guarded_client(url: &str) -> Arc<HttpMcpClient> {
     ))
 }
 
-pub(super) async fn mcp_setup(call: Call) -> McpSetup {
+pub(in crate::adapters::persistence::workflow::tests) async fn mcp_setup(call: Call) -> McpSetup {
     Box::pin(mcp_setup_with(call, ActionEffect::Read)).await
 }
 pub(super) async fn mcp_setup_with(call: Call, effect: ActionEffect) -> McpSetup {
@@ -719,7 +719,7 @@ pub(super) async fn admitted_with(
     };
     job_scope(p, company, run, "lookup").await
 }
-pub(super) async fn job_scope(
+pub(in crate::adapters::persistence::workflow::tests) async fn job_scope(
     p: &PostgresPersistence,
     company: CompanyId,
     run: RunId,

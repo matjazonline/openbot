@@ -40,6 +40,7 @@ pub(super) fn build(
     }
     let mcp = Arc::new(crate::adapters::mcp::HttpMcpClient::new(policy));
     let p = &f.persistence;
+    p.set_meta_financial_client(mcp.clone())?;
     let services = crate::infra::integrations::gateway(
         p,
         &f.config,

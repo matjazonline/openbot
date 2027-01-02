@@ -232,10 +232,11 @@ async fn incompatibility(
             ));
         }
     }
-    if configuration
-        .bundle()
-        .compiled()
-        .validate_input(&ScheduleTriggerInput::representative())
+    let compiled = configuration.bundle().compiled();
+    if compiled
+        .validate_input(&ScheduleTriggerInput::representative_for(
+            compiled.graph().definition().input_schema.as_ref(),
+        ))
         .is_err()
     {
         return Ok(Some(

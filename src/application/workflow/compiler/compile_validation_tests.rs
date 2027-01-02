@@ -212,6 +212,7 @@ limits: {{max_steps: 20, max_context_bytes: 4096}}
         params: &params,
         step_outputs: &outputs,
         run: RunMetadata {
+            binding: None,
             run_id: RunId::new(Uuid::nil()),
             parent_run_id: None,
             deadline: None,

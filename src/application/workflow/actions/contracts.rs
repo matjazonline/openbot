@@ -37,6 +37,8 @@ pub struct ActionPolicyContext {
         Option<Box<crate::application::integrations::sheets::SheetsInvocationEvidence>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gmail: Option<crate::application::workflow::gmail::ActionEvidence>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) meta_review: Option<[crate::application::workflow::meta_review::ConnectionPin; 2]>,
     pub integration: Option<crate::domain::integrations::authority::AuthorizationSnapshot>,
     pub actor: Uuid,
     pub capability_ceiling: Vec<TypeName>,

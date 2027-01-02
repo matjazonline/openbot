@@ -8,12 +8,13 @@ pub(super) enum Purpose<'a> {
     Settle(&'a SavedModelTurn),
 }
 
-pub(super) struct ModelAuthority {
+pub(in crate::adapters::persistence::workflow) struct ModelAuthority {
     pub(super) actor: Option<WorkflowActor>,
     pub(super) reviewers_available: bool,
+    pub(super) review: Option<super::meta_review_authority::Pin>,
 }
 
-pub(super) enum Preparation {
+pub(in crate::adapters::persistence::workflow) enum Preparation {
     Stale,
     Current(ModelAuthority),
 }
@@ -39,6 +40,12 @@ async fn hints_on(
     notices: Option<&crate::application::workflow::decisions::DecisionNotices>,
 ) -> AppResult<ModelHints> {
     let checkpoint = observe_on(db, write.fence).await?.ok_or_else(missing)?;
+    if token_budget::protected_budget_on(&mut *db, write.fence.scope).await? {
+        return Ok(ModelHints {
+            checkpoint,
+            reviewers: None,
+        });
+    }
     let current = decode(checkpoint.id, checkpoint.checkpoint.clone())?;
     let can_park = match purpose {
         Purpose::Reserve(request) => {
@@ -127,6 +134,7 @@ pub(super) async fn prepare_on(
         return Ok(Preparation::Current(ModelAuthority {
             actor: None,
             reviewers_available: false,
+            review: None,
         }));
     };
     let hints = hints_on(db, write, purpose, notices).await?;
@@ -150,12 +158,23 @@ pub(super) async fn prepare_on(
             return Ok(Preparation::Current(ModelAuthority {
                 actor: None,
                 reviewers_available: false,
+                review: None,
             }));
         }
         Err(error) => return Err(error),
     }
     // Company precedes root ownership. Keep accounting stable through the exact applicability
     // recheck and the later model write, so an unneeded reviewer never becomes a late lock.
+    let review = if matches!(purpose, Purpose::Reserve(_)) {
+        Box::pin(super::meta_review_authority::run_on(
+            db,
+            scope.company,
+            scope.run,
+        ))
+        .await?
+    } else {
+        None
+    };
     token_budget::lock_on(db, write.fence).await?;
     if action_authority::actor_hints_on(db, scope, None)
         .await?
@@ -171,6 +190,7 @@ pub(super) async fn prepare_on(
     };
     Ok(Preparation::Current(ModelAuthority {
         actor: Some(actor),
+        review,
         reviewers_available,
     }))
 }
@@ -179,4 +199,92 @@ pub(super) fn changed() -> AppError {
     AppError::Conflict(
         "Model reviewer authority changed during account locking; retry the operation".into(),
     )
+}
+
+/// Compute the same reservation-review applicability before the pending
+/// owner has a checkpoint fence. The proven unentered frontier is rechecked
+/// separately under the later local locks.
+async fn pending_reviewers(
+    db: &mut PgConnection,
+    scope: ActivationRequest,
+    request: &WorkflowModelRequest,
+    notices: Option<&crate::application::workflow::decisions::DecisionNotices>,
+) -> AppResult<Option<token_budget::TokenReviewerAccounts>> {
+    if token_budget::protected_budget_on(&mut *db, scope).await? {
+        return Ok(None);
+    }
+    let root = token_budget::observe_scope(db, scope).await?;
+    if notices.is_some()
+        && root.refusal.is_none()
+        && !root.model_exhausted
+        && root.requires_approval(review_request_tokens(&root, request, notices)?)?
+    {
+        return token_budget::reviewer_accounts_on(db, scope)
+            .await
+            .map(Some);
+    }
+    Ok(None)
+}
+
+pub(in crate::adapters::persistence::workflow) async fn prepare_pending_on(
+    db: &mut PgConnection,
+    activation: ActivationRequest,
+    request: &WorkflowModelRequest,
+    notices: Option<&crate::application::workflow::decisions::DecisionNotices>,
+) -> AppResult<Preparation> {
+    let scope = ActionScope {
+        company: activation.company,
+        run: activation.run,
+        execution: activation.execution,
+    };
+    let Some(actors) = action_authority::actor_hints_on(db, scope, None).await? else {
+        return Ok(Preparation::Stale);
+    };
+    let reviewers = pending_reviewers(db, activation, request, notices).await?;
+    let mut users = actors
+        .users()
+        .chain(reviewers.iter().flat_map(|group| group.users()))
+        .collect();
+    let locked = reviewer_accounts::lock_users_on(db, &mut users).await?;
+    if locked != users {
+        return Ok(Preparation::Stale);
+    }
+    let actor = actors.actor()?;
+    match management::authorize_run_with_locks(
+        db,
+        scope.company,
+        scope.run,
+        actor,
+        row_locks::RowLocks::Wait,
+    )
+    .await
+    {
+        Ok(_) => {}
+        Err(AppError::NotFound(_)) => return Ok(Preparation::Stale),
+        Err(error) => return Err(error),
+    }
+    let review = Box::pin(super::meta_review_authority::run_on(
+        db,
+        scope.company,
+        scope.run,
+    ))
+    .await?;
+    token_budget::lock_scope(db, activation).await?;
+    if action_authority::actor_hints_on(db, scope, None)
+        .await?
+        .as_ref()
+        != Some(&actors)
+        || pending_reviewers(db, activation, request, notices).await? != reviewers
+    {
+        return Ok(Preparation::Stale);
+    }
+    let reviewers_available = match reviewers {
+        Some(reviewers) => reviewers.available_on(db, scope.company).await?,
+        None => true,
+    };
+    Ok(Preparation::Current(ModelAuthority {
+        actor: Some(actor),
+        reviewers_available,
+        review,
+    }))
 }

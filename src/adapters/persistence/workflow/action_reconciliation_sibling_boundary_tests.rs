@@ -187,6 +187,7 @@ impl SiblingDispatchDiagnostic {
             RemoteDispatchObservation::PossibleDispatchExists => "PossibleDispatchExists",
             RemoteDispatchObservation::PreparationFailed(_) => "PreparationFailed",
             RemoteDispatchObservation::Committed(_) => "Committed",
+            RemoteDispatchObservation::PublicationUnavailable => "PublicationUnavailable",
             RemoteDispatchObservation::Interrupted => "Interrupted",
         };
         // Signed offsets describe only the conservative renewal window, not database expiry.

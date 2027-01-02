@@ -1,7 +1,7 @@
 //! Per-attempt control; connection-owned and vault-authorized preparation are explicit modes.
 use super::*;
 use crate::application::services::mcp_client::{
-    McpPreparation, McpPreparationFailure as Failure, McpPreparationResult,
+    McpPreparation, McpPreparationFailure as Failure, McpPreparationResult, McpSessionBudget,
 };
 use chrono::{DateTime, Utc};
 use tokio_util::sync::CancellationToken;
@@ -18,6 +18,18 @@ pub(super) struct Control {
     mode: Mode,
 }
 impl Control {
+    pub(super) fn session_budget(&self) -> Option<&McpSessionBudget> {
+        match &self.mode {
+            Mode::ConnectionOwned => None,
+            Mode::Prepared(work) => work.session_budget(),
+        }
+    }
+    pub(super) fn review_cleanup(&self) -> Option<McpPreparation> {
+        let Mode::Prepared(work) = &self.mode else {
+            return None;
+        };
+        work.session_budget().map(|_| work.fresh_latch())
+    }
     pub fn owned(shutdown: &CancellationToken) -> Self {
         Self {
             stop: shutdown.child_token(),

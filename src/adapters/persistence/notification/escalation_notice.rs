@@ -59,6 +59,15 @@ async fn notice_on(
     db: &mut PgConnection,
     event: &NotificationEvent,
 ) -> AppResult<Option<NoticeSource>> {
+    let allowed: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM workflow_escalation_notices AS notice JOIN workflow_escalation_cases AS escalation
+         ON (escalation.company_id,escalation.id)=(notice.company_id,notice.case_id)
+         WHERE (notice.company_id,notice.id)=($1,$2)
+           AND NOT workflow_meta_financial_budget(escalation.company_id,escalation.run_id))",
+    ).bind(event.company_id).bind(event.source_id).fetch_one(&mut *db).await?;
+    if !allowed {
+        return Ok(None);
+    }
     Ok(sqlx::query_as("SELECT notice.case_id,notice.decision_id,notice.principal_id, \
         notice.principal_kind='person' AS is_person,notice.principal_kind='agent' AS is_agent,account.id AS user_id, \
         progress.state IN ('waiting','owner_waiting','manual') AND progress.current_decision_id=notice.decision_id \

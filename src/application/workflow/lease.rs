@@ -100,10 +100,30 @@ pub struct SuspendedWorkflow {
 /// A handler either finishes its attempt (output or classified failure) or names the durable
 /// wait its own committed transaction parked it in. Suspension is not a failure, and the
 /// supervisor must confirm it rather than complete or release the attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProtectedAuthorityBoundary {
+    ActionEntry,
+    ActionResult,
+    ModelPreparation,
+    ModelReady,
+    ModelEntry,
+    ModelResult,
+    Renewal,
+    Completion,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProtectedAuthorityDelay {
+    pub(crate) scope: uuid::Uuid,
+    pub(crate) boundary: ProtectedAuthorityBoundary,
+    pub(crate) until: chrono::DateTime<chrono::Utc>,
+}
+
 #[derive(Debug)]
 pub enum WorkflowHandlerOutcome {
     Completed(WorkflowHandlerResult),
     Suspended(SuspendedWorkflow),
+    AuthorityDeferred(ProtectedAuthorityDelay),
 }
 impl From<WorkflowHandlerResult> for WorkflowHandlerOutcome {
     fn from(result: WorkflowHandlerResult) -> Self {
@@ -121,6 +141,7 @@ pub enum LeaseReleaseCause {
     ActivationLimit,
     HandlerFailure,
     Classified(WorkflowFailure),
+    AuthorityDeferred(ProtectedAuthorityDelay),
 }
 
 #[async_trait]

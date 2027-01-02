@@ -69,6 +69,20 @@ pub(super) async fn save_binding_on(
     // All workflow lifecycle mutations serialize on company before their heads.
     let current = read_binding(tx, company, configuration.id()).await?;
     let change = validate_change(command, current.as_ref())?;
+    let writes_review = crate::application::workflow::meta_review::writes;
+    if matches!(change, Change::Configuration)
+        && state.active
+        && (writes_review(configuration.bundle())
+            || super::meta_financial::configured(configuration)
+            || current.as_ref().is_some_and(|previous| {
+                writes_review(previous.configuration.bundle())
+                    || super::meta_financial::configured(&previous.configuration)
+            }))
+    {
+        return Err(AppError::Conflict(
+            "Pause the scheduled Meta review before configuring it".into(),
+        ));
+    }
     // Plan08 02B.4: deactivating stops work and stays allowed on an archived unit's desk;
     // configuring or activating there is refused.
     if !matches!(change, Change::Deactivate)
@@ -99,9 +113,15 @@ pub(super) async fn save_binding_on(
     if current.is_some() && matches!(change, Change::Configuration) {
         schedules::revalidate_schedules(tx, configuration, state.association).await?;
     }
+    let review = if matches!(change, Change::Activate) && writes_review(configuration.bundle()) {
+        Some(Box::pin(super::meta_review_authority::capture_on(tx, state)).await?)
+    } else {
+        None
+    };
     write_head(tx, command).await?;
     if matches!(change, Change::Configuration) {
         insert_configuration(tx, command).await?;
+        super::meta_financial::save_on(tx, configuration, command.actor()).await?;
     }
     let acting =
         management::association_role_on(tx, company, command.actor(), state.association).await?;
@@ -110,6 +130,9 @@ pub(super) async fn save_binding_on(
         .bind(revision(configuration.revision().get())?).bind(change.event()).bind(command.actor().user_id())
         .bind(acting.map(|role| role.to_string()))
         .execute(&mut **tx).await.map_err(write_error)?;
+    if let Some(review) = review {
+        super::meta_review_authority::insert_on(tx, configuration, review).await?;
+    }
     // A copy of authority-carrying configuration is rewritten by every writer of its source
     // (src/AGENTS.md): an agent's room member bindings follow its direct binding (fix-review D4.1).
     super::provisioning::follow_direct_binding_on(tx, command).await

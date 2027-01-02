@@ -148,6 +148,9 @@ impl<P: HttpActionPreparation + ActionIntents + Clone, D: ActionDispatch, R: Rem
             Ok(RemoteDispatchObservation::PossibleDispatchExists) => {
                 Outcome::PossibleDispatchExists
             }
+            Ok(RemoteDispatchObservation::PublicationUnavailable) => {
+                Outcome::PublicationUnavailable
+            }
             Ok(RemoteDispatchObservation::Interrupted) => Outcome::Interrupted,
             Err(StepError::Preparation(error)) => {
                 return Err(action_step_failure(

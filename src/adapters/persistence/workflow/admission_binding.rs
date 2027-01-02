@@ -1,4 +1,13 @@
-use super::*;
+use super::{
+    meta_financial,
+    meta_financial_http::{ActiveRequest, Purpose, RequestPlan, RerunRender, VISIBILITY},
+    *,
+};
+use crate::application::workflow::{
+    AdmissionProtection, AdmissionSelection, AdmissionTarget, AdmitWorkflowRequest, DeliveryPolicy,
+    manual::{manual_key, manual_trigger},
+};
+use crate::domain::entities::correlation::CorrelationId;
 use binding::{BindingConfiguration, ConfiguredBinding};
 use serde_json::{Value, json};
 
@@ -139,58 +148,715 @@ impl SourceKey {
 impl WorkflowBindings for PostgresPersistence {
     async fn admission_binding(
         &self,
-        company: CompanyId,
-        binding: WorkflowBindingId,
-        key: &IdempotencyKey,
-        trigger: &TriggerRef,
+        request: &AdmitWorkflowRequest,
         mode: AdmissionMode,
     ) -> AppResult<Option<AdmissionBinding>> {
-        if trigger.company_id() != company {
-            return Err(conflict());
+        let selection = {
+            let mut tx = read_transaction(self).await?;
+            let selected = select_metadata(&mut tx, request, mode).await?;
+            tx.commit().await?;
+            selected
+        };
+        let Some(selection) = selection else {
+            return Ok(None);
+        };
+        let protection = protect_admission(self, request, selection).await?;
+        let read = load_selection(self, request, mode, &selection, protection.as_ref()).await;
+        let (binding, target) = match read {
+            Ok(binding) => binding,
+            Err(error) => {
+                if let Some(protection) = &protection {
+                    let _ = protection.finish().await;
+                }
+                return Err(error);
+            }
+        };
+        let Some(binding) = binding else {
+            if let Some(protection) = &protection {
+                protection.finish().await?;
+            }
+            return Ok(None);
+        };
+        Ok(Some(AdmissionBinding {
+            binding,
+            saved: target != AdmissionTarget::Current,
+            protection: protection.map(|proof| Arc::new(proof) as Arc<dyn AdmissionProtection>),
+        }))
+    }
+}
+
+async fn read_transaction(
+    persistence: &PostgresPersistence,
+) -> AppResult<Transaction<'_, Postgres>> {
+    let mut tx = persistence.pool().begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
+pub(crate) async fn binding_association(
+    persistence: &PostgresPersistence,
+    company: CompanyId,
+    binding: WorkflowBindingId,
+) -> AppResult<RelatedAssociation> {
+    let (channel_id, principal_id, thread_id) = sqlx::query_as(
+        "SELECT b.channel_id,b.principal_id,b.thread_id FROM workflow_bindings b
+         WHERE (b.company_id,b.id)=($1,$2) AND NOT EXISTS(SELECT FROM native_mcp_brokers n
+                 WHERE (n.company_id,n.workflow_binding_id)=(b.company_id,b.id))",
+    )
+    .bind(company.as_uuid())
+    .bind(binding.as_uuid())
+    .fetch_optional(persistence.pool())
+    .await?
+    .ok_or_else(missing)?;
+    association::association_from_columns(association::AssociationColumns {
+        channel_id,
+        principal_id,
+        thread_id,
+    })
+}
+
+pub(crate) async fn is_restricted_binding(
+    persistence: &PostgresPersistence,
+    company: CompanyId,
+    binding: WorkflowBindingId,
+) -> AppResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM workflow_bindings b JOIN workflow_binding_revisions c
+           ON (c.company_id,c.binding_id,c.revision)=(b.company_id,b.id,b.configuration_revision)
+         WHERE (b.company_id,b.id)=($1,$2) AND (c.requires_meta_financial_scope OR EXISTS(SELECT FROM workflow_meta_financial_scopes s
+              WHERE (s.company_id,s.binding_id,s.binding_revision)=(c.company_id,c.binding_id,c.revision))))",
+    )
+    .bind(company.as_uuid())
+    .bind(binding.as_uuid())
+    .fetch_one(persistence.pool())
+    .await?)
+}
+
+pub(super) async fn select_metadata(
+    db: &mut PgConnection,
+    request: &AdmitWorkflowRequest,
+    mode: AdmissionMode,
+) -> AppResult<Option<AdmissionSelection>> {
+    select_target(
+        db,
+        request.company_id,
+        request.binding_id,
+        &request.idempotency_key,
+        &request.trigger,
+        mode,
+    )
+    .await
+}
+
+async fn select_target(
+    db: &mut PgConnection,
+    company: CompanyId,
+    binding: WorkflowBindingId,
+    key: &IdempotencyKey,
+    trigger: &TriggerRef,
+    mode: AdmissionMode,
+) -> AppResult<Option<AdmissionSelection>> {
+    if trigger.company_id() != company {
+        return Err(conflict());
+    }
+    let source = SourceKey::from_trigger(trigger);
+    if let Some(run) = saved_run(db, company, binding, key, trigger, &source).await? {
+        return Ok(Some(saved_selection(db, company, binding, run).await?));
+    }
+    let refused = admission_refusal::saved_outcome_metadata(
+        db,
+        admission_refusal::RefusalKey {
+            company,
+            binding,
+            command: key,
+            trigger,
+            source: &source,
+        },
+    )
+    .await?;
+    if let Some(refused) = refused {
+        return Ok(Some(
+            refusal_selection(db, company, binding, &refused).await?,
+        ));
+    }
+    if mode == AdmissionMode::ReplayOnly {
+        return Ok(None);
+    }
+    let frozen = channel_reply::frozen_revision(db, company, binding, trigger).await?;
+    revision_selection(db, company, binding, frozen, AdmissionTarget::Current, None).await
+}
+
+#[derive(sqlx::FromRow)]
+struct ProtectionMetadata {
+    revision: i64,
+    version_id: Uuid,
+    actor_id: Uuid,
+    restricted: bool,
+    scope_id: Option<Uuid>,
+}
+
+impl ProtectionMetadata {
+    fn select(
+        self,
+        company: CompanyId,
+        binding: WorkflowBindingId,
+        target: AdmissionTarget,
+        original_actor: Option<Uuid>,
+    ) -> AppResult<AdmissionSelection> {
+        if self.restricted != self.scope_id.is_some() {
+            return Err(crate::application::workflow::meta_financial::denied());
         }
-        let source = SourceKey::from_trigger(trigger);
-        let mut tx = self.pool.begin().await?;
-        // The command/source lookup, saved snapshot, and fallback head/version
-        // must describe one committed snapshot. This read grants no authority;
-        // the admission writer must reauthorize and close selection races.
-        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            .execute(&mut *tx)
+        let revision = u64::try_from(self.revision)
+            .ok()
+            .and_then(BindingRevision::new)
+            .ok_or_else(invalid)?;
+        Ok(AdmissionSelection {
+            company,
+            binding,
+            revision,
+            version: VersionId::new(self.version_id),
+            actor: WorkflowActor::authenticated(original_actor.unwrap_or(self.actor_id))?,
+            financial_scope: self.scope_id,
+            target,
+        })
+    }
+}
+
+pub(super) async fn saved_selection(
+    db: &mut PgConnection,
+    company: CompanyId,
+    binding: WorkflowBindingId,
+    run: Uuid,
+) -> AppResult<AdmissionSelection> {
+    let row: ProtectionMetadata = sqlx::query_as(
+        "SELECT r.binding_revision AS revision,r.version_id,r.actor_id,
+            c.requires_meta_financial_scope AS restricted,s.id AS scope_id
+         FROM workflow_runs r
+         JOIN workflow_binding_revisions c ON (c.company_id,c.binding_id,c.revision)=(r.company_id,r.binding_id,r.binding_revision)
+         LEFT JOIN workflow_meta_financial_scopes s ON (s.company_id,s.binding_id,s.binding_revision)=(c.company_id,c.binding_id,c.revision)
+         WHERE (r.company_id,r.id,r.binding_id)=($1,$2,$3)
+           AND r.requires_meta_financial_scope=c.requires_meta_financial_scope
+           AND (r.meta_financial_scope IS NOT NULL)=c.requires_meta_financial_scope",
+    )
+    .bind(company.as_uuid())
+    .bind(run)
+    .bind(binding.as_uuid())
+    .fetch_optional(db)
+    .await?
+    .ok_or_else(missing)?;
+    row.select(
+        company,
+        binding,
+        AdmissionTarget::Run(RunId::new(run)),
+        None,
+    )
+}
+
+pub(super) async fn refusal_selection(
+    db: &mut PgConnection,
+    company: CompanyId,
+    binding: WorkflowBindingId,
+    refused: &admission_refusal::SavedRefusal,
+) -> AppResult<AdmissionSelection> {
+    revision_selection(
+        db,
+        company,
+        binding,
+        Some(admission_refusal::saved_revision(refused)?),
+        AdmissionTarget::Refusal(refused.id),
+        Some(refused.actor_id),
+    )
+    .await?
+    .ok_or_else(missing)
+}
+
+async fn revision_selection(
+    db: &mut PgConnection,
+    company: CompanyId,
+    binding: WorkflowBindingId,
+    revision: Option<BindingRevision>,
+    target: AdmissionTarget,
+    original_actor: Option<Uuid>,
+) -> AppResult<Option<AdmissionSelection>> {
+    let revision = revision
+        .map(|value| super::revision(value.get()))
+        .transpose()?;
+    let row: Option<ProtectionMetadata> = sqlx::query_as(
+        "SELECT c.revision,c.version_id,c.run_as_user_id AS actor_id,
+            c.requires_meta_financial_scope AS restricted,s.id AS scope_id
+         FROM workflow_bindings b JOIN workflow_binding_revisions c
+           ON (c.company_id,c.binding_id,c.revision)=(b.company_id,b.id,coalesce($3,b.configuration_revision))
+         LEFT JOIN workflow_meta_financial_scopes s
+           ON (s.company_id,s.binding_id,s.binding_revision)=(c.company_id,c.binding_id,c.revision)
+         WHERE (b.company_id,b.id)=($1,$2) AND (b.active OR $4)",
+    )
+    .bind(company.as_uuid()).bind(binding.as_uuid()).bind(revision)
+    .bind(target != AdmissionTarget::Current)
+    .fetch_optional(db).await?;
+    row.map(|row| row.select(company, binding, target, original_actor))
+        .transpose()
+}
+
+struct BoundProtection {
+    persistence: PostgresPersistence,
+    selection: AdmissionSelection,
+    actor: WorkflowActor,
+    original: Option<RunId>,
+    owned: Option<Arc<ActiveRequest>>,
+}
+
+#[async_trait]
+impl AdmissionProtection for BoundProtection {
+    fn selection(&self) -> AdmissionSelection {
+        self.selection
+    }
+
+    fn expires_at(&self) -> Option<chrono::DateTime<chrono::Utc>> {
+        self.persistence
+            .meta_financial_request
+            .as_ref()
+            .map(|request| request.expires_at())
+    }
+
+    async fn confirm_writer(&self) -> AppResult<()> {
+        if let Some(original) = self.original {
+            meta_financial::guard_rerun_request(
+                &self.persistence,
+                self.selection.company,
+                original,
+                self.actor.user_id(),
+            )
             .await?;
-        let saved = saved_run(&mut tx, company, binding, key, trigger, &source).await?;
-        let selected = if let Some(run) = saved {
-            Some(AdmissionBinding {
-                binding: read_saved_binding(&mut tx, company, binding, run).await?,
-                saved: true,
-            })
-        } else if let Some(binding) = admission_refusal::saved_binding_on(
+        }
+        self.check_target(Purpose::AdmitBinding).await
+    }
+
+    async fn finish(&self) -> AppResult<()> {
+        if let Some(owned) = &self.owned {
+            owned.finish(&self.persistence).await?;
+        }
+        Ok(())
+    }
+}
+
+impl BoundProtection {
+    async fn check_target(&self, purpose: Purpose) -> AppResult<()> {
+        if let Some(scope) = self.selection.financial_scope {
+            meta_financial::guard_binding_request(
+                &self.persistence,
+                self.selection.company,
+                scope,
+                self.selection.binding.as_uuid(),
+                self.actor.user_id(),
+                purpose,
+            )
+            .await?;
+        }
+        Ok(())
+    }
+}
+
+async fn protect_admission(
+    persistence: &PostgresPersistence,
+    request: &AdmitWorkflowRequest,
+    selection: AdmissionSelection,
+) -> AppResult<Option<BoundProtection>> {
+    let company = request.company_id;
+    let actor = request.actor;
+    let original_protected = match request.rerun_of {
+        Some(original) => {
+            meta_financial::is_restricted(persistence.pool(), company, original).await?
+        }
+        None => false,
+    };
+    if request.rerun_of.is_some() && original_protected != selection.financial_scope.is_some() {
+        return Err(crate::application::workflow::meta_financial::denied());
+    }
+    if let Some(active) = &persistence.meta_financial_request
+        && !active.matches_admission(selection)
+    {
+        return Err(selection_changed());
+    }
+    if selection.financial_scope.is_none() && !original_protected {
+        return Ok(None);
+    }
+    if let Some(scope) = selection.financial_scope {
+        if selection.actor != actor
+            || request.history_session.is_some()
+            || request.selection.is_some()
+            || !matches!(
+                request.trigger.source(),
+                TriggerSource::Manual | TriggerSource::Schedule { .. }
+            )
+        {
+            return Err(crate::application::workflow::meta_financial::denied());
+        }
+        meta_financial::binding_request_scope(persistence, company, scope, actor.user_id()).await?;
+    }
+    let mut scoped = persistence.clone();
+    let mut owned = None;
+    if !scoped.has_meta_financial_request() {
+        let mut plan = RequestPlan::new(
+            company,
+            actor,
+            "workflow-admission",
+            request.binding_id.as_uuid(),
+            request.idempotency_key.as_str().as_bytes(),
+        );
+        plan.set_admission(selection);
+        add_admission_purposes(&mut plan, persistence, selection, actor, request.rerun_of).await?;
+        if let Some(active) = plan.admit(persistence, None).await? {
+            #[cfg(test)]
+            if let Some(invocation) = super::meta_r49_observation::invocation() {
+                super::meta_r49_observation::record(|| {
+                    super::meta_r49_observation::Evidence::Bound {
+                        turn: active.fixture_identity(),
+                        invocation,
+                        company: selection.company.as_uuid(),
+                        viewer: selection.actor.user_id(),
+                        binding: selection.binding.as_uuid(),
+                        revision: selection.revision.get(),
+                        publication: selection.version.as_uuid(),
+                        scope: selection.financial_scope,
+                    }
+                });
+            }
+            scoped = scoped.with_meta_financial_request(active.clone());
+            owned = Some(active);
+        }
+    }
+    Ok(Some(BoundProtection {
+        persistence: scoped,
+        selection,
+        actor,
+        original: request.rerun_of.filter(|_| original_protected),
+        owned,
+    }))
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum RunRerunSurface {
+    Html,
+    SavedReview(ExecutionId),
+}
+
+pub(crate) async fn rerun_plan(
+    persistence: &PostgresPersistence,
+    company: CompanyId,
+    actor: WorkflowActor,
+    original: RunId,
+    client_key: &str,
+    surface: RunRerunSurface,
+) -> AppResult<RequestPlan> {
+    let mut plan = RequestPlan::new(
+        company,
+        actor,
+        match surface {
+            RunRerunSurface::Html => "html-rerun",
+            RunRerunSurface::SavedReview(_) => "meta-review-retry",
+        },
+        original.as_uuid(),
+        client_key.as_bytes(),
+    );
+    let original_scope =
+        meta_financial::request_scope(persistence, company, original, Some(actor.user_id()))
+            .await?;
+    if let Some(scope) = &original_scope {
+        let purposes: &[Purpose] = match surface {
+            RunRerunSurface::Html => &VISIBILITY,
+            RunRerunSurface::SavedReview(_) => &[Purpose::ReadReviewAssembly],
+        };
+        plan.add_scope(scope, original.as_uuid(), purposes);
+    }
+    let key = match (manual_key(client_key), surface) {
+        (Ok(key), RunRerunSurface::Html) => key,
+        (Ok(_), RunRerunSurface::SavedReview(_)) => {
+            IdempotencyKey::parse(format!("r:{client_key}"))?
+        }
+        (Err(_), RunRerunSurface::Html) => {
+            plan.add_rerun_panes(original.as_uuid(), original_scope.as_ref(), None);
+            return Ok(plan);
+        }
+        (Err(error), RunRerunSurface::SavedReview(_)) => return Err(error),
+    };
+    let mut tx = read_transaction(persistence).await?;
+    let binding: Uuid =
+        sqlx::query_scalar("SELECT binding_id FROM workflow_runs WHERE (company_id,id)=($1,$2)")
+            .bind(company.as_uuid())
+            .bind(original.as_uuid())
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(missing)?;
+    let request = AdmitWorkflowRequest {
+        company_id: company,
+        actor,
+        association: RelatedAssociation::Company,
+        correlation_id: CorrelationId::new(),
+        binding_id: WorkflowBindingId::new(binding),
+        idempotency_key: key.clone(),
+        trigger: TriggerRef::new(
+            company,
+            manual_trigger(company, &key),
+            TriggerSource::Manual,
+        )
+        .map_err(|error| AppError::Internal(error.to_string()))?,
+        input: Value::Null,
+        rerun_of: Some(original),
+        selection: None,
+        history_session: None,
+        expected_binding_revision: None,
+        delivery_policy: DeliveryPolicy::Deliver,
+        admission_claim: match surface {
+            RunRerunSurface::Html => None,
+            RunRerunSurface::SavedReview(execution) => {
+                Some(AdmissionClaim::MetaReviewRerun(execution))
+            }
+        },
+    };
+    let selection = match select_metadata(&mut tx, &request, AdmissionMode::StartOrReplay).await {
+        Ok(selection) => selection,
+        Err(AppError::Conflict(_)) if matches!(surface, RunRerunSurface::Html) => {
+            plan.add_rerun_panes(original.as_uuid(), original_scope.as_ref(), None);
+            return Ok(plan);
+        }
+        Err(error) => return Err(error),
+    };
+    tx.commit().await?;
+    if let Some(selection) = selection {
+        if original_scope.is_some() != selection.financial_scope.is_some()
+            || (selection.financial_scope.is_some() && selection.actor != actor)
+        {
+            return Err(crate::application::workflow::meta_financial::denied());
+        }
+        add_admission_purposes(&mut plan, persistence, selection, actor, Some(original)).await?;
+        plan.set_admission(selection);
+    }
+    if matches!(surface, RunRerunSurface::Html) {
+        // A rerun's runtime scope is assigned by the lineage trigger from its original.
+        plan.add_rerun_panes(
+            original.as_uuid(),
+            original_scope.as_ref(),
+            original_scope.as_ref(),
+        );
+        plan.set_rerun(RerunRender {
+            original,
+            command: key,
+            selection,
+            runtime_scope: original_scope.as_ref().map(|scope| scope.id),
+        });
+    }
+    Ok(plan)
+}
+
+pub(super) async fn add_admission_purposes(
+    plan: &mut RequestPlan,
+    persistence: &PostgresPersistence,
+    selection: AdmissionSelection,
+    actor: WorkflowActor,
+    original: Option<RunId>,
+) -> AppResult<()> {
+    if let Some(original) = original {
+        plan.add_run(persistence, original, &[Purpose::RerunOriginal])
+            .await?;
+    }
+    if let Some(id) = selection.financial_scope {
+        let scope = meta_financial::binding_request_scope(
+            persistence,
+            selection.company,
+            id,
+            actor.user_id(),
+        )
+        .await?;
+        plan.add_scope(
+            &scope,
+            selection.binding.as_uuid(),
+            &[Purpose::ReadBinding, Purpose::AdmitBinding],
+        );
+    }
+    Ok(())
+}
+
+async fn load_selection(
+    persistence: &PostgresPersistence,
+    request: &AdmitWorkflowRequest,
+    mode: AdmissionMode,
+    selection: &AdmissionSelection,
+    protection: Option<&BoundProtection>,
+) -> AppResult<(Option<Arc<ConfiguredBinding>>, AdmissionTarget)> {
+    if let Some(protection) = protection {
+        protection.check_target(Purpose::ReadBinding).await?;
+    }
+    let mut tx = read_transaction(persistence).await?;
+    let Some(actual) = select_metadata(&mut tx, request, mode).await? else {
+        if protection.is_some() {
+            return Err(selection_changed());
+        }
+        return Ok((None, AdmissionTarget::Current));
+    };
+    if (protection.is_some() || actual.financial_scope.is_some()) && &actual != selection {
+        return Err(selection_changed());
+    }
+    let selection = actual;
+    if let Some(protection) = protection {
+        check_protected_local(
             &mut tx,
-            admission_refusal::RefusalKey {
-                company,
-                binding,
-                command: key,
-                trigger,
-                source: &source,
-            },
+            selection,
+            protection.original,
+            protection.expires_at(),
+            false,
+        )
+        .await?;
+    }
+    let binding = match selection.target {
+        AdmissionTarget::Run(run) => Some(
+            read_saved_binding(&mut tx, selection.company, selection.binding, run.as_uuid())
+                .await?,
+        ),
+        AdmissionTarget::Refusal(_) => binding_rows::read_binding_at(
+            &mut tx,
+            selection.company,
+            selection.binding,
+            Some(selection.revision),
         )
         .await?
-        {
-            Some(AdmissionBinding {
-                binding,
-                saved: true,
-            })
-        } else if mode == AdmissionMode::ReplayOnly {
-            None
-        } else {
-            current_binding(&mut tx, company, binding, trigger)
-                .await?
-                .map(|binding| AdmissionBinding {
-                    binding,
-                    saved: false,
-                })
-        };
-        tx.commit().await?;
-        Ok(selected)
+        .map(|state| state.configuration),
+        AdmissionTarget::Current => {
+            current_binding(
+                &mut tx,
+                selection.company,
+                selection.binding,
+                &request.trigger,
+            )
+            .await?
+        }
+    };
+    if selection.financial_scope.is_some()
+        && let Some(binding) = &binding
+    {
+        meta_financial::validate_token_configuration(binding)?;
     }
+    tx.commit().await?;
+    Ok((binding, selection.target))
+}
+
+pub(super) async fn require_current_selection(
+    db: &mut PgConnection,
+    command: &PreparedAdmission,
+    frozen: Option<BindingRevision>,
+) -> AppResult<bool> {
+    let Some(actual) = revision_selection(
+        db,
+        command.company_id(),
+        command.binding().id(),
+        frozen,
+        AdmissionTarget::Current,
+        None,
+    )
+    .await?
+    else {
+        return Ok(false);
+    };
+    require_selection(db, command, &actual).await?;
+    Ok(true)
+}
+
+pub(super) fn selection_changed() -> AppError {
+    AppError::Conflict("The workflow binding changed. Retry with the same command key.".into())
+}
+
+pub(super) async fn require_selection(
+    db: &mut PgConnection,
+    command: &PreparedAdmission,
+    actual: &AdmissionSelection,
+) -> AppResult<()> {
+    let planned = command.protection().map(AdmissionProtection::selection);
+    if (actual.financial_scope.is_some() || planned.is_some()) && planned.as_ref() != Some(actual) {
+        return Err(selection_changed());
+    }
+    verify_protected_local(db, command).await
+}
+
+pub(super) async fn verify_writer_target(
+    db: &mut PgConnection,
+    command: &PreparedAdmission,
+) -> AppResult<()> {
+    if command.protection().is_some() {
+        let actual = select_target(
+            db,
+            command.company_id(),
+            command.binding().id(),
+            command.idempotency_key(),
+            command.trigger(),
+            command.mode(),
+        )
+        .await?
+        .ok_or_else(selection_changed)?;
+        require_selection(db, command, &actual).await?;
+    }
+    Ok(())
+}
+
+async fn verify_protected_local(
+    db: &mut PgConnection,
+    command: &PreparedAdmission,
+) -> AppResult<()> {
+    if let Some(protection) = command.protection() {
+        check_protected_local(
+            db,
+            protection.selection(),
+            command.rerun_of(),
+            protection.expires_at(),
+            true,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+async fn check_protected_local(
+    db: &mut PgConnection,
+    selected: AdmissionSelection,
+    original: Option<RunId>,
+    expires: Option<chrono::DateTime<chrono::Utc>>,
+    write: bool,
+) -> AppResult<()> {
+    let denied = crate::application::workflow::meta_financial::denied;
+    let Some(expires) = expires else {
+        return Err(denied());
+    };
+    let mut scopes = Vec::with_capacity(2);
+    if let Some(scope) = selected.financial_scope {
+        scopes.push(scope);
+    }
+    if let Some(original) = original {
+        let scope: Option<Uuid> = sqlx::query_scalar(
+            "SELECT meta_financial_scope FROM workflow_runs WHERE (company_id,id,actor_id)=($1,$2,$3)",
+        ).bind(selected.company.as_uuid()).bind(original.as_uuid()).bind(selected.actor.user_id())
+        .fetch_optional(&mut *db).await?.ok_or_else(denied)?;
+        scopes.push(scope.ok_or_else(denied)?);
+    }
+    scopes.sort_unstable();
+    scopes.dedup();
+    for scope in scopes {
+        let live = if write {
+            meta_financial::local_live_on(db, selected.company, scope).await?
+        } else {
+            meta_financial::local_live_read(db, selected.company, scope).await?
+        };
+        if !live {
+            return Err(denied());
+        }
+    }
+    let within_turn: bool = sqlx::query_scalar("SELECT clock_timestamp()<$1")
+        .bind(expires)
+        .fetch_one(db)
+        .await?;
+    if !within_turn {
+        return Err(denied());
+    }
+    Ok(())
 }
 
 #[derive(sqlx::FromRow)]

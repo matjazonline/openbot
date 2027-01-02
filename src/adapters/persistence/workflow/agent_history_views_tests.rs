@@ -199,6 +199,78 @@ async fn assert_api_snapshot(f: &ManualHistory, own: &ClaimedWorkflow, after: &H
     assert_eq!(bad.status(), axum::http::StatusCode::BAD_REQUEST);
 }
 
+async fn assert_browser_history_routes(
+    f: &ManualHistory,
+    claims: &[ClaimedWorkflow],
+    page: &HistoryPage,
+) {
+    use crate::application::session::{SessionId, VerifiedSession};
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use std::sync::Arc;
+    use tower::ServiceExt;
+
+    let own = &claims[17];
+    let p = f.f.s.p();
+    let engine = crate::infra::workflow::WorkflowEngine::for_tests(p.clone()).services();
+    let router = crate::adapters::http::routes::workflows::fixture_browser_routes(
+        Arc::new(p.clone()),
+        engine,
+    );
+    let key = anchor(f, own);
+    let history = format!(
+        "/ui/workflow-runs/{}/steps/{}/history?company_id={}",
+        key.run, key.execution, key.company
+    );
+    let views = [
+        (
+            history.clone(),
+            vec!["Inspect exchange 18", "Older exchanges"],
+            vec![r#"aria-label="Inspect exchange 2""#],
+        ),
+        (
+            format!("{history}&after={}", page.next.as_ref().unwrap().as_str()),
+            vec!["Inspect exchange 2", "Inspect exchange 1"],
+            vec!["Inspect exchange 18"],
+        ),
+        (
+            format!("{history}&exchange={}", id(&claims[1]).as_uuid()),
+            vec!["Exchange 2 · Produced"],
+            vec!["Exchange 18 · Produced"],
+        ),
+    ];
+    for (uri, elements, absent) in views {
+        let mut request = Request::get(uri)
+            .header("HX-Request", "true")
+            .body(Body::empty())
+            .unwrap();
+        request.extensions_mut().insert(VerifiedSession {
+            user_id: f.f.s.owner().user_id(),
+            session_id: SessionId(Uuid::new_v4()),
+        });
+        let response = router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let html = axum::body::to_bytes(response.into_body(), 4 * 1024 * 1024)
+            .await
+            .unwrap();
+        let html = String::from_utf8_lossy(&html);
+        for expected in elements {
+            assert!(
+                html.contains(expected),
+                "missing real history element {expected}"
+            );
+        }
+        for excluded in absent {
+            assert!(
+                !html.contains(excluded),
+                "unexpected real history element {excluded}"
+            );
+        }
+    }
+}
+
 #[tokio::test]
 async fn agent_history_views_maximum_page_reaches_last_source_outside_page_and_keeps_exact_frozen_copy_after_expiry()
  {
@@ -233,6 +305,7 @@ async fn agent_history_views_maximum_page_reaches_last_source_outside_page_and_k
     }
     let own = &claims[17];
     let pages = assert_pagination(&f, &claims).await;
+    Box::pin(assert_browser_history_routes(&f, &claims, &pages.newest)).await;
     let after = assert_frozen_copy(&f, &claims).await;
     assert_api_snapshot(&f, own, &after).await;
     assert!(agent_history_section(anchor(&f, own), &pages.newest).contains("Older exchanges"));

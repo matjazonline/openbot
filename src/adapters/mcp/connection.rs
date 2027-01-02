@@ -74,6 +74,8 @@ impl HttpMcpClient {
         let (lifetime, finished) = preparation::lifetime();
         let cleanup = http::Cleanup {
             screening_denied: Default::default(),
+            budget: control.session_budget().cloned(),
+            review_control: control.review_cleanup(),
             client: client.clone(),
             endpoint: endpoint.as_str().to_owned(),
             token: token.clone(),

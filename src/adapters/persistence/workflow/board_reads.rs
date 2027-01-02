@@ -110,7 +110,8 @@ pub(super) fn board_counts_query(
         "WITH working AS MATERIALIZED ({working} WHERE company_id = "
     ));
     query.push_bind(company.as_uuid()).push(format!(
-        " AND state IN ({}) AND parent_run_id IS NULL UNION ALL {working} WHERE company_id = ",
+        " AND state IN ({}) AND parent_run_id IS NULL AND meta_financial_scope IS NULL \
+          UNION ALL {working} WHERE company_id = ",
         open_states()
     ));
     query
@@ -118,7 +119,7 @@ pub(super) fn board_counts_query(
         .push(" AND finished_at >= ")
         .push_bind(cutoff)
         .push(
-            " AND parent_run_id IS NULL) \
+            " AND parent_run_id IS NULL AND meta_financial_scope IS NULL) \
              SELECT state, channel_id, principal_id, COUNT(*)::bigint AS runs FROM working AS run_scope",
         );
     push_scope(&mut query, company, scope);
@@ -183,7 +184,7 @@ fn push_column(
         .push("workflow_runs WHERE company_id = ")
         .push_bind(company.as_uuid())
         .push(format!(
-            " AND state = '{}' AND parent_run_id IS NULL",
+            " AND state = '{}' AND parent_run_id IS NULL AND meta_financial_scope IS NULL",
             state.as_str()
         ))
         .push(" AND (channel_id = ANY(")

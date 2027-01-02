@@ -1,0 +1,1068 @@
+{
+  "title": "meta-w2-inspect-idea",
+  "source": {
+    "format_version": 1,
+    "workflow_id": "a684b81e-2923-4f20-8db7-9e3163851d44",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "idea_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "variant_cursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "ad_cursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "pending_variant_cursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "blocked": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "idea_id",
+        "revision",
+        "variant_cursor",
+        "ad_cursor",
+        "pending_variant_cursor",
+        "blocked"
+      ]
+    },
+    "parameter_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": []
+    },
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "idea_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "listing_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "variant_cursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "ad_cursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "blocked": {
+          "type": "boolean"
+        },
+        "pending_variant_cursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "done": {
+          "type": "boolean"
+        },
+        "invalid": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "idea_id",
+        "listing_id",
+        "revision",
+        "variant_cursor",
+        "ad_cursor",
+        "blocked",
+        "pending_variant_cursor",
+        "done",
+        "invalid"
+      ]
+    },
+    "resources": [
+      {
+        "slot": "marketing",
+        "kind": "mcp"
+      }
+    ],
+    "entry": "page",
+    "steps": {
+      "page": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "get_idea"
+          },
+          "arguments": {
+            "object": {
+              "id": {
+                "ref": "/input/idea_id"
+              },
+              "variants_cursor": {
+                "ref": "/input/variant_cursor"
+              },
+              "after_ad": {
+                "ref": "/input/ad_cursor"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "variant_pages"
+        }
+      },
+      "variant_pages": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "object": {}
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object"
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "ne": [
+                  {
+                    "default": {
+                      "ref": "/steps/page/output/structuredContent/data/related/next_ad",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  {
+                    "literal": null
+                  }
+                ]
+              },
+              "choice": "ads"
+            }
+          ],
+          "default": "page"
+        },
+        "routes": {
+          "choices": {
+            "ads": "retain",
+            "page": "continue"
+          }
+        }
+      },
+      "retain": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "idea_id": {
+                "ref": "/input/idea_id"
+              },
+              "listing_id": {
+                "default": {
+                  "ref": "/steps/page/output/structuredContent/data/idea/advertised_product_id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              },
+              "revision": {
+                "default": {
+                  "ref": "/steps/page/output/structuredContent/data/idea/revision",
+                  "value": {
+                    "literal": 0
+                  }
+                }
+              },
+              "variant_cursor": {
+                "ref": "/input/variant_cursor"
+              },
+              "ad_cursor": {
+                "default": {
+                  "ref": "/steps/page/output/structuredContent/data/related/next_ad",
+                  "value": {
+                    "literal": null
+                  }
+                }
+              },
+              "blocked": {
+                "or": [
+                  {
+                    "ref": "/input/blocked"
+                  },
+                  {
+                    "and": [
+                      {
+                        "exists": "/steps/page/output/structuredContent/data/variants/items/0"
+                      },
+                      {
+                        "in": [
+                          {
+                            "default": {
+                              "ref": "/steps/page/output/structuredContent/data/variants/items/0/status",
+                              "value": {
+                                "literal": ""
+                              }
+                            }
+                          },
+                          {
+                            "literal": [
+                              "ready",
+                              "published"
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "exists": "/steps/page/output/structuredContent/data/variants/items/1"
+                      },
+                      {
+                        "in": [
+                          {
+                            "default": {
+                              "ref": "/steps/page/output/structuredContent/data/variants/items/1/status",
+                              "value": {
+                                "literal": ""
+                              }
+                            }
+                          },
+                          {
+                            "literal": [
+                              "ready",
+                              "published"
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "exists": "/steps/page/output/structuredContent/data/variants/items/2"
+                      },
+                      {
+                        "in": [
+                          {
+                            "default": {
+                              "ref": "/steps/page/output/structuredContent/data/variants/items/2/status",
+                              "value": {
+                                "literal": ""
+                              }
+                            }
+                          },
+                          {
+                            "literal": [
+                              "ready",
+                              "published"
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "exists": "/steps/page/output/structuredContent/data/variants/items/3"
+                      },
+                      {
+                        "in": [
+                          {
+                            "default": {
+                              "ref": "/steps/page/output/structuredContent/data/variants/items/3/status",
+                              "value": {
+                                "literal": ""
+                              }
+                            }
+                          },
+                          {
+                            "literal": [
+                              "ready",
+                              "published"
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "exists": "/steps/page/output/structuredContent/data/variants/items/4"
+                      },
+                      {
+                        "in": [
+                          {
+                            "default": {
+                              "ref": "/steps/page/output/structuredContent/data/variants/items/4/status",
+                              "value": {
+                                "literal": ""
+                              }
+                            }
+                          },
+                          {
+                            "literal": [
+                              "ready",
+                              "published"
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "exists": "/steps/page/output/structuredContent/data/variants/items/5"
+                      },
+                      {
+                        "in": [
+                          {
+                            "default": {
+                              "ref": "/steps/page/output/structuredContent/data/variants/items/5/status",
+                              "value": {
+                                "literal": ""
+                              }
+                            }
+                          },
+                          {
+                            "literal": [
+                              "ready",
+                              "published"
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "exists": "/steps/page/output/structuredContent/data/related/ads/0"
+                  }
+                ]
+              },
+              "pending_variant_cursor": {
+                "default": {
+                  "ref": "/steps/page/output/structuredContent/data/variants/next_cursor",
+                  "value": {
+                    "literal": null
+                  }
+                }
+              },
+              "done": {
+                "literal": false
+              },
+              "invalid": {
+                "or": [
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/page/output/structuredContent/data/idea/status",
+                          "value": {
+                            "literal": ""
+                          }
+                        }
+                      },
+                      {
+                        "literal": "approved"
+                      }
+                    ]
+                  },
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/page/output/structuredContent/data/idea/revision",
+                          "value": {
+                            "literal": 0
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/input/revision"
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "ne": [
+                          {
+                            "default": {
+                              "ref": "/steps/page/output/structuredContent/data/related/next_ad",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "literal": null
+                          }
+                        ]
+                      },
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/page/output/structuredContent/data/related/next_ad",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "ref": "/input/ad_cursor"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "ne": [
+                          {
+                            "default": {
+                              "ref": "/steps/page/output/structuredContent/data/variants/next_cursor",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "literal": null
+                          }
+                        ]
+                      },
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/page/output/structuredContent/data/variants/next_cursor",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "ref": "/input/variant_cursor"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/page/output/structuredContent/data/idea/id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/input/idea_id"
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "ne": [
+                          {
+                            "ref": "/input/ad_cursor"
+                          },
+                          {
+                            "literal": null
+                          }
+                        ]
+                      },
+                      {
+                        "ne": [
+                          {
+                            "default": {
+                              "ref": "/steps/page/output/structuredContent/data/variants/next_cursor",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "ref": "/input/pending_variant_cursor"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "not": {
+                      "exists": "/steps/page/output/structuredContent/data/related/ads"
+                    }
+                  },
+                  {
+                    "not": {
+                      "exists": "/steps/page/output/structuredContent/data/variants/items"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "idea_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "listing_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "revision": {
+                  "type": "integer"
+                },
+                "variant_cursor": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "ad_cursor": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "blocked": {
+                  "type": "boolean"
+                },
+                "pending_variant_cursor": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "done": {
+                  "type": "boolean"
+                },
+                "invalid": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "idea_id",
+                "listing_id",
+                "revision",
+                "variant_cursor",
+                "ad_cursor",
+                "blocked",
+                "pending_variant_cursor",
+                "done",
+                "invalid"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "continue": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "idea_id": {
+                "ref": "/input/idea_id"
+              },
+              "listing_id": {
+                "default": {
+                  "ref": "/steps/page/output/structuredContent/data/idea/advertised_product_id",
+                  "value": {
+                    "literal": "00000000-0000-0000-0000-000000000000"
+                  }
+                }
+              },
+              "revision": {
+                "default": {
+                  "ref": "/steps/page/output/structuredContent/data/idea/revision",
+                  "value": {
+                    "literal": 0
+                  }
+                }
+              },
+              "variant_cursor": {
+                "default": {
+                  "ref": "/steps/page/output/structuredContent/data/variants/next_cursor",
+                  "value": {
+                    "literal": null
+                  }
+                }
+              },
+              "ad_cursor": {
+                "literal": null
+              },
+              "blocked": {
+                "or": [
+                  {
+                    "ref": "/input/blocked"
+                  },
+                  {
+                    "and": [
+                      {
+                        "exists": "/steps/page/output/structuredContent/data/variants/items/0"
+                      },
+                      {
+                        "in": [
+                          {
+                            "default": {
+                              "ref": "/steps/page/output/structuredContent/data/variants/items/0/status",
+                              "value": {
+                                "literal": ""
+                              }
+                            }
+                          },
+                          {
+                            "literal": [
+                              "ready",
+                              "published"
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "exists": "/steps/page/output/structuredContent/data/variants/items/1"
+                      },
+                      {
+                        "in": [
+                          {
+                            "default": {
+                              "ref": "/steps/page/output/structuredContent/data/variants/items/1/status",
+                              "value": {
+                                "literal": ""
+                              }
+                            }
+                          },
+                          {
+                            "literal": [
+                              "ready",
+                              "published"
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "exists": "/steps/page/output/structuredContent/data/variants/items/2"
+                      },
+                      {
+                        "in": [
+                          {
+                            "default": {
+                              "ref": "/steps/page/output/structuredContent/data/variants/items/2/status",
+                              "value": {
+                                "literal": ""
+                              }
+                            }
+                          },
+                          {
+                            "literal": [
+                              "ready",
+                              "published"
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "exists": "/steps/page/output/structuredContent/data/variants/items/3"
+                      },
+                      {
+                        "in": [
+                          {
+                            "default": {
+                              "ref": "/steps/page/output/structuredContent/data/variants/items/3/status",
+                              "value": {
+                                "literal": ""
+                              }
+                            }
+                          },
+                          {
+                            "literal": [
+                              "ready",
+                              "published"
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "exists": "/steps/page/output/structuredContent/data/variants/items/4"
+                      },
+                      {
+                        "in": [
+                          {
+                            "default": {
+                              "ref": "/steps/page/output/structuredContent/data/variants/items/4/status",
+                              "value": {
+                                "literal": ""
+                              }
+                            }
+                          },
+                          {
+                            "literal": [
+                              "ready",
+                              "published"
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "exists": "/steps/page/output/structuredContent/data/variants/items/5"
+                      },
+                      {
+                        "in": [
+                          {
+                            "default": {
+                              "ref": "/steps/page/output/structuredContent/data/variants/items/5/status",
+                              "value": {
+                                "literal": ""
+                              }
+                            }
+                          },
+                          {
+                            "literal": [
+                              "ready",
+                              "published"
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "exists": "/steps/page/output/structuredContent/data/related/ads/0"
+                  }
+                ]
+              },
+              "pending_variant_cursor": {
+                "literal": null
+              },
+              "done": {
+                "eq": [
+                  {
+                    "default": {
+                      "ref": "/steps/page/output/structuredContent/data/variants/next_cursor",
+                      "value": {
+                        "literal": null
+                      }
+                    }
+                  },
+                  {
+                    "literal": null
+                  }
+                ]
+              },
+              "invalid": {
+                "or": [
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/page/output/structuredContent/data/idea/status",
+                          "value": {
+                            "literal": ""
+                          }
+                        }
+                      },
+                      {
+                        "literal": "approved"
+                      }
+                    ]
+                  },
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/page/output/structuredContent/data/idea/revision",
+                          "value": {
+                            "literal": 0
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/input/revision"
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "ne": [
+                          {
+                            "default": {
+                              "ref": "/steps/page/output/structuredContent/data/related/next_ad",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "literal": null
+                          }
+                        ]
+                      },
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/page/output/structuredContent/data/related/next_ad",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "ref": "/input/ad_cursor"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "ne": [
+                          {
+                            "default": {
+                              "ref": "/steps/page/output/structuredContent/data/variants/next_cursor",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "literal": null
+                          }
+                        ]
+                      },
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/page/output/structuredContent/data/variants/next_cursor",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "ref": "/input/variant_cursor"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/page/output/structuredContent/data/idea/id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/input/idea_id"
+                      }
+                    ]
+                  },
+                  {
+                    "and": [
+                      {
+                        "ne": [
+                          {
+                            "ref": "/input/ad_cursor"
+                          },
+                          {
+                            "literal": null
+                          }
+                        ]
+                      },
+                      {
+                        "ne": [
+                          {
+                            "default": {
+                              "ref": "/steps/page/output/structuredContent/data/variants/next_cursor",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "ref": "/input/pending_variant_cursor"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "not": {
+                      "exists": "/steps/page/output/structuredContent/data/related/ads"
+                    }
+                  },
+                  {
+                    "not": {
+                      "exists": "/steps/page/output/structuredContent/data/variants/items"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "idea_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "listing_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "revision": {
+                  "type": "integer"
+                },
+                "variant_cursor": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "ad_cursor": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "blocked": {
+                  "type": "boolean"
+                },
+                "pending_variant_cursor": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "done": {
+                  "type": "boolean"
+                },
+                "invalid": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "idea_id",
+                "listing_id",
+                "revision",
+                "variant_cursor",
+                "ad_cursor",
+                "blocked",
+                "pending_variant_cursor",
+                "done",
+                "invalid"
+              ]
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      }
+    },
+    "limits": {
+      "max_steps": 3,
+      "max_context_bytes": 49152,
+      "root_budget": {
+        "activations": 3,
+        "model_calls": 1,
+        "repetitions": 1
+      }
+    }
+  }
+}

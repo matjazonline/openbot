@@ -11,12 +11,14 @@
 //! included, needs current access to the run and a ready resource; otherwise it is 404 and
 //! nothing is recorded (§D3.2a).
 use super::*;
+use crate::adapters::persistence::workflow::meta_financial_http::{self, RequestPlan};
 use crate::application::workflow::actions::{
     ActionScope, ApprovalSubject, ArgumentDigest, EvidenceInput, ReconcileActionCommand,
     ReconciliationOutcome, ReconciliationResult, ReconciliationTarget,
 };
 use crate::application::workflow::{IdempotencyKey, RunRevision};
 use crate::domain::workflow::{ActionInvocationId, ActionRemoteMarkerId, ExecutionId, RunId};
+use crate::infra::workflow::ProtectedWorkflowRequest;
 use axum::extract::{Path, State};
 use serde::Deserialize;
 use std::time::Duration;
@@ -66,7 +68,16 @@ pub async fn reconcile(
     Path((company_id, run)): Path<(Uuid, Uuid)>,
     Json(body): Json<ReconcileBody>,
 ) -> WorkflowResult<(StatusCode, Json<Value>)> {
-    let result = reconcile_command(&engine, company_id, actor(&user)?, run, body).await?;
+    let cutoff = chrono::Utc::now() + chrono::TimeDelta::seconds(5);
+    let command = reconcile_request(company_id, actor(&user)?, run, body)?;
+    let scoped = tokio::time::timeout(BUDGET, protect(&engine, &command, false, Some(cutoff)))
+        .await
+        .map_err(|_| AppError::Timeout("Workflow reconciliation admission".into()))??;
+    let remaining = (cutoff - chrono::Utc::now()).to_std().unwrap_or_default();
+    let result = execute(&scoped.engine, &command, remaining).await;
+    let closed = scoped.finish().await;
+    let result = result?;
+    closed?;
     Ok((
         status(&result.outcome),
         ok(json!({
@@ -78,16 +89,13 @@ pub async fn reconcile(
     ))
 }
 
-/// Record what happened to one action of `run` under the body's key; the command's recorded
-/// result, refusals included (a 409 outcome is a result, not an error).
-pub(super) async fn reconcile_command(
-    engine: &WorkflowServices,
+pub(super) fn reconcile_request(
     company_id: Uuid,
     actor: WorkflowActor,
     run: Uuid,
     body: ReconcileBody,
-) -> WorkflowResult<ReconciliationResult> {
-    let command = ReconcileActionCommand {
+) -> WorkflowResult<ReconcileActionCommand> {
+    Ok(ReconcileActionCommand {
         actor,
         scope: ActionScope {
             company: company(company_id),
@@ -112,13 +120,75 @@ pub(super) async fn reconcile_command(
         expected_revision: RunRevision(body.expected_revision),
         command_key: IdempotencyKey::parse(&body.command_key)?,
         input: body.evidence,
+    })
+}
+
+pub(super) async fn execute(
+    engine: &WorkflowServices,
+    command: &ReconcileActionCommand,
+    budget: Duration,
+) -> WorkflowResult<ReconciliationResult> {
+    // The command transactions and its resource checks stay off this frame.
+    Ok(Box::pin(
+        engine
+            .reconciliation()
+            .reconcile(command, &CancellationToken::new(), budget),
+    )
+    .await?)
+}
+
+pub(super) async fn protect(
+    engine: &Engine,
+    command: &ReconcileActionCommand,
+    pane: bool,
+    cutoff: Option<chrono::DateTime<chrono::Utc>>,
+) -> WorkflowResult<ProtectedWorkflowRequest> {
+    let company = command.scope.company;
+    let run = command.scope.run;
+    let actor = command.actor;
+    let persistence = engine.request_persistence();
+    let digest = command.request_digest()?;
+    let route = if pane {
+        "reconciliation-note-pane"
+    } else {
+        "reconciliation-api"
     };
-    // Boxed: the command's two transactions and its resource checks stay off this frame.
-    let result = Box::pin(engine.reconciliation().reconcile(
-        &command,
-        &CancellationToken::new(),
-        BUDGET,
-    ))
-    .await?;
-    Ok(result)
+    let mut plan = RequestPlan::new(
+        company,
+        actor,
+        route,
+        run.as_uuid(),
+        digest.as_str().as_bytes(),
+    );
+    if crate::adapters::persistence::workflow::meta_financial::is_restricted(
+        persistence.pool(),
+        company,
+        run,
+    )
+    .await?
+    {
+        let authorization = engine.authorization();
+        authorization
+            .authorize(
+                company,
+                actor,
+                RelatedAssociation::Company,
+                WorkflowOperation::ListManaged,
+            )
+            .await?;
+        let association = meta_financial_http::run_association(persistence, company, run).await?;
+        authorization
+            .authorize(company, actor, association, WorkflowOperation::Reconcile)
+            .await?;
+        if pane {
+            plan.add_run(persistence, run, &meta_financial_http::VISIBILITY)
+                .await?;
+        }
+        plan.add_reconciliation(persistence, command).await?;
+        if pane {
+            plan.add_run(persistence, run, &meta_financial_http::VISIBILITY)
+                .await?;
+        }
+    }
+    Ok(engine.protect_http_request(plan, cutoff).await?)
 }

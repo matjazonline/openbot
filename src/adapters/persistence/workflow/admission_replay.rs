@@ -69,6 +69,10 @@ async fn replay(
     command: &PreparedAdmission,
     run: Uuid,
 ) -> AppResult<AdmissionResult> {
+    let selected =
+        admission_binding::saved_selection(tx, command.company_id(), command.binding().id(), run)
+            .await?;
+    admission_binding::require_selection(tx, command, &selected).await?;
     let saved = sqlx::query_as::<_, SavedInput>(
         "SELECT input, channel_id, principal_id, thread_id, rerun_of_run_id, delivery_policy, google_selection, actor_id FROM workflow_runs \
          WHERE company_id = $1 AND id = $2 FOR SHARE",

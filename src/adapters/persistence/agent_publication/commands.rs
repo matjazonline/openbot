@@ -119,7 +119,9 @@ fn publication_failure(error: &AppError) -> &'static str {
         | AppError::UnitArchiveOpenWork { .. } => "conflict",
         AppError::Forbidden(_) | AppError::InvalidCredentials => "forbidden",
         AppError::NotFound(_) => "missing",
-        AppError::ServiceUnavailable(_) => "unavailable",
+        AppError::ServiceUnavailable(_)
+        | AppError::McpPreparationDeferred(_)
+        | AppError::ProtectedAuthorityDeferred(_) => "unavailable",
         AppError::McpAuthentication => "mcp_authentication_rejected",
         AppError::McpInteractionRequired => "mcp_interaction_required",
         AppError::McpQuotaExceeded => "mcp_quota_exceeded",

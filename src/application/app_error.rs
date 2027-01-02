@@ -93,6 +93,12 @@ pub enum AppError {
     #[error("MCP service quota exceeded")]
     McpQuotaExceeded,
 
+    #[error("A governed MCP readiness check is waiting for capacity")]
+    McpPreparationDeferred(chrono::DateTime<chrono::Utc>),
+
+    #[error("A protected workflow authority check is waiting for capacity")]
+    ProtectedAuthorityDeferred(crate::application::workflow::lease::ProtectedAuthorityDelay),
+
     #[error("Service unavailable: {0}")]
     ServiceUnavailable(String),
 

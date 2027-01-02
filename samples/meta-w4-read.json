@@ -1,0 +1,1511 @@
+{
+  "title": "meta-w4-read",
+  "source": {
+    "format_version": 1,
+    "workflow_id": "a604a852-4d01-4d1f-8353-47918bbe69ea",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "scheduled_for": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$"
+        }
+      },
+      "required": [
+        "scheduled_for"
+      ],
+      "additionalProperties": false
+    },
+    "parameter_schema": {
+      "type": "object",
+      "properties": {
+        "company": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "unit": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "shop": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "store": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "account": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "grant": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "slug": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "site": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "site_slug": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 80
+        },
+        "account_revision": {
+          "type": "integer"
+        },
+        "account_generation": {
+          "type": "integer"
+        },
+        "policy_version": {
+          "type": "integer"
+        },
+        "mode": {
+          "enum": [
+            "shadow",
+            "approve_all",
+            "autonomous"
+          ]
+        },
+        "grant_generation": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "marketing_connection_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "marketing_credential_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "shop_connection_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "shop_credential_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "physical_scope": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "company",
+            "unit",
+            "store",
+            "shop",
+            "site",
+            "site_binding",
+            "domain",
+            "marketing_installation",
+            "commerce_installation"
+          ],
+          "properties": {
+            "company": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "unit": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "store": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "shop": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "domain": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "marketing_installation": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "commerce_installation": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "site": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            },
+            "site_binding": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        },
+        "purchase_scope": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "company",
+            "unit",
+            "store",
+            "shop",
+            "site",
+            "site_binding",
+            "domain",
+            "marketing_installation",
+            "commerce_installation"
+          ],
+          "properties": {
+            "company": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "unit": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "store": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "shop": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "domain": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "marketing_installation": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "commerce_installation": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "site": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            },
+            "site_binding": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        },
+        "purchase_revision": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "company",
+        "unit",
+        "shop",
+        "store",
+        "account",
+        "grant",
+        "slug",
+        "site",
+        "site_slug",
+        "account_revision",
+        "account_generation",
+        "policy_version",
+        "mode",
+        "grant_generation",
+        "marketing_connection_revision",
+        "marketing_credential_revision",
+        "shop_connection_revision",
+        "shop_credential_revision",
+        "physical_scope",
+        "purchase_scope",
+        "purchase_revision"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "stopped"
+          ]
+        },
+        "scheduled_for": {
+          "type": "string"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "idea_verdict": {
+          "type": "object",
+          "required": [
+            "state",
+            "reason"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "const": "skipped"
+            },
+            "reason": {
+              "const": "native_idea_transition_deferred"
+            }
+          }
+        }
+      },
+      "required": [
+        "state",
+        "scheduled_for",
+        "reason",
+        "idea_verdict"
+      ],
+      "additionalProperties": false
+    },
+    "resources": [
+      {
+        "slot": "marketing",
+        "kind": "mcp"
+      },
+      {
+        "slot": "shop",
+        "kind": "mcp"
+      }
+    ],
+    "entry": "status",
+    "steps": {
+      "status": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "marketing"
+          },
+          "tool": {
+            "literal": "get_account_status"
+          },
+          "arguments": {
+            "object": {
+              "scheduled_for": {
+                "ref": "/input/scheduled_for"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "shop"
+        }
+      },
+      "shop": {
+        "type": "mcp.call",
+        "with": {
+          "connection": {
+            "literal": "shop"
+          },
+          "tool": {
+            "literal": "get_shop"
+          },
+          "arguments": {
+            "object": {
+              "shop": {
+                "ref": "/params/slug"
+              },
+              "site": {
+                "ref": "/params/site_slug"
+              }
+            }
+          }
+        },
+        "routes": {
+          "success": "match_scope"
+        }
+      },
+      "match_scope": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "ready": {
+                "and": [
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/company",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/company"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/unit",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/unit"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/shop",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/shop"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/store",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/store"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/account",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/account"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/grant",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/grant"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/shop/output/structuredContent/data/company_id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/company"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/shop/output/structuredContent/data/business_unit_id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/unit"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/shop/output/structuredContent/data/shop_id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/shop"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/shop/output/structuredContent/data/site_id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/site"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/account_revision",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/account_revision"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/account_generation",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/account_generation"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/policy_version",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/policy_version"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/mode",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/mode"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/grant_generation",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/grant_generation"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/scheduled_for",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/input/scheduled_for"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/ready",
+                          "value": {
+                            "literal": false
+                          }
+                        }
+                      },
+                      {
+                        "literal": true
+                      }
+                    ]
+                  },
+                  {
+                    "ne": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/precondition",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": null
+                      }
+                    ]
+                  },
+                  {
+                    "or": [
+                      {
+                        "ne": [
+                          {
+                            "default": {
+                              "ref": "/steps/status/output/structuredContent/data/review/physical_scope",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "literal": null
+                          }
+                        ]
+                      },
+                      {
+                        "ne": [
+                          {
+                            "default": {
+                              "ref": "/steps/status/output/structuredContent/data/review/purchase_scope",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "literal": null
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "or": [
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/status/output/structuredContent/data/review/physical_scope",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "literal": null
+                          }
+                        ]
+                      },
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/status/output/structuredContent/data/review/physical_scope",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "ref": "/params/physical_scope"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "or": [
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/status/output/structuredContent/data/review/purchase_scope",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "literal": null
+                          }
+                        ]
+                      },
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/status/output/structuredContent/data/review/purchase_scope",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "ref": "/params/purchase_scope"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "or": [
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/status/output/structuredContent/data/review/purchase_revision",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "literal": null
+                          }
+                        ]
+                      },
+                      {
+                        "eq": [
+                          {
+                            "default": {
+                              "ref": "/steps/status/output/structuredContent/data/review/purchase_revision",
+                              "value": {
+                                "literal": null
+                              }
+                            }
+                          },
+                          {
+                            "ref": "/params/purchase_revision"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "scope_ok": {
+                "and": [
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/company",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/company"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/unit",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/unit"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/shop",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/shop"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/store",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/store"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/account",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/account"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/grant",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/grant"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/shop/output/structuredContent/data/company_id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/company"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/shop/output/structuredContent/data/business_unit_id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/unit"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/shop/output/structuredContent/data/shop_id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/shop"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/shop/output/structuredContent/data/site_id",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/site"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/account_revision",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/account_revision"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/account_generation",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/account_generation"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/policy_version",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/policy_version"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/mode",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/mode"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/authority/grant_generation",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/params/grant_generation"
+                      }
+                    ]
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/scheduled_for",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "ref": "/input/scheduled_for"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "ready": {
+                  "type": "boolean"
+                },
+                "scope_ok": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "ready",
+                "scope_ok"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "review"
+        }
+      },
+      "review": {
+        "type": "decision.rule",
+        "with": {
+          "data": {
+            "ref": "/steps/match_scope/output"
+          },
+          "data_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "ready": {
+                  "type": "boolean"
+                },
+                "scope_ok": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "ready",
+                "scope_ok"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "rule": {
+          "cases": [
+            {
+              "when": {
+                "ref": "/steps/match_scope/output/ready"
+              },
+              "choice": "ready"
+            },
+            {
+              "when": {
+                "and": [
+                  {
+                    "ref": "/steps/match_scope/output/scope_ok"
+                  },
+                  {
+                    "eq": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/ready",
+                          "value": {
+                            "literal": true
+                          }
+                        }
+                      },
+                      {
+                        "literal": false
+                      }
+                    ]
+                  },
+                  {
+                    "in": [
+                      {
+                        "default": {
+                          "ref": "/steps/status/output/structuredContent/data/review/reason",
+                          "value": {
+                            "literal": null
+                          }
+                        }
+                      },
+                      {
+                        "literal": [
+                          "account_disabled",
+                          "throttled",
+                          "policy_unavailable",
+                          "review_precondition_changed",
+                          "slot_rolled_over",
+                          "slot_in_future",
+                          "paused",
+                          "capacity_unavailable",
+                          "insights_unavailable",
+                          "capture_unavailable"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "choice": "native_stop"
+            }
+          ],
+          "default": "stop"
+        },
+        "routes": {
+          "choices": {
+            "ready": "ready",
+            "native_stop": "native_stop",
+            "stop": "stop"
+          }
+        }
+      },
+      "ready": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "state": {
+                "literal": "ready"
+              },
+              "scheduled_for": {
+                "default": {
+                  "ref": "/steps/status/output/structuredContent/data/review/scheduled_for",
+                  "value": {
+                    "ref": "/input/scheduled_for"
+                  }
+                }
+              },
+              "reason": {
+                "literal": null
+              },
+              "idea_verdict": {
+                "literal": {
+                  "state": "skipped",
+                  "reason": "native_idea_transition_deferred"
+                }
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "ready",
+                    "stopped"
+                  ]
+                },
+                "scheduled_for": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "idea_verdict": {
+                  "type": "object",
+                  "required": [
+                    "state",
+                    "reason"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "state": {
+                      "const": "skipped"
+                    },
+                    "reason": {
+                      "const": "native_idea_transition_deferred"
+                    }
+                  }
+                }
+              },
+              "required": [
+                "state",
+                "scheduled_for",
+                "reason",
+                "idea_verdict"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "stop": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "state": {
+                "literal": "stopped"
+              },
+              "scheduled_for": {
+                "ref": "/input/scheduled_for"
+              },
+              "reason": {
+                "literal": "scope_or_review_unavailable"
+              },
+              "idea_verdict": {
+                "literal": {
+                  "state": "skipped",
+                  "reason": "native_idea_transition_deferred"
+                }
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "ready",
+                    "stopped"
+                  ]
+                },
+                "scheduled_for": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "idea_verdict": {
+                  "type": "object",
+                  "required": [
+                    "state",
+                    "reason"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "state": {
+                      "const": "skipped"
+                    },
+                    "reason": {
+                      "const": "native_idea_transition_deferred"
+                    }
+                  }
+                }
+              },
+              "required": [
+                "state",
+                "scheduled_for",
+                "reason",
+                "idea_verdict"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      },
+      "native_stop": {
+        "type": "data.map",
+        "with": {
+          "value": {
+            "object": {
+              "state": {
+                "literal": "stopped"
+              },
+              "scheduled_for": {
+                "ref": "/input/scheduled_for"
+              },
+              "reason": {
+                "default": {
+                  "ref": "/steps/status/output/structuredContent/data/review/reason",
+                  "value": {
+                    "literal": "scope_or_review_unavailable"
+                  }
+                }
+              },
+              "idea_verdict": {
+                "literal": {
+                  "state": "skipped",
+                  "reason": "native_idea_transition_deferred"
+                }
+              }
+            }
+          },
+          "output_schema": {
+            "literal": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "ready",
+                    "stopped"
+                  ]
+                },
+                "scheduled_for": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "idea_verdict": {
+                  "type": "object",
+                  "required": [
+                    "state",
+                    "reason"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "state": {
+                      "const": "skipped"
+                    },
+                    "reason": {
+                      "const": "native_idea_transition_deferred"
+                    }
+                  }
+                }
+              },
+              "required": [
+                "state",
+                "scheduled_for",
+                "reason",
+                "idea_verdict"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "routes": {
+          "success": "$end"
+        }
+      }
+    },
+    "limits": {
+      "max_steps": 12,
+      "max_context_bytes": 65536
+    }
+  },
+  "sample": {
+    "input": {
+      "scheduled_for": "2026-12-28T12:00:00.000000Z"
+    },
+    "params": {
+      "company": "10000000-0000-4000-8000-000000000001",
+      "unit": "10000000-0000-4000-8000-000000000002",
+      "shop": "10000000-0000-4000-8000-000000000003",
+      "store": "10000000-0000-4000-8000-000000000004",
+      "account": "10000000-0000-4000-8000-000000000005",
+      "grant": "10000000-0000-4000-8000-000000000006",
+      "slug": "native-shop",
+      "site": null,
+      "site_slug": null,
+      "account_revision": 1,
+      "account_generation": 1,
+      "policy_version": 2,
+      "mode": "shadow",
+      "grant_generation": 1,
+      "marketing_connection_revision": 1,
+      "marketing_credential_revision": 1,
+      "shop_connection_revision": 1,
+      "shop_credential_revision": 1,
+      "physical_scope": {
+        "company": "10000000-0000-4000-8000-000000000001",
+        "unit": "10000000-0000-4000-8000-000000000002",
+        "store": "10000000-0000-4000-8000-000000000004",
+        "shop": "10000000-0000-4000-8000-000000000003",
+        "site": null,
+        "site_binding": null,
+        "domain": "10000000-0000-4000-8000-000000000010",
+        "marketing_installation": "10000000-0000-4000-8000-000000000011",
+        "commerce_installation": "10000000-0000-4000-8000-000000000012"
+      },
+      "purchase_scope": null,
+      "purchase_revision": null
+    },
+    "agents": [],
+    "scripts": [
+      {
+        "workflow_id": "a604a852-4d01-4d1f-8353-47918bbe69ea",
+        "step": "status",
+        "responses": [
+          {
+            "output": {
+              "content": [],
+              "structuredContent": {
+                "untrusted_data": true,
+                "data": {
+                  "review": {
+                    "ready": true,
+                    "scheduled_for": "2026-12-28T12:00:00.000000Z",
+                    "precondition": {
+                      "authority": {
+                        "company": "10000000-0000-4000-8000-000000000001",
+                        "unit": "10000000-0000-4000-8000-000000000002",
+                        "shop": "10000000-0000-4000-8000-000000000003",
+                        "store": "10000000-0000-4000-8000-000000000004",
+                        "account": "10000000-0000-4000-8000-000000000005",
+                        "grant": "10000000-0000-4000-8000-000000000006",
+                        "account_revision": 1,
+                        "account_generation": 1,
+                        "policy_version": 2,
+                        "mode": "shadow",
+                        "grant_generation": 1
+                      },
+                      "physical": {
+                        "scope": {
+                          "company": "10000000-0000-4000-8000-000000000001",
+                          "unit": "10000000-0000-4000-8000-000000000002",
+                          "store": "10000000-0000-4000-8000-000000000004",
+                          "shop": "10000000-0000-4000-8000-000000000003",
+                          "site": null,
+                          "site_binding": null,
+                          "domain": "10000000-0000-4000-8000-000000000010",
+                          "marketing_installation": "10000000-0000-4000-8000-000000000011",
+                          "commerce_installation": "10000000-0000-4000-8000-000000000012"
+                        },
+                        "since": null
+                      }
+                    },
+                    "authority": {
+                      "company": "10000000-0000-4000-8000-000000000001",
+                      "unit": "10000000-0000-4000-8000-000000000002",
+                      "shop": "10000000-0000-4000-8000-000000000003",
+                      "store": "10000000-0000-4000-8000-000000000004",
+                      "account": "10000000-0000-4000-8000-000000000005",
+                      "grant": "10000000-0000-4000-8000-000000000006",
+                      "account_revision": 1,
+                      "account_generation": 1,
+                      "policy_version": 2,
+                      "mode": "shadow",
+                      "grant_generation": 1
+                    },
+                    "physical_scope": {
+                      "company": "10000000-0000-4000-8000-000000000001",
+                      "unit": "10000000-0000-4000-8000-000000000002",
+                      "store": "10000000-0000-4000-8000-000000000004",
+                      "shop": "10000000-0000-4000-8000-000000000003",
+                      "site": null,
+                      "site_binding": null,
+                      "domain": "10000000-0000-4000-8000-000000000010",
+                      "marketing_installation": "10000000-0000-4000-8000-000000000011",
+                      "commerce_installation": "10000000-0000-4000-8000-000000000012"
+                    },
+                    "purchase_scope": null,
+                    "purchase_revision": null
+                  }
+                }
+              },
+              "isError": false
+            }
+          }
+        ]
+      },
+      {
+        "workflow_id": "a604a852-4d01-4d1f-8353-47918bbe69ea",
+        "step": "shop",
+        "responses": [
+          {
+            "output": {
+              "content": [],
+              "structuredContent": {
+                "untrusted_data": true,
+                "data": {
+                  "company_id": "10000000-0000-4000-8000-000000000001",
+                  "business_unit_id": "10000000-0000-4000-8000-000000000002",
+                  "shop_id": "10000000-0000-4000-8000-000000000003",
+                  "site_id": null
+                }
+              },
+              "isError": false
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
