@@ -133,6 +133,50 @@ class EvidenceTests(unittest.TestCase):
         self.data["checks"][0]["status"] = ["PASS"]
         self.rejected("invalid status")
 
+    def test_zero_executed_tests_rejected_on_pass(self):
+        cases = [
+            ("rust", "running 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored\n"),
+            ("python", "\n----------------------------------------------------------------------\nRan 0 tests in 0.000s\n\nOK\n"),
+            ("node", "TAP version 13\n# tests 0\n# pass 0\n# fail 0\n"),
+        ]
+        for label, body in cases:
+            with self.subTest(runner=label):
+                self.output.write_text(body)
+                self.data["checks"][0]["files"][0]["sha256"] = self.hash(self.output)
+                self.rejected("executed 0 tests")
+
+        self.output.write_text(
+            "running 0 tests\ntest result: ok. 0 passed; 0 failed\n"
+            "running 2 tests\ntest result: ok. 2 passed; 0 failed\n"
+        )
+        self.data["checks"][0]["files"][0]["sha256"] = self.hash(self.output)
+        self.save()
+        self.assertEqual(CHECK.validate(self.manifest, self.repo)["PASS"], 1)
+
+        self.output.write_text("running 0 tests\ntest result: ok. 0 passed; 0 failed\n")
+        self.data["checks"][0]["files"][0]["sha256"] = self.hash(self.output)
+        self.data["checks"][0]["command"] = "cargo test --no-run"
+        self.save()
+        self.assertEqual(CHECK.validate(self.manifest, self.repo)["PASS"], 1)
+
+        self.data["checks"][0]["command"] = "cargo test named_test"
+        self.data["checks"][0]["allow_zero_tests"] = True
+        self.save()
+        self.assertEqual(CHECK.validate(self.manifest, self.repo)["PASS"], 1)
+
+    def test_sibling_manifest_conflict_rejected_while_carry_forward_allowed(self):
+        r2_manifest = self.logs / "R2.evidence.json"
+        r2_data = json.loads(json.dumps(self.data))
+        r2_data["round"] = "R2"
+        r2_manifest.write_text(json.dumps(r2_data))
+        self.assertEqual(CHECK.validate(r2_manifest, self.repo)["PASS"], 1)
+
+        self.output.write_text("overwritten in R2\n")
+        r2_data["checks"][0]["files"][0]["sha256"] = self.hash(self.output)
+        r2_manifest.write_text(json.dumps(r2_data))
+        with self.assertRaisesRegex(CHECK.InvalidEvidence, "conflicts with sibling manifest R1.evidence.json"):
+            CHECK.validate(r2_manifest, self.repo)
+
     def test_aggregate_modes_and_cli_exit_status(self):
         self.assertEqual(CHECK.manifests(self.repo, False), [self.manifest])
         self.assertEqual(CHECK.manifests(self.repo, True), [])

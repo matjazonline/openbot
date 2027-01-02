@@ -31,10 +31,16 @@ then `references/review-notes.md`, `references/findings.md`, and
   agents.
 - Derive requirements from the originals below, not from the author's summary.
   Passing tests and the author's claims are not proof; read the actual diff and
-  callers.
+  callers. In R1, do not anchor only on the author's gate checklist: run your own
+  independent literal/caller search (`trail grep` / `trail callers`) for modified
+  tables, enums, authorization rules, or refusal codes, and state required
+  remediation across all caller origins (UI, JSON API, agent tool, workflow step,
+  blueprint apply, system).
   Independently check criterion-to-assertion mappings, stand-in limitations,
   removed-test dispositions, and producers/consumers/wrappers/equivalent surfaces.
   Confirm the exercised mechanism and assertion establish the claimed behavior.
+  Label any optional performance suggestion with the workload it could regress
+  (or mark it `unmeasured`) so authors do not apply unmeasured regressions.
 - Read the authoritative plan coordination file and applicable notice revisions,
   including plan-wide instructions. Compare them with the pinned review evidence
   and original requirements; check phase dispositions and recheck freshness before

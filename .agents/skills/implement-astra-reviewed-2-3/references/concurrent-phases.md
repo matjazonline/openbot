@@ -88,6 +88,10 @@ When a phase discovers an instruction or change affecting another phase:
    and acknowledgement. Reopen only affected decisions, implementation, checks,
    and review; a change can affect an accepted phase's integration readiness
    without rewriting its historical pass. Never resolve conflicts by last writer.
+   When a user ruling modifies a requirement, update the authoritative plan
+   `README.md` and affected phase spec in the same edit as the gate/TASK delta
+   before requesting review, and do not mutate the working tree while an active
+   review round on the prior digest is open.
 
 Root supplies A and B the authority path and exact applicable notice revisions.
 Retain an immutable copy or extract of those revisions in phase logs with each
@@ -223,7 +227,10 @@ base, conflict resolutions and final combined artifact identity. Integration wor
 does not overwrite phase histories or confer a new pass on changed phase code.
 The integration owner also checks current plan coordination and dispositions for
 every affected input phase; unresolved applicable contracts block affected
-integration even when the individual phase artifacts previously passed.
+integration even when the individual phase artifacts previously passed. Include a
+1-to-1 disposition table in the integration `TASK.md` accounting for every
+carried-forward deferral and `NOT EXERCISED` check across all input phases'
+`COORDINATION.md` and `HANDOFF.md` records.
 
 Run focused checks for conflict resolutions, affected behavior, and shared
 contracts on the combined tree under SKILL.md's verification scope, including

@@ -61,6 +61,14 @@ provider errors as an agent reply, and do not detect retry state by matching a m
 Classify errors explicitly as retryable, terminal, suspended, or successfully replied; only the
 last category enters the outbound response path.
 
+Do not dispatch retryability, recovery, or HTTP status off coarse `AppError` variants (`Conflict`,
+`BadRequest`, `Database`), which conflates lock or wall-clock timeouts with permanent refusals.
+Model retryable failures, scheduled deferrals, and non-recoverable security refusals with typed
+enums, and never charge non-error deferrals (`NotYet`) against poison retry budgets. When adding a
+new non-recoverable security or release refusal code, update every downstream classifier together
+(`StepFailure::fails_run`, recovery enums, final-reply classifiers, attention filters, and HTTP
+status mappers) and test that authored workflow error routes cannot swallow it.
+
 A failure, refusal or timeout does not count as progress. Watermarks, last-checked times, cursors
 and baselines advance only when the work they summarize succeeded. Classify a send failure by
 whether anything can have reached the provider: before the request left it is retryable; after,

@@ -152,6 +152,7 @@ create_check_database() {
 source scripts/check-support.sh
 
 gate "Runner test coverage" env PYTHONDONTWRITEBYTECODE=1 python3 scripts/tests/check-runner.py
+gate "Focused gate mapper tests" env PYTHONDONTWRITEBYTECODE=1 python3 scripts/tests/focused-gates.py
 gate "Local-agent plugin tests and guards" check_plugin
 gate "Reproducible plugin package and runtime install" check_plugin_package
 gate "Generated CSS is current" generated_css_is_current

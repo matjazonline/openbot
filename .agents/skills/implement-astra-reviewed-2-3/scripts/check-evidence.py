@@ -9,6 +9,15 @@ import re
 import subprocess
 import sys
 
+ZERO_TEST_COMMAND_EXEMPT = re.compile(r"(?:^|\s)(?:--no-run|--list)\b")
+RUST_ZERO_TESTS = re.compile(r"\brunning 0 tests\b")
+RUST_POSITIVE_TESTS = re.compile(r"test result: ok\.\s+[1-9]\d*\s+passed\b")
+PYTHON_ZERO_TESTS = re.compile(r"\bRan 0 tests\b")
+PYTHON_POSITIVE_TESTS = re.compile(r"\bRan [1-9]\d* tests?\b")
+NODE_ZERO_TESTS = re.compile(r"(?m)^[#ℹ]\s*tests\s+0\s*$")
+NODE_POSITIVE_TESTS = re.compile(r"(?m)^[#ℹ]\s*tests\s+[1-9]\d*\s*$")
+MAX_LOG_SCAN_BYTES = 8 * 1024 * 1024
+
 
 class InvalidEvidence(ValueError):
     pass
@@ -76,6 +85,55 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def check_zero_tests(check, resolved_paths, label):
+    allow_zero = check.get("allow_zero_tests", False)
+    if type(allow_zero) is not bool:
+        raise InvalidEvidence(label + " allow_zero_tests must be a boolean")
+    if allow_zero or ZERO_TEST_COMMAND_EXEMPT.search(check["command"]):
+        return
+    chunks = []
+    for path in resolved_paths:
+        with path.open("rb") as stream:
+            chunks.append(stream.read(MAX_LOG_SCAN_BYTES).decode("utf-8", errors="replace"))
+    combined = "\n".join(chunks)
+    if RUST_ZERO_TESTS.search(combined) and not RUST_POSITIVE_TESTS.search(combined):
+        raise InvalidEvidence(label + " PASS check executed 0 tests (running 0 tests)")
+    if PYTHON_ZERO_TESTS.search(combined) and not PYTHON_POSITIVE_TESTS.search(combined):
+        raise InvalidEvidence(label + " PASS check executed 0 tests (Ran 0 tests)")
+    if NODE_ZERO_TESTS.search(combined) and not NODE_POSITIVE_TESTS.search(combined):
+        raise InvalidEvidence(label + " PASS check executed 0 tests (tests 0)")
+
+
+def check_sibling_conflicts(manifest, file_hashes):
+    if not file_hashes:
+        return
+    for sibling in sorted(manifest.parent.glob("*.evidence.json")):
+        if sibling.resolve() == manifest.resolve() or not sibling.is_file():
+            continue
+        try:
+            sibling_data = json.loads(sibling.read_text())
+        except (OSError, ValueError, UnicodeError):
+            continue
+        if not isinstance(sibling_data, dict) or not isinstance(sibling_data.get("checks"), list):
+            continue
+        for check in sibling_data["checks"]:
+            if not isinstance(check, dict) or not isinstance(check.get("files"), list):
+                continue
+            for item in check["files"]:
+                if not isinstance(item, dict):
+                    continue
+                raw_path = item.get("path")
+                other_hash = item.get("sha256")
+                if not isinstance(raw_path, str) or not isinstance(other_hash, str):
+                    continue
+                key = Path(raw_path).as_posix()
+                if key in file_hashes and file_hashes[key] != other_hash:
+                    raise InvalidEvidence(
+                        f"evidence path conflicts with sibling manifest {sibling.name}: "
+                        f"{key} (use round-prefixed log names)"
+                    )
+
+
 def validate(manifest, repo, require_tracked=False, expect_artifact=None):
     manifest = Path(manifest).absolute()
     repo = Path(repo).resolve()
@@ -109,6 +167,7 @@ def validate(manifest, repo, require_tracked=False, expect_artifact=None):
     if not isinstance(checks, list) or not checks:
         raise InvalidEvidence("checks must be a nonempty list")
     results = {"PASS": 0, "FAIL": 0, "NOT EXERCISED": 0}
+    manifest_file_hashes = {}
     for index, check in enumerate(checks):
         label = "check " + str(index + 1)
         if not isinstance(check, dict):
@@ -132,6 +191,7 @@ def validate(manifest, repo, require_tracked=False, expect_artifact=None):
         elif not files:
             raise InvalidEvidence(label + " " + status + " needs retained output")
         seen = set()
+        resolved_paths = []
         for item in files:
             if not isinstance(item, dict):
                 raise InvalidEvidence(label + " file must be an object")
@@ -146,8 +206,14 @@ def validate(manifest, repo, require_tracked=False, expect_artifact=None):
             path = regular_file(records / relative, records, repo, require_tracked)
             if path == manifest.resolve():
                 raise InvalidEvidence("manifest cannot be its own evidence")
-            if sha256(path) != item["sha256"]:
+            actual_hash = sha256(path)
+            if actual_hash != item["sha256"]:
                 raise InvalidEvidence("evidence hash mismatch: " + str(relative))
+            manifest_file_hashes[relative.as_posix()] = actual_hash
+            resolved_paths.append(path)
+        if status == "PASS":
+            check_zero_tests(check, resolved_paths, label)
+    check_sibling_conflicts(manifest, manifest_file_hashes)
     return results
 
 

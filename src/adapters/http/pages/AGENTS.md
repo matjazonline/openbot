@@ -33,6 +33,14 @@ A section rendered inside a page that owns its own request handling (the departm
 not in a bare fixture. The Learning tab passed its fixture and never showed a write's result on
 the real page.
 
+# Handle HTMX `4xx` swaps and preserve raw form values
+
+HTMX 2.x drops `4xx` HTML error fragments by default; configure explicit error-swap handling (or
+return the configured swap status) so validation errors render visibly while preserving entered
+values, command idempotency keys, revision fences, and cleared busy states. Use `<textarea>`
+(never `<input>`) for multi-line values and verify leading newlines survive HTML parsing without
+silent stripping on round-trip.
+
 # Every user action needs visible progress feedback
 
 When an interaction starts work that does not finish immediately, the UI must visibly acknowledge
@@ -127,7 +135,9 @@ const c = getComputedStyle(document.querySelector('input.input'));
 ```
 
 Then flip the theme toggle in the top bar and read it again. Both themes, every time — see the
-`!important` rule above for why one of them is not evidence about the other.
+`!important` rule above for why one of them is not evidence about the other. For new layouts,
+panes, or drawers, also verify phone (`<48rem`) and desktop widths plus scroll reachability of the
+last item in a real browser harness rather than relying on server-rendered HTML assertions.
 
 # Escape for the output context
 

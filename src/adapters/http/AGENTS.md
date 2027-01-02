@@ -19,7 +19,10 @@ Every caller-supplied entity id is loaded through an ownership predicate contain
 company and, where applicable, channel or parent id. Validating a schedule or channel does not
 authorize a separate raw `thread_id` from the path/query. Prefer persistence methods whose
 signature requires the scope, and re-check a loaded child's parent before displaying it or using it
-to derive another operation.
+to derive another operation. A coarse company-membership check does not substitute for per-unit
+management, desk visibility, or clearance checks on nested UI and JSON routes. Authorize the caller
+and object scope *before* validating mutable payload details or calling external providers, so
+unauthorized callers receive no existence or metadata oracle.
 
 Global monitoring, metrics, and operator data require an explicit operator authorization check;
 an authenticated tenant user is not enough. Tests must attempt a valid id belonging to another
@@ -47,8 +50,12 @@ types containing API keys, passwords, session tokens, approval tokens, or raw em
 # Make partial-page updates race-safe
 
 Treat SSE events as wake-ups, never as state. Subscribe before querying, reconcile current state
-on every connect/reconnect, and use a durable cursor for append-only streams. Keep the element that
-owns `sse-connect` mounted; swap a child, and preserve live attributes in every OOB replacement.
+on every connect/reconnect, and use a durable cursor for append-only streams. Do not gate initial
+hydration on `Last-Event-ID`, and recover explicitly from `EventSource.CLOSED` rather than assuming
+automatic browser reconnect. Keep the element that owns `sse-connect` mounted; swap a child, and
+preserve live attributes in every OOB replacement. Periodic tick and SSE `resync` redraws must
+preserve unsaved operator input, open disclosure state, and stable command idempotency keys rather
+than wiping typed text or regenerating keys mid-attempt.
 
 Scope expensive detail reconciliation to wake events that name that resource. A broad summary may
 refresh for company-wide events while an open detail pane remains unchanged for unrelated

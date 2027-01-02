@@ -130,6 +130,12 @@ source, in the same transaction, or not be made at all. Authority-carrying confi
 approvers, run-as and resources. Room member bindings snapshot their direct binding's
 `approvers`, so a reviewer removed from the direct binding stayed an approver in every room.
 
+Enforce authorization and guardrails across compound operations and transitive paths, not only
+standalone top-level writes (for example, unit creation with an inline lead, or child workflows
+invoked via `workflow.call` / `flow.repeat`), and re-check live authority when consuming
+long-running results. When an API or form omits an optional security or classification field on
+update or supersede, preserve the existing level or fail closed — never default to `PUBLIC`.
+
 # Prove "every" by searching, not by following one path
 
 A change that relies on something holding everywhere needs the whole list. Examples: every writer
@@ -269,6 +275,12 @@ oldest.
   system output: trusted cards, verified badges, action buttons that point at arbitrary hosts.
 - For a new secret or bearer code, list every place it can be stored or shown, including after
   each failure path: chat history, logs, error pages and the browser's htmx history cache.
+- Project embedded JSON (`<script type="application/json">`), summaries, and cross-surface DTOs
+  to least-privilege display types rather than serializing broader persistence structs; never place
+  restricted workflow payloads into external chat cards.
+- Never log, persist, or surface raw HTTP client errors (`reqwest::Error::to_string()`) when the
+  request URL can carry capability tokens or secrets; redact URLs and structured error previews
+  before returning or storing them.
 
 # Provider behaviour comes from the provider's documentation
 
@@ -280,11 +292,20 @@ documented one, including a second page and an error response where the API has 
 token response, Microsoft's Teams service host and provider-issued Stripe signing secrets each
 broke on an unchecked assumption.
 
+Iterate every entry in batched provider webhooks rather than hardcoding index `0`, URL-encode
+external identifiers interpolated into request paths, treat MCP `isError: true` as a failure, and
+on HTTP `401` evict only the matching cached token and retry once before dead-lettering.
+
 # Own background work through shutdown
 
 Do not detach correctness-critical work with an untracked `tokio::spawn`. Keep its `JoinHandle` (or
 put it in a supervised `JoinSet`), propagate cancellation into the actual work, and await it during
 bounded graceful shutdown. Dropping a `JoinHandle` does not cancel the task it represents.
+
+Register cancellation or cleanup ownership (pending RPC/request IDs, spawned external processes, OS
+resources, browser/test servers) *before* issuing the side-effecting call, under the cleanup gate —
+never after the await returns — so concurrent shutdown or timeout cannot leak an already-mutated
+external resource.
 
 When shutdown or lease loss interrupts durable work, either release ownership safely or leave a
 short, recoverable lease whose expiry consumes an attempt. A deploy must not silently discard a

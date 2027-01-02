@@ -101,7 +101,39 @@ being deliberately redesigned.
 Hold `lock_fence` only to recheck and write, because it locks the company row. Every lease claim
 and renewal in that company then waits. Do bulk reads before taking the fence and recheck what
 they depend on under it, as `knowledge_checkpoint.rs` does. Run diagnostics read whole
-checkpoints under the fence and timed out on the large runs they exist for.
+checkpoints under the fence and timed out on the large runs they exist for. Do not recompile static
+catalogues (such as `TemplateCatalogue::shipped()`) per call inside timed lock holds or short test
+leases.
+
+Preserve the canonical lock order across composed writers: acquire outer owners before children
+(`users FOR SHARE` -> `companies FOR NO KEY UPDATE` -> child/scope rows). Never lock upward from a
+child row or trigger into `companies` or a parent, and never upgrade `FOR SHARE` to `FOR NO KEY
+UPDATE` (or take FK `KEY SHARE` out of order) inside one transaction. Shared helpers called from
+both `READ ONLY` and read-write transactions must take an explicit lock-mode parameter (`ReadOnly`
+vs `ForShare`) rather than issuing `FOR SHARE` unconditionally (`SQLSTATE 25006`). Under `READ
+COMMITTED`, re-read visibility, authority, and cap invariants after taking the fence rather than
+trusting a pre-lock read, and prove the fence with a competing-claimant test on `own_database`
+using explicit barriers on a case that a `UNIQUE` constraint alone would not reject.
+
+# Cover full DML surfaces, cascades, and nullable/polymorphic keys in SQL
+
+- **Trigger DML completeness:** an ownership, kind, or immutability trigger must fire on every
+  mutating statement that can violate the invariant (`INSERT`, `UPDATE OF <cols>` for in-place
+  role/kind demotion, and `DELETE` where applicable), never only `INSERT`.
+- **Composite `ON DELETE SET NULL` and teardown:** on composite foreign keys containing `NOT NULL`
+  `company_id`, name only the nullable columns (`ON DELETE SET NULL (col)`). Verify parent and
+  company deletion on a freshly migrated database whenever adding a foreign key, `NO ACTION`
+  constraint, or immutability `DELETE` trigger, and never let a cascaded `NULL` receipt or marker
+  masquerade as an ordinary absent row.
+- **Dual-nullable and polymorphic keys:** join dual-nullable `(channel_id, target_principal_id)`
+  thread keys with `IS NOT DISTINCT FROM` on both columns (never `=`, which silently turns
+  fail-closed guards fail-open on direct-agent inbox threads). Filter `channels.kind = 'desk'` (or
+  `'room'`) explicitly on every kind-specific rule, since rooms share `channels`, `access_mode =
+  'members'`, and `AddressTarget::Desk`.
+- **Widened joins and bounds:** when widening a join from a unique key to a multi-row predicate
+  (such as `heads_unit`), deduplicate with `SELECT DISTINCT` or `EXISTS` before applying a
+  `LIMIT (max + 1)` cardinality guard. Saturate `BIGINT` arithmetic before overflow, and align SQL
+  `CHECK` byte/char bounds with Rust domain types (accounting for `jsonb::text` expansion).
 
 For remote resources, the execution fence must survive deletion of its owning row. Transactionally
 set durable desired state to `absent`, detach the lifecycle row, and enqueue reconciliation before
@@ -185,9 +217,11 @@ and plans justify the API change.
 
 A bounded result set does not imply bounded database work. Apply time and status eligibility meant
 to prune retained history before aggregation or large joins, then verify the pruning with
-representative `EXPLAIN` output. Replace per-parent query loops with bounded batch reads.
-Operational views must cap their working set and visibly report truncation rather than silently
-returning partial data.
+representative `EXPLAIN` output. A `LIMIT N` over a filtered, joined, or `LATERAL` query still
+scans non-matching rows unless the filter is served by an index prefix; test with non-matching
+excluded history grown inside the same selected parent. Replace per-parent query loops with
+bounded batch reads. Operational views must cap their working set and visibly report truncation
+rather than silently returning partial data.
 
 When an optimization is deliberately deferred pending production evidence, add a named duration or
 working-set metric, or a threshold log, that can supply the evidence needed to revisit it.

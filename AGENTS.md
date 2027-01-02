@@ -47,7 +47,8 @@ enforces. When a change alters behaviour, update the copy that describes it in t
   and `scripts/check-integration-docs.py` for integrations and their docs,
   `scripts/workflow-sample-boundary.py` for workflow samples, and
   `cargo test --locked --offline --test source_modules` when adding or moving Rust files.
-  `scripts/check.sh` lists every gate.
+  `python3 scripts/focused-gates.py` lists (or with `--run-fast`, runs) the gates and sibling test
+  families triggered by your current diff; `scripts/check.sh` lists every gate.
 - A defect fix is proven by replaying the reported scenario through the production entry point,
   not by a narrower case that happens to pass. Cover each part of the fix direction; a part left
   out is recorded with its reason, not silently dropped.
@@ -77,6 +78,10 @@ treat a first failure on new hardware as calibration, not regression.
 Settings that bound the same resource for different threads move together:
 `RUNTIME_THREAD_STACK_BYTES` covers the threads the process spawns, `RUST_MIN_STACK` covers the
 ones libtest spawns, and neither covers the other.
+
+The same holds for exemptions added to automated contract or invariant guards (boundary scripts,
+schema/metric/route checks): pin the exempted set bidirectionally — an explicit allowlist plus a
+minimum floor on the guarded set — so future additions cannot opt out silently.
 
 <!-- trail:start -->
 ## Trail — repo context graph

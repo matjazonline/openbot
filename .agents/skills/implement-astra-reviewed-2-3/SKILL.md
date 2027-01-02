@@ -55,7 +55,9 @@ applicable `AGENTS.md` files, scope, acceptance criteria, and resolved record pa
 Include the authoritative plan coordination path and applicable notice revisions
 in every assignment; workers must read them before affected work.
 Never copy conversation history or A's summaries into B. Use
-[reviewer-assignment](references/reviewer-assignment.md) as B's prompt template.
+[reviewer-assignment](references/reviewer-assignment.md) as B's prompt template. A
+separate A's assignment names [author decisions](references/author-decisions.md) and
+[verification contracts](references/verification-contracts.md) as required reading.
 Resolve the installed skill directory once and pass its absolute path to workers;
 resolve scripts and references relative to it, not to the project being changed.
 
@@ -127,8 +129,11 @@ criterion-to-assertion mapping and contract impact in TASK. Follow producers,
 consumers, wrappers and equivalent surfaces, including meanings carried by data
 that call edges cannot show. Use the existing plan when clear; otherwise A
 records only the necessary decisions, affected contracts, failure behavior, and
-verification approach. Clarify blocking product requirements with the user;
-resolve routine implementation choices from the system.
+verification approach. Before writing decisions, A reads
+[author decisions](references/author-decisions.md). Universal claims carry an
+exhaustive-search inventory, and each batch answers its risk prompts in TASK. Clarify
+blocking product requirements with the user; resolve routine implementation choices
+from the system.
 
 ## Large batches and review cadence
 
@@ -144,15 +149,19 @@ Spend independent review on fewer, larger artifacts that remain reviewable.
   dependent code exists: schema/migration and recovery, persistent ownership,
   transaction boundaries, concurrency protocols, authorization models, or contracts
   spanning subsystems. Present all such decisions for the batch together in
-  `TASK.md` (decision, invariants, failure modes, affected contracts, verification
-  plan). Everything else, including routine use of established patterns, is
+  `TASK.md` (decision, invariants, failure modes—including the
+  [gate failure and recovery matrix](references/verification-contracts.md#gate-failure-and-recovery-matrix)
+  for state machines, async callbacks, or external I/O—affected contracts,
+  verification plan, and the inventories and risk answers from author decisions). Everything
+  else, including routine use of established patterns, is
   reviewed only in the batch review. This is an internal gate, not a user approval.
   Resolve actionable findings and obtain B's explicit pass for the current
   decision revision before dependent edits. Reopen it if that decision changes.
 - **No intermediate reviews.** A advances all dependent steps in the batch, then
   requests one batch review. A pauses for B mid-batch only when a gated decision
   must change or an assumption it relied on is contradicted; record the evidence
-  and proposed change, and continue independent work meanwhile.
+  and proposed change, and continue independent work meanwhile. A gated or mapped
+  test that cannot be kept as planned is such a contradiction.
 - **Corrections in one round.** A fixes every actionable finding from a review
   before requesting a single recheck. Optional suggestions alone do not require
   a recheck; implementing one changes the artifact and needs affected review.
@@ -161,20 +170,25 @@ Spend independent review on fewer, larger artifacts that remain reviewable.
 ## Implementation, review, and acceptance
 
 **Verification scope.** Run only focused tests for behavior, interfaces, and
-dependencies affected by the changes, including affected callers and shared
-contracts. Select checks from the traced impact, not merely the edited files.
-Do not run unrelated tests or a full suite by default; honor explicit user or
-higher-priority requirements for broader verification. Apply this scope to author,
+dependencies affected by the changes, including affected callers, shared
+contracts, path-triggered repository boundary/doc/schema gates for touched paths,
+and sibling test families when modifying polymorphic tables or enums. Select checks
+from the traced impact, not merely the edited files. Do not run unrelated tests or
+a full suite by default per batch; honor explicit user or repository-required
+final-integration/completion full-suite gates. Apply this scope to author,
 reviewer, correction, and final integration checks.
 
 When a check fails, investigate enough to establish whether the changes caused
 or exposed a defect in affected behavior. Fix regressions within scope. Leave
 unrelated failures and their code, tests, fixtures, and configuration unchanged;
 record the command, failure, and evidence that it is unrelated, and report it
-separately. Do not skip or weaken assertions to obtain a pass. If the relationship
-is uncertain, retain it as an unresolved verification gap rather than claiming
-it is unrelated. Confirmed unrelated failures do not block acceptance of the
-verified affected scope or justify claiming the whole suite passes.
+separately. Do not dismiss a failure with a bare `"pre-existing"` or `"load"`
+label: `"pre-existing"` requires an executed check on the untouched base commit
+(otherwise retain it as an unresolved gap), and `"load"` must name the exceeded
+bound and what consumed it. Do not skip or weaken assertions to obtain a pass. If
+the relationship is uncertain, retain it as an unresolved verification gap rather
+than claiming it is unrelated. Confirmed unrelated failures do not block acceptance
+of the verified affected scope or justify claiming the whole suite passes.
 
 1. A implements the batch, audits the diff, and runs meaningful focused checks
    under the verification scope above. Cover relevant failure paths; changed
@@ -183,11 +197,18 @@ verified affected scope or justify claiming the whole suite passes.
    Update the verification mapping with actual test names, decisive assertions and
    evidence; name what stand-ins leave unproved. When moving or deleting tests,
    compare the runner's discovered test names before/after and account for each removed
-   name as a discoverable replacement or intentionally removed behavior.
-2. Freeze the artifact: run [scripts/snapshot.sh](scripts/snapshot.sh) from the
-   repository root with this phase's record directory as exclude, e.g.
-   `bash "$SKILL_DIR/scripts/snapshot.sh" plans/<topic>/phases/p07/docs`,
-   and record base commit and digest. Exclude only workflow records, never
+   name as a discoverable replacement or intentionally removed behavior. Complete the
+   pre-freeze pass in author decisions before step 2.
+2. Freeze the artifact: finish any Trail learnings, `COORDINATION.md` updates,
+   and `TASK.md` edits first, and name newly generated log files with their round
+   ID (`logs/<round>-<check>.txt`) so rechecks never overwrite an earlier round's
+   hashed log. Then run [scripts/snapshot.sh](scripts/snapshot.sh) from the
+   repository root with this phase's record directory (and `COORDINATION.md` when
+   mutated locally, pinning its notice revision separately) as excludes, e.g.
+   `bash "$SKILL_DIR/scripts/snapshot.sh" --manifest plans/<topic>/phases/p07/docs/logs/<round>.snapshot.json plans/<topic>/phases/p07/docs`,
+   and record base commit and digest. On correction rechecks or uncommitted
+   multi-phase trees, pass `--diff-from <prev-snapshot.json>` so B gets the exact
+   file delta since the previous round. Exclude only workflow records, never
    implementation or deliverable documentation; use narrower record paths if
    the docs directory also contains deliverables. Record the exact exclusion list
    with the digest and reuse it unchanged for A, B, and root's verification.
@@ -271,12 +292,15 @@ do not replace workers simply because they reach 50% or 75%.
   evidence, not every patch or log.
 
 Replace a worker only when unavailable or context loss prevents reliable
-continuation after checkpoint recovery. Stop the outgoing worker with the host's
-interrupt/close controls and verify it stopped before replacing it. A replacement
-reads original sources and relevant records, checks the worktree, and retains its
-predecessor's role and settings. A fresh root reconciles records and starts fresh
-workers instead of trusting stale handles. Never use A's summary as B's
-requirements source.
+continuation after checkpoint recovery. After any reviewer timeout, rate/quota
+interruption, or crash, inspect `REVIEW.md`, `agent-review-notes.md`,
+`agent-review-findings.md`, and `logs/` on disk for already-written entries and
+record their disposition in `TASK.md` before continuing or substituting. Stop the
+outgoing worker with the host's interrupt/close controls and verify it stopped
+before replacing it. A replacement reads original sources and relevant records,
+checks the worktree, and retains its predecessor's role and settings. A fresh root
+reconciles records and starts fresh workers instead of trusting stale handles.
+Never use A's summary as B's requirements source.
 
 Detailed spend accounting is optional. When benchmarking is requested, read
 [benchmarking](references/benchmarking.md). Otherwise use readily available usage
